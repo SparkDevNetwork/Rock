@@ -1883,6 +1883,14 @@ public partial class PersonSessionService
         var cookieValue = requestContext.GetCookieValue( AuthCookieName );
         if ( cookieValue.IsNullOrWhiteSpace() )
         {
+            // A browser drops a cookie that has run out by itself, so this is how most sign-ins that
+            // expire arrive. A visit from another site is no such sign: where the auth cookie is set
+            // to SameSite Strict, the browser holds it back from that one request alone.
+            if ( !requestContext.GetHeader( "Sec-Fetch-Site" ).Contains( "cross-site", StringComparer.OrdinalIgnoreCase ) )
+            {
+                ReleaseAlerts( requestContext, () => null );
+            }
+
             return null;
         }
 
@@ -1922,7 +1930,7 @@ public partial class PersonSessionService
         */
         if ( RockDateTime.Now - payload.IssuedAt > AuthCookieTimeout )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => OriginalOwner( Get( payload.SessionGuid ) ) );
             return null;
         }
 
@@ -1939,7 +1947,7 @@ public partial class PersonSessionService
             || ( session.ExpiresDateTime.HasValue && session.ExpiresDateTime.Value <= RockDateTime.Now ) )
         {
             // Not found, inactive, or expired: clear the stale cookie.
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => OriginalOwner( session ) );
             return null;
         }
 
@@ -1955,7 +1963,7 @@ public partial class PersonSessionService
             // Mark inactive (SaveHook stamps InactiveDateTime) and clear the cookie.
             session.IsActive = false;
             ( Context as RockContext ).SaveChanges();
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => OriginalOwner( session ) );
             return null;
         }
 
@@ -2215,6 +2223,68 @@ public partial class PersonSessionService
         return session;
     }
 
+    /// <summary>
+    /// The person a browser's device is registered to under a session, or null
+    /// where there is no session.
+    /// </summary>
+    private int? OriginalOwner( PersonSession session )
+    {
+        var original = OriginalSession( session, endChain: false );
+        if ( original == null )
+        {
+            return null;
+        }
+
+        return original.PersonAlias?.PersonId
+            ?? new PersonAliasService( Context as RockContext ).GetSelect( original.PersonAliasId, a => ( int? ) a.PersonId );
+    }
+
+    /// <summary>
+    /// Clears an auth cookie that no longer signs anybody in, and lets go of the
+    /// alerts the browser was sent for whoever it did.
+    /// </summary>
+    /// <param name="requestContext">The current <see cref="RockRequestContext"/>.</param>
+    /// <param name="readOwner">Reads whose sign-in it was; asked only where the browser has alerts.</param>
+    private void RejectAuthCookie( RockRequestContext requestContext, Func<int?> readOwner )
+    {
+        ExpireAuthCookie( requestContext );
+        ReleaseAlerts( requestContext, readOwner );
+    }
+
+    /// <summary>
+    /// Takes the browser out of chat's alerts, which show a person's messages
+    /// with no page open. The mark of who was signed in stays, since the same
+    /// person's drafts are kept by it and nobody else has signed in.
+    /// </summary>
+    private void ReleaseAlerts( RockRequestContext requestContext, Func<int?> readOwner )
+    {
+        if ( requestContext.GetCookieValue( ChatSessionHelper.PushCookieName ).IsNullOrWhiteSpace() )
+        {
+            return;
+        }
+
+        int? owner = null;
+        try
+        {
+            owner = readOwner();
+        }
+        catch ( Exception ex )
+        {
+            // Without its owner the browser still lets go; only the platform's own row is left.
+            ExceptionLogService.LogException( ex );
+        }
+
+        try
+        {
+            ChatSessionHelper.ReleaseDevice( requestContext, owner, StartPushUnregister );
+        }
+        catch ( Exception ex )
+        {
+            // A chat failure must never change the outcome of authentication.
+            ExceptionLogService.LogException( ex );
+        }
+    }
+
     private void UpdateBrowserChat( RockRequestContext request, PersonSession prior, PersonSession login = null )
     {
         var hasPush = request.GetCookieValue( ChatSessionHelper.PushCookieName ).IsNotNullOrWhiteSpace();
@@ -2227,13 +2297,7 @@ public partial class PersonSessionService
         int? previousOwner = null;
         try
         {
-            var original = hasPush ? OriginalSession( prior, endChain: false ) : null;
-            if ( original != null )
-            {
-                previousOwner = original.PersonAlias?.PersonId
-                    ?? new PersonAliasService( Context as RockContext ).GetSelect( original.PersonAliasId, a => ( int? ) a.PersonId );
-            }
-
+            previousOwner = hasPush ? OriginalOwner( prior ) : null;
             owner = ChatSessionHelper.BrowserOwner( login, Context as RockContext );
         }
         catch ( Exception ex )
@@ -2578,7 +2642,7 @@ public partial class PersonSessionService
         var userData = Authorization.GetUserData( ticket );
         if ( userData?.IsImpersonated == true )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => null );
             return null;
         }
 
@@ -2593,7 +2657,7 @@ public partial class PersonSessionService
         // they prefer at that point.
         if ( !ticket.IsPersistent )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => new UserLoginService( Context as RockContext ).GetByUserName( ticket.Name )?.PersonId );
             return null;
         }
 
@@ -2605,7 +2669,7 @@ public partial class PersonSessionService
         var userLogin = new UserLoginService( rockContext ).GetByUserName( ticket.Name );
         if ( userLogin == null )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => null );
             return null;
         }
 
@@ -2619,7 +2683,7 @@ public partial class PersonSessionService
         // GetLaunchPacket checked it, and only for itself).
         if ( userLogin.IsConfirmed != true || userLogin.IsLockedOut == true )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => userLogin.PersonId );
             return null;
         }
 
@@ -2628,7 +2692,7 @@ public partial class PersonSessionService
         // SetAuthCookie with a PIN username) must not become a session.
         if ( userLogin.EntityTypeId.HasValue && IsPinAuthenticationComponent( userLogin.EntityTypeId.Value ) )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => userLogin.PersonId );
             return null;
         }
 
@@ -2661,7 +2725,7 @@ public partial class PersonSessionService
 
         if ( isSessionEnded )
         {
-            ExpireAuthCookie( requestContext );
+            RejectAuthCookie( requestContext, () => userLogin.PersonId );
             return null;
         }
 

@@ -3718,6 +3718,125 @@ public class PersonSessionServiceTests
     }
 
     /// <summary>
+    /// A browser whose sign-in is over is let go of chat's alerts at its next request, however the
+    /// sign-in ended, since they show the words of a person who is no longer signed in here.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "expired", 42 )]
+    [DataRow( "ended by an administrator", 42 )]
+    [DataRow( "cookie past its timeout", 42 )]
+    [DataRow( "refused by its issue date", 42 )]
+    [DataRow( "session no longer there", null )]
+    [DataRow( "the browser dropped the cookie", null )]
+    public void ResolveSessionForRequest_SignInIsOver_LetsGoOfTheBrowsersAlerts( string end, int? owner )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedPerson( rockContext, personId: 42, personAliasId: 100 );
+        rockContext.Set<FieldType>().Add( new FieldType { Id = 1, Guid = SystemGuid.FieldType.TEXT.AsGuid() } );
+        var settingsService = new SecuritySettingsService();
+        settingsService.SecuritySettings.RejectAuthenticationCookiesIssuedBefore = end == "refused by its issue date" ? RockDateTime.Now.AddMinutes( -5 ) : ( DateTime? ) null;
+        settingsService.SecuritySettings.AccountProtectionProfileSecurityGroup.Clear();
+        Rock.Web.Cache.RockCache.AddOrUpdate( SecuritySettingsService.SecuritySettingsCacheKey, settingsService.SecuritySettings );
+
+        var session = new PersonSession
+        {
+            Id = 1,
+            Guid = Guid.NewGuid(),
+            PersonAliasId = 100,
+            CreationSource = PersonSessionCreationSource.Component,
+            IsActive = end != "ended by an administrator",
+            ExpiresDateTime = end == "expired" ? RockDateTime.Now.AddHours( -1 ) : ( DateTime? ) null,
+            IssuedDateTime = RockDateTime.Now.AddDays( -1 )
+        };
+        if ( end != "session no longer there" )
+        {
+            rockContext.Set<PersonSession>().Add( session );
+        }
+
+        var started = new List<(int PersonId, string Token)>();
+        var service = new PersonSessionService( rockContext ) { StartPushUnregister = ( id, token ) => started.Add( (id, token) ) };
+        var payload = new PersonSessionCookiePayload
+        {
+            Version = PersonSessionService.CookiePayloadVersion,
+            SessionGuid = session.Guid,
+            IssuedAt = end == "cookie past its timeout" ? RockDateTime.Now.Add( -PersonSessionService.AuthCookieTimeout ).AddMinutes( -1 ) : RockDateTime.Now
+        };
+        var cookies = new Dictionary<string, string>
+        {
+            [ChatSessionHelper.PushCookieName] = "fcm%3Adevice",
+            [ChatSessionHelper.SignedInCookieName] = "1"
+        };
+        if ( end != "the browser dropped the cookie" )
+        {
+            cookies[PersonSessionService.AuthCookieName] = Rock.Security.Encryption.EncryptStringForPurpose( JsonSerializer.Serialize( payload ), PersonSessionService.AuthCookieEncryptionPurpose );
+        }
+
+        var response = new TrackingResponseContext();
+        Assert.IsNull( service.ResolveSessionForRequest( BuildRequestContext( cookies, response ) ) );
+
+        AssertAlertsLetGo( response, started, owner );
+    }
+
+    /// <summary>
+    /// A request that brings no auth cookie because it came from another site says nothing of
+    /// whether the person is signed in, so their alerts are left alone.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "cross-site", false )]
+    [DataRow( "none", true )]
+    [DataRow( "same-origin", true )]
+    public void ResolveSessionForRequest_NoCookieFromAnotherSite_KeepsTheAlerts( string fetchSite, bool isLetGo )
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var service = new PersonSessionService( scope.App.CreateRockContext() ) { StartPushUnregister = ( id, token ) => { } };
+        var response = new TrackingResponseContext();
+        var cookies = new Dictionary<string, string> { [ChatSessionHelper.PushCookieName] = "fcm%3Adevice" };
+
+        Assert.IsNull( service.ResolveSessionForRequest( BuildRequestContext( cookies, response, fetchSite: fetchSite ) ) );
+
+        Assert.AreEqual( isLetGo ? 1 : 0, response.RemovedCookies.Count );
+        Assert.AreEqual( isLetGo ? 1 : 0, response.AddedCookies.Count );
+    }
+
+    /// <summary>
+    /// An old-format cookie that is refused ends the sign-in as a new one does.
+    /// </summary>
+    [TestMethod]
+    public void UpgradeLegacyTicket_RefusedLogin_LetsGoOfTheBrowsersAlerts()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        SeedUserLogin( rockContext, userLoginId: 7, userName: "ted", personId: 42, primaryAliasId: 100, isLockedOut: true );
+        var started = new List<(int PersonId, string Token)>();
+        var service = new PersonSessionService( rockContext ) { StartPushUnregister = ( id, token ) => started.Add( (id, token) ) };
+        var response = new TrackingResponseContext();
+        var request = BuildRequestContext( new Dictionary<string, string>
+        {
+            [ChatSessionHelper.PushCookieName] = "fcm%3Adevice",
+            [ChatSessionHelper.SignedInCookieName] = "1"
+        }, response );
+
+#pragma warning disable CS0618 // Type or member is obsolete
+        Assert.IsNull( service.UpgradeLegacyTicket( BuildTicket( "ted", RockDateTime.Now.AddDays( -10 ), isImpersonated: false ), request ) );
+#pragma warning restore CS0618 // Type or member is obsolete
+
+        AssertAlertsLetGo( response, started, 42 );
+    }
+
+    /// <summary>
+    /// The alerts are let go of once, on the platform too where their owner is known, and the mark
+    /// that keeps the same person's drafts is left alone.
+    /// </summary>
+    private static void AssertAlertsLetGo( TrackingResponseContext response, List<(int PersonId, string Token)> started, int? owner )
+    {
+        Assert.AreEqual( 1, response.RemovedCookies.Count( c => c.Name == ChatSessionHelper.PushCookieName && c.Path == "/" ), "the browser keeps no address for alerts" );
+        Assert.AreEqual( 1, response.AddedCookies.Count( c => c.Name == ChatSessionHelper.DismissCookieName && c.Value == "1" ), "the next page takes the browser out of alerts" );
+        CollectionAssert.AreEqual( owner.HasValue ? new[] { (owner.Value, "fcm:device") } : new (int, string)[0], started );
+        Assert.IsFalse( response.RemovedCookies.Any( c => c.Name == ChatSessionHelper.SignedInCookieName ), "who was signed in is not what changed" );
+    }
+
+    /// <summary>
     /// Signing out an authenticated request marks the current
     /// <see cref="PersonSession"/> inactive, expires the <c>.ROCK</c> cookie
     /// via the response, and clears the session from the request context so
@@ -5064,9 +5183,14 @@ public class PersonSessionServiceTests
     /// caller-supplied <see cref="TrackingResponseContext"/> so the test can
     /// inspect cookie writes / removes after the call.
     /// </summary>
-    private static RockRequestContext BuildRequestContext( IDictionary<string, string> cookies, IRockResponseContext response, string host = null )
+    private static RockRequestContext BuildRequestContext( IDictionary<string, string> cookies, IRockResponseContext response, string host = null, string fetchSite = null )
     {
         var headers = new NameValueCollection( StringComparer.OrdinalIgnoreCase );
+        if ( fetchSite != null )
+        {
+            headers["Sec-Fetch-Site"] = fetchSite;
+        }
+
         var requestUri = host.IsNotNullOrWhiteSpace() ? new Uri( $"https://{host}/" ) : ( Uri ) null;
 
         // Seed the browser-session cookie so the request-context constructor
