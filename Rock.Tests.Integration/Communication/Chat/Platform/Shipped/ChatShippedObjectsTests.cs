@@ -16,6 +16,8 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
+using System.Data.Entity.Infrastructure.Interception;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -512,6 +514,9 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
         [TestMethod]
         [DataRow( "chat/{Topic}/{Id}" )]
         [DataRow( "{Slug}" )]
+        [DataRow( "{Slug}/{Id}" )]
+        [DataRow( "{Chat}" )]
+        [DataRow( "{*Path}" )]
         [DataRow( "chatter" )]
         [DataRow( "our/chat" )]
         public void AnAddressThatOnlyLooksAlikeIsNoHolder( string route )
@@ -535,6 +540,64 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
                 scene.TurnOn();
                 Assert.AreEqual( "", scene.Routes(), "the site answers there already, and chat's own route would come first" );
             } );
+        }
+
+        [TestMethod]
+        public void ARouteThatBeginsWithAVariableHoldsTheAddressesItsFixedPartAnswers()
+        {
+            InATransaction( scene =>
+            {
+                var held = scene.Hold( "{Campus}/login", false );
+                Assert.AreEqual( held.ToString(), scene.HolderOf( "chat/login" )?.Value );
+                Assert.IsNull( scene.HolderOf( "chat" ) );
+
+                scene.TurnOn();
+                Assert.AreEqual( "", scene.Routes(), "it answers at both of the sign-in addresses chat asks for" );
+            } );
+        }
+
+        [TestMethod]
+        public void RoutesWithAVariableAreReadOnceForAllTheAddressesChatAsksFor()
+        {
+            InATransaction( scene =>
+            {
+                scene.Hold( "chat/login", false );
+                scene.Hold( "rock-chat/login", false );
+
+                using ( var reads = new VariableRouteReads() )
+                {
+                    Assert.IsNull( ChatAddress.Reserve( scene.Context ) );
+                    Assert.AreEqual( 1, reads.Count );
+                }
+            } );
+        }
+
+        /// <summary>
+        /// Counts what this thread reads of the routes with a variable.
+        /// </summary>
+        private sealed class VariableRouteReads : DbCommandInterceptor, IDisposable
+        {
+            private readonly int _threadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+
+            public VariableRouteReads()
+            {
+                DbInterception.Add( this );
+            }
+
+            public int Count { get; private set; }
+
+            public override void ReaderExecuting( DbCommand command, DbCommandInterceptionContext<DbDataReader> interceptionContext )
+            {
+                if ( System.Threading.Thread.CurrentThread.ManagedThreadId == _threadId && command.CommandText.Contains( "N'%{%'" ) )
+                {
+                    Count++;
+                }
+            }
+
+            public void Dispose()
+            {
+                DbInterception.Remove( this );
+            }
         }
 
         [TestMethod]

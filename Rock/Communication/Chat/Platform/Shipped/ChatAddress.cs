@@ -17,6 +17,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using System.Web;
 using System.Web.Routing;
 
@@ -77,7 +79,8 @@ namespace Rock.Communication.Chat.Platform.Shipped
                 return new ChatAddressPair( own.FirstOrDefault( r => r.PageId == chatPage.Id )?.Route, own.FirstOrDefault( r => r.PageId == loginPage.Id )?.Route );
             }
 
-            var free = _choices.FirstOrDefault( c => HolderOf( c.Chat, context ) == null && HolderOf( c.Login, context ) == null );
+            var variableRoutes = VariableRoutes( context );
+            var free = _choices.FirstOrDefault( c => HolderOf( c.Chat, context, variableRoutes ) == null && HolderOf( c.Login, context, variableRoutes ) == null );
             if ( free == null )
             {
                 return null;
@@ -130,23 +133,23 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// <param name="context">The context to read with.</param>
         internal static ListItemBag HolderOf( string route, RockContext context )
         {
+            return HolderOf( route, context, VariableRoutes( context ) );
+        }
+
+        private static ListItemBag HolderOf( string route, RockContext context, List<(string Route, ListItemBag Page)> variableRoutes )
+        {
             var address = route.Trim( '/', ' ' );
             var first = address.Split( '/' )[0];
             var request = new RouteInfo.InternalHttpContext( new Uri( "http://localhost/" + address ), "/" );
-            var own = new[] { ChatPageGuid.AsGuid(), LoginPageGuid.AsGuid() };
 
-            // Rock answers only to the pages of its web sites. A route is judged here and not in the
-            // query, since one with a parameter may answer without sharing a word.
-            var held = new PageRouteService( context ).Queryable()
-                .Where( r => ( r.Route.Contains( first ) || r.Route.Contains( "{" ) ) && !own.Contains( r.Page.Guid ) && r.Page.Layout.Site.SiteType == SiteType.Web )
-                .OrderBy( r => r.Id )
-                .Select( r => new { r.Route, r.Page.Guid, r.Page.InternalName } )
-                .ToList()
-                .FirstOrDefault( r => Answers( r.Route, request ) );
+            var holder = OthersRoutes( context, r => r.Route.Contains( first ) )
+                .Concat( variableRoutes )
+                .FirstOrDefault( r => Answers( r.Route, request ) )
+                .Page;
 
-            if ( held != null )
+            if ( holder != null )
             {
-                return new ListItemBag { Value = held.Guid.ToString(), Text = held.InternalName, Category = "Page" };
+                return holder;
             }
 
             // Rock looks for a page's address first, so chat's would silently win over the short link.
@@ -159,14 +162,39 @@ namespace Rock.Communication.Chat.Platform.Shipped
         }
 
         /// <summary>
+        /// The routes with a variable in them, any of which may answer an address without sharing a
+        /// word with it. The same for every address, so they are read once for all that are asked about.
+        /// </summary>
+        private static List<(string Route, ListItemBag Page)> VariableRoutes( RockContext context )
+        {
+            return OthersRoutes( context, r => r.Route.Contains( "{" ) );
+        }
+
+        /// <summary>
+        /// Routes to pages that are not chat's own, on web sites, since Rock answers only to those.
+        /// </summary>
+        private static List<(string Route, ListItemBag Page)> OthersRoutes( RockContext context, Expression<Func<PageRoute, bool>> which )
+        {
+            var own = new[] { ChatPageGuid.AsGuid(), LoginPageGuid.AsGuid() };
+
+            return new PageRouteService( context ).Queryable()
+                .Where( which )
+                .Where( r => !own.Contains( r.Page.Guid ) && r.Page.Layout.Site.SiteType == SiteType.Web )
+                .OrderBy( r => r.Id )
+                .Select( r => new { r.Route, r.Page.Guid, r.Page.InternalName } )
+                .ToList()
+                .Select( r => (r.Route, new ListItemBag { Value = r.Guid.ToString(), Text = r.InternalName, Category = "Page" }) )
+                .ToList();
+        }
+
+        /// <summary>
         /// Whether a page's route answers a request, as ASP.NET matches it once Rock has registered it.
-        /// One that begins with nothing but a parameter answers every address there is and was never
-        /// meant for this one, so it holds none.
+        /// One made of variables alone answers every address there is and was never meant for this one,
+        /// so it holds none.
         /// </summary>
         private static bool Answers( string route, HttpContextBase request )
         {
-            var first = route.Split( '/' )[0];
-            if ( first.StartsWith( "{" ) && first.IndexOf( '}' ) == first.Length - 1 )
+            if ( Regex.Replace( route, @"\{[^}]*\}|/", string.Empty ).IsNullOrWhiteSpace() )
             {
                 return false;
             }
