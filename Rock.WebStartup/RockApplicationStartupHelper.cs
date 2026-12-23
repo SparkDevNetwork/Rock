@@ -38,6 +38,7 @@ using Microsoft.Extensions.Logging;
 
 using Rock.Bus;
 using Rock.Communication.Chat;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Configuration;
@@ -348,6 +349,11 @@ namespace Rock.WebStartup
             LogStartupMessage( "Initializing Lava Engine" );
             InitializeLava();
             ShowDebugTimingMessage( $"Initialize Lava Engine ({LavaService.CurrentEngineName})" );
+
+            // Before the jobs are scheduled, since this can start chat's.
+            LogStartupMessage( "Checking Chat" );
+            ChatShippedObjects.Reconcile();
+            ShowDebugTimingMessage( "Chat" );
 
             // setup and launch the jobs infrastructure if running under IIS
             bool runJobsInContext = Convert.ToBoolean( ConfigurationManager.AppSettings["RunJobsInIISContext"] );

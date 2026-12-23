@@ -29,6 +29,7 @@ using Newtonsoft.Json.Linq;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
@@ -665,22 +666,16 @@ namespace Rock.Communication.Chat.Platform.Events
             }
 
             // A page chosen and since deleted is no page: every link would lead nowhere.
-            var page = configuration.ChatPageGuid.HasValue ? PageCache.Get( configuration.ChatPageGuid.Value ) : null;
-            if ( page == null )
+            var page = ChatAddress.Page( configuration, out var isChosenPageGone );
+            if ( page == null || isChosenPageGone )
             {
                 return (MissedEmailState.NoChatPage, null);
             }
 
             // An email is read away from Rock, so its links need Rock's public address.
-            var publicApplicationRoot = GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" );
-            if ( publicApplicationRoot.IsNullOrWhiteSpace() )
-            {
-                return (MissedEmailState.NoPublicAddress, null);
-            }
+            var url = ChatAddress.Url( new ChatLink { Page = page, IsPublic = true } );
 
-            var url = publicApplicationRoot.Trim().TrimEnd( '/' ) + "/" + new PageReference( page.Id ).BuildUrl().TrimStart( '/' );
-
-            return (MissedEmailState.On, url);
+            return url == null ? (MissedEmailState.NoPublicAddress, null) : (MissedEmailState.On, url);
         }
 
         /// <summary>
@@ -691,17 +686,12 @@ namespace Rock.Communication.Chat.Platform.Events
         internal static string ReadCasePageAddress( long caseId )
         {
             // A missing page or public address gives no link rather than one that leads nowhere.
-            var page = PageCache.Get( SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() );
-            var publicApplicationRoot = GlobalAttributesCache.Get().GetValue( "PublicApplicationRoot" );
-            if ( page == null || publicApplicationRoot.IsNullOrWhiteSpace() )
+            return ChatAddress.Url( new ChatLink
             {
-                return null;
-            }
-
-            var parameters = new Dictionary<string, string> { ["CaseId"] = caseId.ToString() };
-            var path = new PageReference( page.Id, 0, parameters ).BuildUrl();
-
-            return publicApplicationRoot.Trim().TrimEnd( '/' ) + "/" + path.TrimStart( '/' );
+                Page = PageCache.Get( SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() ),
+                Parameters = new Dictionary<string, string> { ["CaseId"] = caseId.ToString() },
+                IsPublic = true
+            } );
         }
 
         /// <summary>

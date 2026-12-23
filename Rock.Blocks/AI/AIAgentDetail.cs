@@ -26,6 +26,7 @@ using Rock;
 using Rock.AI.Agent;
 using Rock.AI.Agent.Mcp;
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Configuration;
 using Rock.Constants;
 using Rock.Data;
@@ -124,6 +125,7 @@ namespace Rock.Blocks.AI
             var options = new AIAgentDetailOptionsBag
             {
                 AvailableSkills = allSkills
+                    .Where( s => ChatShippedObjects.IsOffered( s.Guid ) )
                     .Select( s => new ListItemBag
                     {
                         Value = s.Guid.ToString(),
@@ -738,6 +740,11 @@ namespace Rock.Blocks.AI
 
             if ( agentSkill == null )
             {
+                if ( !ChatShippedObjects.IsOffered( bag.SkillGuid ) )
+                {
+                    return ActionBadRequest( "That skill can be added once chat is on." );
+                }
+
                 var skill = skillService.Get( bag.SkillGuid );
 
                 agentSkill = new AIAgentSkill

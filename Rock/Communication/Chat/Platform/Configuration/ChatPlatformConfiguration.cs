@@ -210,6 +210,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         public List<Guid> WokenObjectGuids { get; set; }
 
+        /// <summary>
+        /// What each thing chat ships was before chat was put to sleep, by its Guid: a job's 1 for one
+        /// that ran, a page's <see cref="Rock.Model.DisplayInNavWhen"/>. Null while nothing is asleep
+        /// that was awake.
+        /// </summary>
+        public Dictionary<Guid, int> StatesBeforeSleep { get; set; }
+
         #endregion Whether chat runs
 
         #region State
@@ -285,6 +292,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
         public bool AreSettingsShown => IsWanted && IsSyncKept;
+
+        /// <summary>
+        /// True when Rock offers staff what chat ships. Not while chat was never set up, was turned off
+        /// or has ended. A pause, or settings that cannot be read, hides nothing: chat is still theirs.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsAwake => TenantId.HasValue && IsWanted && State != ChatState.Ended;
 
         #endregion State
 

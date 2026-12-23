@@ -904,7 +904,13 @@ namespace Rock.Communication.Chat.Platform.Doors
         {
             if ( configuration == null || !configuration.IsOpenToPeople )
             {
-                return Outcome( ChatSessionHelper.ToGateCode( ChatMintGate.NotConfigured ), "Chat is not set up for this church." );
+                var state = configuration?.State ?? ChatState.NotSetUp;
+                var reason = state == ChatState.NotSetUp ? "Chat is not set up for this organization."
+                    : state == ChatState.Paused ? configuration.PausedSentence
+                    : configuration.IsAwake ? "Chat is not open right now."
+                    : "Chat is turned off.";
+
+                return Outcome( ChatSessionHelper.ToGateCode( ChatMintGate.NotConfigured ), reason );
             }
 
             // A workflow runs on a thread of its own with no request around it, so the awaits run on

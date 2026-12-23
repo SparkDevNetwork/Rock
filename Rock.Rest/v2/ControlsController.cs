@@ -36,6 +36,7 @@ using Rock.Badge;
 using Rock.ClientService.Core.Category;
 using Rock.ClientService.Core.Category.Options;
 using Rock.Communication;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Configuration;
 using Rock.Constants;
 using Rock.Data;
@@ -12996,7 +12997,7 @@ namespace Rock.Rest.v2
         {
             var categorizedActions = new Dictionary<string, List<EntityTypeCache>>();
 
-            foreach ( var action in ActionContainer.Instance.Dictionary.Select( d => d.Value.Value ) )
+            foreach ( var action in ActionContainer.Instance.Dictionary.Select( d => d.Value.Value ).Where( a => ChatShippedObjects.IsOffered( a.EntityType.Guid ) ) )
             {
                 string categoryName = "Uncategorized";
 

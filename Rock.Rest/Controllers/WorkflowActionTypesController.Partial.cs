@@ -17,6 +17,7 @@
 using System.Collections.Generic;
 using System.Linq;
 
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Rest.Filters;
 using Rock.Web.Cache;
@@ -93,7 +94,7 @@ namespace Rock.Rest.Controllers
         {
             var categorizedActions = new Dictionary<string, List<EntityTypeCache>>();
 
-            foreach ( var action in ActionContainer.Instance.Dictionary.Select( d => d.Value.Value ) )
+            foreach ( var action in ActionContainer.Instance.Dictionary.Select( d => d.Value.Value ).Where( a => ChatShippedObjects.IsOffered( a.EntityType.Guid ) ) )
             {
                 string categoryName = "Uncategorized";
 

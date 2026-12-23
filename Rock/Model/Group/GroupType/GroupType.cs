@@ -877,7 +877,7 @@ namespace Rock.Model
         /// Whether the members of chat channels of this type may see the channel's roster.
         /// </value>
         [DataMember]
-        public bool CanViewMembers { get; set; }
+        public bool CanViewMembers { get; set; } = true;
 
         /// <summary>
         /// Gets or sets whether the messages in chat channels of this type are indexed for search. A channel that is

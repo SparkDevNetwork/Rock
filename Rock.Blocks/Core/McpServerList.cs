@@ -21,6 +21,7 @@ using System.Linq;
 
 using Rock.AI.Agent.Mcp;
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
@@ -84,7 +85,7 @@ namespace Rock.Blocks.Core
         private List<McpServerListItemBag> GetMcpServers( bool appendApiKeyToUrl )
         {
             var mcpAiAgents = AIAgentCache.All()
-                .Where( a => a.AgentType == AgentType.Mcp )
+                .Where( a => a.AgentType == AgentType.Mcp && ChatShippedObjects.IsOffered( a.Guid ) )
                 .OrderBy( a => a.Id )
                 .Select( a => new
                 {

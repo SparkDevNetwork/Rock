@@ -24,6 +24,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Events;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
@@ -347,7 +348,7 @@ SELECT COALESCE(
 
         /// <summary>
         /// Stores what the platform issued when chat was enabled, encrypting the signing
-        /// key on the way, and lets people in, which is all that enabling does today. The church's own
+        /// key on the way, lets people in and wakes what chat ships, all or nothing. The church's own
         /// settings are left exactly as they are.
         /// </summary>
         /// <param name="entry">The credentials enabling chat returned.</param>
@@ -365,17 +366,25 @@ SELECT COALESCE(
                 throw new InvalidOperationException( "Rock could not read which database it runs on." );
             }
 
-            Change( stored =>
+            using ( var context = RockApp.Current.CreateRockContext() )
             {
-                stored.DatabaseIdentity = identity;
-                stored.TenantId = entry.TenantId;
-                stored.ProjectUrl = entry.ProjectUrl;
-                stored.PublishableKey = entry.PublishableKey;
-                stored.Kid = entry.Kid;
-                stored.PrivateKey = entry.PrivateKey;
-                stored.IsWanted = true;
-                stored.IsDoorOpen = true;
-            } );
+                context.WrapTransaction( () =>
+                {
+                    Change( context, stored =>
+                    {
+                        stored.DatabaseIdentity = identity;
+                        stored.TenantId = entry.TenantId;
+                        stored.ProjectUrl = entry.ProjectUrl;
+                        stored.PublishableKey = entry.PublishableKey;
+                        stored.Kid = entry.Kid;
+                        stored.PrivateKey = entry.PrivateKey;
+                        stored.IsWanted = true;
+                        stored.IsDoorOpen = true;
+                    } );
+
+                    ChatShippedObjects.Wake( context );
+                } );
+            }
         }
 
         /// <summary>

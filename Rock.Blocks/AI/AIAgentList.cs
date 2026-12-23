@@ -21,6 +21,8 @@ using System.Linq;
 
 using Rock.AI.Agent;
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Ai;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Model;
@@ -120,7 +122,12 @@ namespace Rock.Blocks.AI
         /// <inheritdoc/>
         protected override IQueryable<AIAgent> GetListQueryable( RockContext rockContext )
         {
-            return base.GetListQueryable( rockContext );
+            var agents = base.GetListQueryable( rockContext );
+            var chatAssistantGuid = ChatAiAccess.AppAgentGuid.AsGuid();
+
+            return ChatShippedObjects.IsOffered( chatAssistantGuid )
+                ? agents
+                : agents.Where( a => a.Guid != chatAssistantGuid );
         }
 
         /// <inheritdoc/>

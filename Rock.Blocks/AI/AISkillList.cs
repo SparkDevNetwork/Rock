@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.Linq;
 
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Model;
 using Rock.Obsidian.UI;
@@ -117,7 +118,11 @@ namespace Rock.Blocks.AI
         /// <inheritdoc/>
         protected override IQueryable<AISkill> GetListQueryable( RockContext rockContext )
         {
-            return base.GetListQueryable( rockContext );
+            var skills = base.GetListQueryable( rockContext );
+
+            return ChatShippedObjects.IsOffered( ChatShippedObjects.SkillGuid )
+                ? skills
+                : skills.Where( s => s.Guid != ChatShippedObjects.SkillGuid );
         }
 
         /// <inheritdoc/>

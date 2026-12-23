@@ -28,6 +28,7 @@ using Microsoft.Extensions.Logging;
 using Rock.Attribute;
 using Rock.Blocks;
 using Rock.Cms;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Cms;
@@ -694,7 +695,8 @@ namespace Rock.Model
         {
             // Convert the SiteType Enum to the one of type SiteTypeFlag. Throw an exception if the conversion fails.
             var siteTypeFlag = siteType.ToString().ConvertToEnum<SiteTypeFlags>();
-            List<BlockTypeCache> blockTypesInSite = BlockTypeCache.All()
+            var offeredBlockTypes = BlockTypeCache.All().Where( bt => ChatShippedObjects.IsOffered( bt.Guid ) ).ToList();
+            List<BlockTypeCache> blockTypesInSite = offeredBlockTypes
                         .Where( bt => bt.SiteTypeFlags.HasFlag( siteTypeFlag ) )
                         .ToList();
             if ( siteType == SiteType.Web )
@@ -705,7 +707,7 @@ namespace Rock.Model
                 if ( showAllWebsitesBlocks )
                 {
                     blockTypesInSite = blockTypesInSite
-                        .Concat( BlockTypeCache.All()
+                        .Concat( offeredBlockTypes
                                 .Where( bt => string.IsNullOrEmpty( bt.Path ) && ( bt.SiteTypeFlags == SiteTypeFlags.None ) ) )
                         .ToList();
                 }

@@ -645,7 +645,11 @@ namespace Rock.Communication.Chat.Platform.Session
                 return null;
             }
 
-            return publicApplicationRoot.EnsureTrailingForwardslash() + url.RemoveLeadingForwardslash();
+            // Where Rock is not at the top of its site, both begin with the folder it is in.
+            var folder = RockApp.Current.HostingSettings.VirtualRootPath.EnsureTrailingForwardslash();
+            var path = url.StartsWith( folder, StringComparison.OrdinalIgnoreCase ) ? url.Substring( folder.Length ) : url;
+
+            return publicApplicationRoot.Trim().EnsureTrailingForwardslash() + path.RemoveLeadingForwardslash();
         }
 
         /// <summary>

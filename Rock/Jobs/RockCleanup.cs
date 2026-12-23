@@ -36,6 +36,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
 using Rock.Core;
@@ -188,6 +189,11 @@ namespace Rock.Jobs
             /// Remove interaction sessions that do not have any associated interactions.
             /// </summary>
             public const string InteractionSessionCleanup = "InteractionSessionCleanup";
+
+            /// <summary>
+            /// Delete the chat assistant's conversations that began more than a day ago.
+            /// </summary>
+            internal const string ChatAssistantSessionCleanup = "ChatAssistantSessionCleanup";
         }
 
         /// <summary>
@@ -297,6 +303,9 @@ namespace Rock.Jobs
             RunCleanupTask( "financial transaction", () => CleanupFinancialTransactionNullCurrency() );
 
             RunCleanupTask( "person token", () => CleanupPersonTokens() );
+
+            // Whether chat is on or not, since these repeat words from it that Rock does not keep.
+            RunCleanupTask( "chat assistant conversation", () => CleanupChatAssistantSessions(), JobTaskKey.ChatAssistantSessionCleanup );
 
             // Reduce the job history to max size
             RunCleanupTask( "job history", () => CleanupJobHistory() );
@@ -2015,6 +2024,18 @@ namespace Rock.Jobs
             }
 
             return totalRowsDeleted;
+        }
+
+        /// <summary>
+        /// Deletes the chat assistant's conversations that began more than a day ago.
+        /// </summary>
+        /// <returns>The number of conversations deleted.</returns>
+        private int CleanupChatAssistantSessions()
+        {
+            using ( RockContext rockContext = CreateRockContext() )
+            {
+                return ChatAssistantSessionHelper.DeleteOldSessions( rockContext, RockDateTime.Now );
+            }
         }
 
         /// <summary>

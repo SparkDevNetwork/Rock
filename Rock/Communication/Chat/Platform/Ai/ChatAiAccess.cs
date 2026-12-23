@@ -25,6 +25,7 @@ using Rock.AI.Agent;
 using Rock.AI.Agent.Mcp;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
@@ -78,9 +79,6 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// The scope an outside app is granted to use an agent.
         /// </summary>
         private const string AgentScope = "mcp:invoke";
-
-        // Chat's own site, whose first page holds chat until the church chooses another.
-        private const string ChatSiteGuid = "66784033-2604-45DD-B2A8-847AA31B9A9B";
 
         /// <summary>
         /// The code of a call the platform had ended before it was finished.
@@ -341,9 +339,7 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// </summary>
         private static bool MayViewChat( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
-            var chosen = configuration.ChatPageGuid.HasValue ? PageCache.Get( configuration.ChatPageGuid.Value, rockContext ) : null;
-            var firstPageId = chosen == null ? SiteCache.Get( ChatSiteGuid.AsGuid(), rockContext )?.DefaultPageId : null;
-            var page = chosen ?? ( firstPageId.HasValue ? PageCache.Get( firstPageId.Value, rockContext ) : null );
+            var page = ChatAddress.Page( configuration, rockContext, out _ );
 
             return page == null || page.IsAuthorized( Authorization.VIEW, person );
         }
