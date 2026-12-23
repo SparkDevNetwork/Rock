@@ -434,6 +434,12 @@ namespace Rock.SystemKey
         public const string CHAT_PLATFORM_CONFIGURATION = "core_ChatPlatformConfiguration";
 
         /// <summary>
+        /// The chat platform's events that Rock has handled and could not yet confirm, so none is
+        /// handled twice after Rock restarts. Written by the chat platform events job alone.
+        /// </summary>
+        public const string CHAT_PLATFORM_HANDLED_EVENTS = "core_ChatPlatformHandledEvents";
+
+        /// <summary>
         /// Job settings for <see cref="Rock.Jobs.ChatSync"/>
         /// </summary>
         public const string CHAT_SYNC_JOB_SETTINGS = "core_ChatSyncJobSettings";
