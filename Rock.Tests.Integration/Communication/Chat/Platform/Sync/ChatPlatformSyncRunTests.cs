@@ -109,6 +109,60 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// One bad row refuses every copy, so staff must be able to find it. Whoever reads the job's
+        /// result may not be allowed to know of the group, so it says which record and never its name.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void ARunWhoseCopyWasRefusedForARowNamesTheRecordByKindAndIdAndNeverByName( bool isPrevious )
+        {
+            var storedSetting = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
+            try
+            {
+                using ( var fixture = new ChatSyncProjectionFixture() )
+                {
+                    var personId = fixture.AddPerson( "HiddenSurname" );
+                    var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Hidden room", g => g.IsArchived = true );
+                    int groupId;
+                    using ( var rockContext = new RockContext() )
+                    {
+                        groupId = new GroupService( rockContext ).AsNoFilter().Where( g => g.Guid == channel ).Select( g => g.Id ).Single();
+                    }
+
+                    ChatPlatformConfigurationService.SaveChurchSettings( Configuration(), ChatPlatformConfigurationService.ChurchSettings.Keys );
+                    var refusal = new JObject
+                    {
+                        ["submission_id"] = Guid.NewGuid().ToString(),
+                        ["status"] = "failed",
+                        ["error_code"] = "sync.bad_row",
+                        ["error_detail"] = $"members row 7 (key {channel} {fixture.PrimaryAliasGuid( personId )}): is_leader is not a boolean"
+                    };
+
+                    var handler = new PlatformStandIn { StatusAnswer = refusal };
+                    if ( isPrevious )
+                    {
+                        // This copy is still waiting, so the run reports what became of the one before.
+                        handler.PreviousOutcome = refusal;
+                        handler.StatusAnswer = new JObject { ["status"] = "accepted" };
+                    }
+
+                    var result = RunOnce( handler );
+
+                    Assert.IsTrue( result.IsFailure, result.Message );
+                    StringAssert.Contains( result.Message, "is_leader is not a boolean" );
+                    StringAssert.Contains( result.Message, $"(group {groupId}, person {personId})" );
+                    Assert.IsFalse( result.Message.Contains( "Hidden" ), result.Message );
+                }
+            }
+            finally
+            {
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, storedSetting );
+            }
+        }
+
         [TestMethod]
         public void ARunNamesEveryoneInChatTheMinimumAgeKeepsOutAndNobodyWithoutOne()
         {
@@ -505,6 +559,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
             public HttpStatusCode KeptOutAnswer { get; set; } = HttpStatusCode.OK;
 
+            /// <summary>
+            /// What became of the submission, or null where it was applied.
+            /// </summary>
+            public JObject StatusAnswer { get; set; }
+
+            /// <summary>
+            /// What the acknowledgement says became of the submission before.
+            /// </summary>
+            public JObject PreviousOutcome { get; set; }
+
             protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
             {
                 var path = request.RequestUri.AbsolutePath;
@@ -529,12 +593,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
                     answer = "{\"submission_id\":\"" + submissionId + "\",\"status\":\"accepted\",\"error_code\":null,"
-                        + "\"previous_outcome\":null,\"sync_backoff_until\":null}";
+                        + "\"previous_outcome\":" + ( PreviousOutcome?.ToString() ?? "null" ) + ",\"sync_backoff_until\":null}";
                 }
                 else if ( path == "/rest/v1/rpc/sync_status" )
                 {
                     var submissionId = ( string ) JObject.Parse( body )["p_submission_id"];
-                    answer = "{\"submission_id\":\"" + submissionId + "\",\"status\":\"applied\",\"error_code\":null,"
+                    answer = StatusAnswer?.ToString() ?? "{\"submission_id\":\"" + submissionId + "\",\"status\":\"applied\",\"error_code\":null,"
                         + "\"drained_at\":\"2026-09-28T10:00:00+00:00\"}";
                 }
                 else if ( path == KeptOutPath && KeptOutDeadlocks-- > 0 )

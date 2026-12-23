@@ -22,6 +22,7 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -80,6 +81,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         // A submission replaced by a newer one before the queue reached it. Recorded as failed,
         // but the newer submission carries everything it would have.
         private const string SupersededCode = "sync.superseded";
+
+        // A key in the platform's own text about a row it refused.
+        private static readonly Regex _rowKey = new Regex( @"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", RegexOptions.Compiled | RegexOptions.IgnoreCase );
 
         // A tick is a hundred nanoseconds and the platform stores microseconds.
         private const long TicksPerMicrosecond = 10L;
@@ -416,7 +420,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
 
                 return (!IsJobSuccess( polled.Status.Value ),
-                    "this restatement was " + WireValueFor( polled.Status.Value ) + Reason( polled.ErrorCode ));
+                    "this restatement was " + WireValueFor( polled.Status.Value ) + Reason( polled.ErrorCode, polled.ErrorDetail ));
             }
 
             // Named, so the previous cycle's result is never read as this one's. A previous one still
@@ -440,7 +444,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 return (isPreviousFailure,
                     "this restatement was submitted, not yet applied. The previous submission, "
                         + previous.SubmissionId + ", was " + previousResult
-                        + Reason( previous.ErrorCode ));
+                        + Reason( previous.ErrorCode, previous.ErrorDetail ));
             }
 
             return (false, "this restatement was submitted, not yet applied");
@@ -494,10 +498,63 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// The named reason, where there is one, as a clause.
         /// </summary>
         /// <param name="errorCode">The code, or null.</param>
+        /// <param name="errorDetail">Which row was refused and why, or null.</param>
         /// <returns>The clause, or an empty string.</returns>
-        private static string Reason( string errorCode )
+        private static string Reason( string errorCode, string errorDetail = null )
         {
-            return errorCode.IsNullOrWhiteSpace() ? string.Empty : ": " + errorCode;
+            if ( errorCode.IsNullOrWhiteSpace() )
+            {
+                return string.Empty;
+            }
+
+            return ": " + errorCode + ( errorDetail.IsNullOrWhiteSpace() ? string.Empty : ", " + errorDetail );
+        }
+
+        /// <summary>
+        /// Adds to an outcome's detail whose record each key in it is, since the platform knows a row
+        /// by its Guid and staff find a record by its id.
+        /// </summary>
+        /// <param name="rockContext">The context to look the keys up in.</param>
+        /// <param name="outcome">The outcome, or null.</param>
+        /// <remarks>
+        /// The kind and the id, never a name: whoever may read the job's result may not be allowed to
+        /// know of the group.
+        /// </remarks>
+        internal static void NameRefusedRow( RockContext rockContext, Outcome outcome )
+        {
+            var keys = _rowKey.Matches( outcome?.ErrorDetail ?? string.Empty )
+                .Cast<Match>()
+                .Select( m => m.Value.AsGuid() )
+                .Distinct()
+                .ToList();
+
+            if ( !keys.Any() )
+            {
+                return;
+            }
+
+            var groups = new GroupService( rockContext ).AsNoFilter()
+                .Where( g => keys.Contains( g.Guid ) )
+                .Select( g => g.Id )
+                .ToList()
+                .Select( id => "group " + id );
+            var people = new PersonAliasService( rockContext ).Queryable()
+                .Where( a => keys.Contains( a.Guid ) )
+                .Select( a => a.PersonId )
+                .Distinct()
+                .ToList()
+                .Select( id => "person " + id );
+            var dataViews = new DataViewService( rockContext ).Queryable()
+                .Where( d => keys.Contains( d.Guid ) )
+                .Select( d => d.Id )
+                .ToList()
+                .Select( id => "Data View " + id );
+            var records = groups.Concat( people ).Concat( dataViews ).ToList();
+
+            if ( records.Any() )
+            {
+                outcome.ErrorDetail += " (" + string.Join( ", ", records ) + ")";
+            }
         }
 
         #endregion Outcome
@@ -1345,6 +1402,11 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// The named reason a refused or failed submission carries.
             /// </summary>
             public string ErrorCode { get; set; }
+
+            /// <summary>
+            /// Which row the submission was refused for and why, where the platform says.
+            /// </summary>
+            public string ErrorDetail { get; set; }
         }
 
         /// <summary>

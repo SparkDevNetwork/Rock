@@ -1173,7 +1173,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     SubmissionId = ReadGuid( outcome["submission_id"] ) ?? fallbackSubmissionId,
                     Status = ParseStatus( ( string ) outcome["status"] ),
-                    ErrorCode = ( string ) outcome["error_code"]
+                    ErrorCode = ( string ) outcome["error_code"],
+                    ErrorDetail = ( string ) outcome["error_detail"]
                 };
             }
 

@@ -93,6 +93,25 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             StringAssert.Contains( result.Message, "replaced by a newer submission" );
         }
 
+        /// <summary>
+        /// One bad row refuses every copy until somebody mends it, so the result says which row it is.
+        /// </summary>
+        [TestMethod]
+        public void WhenARowWasRefused_TheResultSaysWhichRowAndWhy()
+        {
+            const string detail = "aliases row 12 (key 4a000002-0000-4000-8000-000000000000): nick_name is blank";
+            var submissionId = Guid.NewGuid();
+            var refused = Polled( submissionId, SubmissionStatus.Failed );
+            refused.ErrorCode = "sync.bad_row";
+            refused.ErrorDetail = detail;
+
+            var asItsOwn = ChatPlatformSyncHelper.Resolve( AcceptedAck( submissionId, null ), refused );
+            var asThePrevious = ChatPlatformSyncHelper.Resolve( AcceptedAck( submissionId, refused ), Polled( submissionId, SubmissionStatus.Accepted ) );
+
+            StringAssert.EndsWith( asItsOwn.Message, ": sync.bad_row, " + detail );
+            StringAssert.EndsWith( asThePrevious.Message, ": sync.bad_row, " + detail );
+        }
+
         #endregion The polled outcome
 
         #region The fallback
