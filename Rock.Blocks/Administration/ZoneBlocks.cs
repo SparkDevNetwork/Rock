@@ -20,6 +20,7 @@ using System.ComponentModel;
 using System.Linq;
 
 using Rock.Attribute;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Model;
 using Rock.Obsidian.UI;
 using Rock.Security;
@@ -161,7 +162,7 @@ namespace Rock.Blocks.Administration
         private List<ListItemBag> GetCommonBlockTypeItems()
         {
             return BlockTypeCache.All()
-                .Where( bt => bt.IsCommon )
+                .Where( bt => bt.IsCommon && ChatShippedObjects.IsOffered( bt.Guid ) )
                 .OrderBy( bt => bt.Name )
                 .Select( bt => new ListItemBag
                 {
