@@ -50,7 +50,7 @@ namespace Rock.Rest.v2.Models
         /// <summary>
         /// Performs a search of people using the provided information. Optionally creates a new person in the database.
         /// </summary>
-        /// <param name="value">The person to be found or created.</param>
+        /// <param name="value">The person to be found or created. This may include phone numbers, the mobile number is used to find the person.</param>
         /// <param name="createPersonIfMissing">Whether to create a new person if no match is found.</param>
         /// <returns>An object that contains the identifier values or a 404 Not Found response.</returns>
         /// <remarks>
@@ -69,18 +69,35 @@ namespace Rock.Rest.v2.Models
         [ProducesResponse( HttpStatusCode.NotFound )]
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [SystemGuid.RestActionGuid( "8bb61c8b-4db9-5dc1-ad74-bac74224d556" )]
-        public IActionResult PostItem( [FromBody] Rock.Model.Person value, bool createPersonIfMissing = true )
+        public IActionResult PostItem( [FromBody, IncludeRelatedRecords( nameof( Rock.Model.Person.PhoneNumbers ) )] Rock.Model.Person value, bool createPersonIfMissing = true )
         {
             if ( value == null )
             {
                 return BadRequest( "Person to be found or created cannot be null." );
             }
 
+            // The list comes from the client, so it may contain null items.
+            value.PhoneNumbers = value.PhoneNumbers?.Where( n => n != null ).ToList();
+
             if ( !value.IsValid )
             {
                 var errorMessage = value.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
 
                 return BadRequest( errorMessage );
+            }
+
+            foreach ( var phoneNumber in value.PhoneNumbers ?? new List<PhoneNumber>() )
+            {
+                SplitCountryCode( phoneNumber );
+            }
+
+            // A number without digits, such as "N/A", is not a phone number and
+            // can't be saved. Ignore it instead of rejecting the person.
+            value.PhoneNumbers = value.PhoneNumbers?.Where( n => PhoneNumber.CleanNumber( n.Number ).Length > 0 ).ToList();
+
+            if ( value.PhoneNumbers?.Any( n => !IsPhoneTypeValid( n.NumberTypeValueId ) ) == true )
+            {
+                return BadRequest( "The numberTypeValueId of a phone number is not a valid phone type." );
             }
 
             var mobilePhone = value.GetPhoneNumber( Rock.SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE.AsGuid() );
@@ -93,7 +110,10 @@ namespace Rock.Rest.v2.Models
                 gender: value.Gender,
                 birthDate: value.BirthDate,
                 suffixValueId: value.SuffixValueId
-            );
+            )
+            {
+                MobilePhoneCountryCode = mobilePhone?.CountryCode
+            };
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
@@ -162,6 +182,78 @@ namespace Rock.Rest.v2.Models
         #region Private Methods
 
         /// <summary>
+        /// Determines whether the identifier is a phone type. A phone number is
+        /// not required to have a type, so <c>null</c> is valid.
+        /// </summary>
+        /// <param name="numberTypeValueId">The identifier sent by the client.</param>
+        /// <returns><c>true</c> if the type can be saved; otherwise <c>false</c>.</returns>
+        private static bool IsPhoneTypeValid( int? numberTypeValueId )
+        {
+            if ( !numberTypeValueId.HasValue )
+            {
+                return true;
+            }
+
+            var phoneTypes = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.PERSON_PHONE_TYPE.AsGuid() )?.DefinedValues;
+
+            return phoneTypes?.Any( v => v.Id == numberTypeValueId.Value ) == true;
+        }
+
+        /// <summary>
+        /// Moves a country code that was sent as part of the number, such as
+        /// "+16025550142" or "1-602-555-0142", to the country code property.
+        /// </summary>
+        /// <param name="phoneNumber">The phone number sent by the client.</param>
+        private static void SplitCountryCode( PhoneNumber phoneNumber )
+        {
+            /*
+                12/23/2026 - CLAUDE
+
+                Rock stores the number without its country code, so a number that
+                still has one never matches an existing person.
+                PhoneNumber.TryParseNumber() can't be used because it needs a
+                separator after the country code, which "+16025550142" lacks.
+
+                Reason: A number with a country code created duplicate people.
+            */
+            var digits = PhoneNumber.CleanNumber( phoneNumber.Number );
+            var countryCode = PhoneNumber.CleanNumber( phoneNumber.CountryCode );
+            string prefix = null;
+
+            if ( phoneNumber.Number?.Trim().StartsWith( "+" ) == true )
+            {
+                var knownCountryCodes = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.COMMUNICATION_PHONE_COUNTRY_CODE.AsGuid() )
+                    ?.DefinedValues
+                    .Select( v => v.Value )
+                    .Where( v => v.IsNotNullOrWhiteSpace() )
+                    .OrderByDescending( v => v.Length )
+                    .ToList() ?? new List<string>();
+
+                // Prefer the country code the client sent over a guess.
+                if ( countryCode.IsNotNullOrWhiteSpace() )
+                {
+                    knownCountryCodes.Insert( 0, countryCode );
+                }
+
+                prefix = knownCountryCodes.FirstOrDefault( c => digits.StartsWith( c ) );
+            }
+            else if ( digits.Length == 11 && digits.StartsWith( "1" ) )
+            {
+                // Without a "+" this is only certain for country code 1, where
+                // numbers have 10 digits and never start with a 1.
+                var effectiveCountryCode = countryCode.IsNotNullOrWhiteSpace() ? countryCode : PhoneNumber.DefaultCountryCode();
+
+                prefix = effectiveCountryCode == "1" ? "1" : null;
+            }
+
+            if ( prefix != null )
+            {
+                phoneNumber.CountryCode = prefix;
+                phoneNumber.Number = digits.Substring( prefix.Length );
+            }
+        }
+
+        /// <summary>
         /// Performs a search of people using the provided information. Optionally creates a new person in the database.
         /// </summary>
         /// <param name="rockContext">The rock context.</param>
@@ -209,7 +301,18 @@ namespace Rock.Rest.v2.Models
 
                 foreach ( var phoneNumber in personToCreateIfMissing.PhoneNumbers )
                 {
-                    createdPerson.PhoneNumbers.Add( phoneNumber.CloneWithoutIdentity() );
+                    var createdPhoneNumber = phoneNumber.CloneWithoutIdentity();
+
+                    // Never trust the person a client sent, the number belongs
+                    // to the person being created.
+                    createdPhoneNumber.PersonId = 0;
+                    createdPhoneNumber.IsSystem = false;
+
+                    // SMS needs a country code that is only digits, so "+1"
+                    // must be saved as "1".
+                    createdPhoneNumber.CountryCode = PhoneNumber.CleanNumber( phoneNumber.CountryCode );
+
+                    createdPerson.PhoneNumbers.Add( createdPhoneNumber );
                 }
             }
 
