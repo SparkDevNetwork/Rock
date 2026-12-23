@@ -41,10 +41,19 @@ namespace Rock.Communication.Chat.Platform.Configuration
         private const int LowestCompatibilityLevel = 130;
 
         /// <summary>
-        /// How long the hourly sync may go without a copy the platform applied: two runs may fail or
-        /// be slow without a word.
+        /// How long the hourly sync may go without a copy the platform applied.
         /// </summary>
         private static readonly TimeSpan SyncIsLateAfter = TimeSpan.FromHours( 3 );
+
+        /// <summary>
+        /// How long a change that needs a full copy may wait for it. Such a copy begins at once.
+        /// </summary>
+        private static readonly TimeSpan RequiredSyncIsLateAfter = TimeSpan.FromHours( 1 );
+
+        /// <summary>
+        /// How long before a subscription ends it is said, since only then is there something to do.
+        /// </summary>
+        private static readonly TimeSpan EndIsNearWithin = TimeSpan.FromDays( 30 );
 
         /// <summary>
         /// How long Rock's own pulse, a job that runs every minute, may be silent.
@@ -67,18 +76,19 @@ namespace Rock.Communication.Chat.Platform.Configuration
             var eventsJob = jobs.FirstOrDefault( j => j.Guid == guids[1] );
             var pulse = jobs.FirstOrDefault( j => j.Guid == guids[2] );
 
-            // Where no copy was ever applied, it is late once the first one has been waited for as long.
             var lastSyncedAt = configuration.AppliedSyncCopy?.BeganAt;
-            var waitedForSince = lastSyncedAt ?? configuration.SyncRequiredSince;
+            var untilEnd = configuration.ServiceEndsAt - DateTimeOffset.UtcNow;
 
             var templateGuid = SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid();
 
             return new ChatConfigurationAttentionBag
             {
-                EndsOnText = configuration.ServiceEndsAt > DateTimeOffset.UtcNow ? ToDayText( ToRockTime( configuration.ServiceEndsAt.Value ), now ) : null,
+                EndsOnText = untilEnd > TimeSpan.Zero && untilEnd < EndIsNearWithin ? ToDayText( ToRockTime( configuration.ServiceEndsAt.Value ), now ) : null,
                 RenewUrl = UrlOf( SystemGuid.Page.SPARK_CONNECTED_SERVICES, person ),
 
-                IsSyncLate = waitedForSince < DateTimeOffset.UtcNow - SyncIsLateAfter,
+                IsSyncLate = configuration.SyncFailure != null
+                    || configuration.SyncRequiredSince < DateTimeOffset.UtcNow - RequiredSyncIsLateAfter
+                    || lastSyncedAt < DateTimeOffset.UtcNow - SyncIsLateAfter,
                 LastSyncedText = lastSyncedAt.HasValue ? ToTimeText( ToRockTime( lastSyncedAt.Value ), now ) : null,
                 IsSyncJobOff = syncJob?.IsActive != true,
                 SyncJobUrl = UrlOf( syncJob, person ),
@@ -96,6 +106,23 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 IsPublicAddressMissing = IsPublicAddressMissing(),
                 PublicAddressUrl = UrlOf( SystemGuid.Page.GLOBAL_ATTRIBUTES, person )
             };
+        }
+
+        /// <summary>
+        /// Whether Chat Configuration has anything to put right, other than a subscription that ends.
+        /// </summary>
+        /// <param name="attention">What was read.</param>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>True where its list is not empty.</returns>
+        internal static bool IsAny( ChatConfigurationAttentionBag attention, ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var administrators = SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
+
+            return attention.IsSyncLate || attention.IsSyncJobOff || attention.IsEventsJobOff || attention.IsJobEngineOff
+                || attention.IsDatabaseTooOld || attention.IsPublicAddressMissing || attention.MissedEmailProblem != null
+                || ChatAddress.Read( configuration, rockContext ).IsNullOrWhiteSpace()
+                || !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == administrators && m.GroupMemberStatus == GroupMemberStatus.Active );
         }
 
         /// <summary>

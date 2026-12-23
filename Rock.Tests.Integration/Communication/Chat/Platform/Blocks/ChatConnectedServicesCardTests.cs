@@ -112,6 +112,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             {
                 var card = Read();
                 Assert.AreEqual( "Opening", card.State );
+                Assert.IsFalse( card.IsSyncLate );
                 Assert.IsTrue( card.IsFirstOpening );
             } );
         }

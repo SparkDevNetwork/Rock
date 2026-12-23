@@ -225,6 +225,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var causes = new List<(string Warning, Action Break, Action Mend)>
                 {
                     (nameof( ChatConfigurationAttentionBag.EndsOnText ), () => Store( rockContext, s => s.ServiceEndsAt = now.AddDays( 20 ) ), () => Store( rockContext, s => s.ServiceEndsAt = null )),
+                    (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.SyncFailure = "made up" ), () => Store( rockContext, s => s.SyncFailure = null )),
+                    (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.SyncRequiredSince = now.AddHours( -2 ) ), () => Store( rockContext, s => s.SyncRequiredSince = null )),
                     (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.AppliedSyncCopy.BeganAt = now.AddHours( -4 ) ), () => Store( rockContext, s => s.AppliedSyncCopy.BeganAt = now )),
                     (nameof( ChatConfigurationAttentionBag.IsSyncJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 1" )),
                     (nameof( ChatConfigurationAttentionBag.IsEventsJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" )),
@@ -240,11 +242,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     s.IsMissedEmailEnabled = true;
                 } );
 
+                // Without one the list is never empty.
+                scene.MakeChatAdministrator( scene.AddChatPerson( "Looks after it" ) );
+
                 string Warnings()
                 {
                     var bag = ChatAttention.Read( ChatPlatformConfigurationService.Read(), administrator, new RockContext() );
 
-                    return string.Join( ", ", causes.Select( c => c.Warning ).Where( name =>
+                    // The chat card warns when this list has something on it, and only then.
+                    var isAny = causes.Any( c => c.Warning != nameof( ChatConfigurationAttentionBag.EndsOnText )
+                        && !Equals( typeof( ChatConfigurationAttentionBag ).GetProperty( c.Warning ).GetValue( bag ) ?? false, false ) );
+                    Assert.AreEqual( isAny, ChatCard.Read( new RockContext(), true ).NeedsAttention, "the card says what the list says" );
+
+                    return string.Join( ", ", causes.Select( c => c.Warning ).Distinct().Where( name =>
                     {
                         var value = typeof( ChatConfigurationAttentionBag ).GetProperty( name ).GetValue( bag );
                         return value is bool isWrong ? isWrong : value != null;
@@ -261,6 +271,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     cause.Mend();
                     Assert.AreEqual( string.Empty, Warnings(), cause.Warning + " goes away with its cause" );
                 }
+
+                Store( rockContext, s => s.ServiceEndsAt = now.AddDays( 200 ) );
+                Assert.AreEqual( string.Empty, Warnings(), "an end that is far off is no warning" );
 
                 // Whoever turned the emails off is not told that they do not go out.
                 SetTemplate( rockContext, false );

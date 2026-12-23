@@ -16,7 +16,6 @@
 //
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 
 using Rock.Communication.Chat.Platform.Session;
@@ -27,6 +26,8 @@ using Rock.ViewModels.Blocks.Administration.SparkConnectedServices;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 
+using ChatConfigurationAttentionBag = Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration.ChatConfigurationAttentionBag;
+
 namespace Rock.Communication.Chat.Platform.Configuration
 {
     /// <summary>
@@ -35,21 +36,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
     /// </summary>
     internal static class ChatCard
     {
-        #region Constants
-
-        // The end of a subscription is worth a warning only once there is something to do about it.
-        private static readonly TimeSpan EndNotice = TimeSpan.FromDays( 30 );
-
-        // Chat is meant to be restated at least once a day, and a change is meant to arrive in minutes.
-        private static readonly TimeSpan LongestCopyAge = TimeSpan.FromHours( 25 );
-
-        private static readonly TimeSpan LongestWait = TimeSpan.FromHours( 1 );
-
-        // Rock's own pulse job runs every few minutes wherever jobs run at all.
-        private static readonly TimeSpan LongestPulse = TimeSpan.FromHours( 1 );
-
-        #endregion Constants
-
         #region Methods
 
         /// <summary>
@@ -79,10 +65,16 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 return bag;
             }
 
-            var now = DateTimeOffset.UtcNow;
-
             if ( state == ChatState.On || state == ChatState.Opening )
             {
+                // The same list Chat Configuration shows, so the card never warns of what is not there.
+                var attention = ChatAttention.Read( configuration, null, context );
+                bag.EndsOnText = attention.EndsOnText;
+                bag.LastSyncedText = attention.LastSyncedText;
+                bag.IsSyncLate = attention.IsSyncLate;
+                bag.NeedsAttention = ChatAttention.IsAny( attention, configuration, context );
+                bag.Problem = state == ChatState.Opening ? Problem( configuration, attention ) : null;
+
                 var page = ChatAddress.Page( configuration, context, out _ );
                 bag.ChatUrl = page == null ? null : ChatAddress.Url( new ChatLink { Page = page, IsPublic = true } );
 
@@ -90,21 +82,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 bag.ChatAddressHolder = holder?.Text;
                 bag.IsChatAddressHolderShortLink = holder?.Category == "Short Link";
                 bag.ChatAddressHolderUrl = holder == null ? null : HolderUrl( holder, bag.IsChatAddressHolderShortLink, context );
-
-                if ( configuration.ServiceEndsAt.HasValue && configuration.ServiceEndsAt.Value - now < EndNotice )
-                {
-                    bag.EndsOnText = configuration.ServiceEndsAt.Value.ToOrganizationDateTime().ToString( "MMMM d", CultureInfo.CurrentCulture );
-                }
-
-                bag.LastSyncedText = WhenText( configuration.AppliedSyncCopy?.BeganAt );
-                bag.IsSyncLate = now - configuration.SyncRequiredSince > LongestWait || now - configuration.AppliedSyncCopy?.BeganAt > LongestCopyAge;
-                bag.NeedsAttention = state == ChatState.On && ( bag.IsSyncLate || configuration.SyncFailure != null );
             }
 
             if ( state == ChatState.Opening )
             {
                 bag.IsFirstOpening = configuration.AppliedSyncCopy == null;
-                bag.Problem = Problem( configuration, context );
 
                 if ( bag.IsFirstOpening )
                 {
@@ -203,26 +185,12 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <summary>
         /// Why chat does not open, as a sentence for the card, or null while it only takes its time.
         /// </summary>
-        private static string Problem( ChatPlatformConfiguration configuration, RockContext context )
+        private static string Problem( ChatPlatformConfiguration configuration, ChatConfigurationAttentionBag attention )
         {
-            var now = RockDateTime.Now;
-            var jobs = new ServiceJobService( context ).Queryable();
-
-            var sync = Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB.AsGuid();
-            if ( !jobs.Any( j => j.Guid == sync && j.IsActive == true ) )
-            {
-                return "The Chat Platform Sync job is missing or turned off.";
-            }
-
-            // An active job that has not run for this long says that none does.
-            var pulse = Rock.SystemGuid.ServiceJob.JOB_PULSE.AsGuid();
-            var lastPulse = jobs.Where( j => j.Guid == pulse && j.IsActive == true ).Select( j => j.LastSuccessfulRunDateTime ).FirstOrDefault();
-            if ( now - lastPulse > LongestPulse )
-            {
-                return "Rock's job engine is not running.";
-            }
-
-            return configuration.SyncFailure != null ? "The last chat sync failed. Its job says why."
+            return attention.IsSyncJobOff ? "The Chat Platform Sync job is missing or turned off."
+                : attention.IsJobEngineOff ? "Rock's job engine is not running."
+                : attention.IsDatabaseTooOld ? "Rock's database is set to an older compatibility level than chat needs."
+                : configuration.SyncFailure != null ? "The last chat sync failed. Its job says why."
                 : configuration.DoorFailure != null ? UnansweredSentence
                 : null;
         }
@@ -252,23 +220,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
         private static ListItemBag ToListItem( ChatSetupChoice choice )
         {
             return new ListItemBag { Value = choice.Guid.ToString(), Text = choice.Name };
-        }
-
-        /// <summary>
-        /// A moment as people say it, such as "today at 9:15 AM", in the organization's time.
-        /// </summary>
-        private static string WhenText( DateTimeOffset? moment )
-        {
-            if ( !moment.HasValue )
-            {
-                return null;
-            }
-
-            var when = moment.Value.ToOrganizationDateTime();
-            var days = ( RockDateTime.Today - when.Date ).Days;
-            var day = days <= 0 ? "today" : days == 1 ? "yesterday" : "on " + when.ToString( "MMMM d", CultureInfo.CurrentCulture );
-
-            return day + " at " + when.ToString( "t", CultureInfo.CurrentCulture );
         }
 
         #endregion Support
