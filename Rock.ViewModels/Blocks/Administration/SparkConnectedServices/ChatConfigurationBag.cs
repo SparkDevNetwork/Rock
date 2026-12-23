@@ -92,7 +92,7 @@ namespace Rock.ViewModels.Blocks.Administration.SparkConnectedServices
         public int PersonCount { get; set; }
 
         /// <summary>
-        /// Why turning chat on or off has not finished, or null while nothing is wrong.
+        /// Why turning chat on or off has not finished, or why chat is paused, or null while nothing is wrong.
         /// </summary>
         public string Problem { get; set; }
 

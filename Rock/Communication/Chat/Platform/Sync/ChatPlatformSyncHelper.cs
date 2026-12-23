@@ -75,6 +75,10 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         private const string AfterSubmissionHeader = "x-sync-after-submission";
 
+        // Which Rock a call comes from, by its database's name, percent-encoded because a database may be
+        // named in any script and a header holds plain ASCII.
+        private const string RockHeader = "x-sync-rock";
+
         // Added by the transport, so every attempt of one submission carries the same id.
         private const string SubmissionIdHeader = "x-sync-submission-id";
 
@@ -88,6 +92,9 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         // This Rock's identity seeds went back, which only restoring a backup does.
         internal const string RestoredCode = "sync.marks_regressed";
+
+        // The organization's chat belongs to another Rock than the one that called.
+        internal const string OtherRockCode = "sync.other_rock";
 
         // A key in the platform's own text about a row it refused.
         private static readonly Regex _rowKey = new Regex( @"\b[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", RegexOptions.Compiled | RegexOptions.IgnoreCase );
@@ -456,7 +463,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                     previousResult = "replaced by a newer submission";
                 }
 
-                var isPreviousFailure = !IsJobSuccess( previous.Status.Value ) && previous.ErrorCode != SupersededCode;
+                // One another Rock sent before chat moved here failed for that alone, and this one is newer.
+                var isPreviousFailure = !IsJobSuccess( previous.Status.Value ) && previous.ErrorCode != SupersededCode && previous.ErrorCode != OtherRockCode;
 
                 return (isPreviousFailure,
                     "this restatement was submitted, not yet applied. The previous submission, "

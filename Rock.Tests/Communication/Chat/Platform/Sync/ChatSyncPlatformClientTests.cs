@@ -85,6 +85,23 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
 
         #endregion Fields
 
+        /// <summary>
+        /// The database each call says it comes from, which no test here has.
+        /// </summary>
+        private IDisposable _database;
+
+        [TestInitialize]
+        public void NameTheDatabase()
+        {
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+        }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
+
         #region The credential
 
         [TestMethod]
@@ -349,6 +366,32 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             Assert.AreEqual( 3, handler.Requests.Count, "the run did not exchange again before a status read under a token with 50 s left" );
             Assert.AreEqual( ProjectUrl + "/rest/v1/rpc/sync_status", handler.Requests[2].Url );
             Assert.AreEqual( "Bearer second.token", handler.Requests[2].Header( "Authorization" ) );
+        }
+
+        /// <summary>
+        /// The platform takes nothing from a Rock that chat no longer belongs to, so each call says which
+        /// one it is from, and one that cannot say is not sent.
+        /// </summary>
+        [TestMethod]
+        public void ACallNamesItsRock_AndIsNotSentWhereThatCannotBeRead()
+        {
+            var handler = StubHandler.Returning( HttpStatusCode.OK, "{\"is_open\":false,\"epoch\":1,\"settled\":true}" );
+
+            using ( var client = NoWaitClient( handler ) )
+            {
+                Assert.IsNull( client.CloseDoorAsync( CancellationToken.None ).GetAwaiter().GetResult().Failure );
+                Assert.AreEqual( "LIVE-SQL%2FRock", handler.Requests.Single().Header( "x-sync-rock" ), "percent-encoded, since a database may be named in any script" );
+
+                using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty ) )
+                {
+                    Assert.IsNotNull( client.CloseDoorAsync( CancellationToken.None ).GetAwaiter().GetResult().Failure );
+                    Assert.IsNotNull( client.OpenDoorAsync( Guid.NewGuid(), CancellationToken.None ).GetAwaiter().GetResult().Failure );
+                    Assert.IsNotNull( client.SendKeptOut( DateTime.UtcNow, new List<Guid>() ).Problem );
+                    Assert.IsTrue( client.Submit( Guid.NewGuid(), new ArraySegment<byte>( new byte[1] ), new Dictionary<string, string>() ).IsTransportFailure );
+                }
+
+                Assert.AreEqual( 1, handler.Requests.Count );
+            }
         }
 
         #endregion The credential

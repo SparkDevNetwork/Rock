@@ -59,6 +59,11 @@
       "name": "x-sync-door-epoch",
       "required": false,
       "carries": "The `epoch` that chat_close or chat_access last answered before Rock began to read this payload, a whole number. Learned before the read and kept with the payload, never asked for when it is sent, since it says which closing of chat the payload was read after. Absent, the payload is applied as ever and cannot open a closed church."
+    },
+    {
+      "name": "x-sync-rock",
+      "required": false,
+      "carries": "The identity of Rock's database, 1 to 500 characters, percent-encoded as UTF-8, since a database may be named in any script: the text chat_set_rock is given, compared without regard to case. Sent on every call under the sync credential, not on a submission alone. The first submission accepted with it names the church's Rock. From then on every call that names another Rock or none is refused with `sync.other_rock` and changes nothing, but for chat_access and chat_set_rock. Optional only until a Rock is named."
     }
   ],
   "payload": {
@@ -401,6 +406,7 @@
       "sync.not_applied",
       "sync.age_list_missing",
       "sync.sessions_ending",
+      "sync.other_rock",
       "auth.expired",
       "authz.ai_app_disconnected",
       "authz.ai_app_unused",

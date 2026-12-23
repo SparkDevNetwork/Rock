@@ -48,11 +48,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         internal const string SubmitPath = "/rest/v1/rpc/sync_submit";
 
+        internal const string PushPath = "/rest/v1/rpc/sync_push";
+
         internal const string StatusPath = "/rest/v1/rpc/sync_status";
 
         internal const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
 
         internal const string ExchangedToken = "exchanged.platform.token";
+
+        // The calls the platform takes from any Rock with the organization's credential.
+        private static readonly string[] _anyRocksPaths = { ExchangePath, AccessPath, SetRockPath };
 
         #endregion Constants
 
@@ -156,6 +161,18 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         public bool IsAccessLearnedFirst { get; set; }
 
+        public bool IsRockLearnedFirst { get; set; }
+
+        /// <summary>
+        /// What happens before an opening that is on its way arrives.
+        /// </summary>
+        public Action OnOpen { get; set; }
+
+        /// <summary>
+        /// What happens after chat was opened and before the answer arrives.
+        /// </summary>
+        public Action OnOpened { get; set; }
+
         /// <summary>
         /// Whether the platform refuses the church's credential.
         /// </summary>
@@ -209,6 +226,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             var body = request.Content == null ? null : request.Content.ReadAsStringAsync().Result;
             var authorization = request.Headers.Authorization;
             string Header( string name ) => request.Headers.TryGetValues( name, out var values ) ? values.Single() : null;
+            var rock = Header( "x-sync-rock" ) == null ? null : Uri.UnescapeDataString( Header( "x-sync-rock" ) );
 
             Requests.Add( new RecordedRequest
             {
@@ -219,6 +237,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 DoorEpoch = Header( "x-sync-door-epoch" ),
                 AfterSubmission = Header( "x-sync-after-submission" ),
                 Urgent = Header( "x-sync-urgent" ),
+                Rock = rock,
                 Bearer = authorization != null && authorization.Scheme == "Bearer" ? authorization.Parameter : null
             } );
 
@@ -227,6 +246,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             if ( LostPaths.Contains( path ) )
             {
                 throw new HttpRequestException( "The connection was closed." );
+            }
+
+            if ( path == OpenPath )
+            {
+                OnOpen?.Invoke();
+            }
+
+            if ( !_anyRocksPaths.Contains( path ) && RockIdentity != null && !string.Equals( rock, RockIdentity, StringComparison.OrdinalIgnoreCase ) )
+            {
+                return Task.FromResult( new HttpResponseMessage( HttpStatusCode.Conflict )
+                {
+                    Content = new StringContent( "{\"code\":\"PT409\",\"message\":\"sync.other_rock\"}", System.Text.Encoding.UTF8, "application/json" )
+                } );
             }
 
             if ( path == ExchangePath && IsSignInRefused )
@@ -254,6 +286,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             else if ( path == AccessPath )
             {
                 var learned = AccessEpoch;
+                var named = RockIdentity;
                 OnAccess?.Invoke();
                 answer = new JObject
                 {
@@ -262,12 +295,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     ["epoch"] = IsAccessLearnedFirst ? learned : AccessEpoch,
                     ["settled"] = !IsOpen,
                     ["service_ends_at"] = ServiceEndsAt?.ToString( "o" ),
-                    ["rock_identity"] = RockIdentity
+                    ["rock_identity"] = IsRockLearnedFirst ? named : RockIdentity
                 }.ToString( Formatting.None );
             }
             else if ( path == ClosePath )
             {
-                AccessEpoch = ( AccessEpoch ?? 0 ) + ( IsOpen ? 1 : 0 );
+                // At every call, so an opening on its way with an older proof opens nothing.
+                AccessEpoch = ( AccessEpoch ?? 0 ) + 1;
                 answer = "{\"is_open\":false,\"epoch\":" + AccessEpoch + ",\"settled\":" + ( IsOpen ? "false" : "true" ) + "}";
                 IsOpen = false;
             }
@@ -292,6 +326,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 IsOpen = true;
                 answer = "{\"is_open\":true,\"epoch\":" + AccessEpoch + "}";
+                OnOpened?.Invoke();
             }
             else if ( path == SubmitPath && BusyAnswers-- > 0 )
             {
@@ -313,6 +348,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     _recorded.Add( submissionId );
                     _epochs[submissionId] = Header( "x-sync-door-epoch" );
+                    RockIdentity = RockIdentity ?? rock;
                 }
 
                 var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( isBehind ? "\"refused\",\"error_code\":\"sync.marks_regressed\"" : "\"accepted\",\"error_code\":null" );
@@ -401,6 +437,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         public string AfterSubmission { get; set; }
 
         public string Urgent { get; set; }
+
+        public string Rock { get; set; }
 
         public string Bearer { get; set; }
     }

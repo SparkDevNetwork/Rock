@@ -93,6 +93,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                         new[] { "/functions/v1/token-exchange", AccessPath, SubmitPath, "/rest/v1/rpc/sync_status", KeptOutPath },
                         handler.Requests.Select( r => r.Path ).ToList(),
                         "a run signs in once, asks how often chat was closed, submits once, reads its own outcome, and names whom the church's rules keep out" );
+                    Assert.IsTrue( handler.Requests.Skip( 1 ).All( r => r.Rock == ChatPlatformConfigurationService.ReadDatabaseIdentity() ), "each says which Rock it is from" );
 
                     var exchange = handler.Requests[0];
                     var churchToken = exchange.Bearer;
