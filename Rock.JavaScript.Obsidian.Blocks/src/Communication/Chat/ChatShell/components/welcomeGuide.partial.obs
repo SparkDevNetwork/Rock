@@ -55,6 +55,7 @@
                             <SettingRow v-for="channel in shownChannels" :key="channel.id" :title="channel.title" :sub="countLine(channel)" data-testid="welcome-channel">
                                 <template #lead><ChannelMark class="chat-welcome-tile" :isPublic="channel.isPublic" :imageUrl="channel.imageUrl" :tileName="channel.title" /></template>
                             </SettingRow>
+                            <p v-if="unlistedCount > 0" class="chat-welcome-more" data-testid="welcome-more">and {{ unlistedCount.toLocaleString() }} more</p>
                         </SettingGroup>
                     </template>
 
@@ -303,6 +304,14 @@
     height: 32px;
     overflow: hidden;
     border-radius: var(--chat-r-control);
+}
+
+/* How many channels the list leaves out, as its last line. */
+.chat-welcome-more {
+    padding: 8px 14px;
+    margin: 0;
+    font-size: var(--chat-fs-small);
+    color: var(--chat-muted);
 }
 
 /* Their face, the Rock Chat mark on its corner. */
@@ -691,7 +700,7 @@
     const desktop = useDesktopApp();
     const session = useChatSession();
 
-    /** The most channels listed, so the step never scrolls on a computer. */
+    /** The most channels listed above a line that counts the rest, so the step never scrolls on a computer. */
     const maxChannels = 4;
 
     /**
@@ -738,7 +747,10 @@
 
     const nextLabel = computed((): string => step.value === 0 ? "Set up" : step.value === steps.length - 1 ? "Open Rock Chat" : "Next");
 
-    const shownChannels = computed((): GuideChannel[] => props.channels.slice(0, maxChannels));
+    /** One channel too many takes the place of the line that would count it. */
+    const shownChannels = computed((): GuideChannel[] => props.channels.slice(0, props.channels.length === maxChannels + 1 ? maxChannels + 1 : maxChannels));
+
+    const unlistedCount = computed((): number => props.channels.length - shownChannels.value.length);
 
     // #endregion Computed Values
 

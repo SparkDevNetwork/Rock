@@ -98,15 +98,15 @@ export function canChangePeople(bag: ChatConfigurationPeopleBag | null | undefin
     return bag?.isEditable === true && !bag.isSynced;
 }
 
-/** One thing that needs attention: what is wrong, and the button that leads to where it is put right. */
+/** One thing that needs attention: what is wrong, and the link that leads to where it is put right. */
 export type AttentionItem = {
     key: string;
     text: string;
 
-    /** What the button says, or null where there is nothing to press. */
+    /** What the link says, or null where there is nothing to press. */
     action: string | null;
 
-    /** Where the button leads, or null where it acts on this screen. */
+    /** Where the link leads, or null where it acts on this screen. */
     url: string | null;
 };
 
@@ -125,7 +125,7 @@ export function toAttentionItems(
 ): AttentionItem[] {
     const items: AttentionItem[] = [];
 
-    /** Adds an item whose button leads to another page, and shows no button without that page's address. */
+    /** Adds an item whose link leads to another page, and shows no link without that page's address. */
     const addLinked = (key: string, text: string, action: string, url: string | null | undefined): void => {
         items.push({ key, text, action: url ? action : null, url: url || null });
     };

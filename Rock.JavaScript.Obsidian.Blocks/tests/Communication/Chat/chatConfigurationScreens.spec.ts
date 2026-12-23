@@ -111,7 +111,8 @@ describe("what needs attention", () => {
         const wrapper = await draw(causes[cause]);
 
         expect(keys(wrapper)).toEqual([cause]);
-        expect(wrapper.get(".chat-configuration-attention").text()).toContain("1 thing needs attention");
+        expect(wrapper.get(".chat-configuration-attention").text()).not.toMatch(/things? needs? attention/);
+        expect(wrapper.find(".chat-configuration-attention strong, .chat-configuration-attention li, .chat-configuration-attention button").exists()).toBe(false);
     });
 
     it("shows all of them at once, each once, and says how many", async () => {
@@ -120,6 +121,8 @@ describe("what needs attention", () => {
 
         expect(keys(wrapper)).toEqual(Object.keys(causes).filter(cause => cause !== "ended"));
         expect(wrapper.get(".chat-configuration-attention").text()).toContain("10 things need attention");
+        expect(wrapper.findAll(".chat-configuration-attention ul > li")).toHaveLength(10);
+        expect(wrapper.find(".chat-configuration-attention button, .chat-configuration-attention [style]").exists()).toBe(false);
     });
 
     it.each([
@@ -136,7 +139,7 @@ describe("what needs attention", () => {
         expect([link.text(), link.attributes("href")]).toEqual([words, url]);
     });
 
-    it("shows no button that would lead nowhere", async () => {
+    it("shows no link that would lead nowhere", async () => {
         const wrapper = await draw({ configuration: settings({ attention: attention({ isSyncLate: true, syncJobUrl: null }) }) });
 
         expect(keys(wrapper)).toEqual(["syncLate"]);
@@ -175,7 +178,7 @@ describe("what needs attention", () => {
         const wrapper = await draw({ administrators: people([], { isSynced: true }) });
 
         expect(keys(wrapper)).toEqual(["noAdministrator"]);
-        expect(wrapper.find(".chat-configuration-attention-item button").exists()).toBe(false);
+        expect(wrapper.find(".chat-configuration-attention-item a, .chat-configuration-attention-item button").exists()).toBe(false);
     });
 
     it("leads from the missing address back to the settings", async () => {

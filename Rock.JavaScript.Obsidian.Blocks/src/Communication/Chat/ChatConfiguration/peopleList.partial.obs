@@ -12,7 +12,7 @@
               light
               liveUpdates
               :onAddItem="canChange ? onAdd : undefined">
-            <PersonColumn name="person" title="Person" field="person" width="34%" visiblePriority="xs" />
+            <PersonColumn name="person" title="Person" field="person" width="34%" visiblePriority="xs" showAsLink />
             <TextColumn v-if="isBans" name="note" title="Reason" field="note" visiblePriority="xs" />
             <DateColumn name="addedDateTime" :title="isBans ? 'Banned' : 'Added'" field="addedDateTime" :visiblePriority="isBans ? 'sm' : 'xs'" width="160px" />
             <DeleteColumn v-if="canChange" disableConfirmation :onClick="onRemove" />

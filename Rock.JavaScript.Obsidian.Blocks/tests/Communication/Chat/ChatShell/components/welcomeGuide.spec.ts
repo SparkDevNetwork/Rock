@@ -315,16 +315,31 @@ test("says the switches start on only where both do", () => {
 });
 
 test("lists the first channels of all the person is in, and asks for the counts of those alone", async () => {
-    const channels = ["a", "b", "c", "d", "e"].map(id => ({ id, title: `Channel ${id}`, isPublic: true, imageUrl: null, memberCount: null as number | null }));
+    const channels = ["a", "b", "c", "d", "e", "f"].map(id => ({ id, title: `Channel ${id}`, isPublic: true, imageUrl: null, memberCount: null as number | null }));
     const w = mountInBrowser({ channels });
     const step = w.get("[data-testid='welcome-step-channels']");
 
-    expect(step.get("h2").text()).toBe("You’re already in 5 channels");
+    expect(step.get("h2").text()).toBe("You’re already in 6 channels");
     expect(step.findAll("[data-testid='welcome-channel']")).toHaveLength(4);
     expect(w.emitted("countChannels")).toEqual([[["a", "b", "c", "d"]]]);
 
     await w.setProps({ channels: channels.map(one => ({ ...one, memberCount: one.id === "a" ? 1 : 12 })) });
     expect(step.findAll("[data-testid='welcome-channel']").slice(0, 2).map(row => row.get(".chat-sg-sub").text())).toEqual(["1 member", "12 members"]);
+});
+
+test.each([
+    [3, 3, null],
+    [4, 4, null],
+    [5, 5, null],
+    [6, 4, "and 2 more"],
+    [9, 4, "and 5 more"]
+])("of %i channels lists %i and counts the rest", (count, listed, more) => {
+    const w = mountInBrowser({ channels: Array.from({ length: count }, (_, at) => ({ id: `${at}`, title: `Channel ${at}`, isPublic: true, imageUrl: null, memberCount: 2 })) });
+    const step = w.get("[data-testid='welcome-step-channels']");
+    const line = step.find("[data-testid='welcome-more']");
+
+    expect(step.findAll("[data-testid='welcome-channel']")).toHaveLength(listed);
+    expect(line.exists() ? line.text() : null).toBe(more);
 });
 
 test("somebody who knows chat is not shown their channels, so nothing is counted", () => {
