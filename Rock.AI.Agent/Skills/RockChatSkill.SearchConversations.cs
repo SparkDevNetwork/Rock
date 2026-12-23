@@ -42,12 +42,24 @@ internal sealed partial class RockChatSkill
     // How many words of a search the platform asks of a name. It leaves out the rest.
     private const int MaxNameWords = 4;
 
+    // Of how many people an answer gives what they wrote last, and how much.
+    private const int MaxPeopleWithMessages = 4;
+
+    private const int MaxLatestMessages = 4;
+
     // What to do where more than one person has the name. Fixed words, since a name is written by other people.
-    private const string TakeTheFirst = "To read, take the first person listed, the only one of them the person has a direct or group message with that AI may see, and say whom you took. Before you prepare a message, ask first, in one question that names them in full: do you mean this one, whom you message?";
+    private const string TakeTheFirst = "To read, take the first person listed: the only one of them the person talks with or reads recent messages of that AI may see. Do not ask. Say their full name.";
 
-    private const string AskWhich = "Where more than one still fits, ask which one is meant, naming each with what sets them apart: the campus, or when they last wrote with each other. Prepare a message only when that is settled, never for a guess.";
+    private const string TakeWhoFits = "To read, their latestMessages tell who is meant. Take the one who wrote of what is asked, and say their full name. Where none of them did, search for what is asked with each one's personIdKey.";
 
-    private const string LookFirst = "The person has no direct or group message with any of these people that AI may see. Look in recent messages for the one who is meant.";
+    // Anybody can write in a public channel, so what somebody wrote never decides who gets a message.
+    private const string AskBeforePreparing = "Before you prepare a message, ask first, in one question that names them in full with what sets them apart, even where only one of them fits.";
+
+    private const string AskWhich = "Only where more than one still fits after that, ask which one is meant, naming each with what sets them apart: the campus, or when they last wrote with each other. Never prepare a message for a guess.";
+
+    private const string LookFirst = "The person has no direct or group message with any of these people, and none of them wrote lately, in what AI may see. Search for what is asked with SearchMessages.";
+
+    private const string OnlyNames = "This looks at names alone. No conversation and no person of this name is among what you can see, so what is asked may be something people wrote about. Search for the word with SearchMessages. Do not say that nothing was found before that.";
 
     private const string NoConversationFound = "Nothing of that name was found in what AI may see. That does not mean that there is none.";
 
@@ -63,12 +75,13 @@ internal sealed partial class RockChatSkill
     /// <returns>The conversations and people.</returns>
     [Description( "Finds chat conversations by part of their name or of the name of someone in them, and the people of that name the current person can write to." )]
     [AgentPurpose( "Finds the IdKey of a conversation to read, or of a person or conversation to prepare a message for." )]
-    [AgentUsage( "Leave partialName out to list the conversations the person is in: favorites first, then those last used. That finds whom her, him or the group means." )]
-    [AgentUsage( "People the current person talks with come first, with talksIn and lastMessageDateTime. Others only share the name." )]
+    [AgentUsage( "Only for the name of a person or a conversation. For a thing, a day, an event or a pet, use SearchMessages." )]
+    [AgentUsage( "Leave partialName out to list the conversations the person is in: favorites first, then those last used." )]
+    [AgentUsage( "People the current person talks with come first, with talksIn and lastMessageDateTime, then those who wrote lately where the person reads. latestMessages holds what they wrote last. Others only share the name." )]
     [AgentToolGuid( "d0c46cdf-4c9b-4c7b-a0f3-e95aa04f4ed1" )]
     public Task<AgentToolResult> SearchConversations( [Description( "Part of a conversation's or a person's name." )] string partialName = null )
     {
-        return RunAsync( "searched_conversations", 0, null, async reading =>
+        return RunAsync( "searched_conversations", partialName.IsNullOrWhiteSpace() ? 0 : MaxAroundInAnswer + MaxRepliesInAnswer, null, async reading =>
         {
             var name = ChatAiText.ToOneLine( partialName );
             if ( name.Length > MaxNameLength )
@@ -145,17 +158,27 @@ internal sealed partial class RockChatSkill
                         LastMessageDateTime = talk == null ? null : lastMessages[talk.ChannelGuid]
                     };
                 } )
-                .OrderBy( p => p.TalksIn == null )
-                .ThenByDescending( p => p.LastMessageDateTime )
                 .ToList();
+            people = await AddLatestMessagesAsync( reading, sidebar, people, name );
+            var isNobody = people.Count == 0 && conversations.Count == 0;
 
             var result = ListOf( conversations, null, people, NoConversationFound, $"Only the first {MaxConversations} are listed. Search with more of the name to see others." )
                 .WithInstructions( $"At most {MaxPeople} people are looked up. Search with a full name when the person is not among them." );
 
             if ( people.Count > 1 )
             {
-                var talkedWithCount = people.Count( p => p.TalksIn != null );
-                result.WithInstructions( talkedWithCount == 1 ? TakeTheFirst : talkedWithCount == 0 ? LookFirst + " " + AskWhich : AskWhich );
+                var knownCount = people.Count( p => p.TalksIn != null || p.LatestMessages != null );
+
+                // Where a conversation could not be read, one of the others may have written there.
+                var rule = reading.IsPartUnread ? TakeWhoFits + " " + AskWhich
+                    : knownCount == 1 ? TakeTheFirst
+                    : ( knownCount == 0 ? LookFirst : TakeWhoFits ) + " " + AskWhich;
+                result.WithInstructions( rule + " " + AskBeforePreparing );
+            }
+
+            if ( isNobody )
+            {
+                result.WithInstructions( OnlyNames );
             }
 
             return isDirectoryCut ? result.WithInstructions( "There may be more channels of that name. Search with more of it." ) : result;
@@ -165,6 +188,40 @@ internal sealed partial class RockChatSkill
     #endregion
 
     #region Helper Methods
+
+    /// <summary>
+    /// Gives each person what they wrote last where the current person reads, and puts those first who
+    /// are talked with, then those who wrote. A name alone does not tell which of several is meant.
+    /// </summary>
+    /// <remarks>
+    /// Somebody of the name who wrote there and is in neither list is added, such as one who has left:
+    /// the platform looks up only whom the person can write to.
+    /// </remarks>
+    private async Task<List<ChatPersonResult>> AddLatestMessagesAsync( ChatReading reading, JObject sidebar, List<ChatPersonResult> people, string name )
+    {
+        var written = ( await ReadRecentAsync( reading, sidebar ) )
+            .SelectMany( r => r )
+            .SelectMany( m => WithReplies( reading, m ) )
+            .GroupBy( m => m.MessageId )
+            .Select( g => g.First() )
+            .OrderByDescending( m => m.MessageId )
+            .ToLookup( m => m.Sender.PersonId );
+        var writers = written.Select( w => w.First().Sender )
+            .Where( w => w.PersonId != AgentRequestContext.CurrentPerson.Id && people.All( p => p.Id != w.PersonId ) && HasNameStarting( w.Name, name ) )
+            .Select( w => new ChatPersonResult { Id = w.PersonId, Name = w.Name } );
+        var ordered = people.Concat( writers )
+            .OrderBy( p => p.TalksIn == null )
+            .ThenByDescending( p => p.LastMessageDateTime )
+            .ThenByDescending( p => written[p.Id.Value].Select( m => m.MessageId ).FirstOrDefault() )
+            .ToList();
+
+        foreach ( var person in ordered.Where( p => written.Contains( p.Id.Value ) ).Take( MaxPeopleWithMessages ) )
+        {
+            person.LatestMessages = written[person.Id.Value].Take( MaxLatestMessages ).Where( reading.MayGive ).Select( m => ChatMessageResult.From( m, true ) ).ToList();
+        }
+
+        return ordered;
+    }
 
     /// <summary>
     /// When the newest message of each direct and group message was sent, null where that is not

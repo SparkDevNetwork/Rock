@@ -343,6 +343,7 @@ public partial class RockChatSkillTests
             Wait = ( duration, cancellationToken ) => Task.CompletedTask
         };
 
+        skill.Clock = () => new DateTime( 2026, 12, 22, 9, 5, 0 );
         skill.StartTime = time => ( time == ChatSkill.ReadingTime ? _readTime : _callTime ) ?? new CancellationTokenSource( time );
 
         return skill;
@@ -590,7 +591,7 @@ public partial class RockChatSkillTests
                 page["read_cursor"] = null;
                 return page;
             } )
-            .On( "chat_ai_get_threads", a => new JObject
+            .On( "chat_ai_get_threads", a => a["p_root_ids"].Count() > 50 ? throw new FakeChatRefusal( "rpc.bad_request" ) : new JObject
             {
                 ["threads"] = new JArray( All( m => m["parent_id"].Type == JTokenType.Null && a["p_root_ids"].Any( id => ( long ) id == ( long ) m["id"] ) ).Select( r => new JObject
                 {
@@ -681,6 +682,12 @@ public partial class RockChatSkillTests
 
     private static JObject Page( IEnumerable<JObject> messages, JObject arguments )
     {
+        if ( arguments["p_after_id"]?.Type == JTokenType.Integer )
+        {
+            var later = messages.Where( m => ( long ) m["id"] > ( long ) arguments["p_after_id"] ).OrderBy( m => ( long ) m["id"] ).ToList();
+            return new JObject { ["messages"] = new JArray( later.Take( ( int ) arguments["p_limit"] ).Select( m => m.DeepClone() ) ), ["has_more"] = later.Count > ( int ) arguments["p_limit"] };
+        }
+
         var found = Newest( messages.Select( m => (Guid.Empty, m) ), arguments, "p_before_id" );
 
         return new JObject { ["messages"] = new JArray( found.Rows.Select( r => r.Message.DeepClone() ) ), ["has_more"] = found.HasMore, ["first_unread_id"] = null, ["read_cursor"] = null };

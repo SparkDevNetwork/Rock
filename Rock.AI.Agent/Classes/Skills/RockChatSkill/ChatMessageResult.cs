@@ -69,9 +69,21 @@ internal class ChatMessageResult
     public bool MentionsYou { get; set; }
 
     /// <summary>
+    /// Gets or sets a value indicating whether it is one that was looked for, among those that only
+    /// stand around it. Written only where it is.
+    /// </summary>
+    [JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+    public bool IsFound { get; set; }
+
+    /// <summary>
     /// Gets or sets when it was sent, in the church's time.
     /// </summary>
     public DateTimeOffset SentDateTime { get; set; }
+
+    /// <summary>
+    /// Gets or sets the day of the week it was sent, which an AI gets wrong from a date alone.
+    /// </summary>
+    public string SentDay { get; set; }
 
     /// <summary>
     /// Gets or sets the words.
@@ -122,6 +134,8 @@ internal class ChatMessageResult
     /// <returns>The result.</returns>
     internal static ChatMessageResult From( ChatAiMessage message, bool isConversationNamed )
     {
+        var sent = TimeZoneInfo.ConvertTime( message.SentDateTime, RockDateTime.OrgTimeZoneInfo );
+
         return new ChatMessageResult
         {
             MessageId = message.MessageId,
@@ -130,7 +144,8 @@ internal class ChatMessageResult
             Sender = new KeyNameResult( message.Sender.PersonId, message.Sender.Name ),
             IsOwn = message.IsOwn,
             MentionsYou = message.IsCallerMentioned,
-            SentDateTime = TimeZoneInfo.ConvertTime( message.SentDateTime, RockDateTime.OrgTimeZoneInfo ),
+            SentDateTime = sent,
+            SentDay = sent.DayOfWeek.ToString(),
             Text = message.Text,
             QuotedSender = message.Quote?.Sender.Name,
             QuotedText = message.Quote?.Text,
