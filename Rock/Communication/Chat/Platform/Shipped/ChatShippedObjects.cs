@@ -59,6 +59,12 @@ namespace Rock.Communication.Chat.Platform.Shipped
         private const string AssistantAllowGuid = "62273140-6112-495B-AF6B-F8171809FE1C";
 
         /// <summary>
+        /// The rule behind all others that keeps everybody else out. Chat ships it, so it says nothing
+        /// of what staff want.
+        /// </summary>
+        private const string AssistantClosedGuid = "F8352F86-65CC-4BA3-81BB-2B075CA49DD5";
+
+        /// <summary>
         /// The rule in front of all others that closes the assistant while chat is asleep. The rules
         /// behind it, staff's own among them, wait untouched.
         /// </summary>
@@ -361,8 +367,8 @@ namespace Rock.Communication.Chat.Platform.Shipped
             var service = new AuthService( context );
             service.DeleteRange( rules.Where( r => r.Guid == AssistantAsleepGuid.AsGuid() ) );
 
-            // Where staff opened it to some already, those are the ones who may.
-            if ( !woken.Contains( _assistant ) && !rules.Any( r => r.AllowOrDeny == "A" ) )
+            // Where staff made a rule of their own already, theirs decide.
+            if ( !woken.Contains( _assistant ) && !rules.Any( r => r.Guid != AssistantAsleepGuid.AsGuid() && r.Guid != AssistantClosedGuid.AsGuid() ) )
             {
                 service.Add( AssistantRule( assistantId.Value, rules, "A", SpecialRole.AllAuthenticatedUsers, AssistantAllowGuid ) );
             }

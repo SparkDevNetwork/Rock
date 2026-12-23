@@ -165,6 +165,21 @@ SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group
         }
 
         [TestMethod]
+        public void WhomStaffShutOutOfTheAssistantBeforeChatWasTurnedOnStaysOut()
+        {
+            InATransaction( scene =>
+            {
+                scene.Context.Database.ExecuteSqlCommand( @"INSERT INTO [Auth] ( [EntityTypeId], [EntityId], [Order], [Action], [AllowOrDeny], [SpecialRole], [GroupId], [Guid] )
+SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group] g WHERE a.[Guid] = @p1 AND g.[Guid] = @p2", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid, SystemGuid.Group.GROUP_STAFF_MEMBERS );
+
+                scene.TurnOn();
+
+                Assert.AreEqual( 0, scene.Count( "[Auth] a JOIN [AIAgent] g ON g.[Id] = a.[EntityId] AND a.[EntityTypeId] = @p0 WHERE g.[Guid] = @p1 AND a.[AllowOrDeny] = 'A'", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid ), "chat puts no rule in front of theirs" );
+                Assert.IsFalse( scene.MayOpenTheAssistant() );
+            } );
+        }
+
+        [TestMethod]
         [IsolatedTestDatabase]
         public void ChatTurnedOffWhileAnotherServerStartsIsNotWokenAgain()
         {
