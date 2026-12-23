@@ -1045,7 +1045,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         /// <summary>
         /// The same run against a real platform: signed in, submitted, drained and applied, with a
-        /// member Rock projected present on the platform afterwards.
+        /// member Rock projected present on the platform afterwards. That copy names the
+        /// organization's Rock, so this one is still taken and a call that names none is refused.
         /// </summary>
         /// <remarks>
         /// The stand-in above agrees with Rock about every call by construction, so a header the
@@ -1084,6 +1085,22 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var row = platform.WaitForMember( configuration.TenantId.Value, channel, fixture.PrimaryAliasGuid( personId ), r => r != null );
                 Assert.IsNotNull( row, "the member Rock projected is not on the platform" );
                 Assert.AreEqual( JTokenType.Null, row["absent_since"].Type, "a member in the restatement is present" );
+
+                using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
+                {
+                    Assert.IsTrue( client.SignIn( out var failure ), failure );
+                    Assert.IsNull( client.SendKeptOut( DateTime.UtcNow, new List<Guid>() ).Problem, "the Rock the copy came from is taken" );
+                }
+
+                Assert.AreNotEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+
+                using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration, new RoadThatNamesNoRock() ) )
+                {
+                    Assert.IsTrue( client.SignIn( out var failure ), failure );
+                    StringAssert.Contains( client.SendKeptOut( DateTime.UtcNow, new List<Guid>() ).Problem, "sync.other_rock" );
+                }
+
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "a refused Rock sends nothing more" );
             }
         }
 
@@ -1298,6 +1315,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
 
                 return response;
+            }
+        }
+
+        /// <summary>
+        /// Takes the Rock's name off every call, as a Rock from before the header sends it.
+        /// </summary>
+        private sealed class RoadThatNamesNoRock : DelegatingHandler
+        {
+            public RoadThatNamesNoRock() : base( new HttpClientHandler() )
+            {
+            }
+
+            protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                request.Headers.Remove( "x-sync-rock" );
+
+                return base.SendAsync( request, cancellationToken );
             }
         }
 
