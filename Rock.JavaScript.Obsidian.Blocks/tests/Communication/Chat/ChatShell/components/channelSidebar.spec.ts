@@ -785,7 +785,7 @@ describe("the empty sidebar", () => {
         const empty = w.get("[data-testid='sidebar-empty']");
 
         expect(empty.text()).toContain("No conversations yet");
-        expect(empty.text()).toContain("Message someone from your groups, or browse channels to join.");
+        expect(empty.text()).toContain("Write to someone, or browse channels to join.");
 
         await empty.get("[data-testid='empty-new-message']").trigger("click");
         expect(w.emitted("newMessage")).toHaveLength(1);

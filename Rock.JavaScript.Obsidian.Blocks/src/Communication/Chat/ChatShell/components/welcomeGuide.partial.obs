@@ -5,45 +5,83 @@
              class="chat-welcome-card"
              role="dialog"
              aria-modal="true"
-             :aria-labelledby="`${baseId}-h${step}`"
-             :data-step="step"
+             :aria-labelledby="headingId(steps[step])"
+             :data-step="Math.min(step, 4)"
              @keydown="onKeydown">
             <!-- Two soft lights behind the steps, which drift to a new place with each one. -->
             <div class="chat-welcome-glow" aria-hidden="true"><i class="is-warm"></i><i class="is-cool"></i></div>
 
             <div class="chat-welcome-stage">
                 <!-- Each step stands in the same place, so nothing moves the buttons below as one gives way to the next. -->
-                <section v-for="index in stepCount"
-                         :key="index"
+                <section v-for="(name, index) in steps"
+                         :key="name"
                          class="chat-welcome-step"
-                         :class="{ 'is-current': index - 1 === step, 'is-past': index - 1 < step }"
-                         :inert="index - 1 !== step || undefined"
-                         :aria-hidden="index - 1 !== step || undefined"
-                         :data-testid="`welcome-step-${index}`">
-                    <template v-if="index === 1">
+                         :class="{ 'is-current': index === step, 'is-past': index < step }"
+                         :inert="index !== step || undefined"
+                         :aria-hidden="index !== step || undefined"
+                         :data-testid="'welcome-step-' + name">
+                    <template v-if="name === 'hello'">
                         <div class="chat-welcome-face">
                             <Avatar :people="[{ name: personName, photoUrl }]" :size="76" />
                             <RockChatLogo class="chat-welcome-mark" />
                         </div>
-                        <h2 :id="`${baseId}-h0`" class="chat-welcome-title" tabindex="-1">Welcome to Rock Chat{{ firstName ? `, ${firstName}` : "" }}</h2>
-                        <p class="chat-welcome-sub">Let’s set up this computer. It takes a minute, and you can change any of it later in Settings.</p>
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Welcome to Rock Chat{{ firstName ? `, ${firstName}` : "" }}</h2>
+                        <p class="chat-welcome-sub">{{ greeting }}</p>
                     </template>
 
-                    <template v-else-if="index === 2">
-                        <h2 :id="`${baseId}-h1`" class="chat-welcome-title" tabindex="-1">Make it yours</h2>
+                    <template v-else-if="name === 'reach'">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Who can see and reach you</h2>
+                        <p class="chat-welcome-sub">{{ reachLine }}</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <SettingSwitch name="profile_details"
+                                           :title="meTitles.profile_details"
+                                           description="Your email, mobile phone and badges on your card"
+                                           :isOn="switches.show_profile_details"
+                                           :note="notes.profile_details ?? null"
+                                           @toggle="emit('toggle', 'profile_details', $event)" />
+                            <SettingSwitch name="open_dm"
+                                           :title="meTitles.open_dm"
+                                           description="When off, only people in a private channel with you"
+                                           :isOn="switches.is_open_dm_allowed"
+                                           :note="notes.open_dm ?? null"
+                                           @toggle="emit('toggle', 'open_dm', $event)" />
+                        </SettingGroup>
+                    </template>
+
+                    <template v-else-if="name === 'channels' && channels.length > 0">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">You’re already in {{ channels.length === 1 ? "1 channel" : `${channels.length} channels` }}</h2>
+                        <p class="chat-welcome-sub">{{ channels.length === 1 ? "It comes" : "They come" }} from your groups. Browse channels to join more.</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <SettingRow v-for="channel in shownChannels" :key="channel.id" :title="channel.title" :sub="countLine(channel)" data-testid="welcome-channel">
+                                <template #lead><ChannelMark class="chat-welcome-tile" :isPublic="channel.isPublic" :imageUrl="channel.imageUrl" :tileName="channel.title" /></template>
+                            </SettingRow>
+                        </SettingGroup>
+                    </template>
+
+                    <template v-else-if="name === 'channels'">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Start with {{ isNewMessageShown ? "a person or a channel" : "a channel" }}</h2>
+                        <p class="chat-welcome-sub">You’re not in a channel yet. Here is where to begin.</p>
+                        <SettingGroup class="chat-welcome-box">
+                            <SettingRow v-if="isNewMessageShown" icon="compose" title="New message" sub="Find someone by name and write to them" />
+                            <SettingRow icon="hash" title="Browse channels" sub="Join the ones that are open to everyone" />
+                        </SettingGroup>
+                    </template>
+
+                    <template v-else-if="name === 'look'">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Make it yours</h2>
                         <p class="chat-welcome-sub">Pick what’s easy on your eyes.</p>
                         <SettingGroup class="chat-welcome-box">
                             <MessageSample />
-                            <LightOrDarkRow sub="Auto follows this computer" />
+                            <LightOrDarkRow :sub="`Auto follows this ${device}`" />
                             <TextSizeRow />
                         </SettingGroup>
                     </template>
 
-                    <template v-else-if="index === 3">
-                        <h2 :id="`${baseId}-h2`" class="chat-welcome-title" tabindex="-1">How much should move?</h2>
+                    <template v-else-if="name === 'motion'">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">How much should move?</h2>
                         <p class="chat-welcome-sub">Turn animations off if you’d rather keep things still.</p>
                         <SettingGroup class="chat-welcome-box">
-                            <div class="chat-welcome-scene" :class="[`is-at-${scene}`, { 'is-playing': !isStill && index - 1 === step }]" aria-hidden="true" data-testid="welcome-scene">
+                            <div class="chat-welcome-scene" :class="[`is-at-${scene}`, { 'is-playing': !isStill && index === step }]" aria-hidden="true" data-testid="welcome-scene">
                                 <!-- A small chat that really plays: a message arrives, a reaction pops, the members slide in. -->
                                 <div class="chat-welcome-feed">
                                     <div class="chat-welcome-msg">
@@ -55,35 +93,36 @@
                                         <span><b>Marcus Reed</b>Yes, see you there!</span>
                                     </div>
                                 </div>
-                                <div class="chat-welcome-panel">
+                                <!-- A phone has no room beside a conversation, so there nothing slides in. -->
+                                <div v-if="!isPhone" class="chat-welcome-panel">
                                     <b>Members</b>
                                     <span v-for="(member, at) in members" :key="member" class="chat-welcome-member" :style="{ '--chat-welcome-at': at }">
                                         <Avatar :people="[{ name: member, photoUrl: null }]" :size="20" />{{ member }}
                                     </span>
                                 </div>
                             </div>
-                            <AnimationsRow sub="Auto follows this computer" />
+                            <AnimationsRow :sub="`Auto follows this ${device}`" />
                         </SettingGroup>
                         <Button class="chat-welcome-again" :class="{ 'is-unneeded': isStill }" kind="ghost" size="sm" icon="refresh" data-testid="welcome-replay" @click="play">Play again</Button>
                     </template>
 
-                    <template v-else-if="index === 4">
-                        <h2 :id="`${baseId}-h3`" class="chat-welcome-title" tabindex="-1">Know when someone needs you</h2>
+                    <template v-else-if="name === 'alerts'">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Know when someone needs you</h2>
                         <p class="chat-welcome-sub">Direct messages, mentions and the channels you follow.</p>
                         <div class="chat-welcome-toast" aria-hidden="true">
                             <RockChatLogo class="chat-welcome-toast-mark" />
                             <span><b>Anna Kim</b>Can you look at Sunday’s setlist?</span>
                         </div>
                         <SettingGroup class="chat-welcome-box">
-                            <PushSwitch ref="pushSwitch" :push="push" title="Notifications on this computer" @on="emit('pushOn')" @off="emit('pushOff')" />
-                            <SettingRow title="Try it" :sub="push === 'on' ? 'A silent sample, shown only to you' : 'Turn on notifications first'" data-testid="welcome-test">
+                            <PushSwitch ref="pushSwitch" :push="push" :title="`Notifications on this ${device}`" :device="device" @on="emit('pushOn')" @off="emit('pushOff')" />
+                            <SettingRow v-if="desktop.canWelcome" title="Try it" :sub="push === 'on' ? 'A silent sample, shown only to you' : 'Turn on notifications first'" data-testid="welcome-test">
                                 <Button size="sm" :disabled="push !== 'on'" data-testid="welcome-test-send" @click="desktop.sample()">Send a test</Button>
                             </SettingRow>
                         </SettingGroup>
                     </template>
 
                     <template v-else>
-                        <h2 :id="`${baseId}-h4`" class="chat-welcome-title" tabindex="-1">You’re all set</h2>
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">You’re all set</h2>
                         <p class="chat-welcome-sub">Two things that make it easy to reach.</p>
                         <SettingGroup class="chat-welcome-box">
                             <StartupSwitch sub="So you never miss a message" />
@@ -96,9 +135,9 @@
             </div>
 
             <div class="chat-welcome-foot">
-                <Button class="chat-welcome-skip" :class="{ 'is-unneeded': step === stepCount - 1 }" kind="ghost" data-testid="welcome-skip" @click="finish">Skip</Button>
-                <span class="chat-welcome-dots" role="img" :aria-label="`Step ${step + 1} of ${stepCount}`" data-testid="welcome-dots">
-                    <i v-for="index in stepCount" :key="index" :class="{ 'is-current': index - 1 === step }"></i>
+                <Button class="chat-welcome-skip" :class="{ 'is-unneeded': step === steps.length - 1 }" kind="ghost" data-testid="welcome-skip" @click="finish">Skip</Button>
+                <span class="chat-welcome-dots" role="img" :aria-label="`Step ${step + 1} of ${steps.length}`" data-testid="welcome-dots">
+                    <i v-for="(name, index) in steps" :key="name" :class="{ 'is-current': index === step }"></i>
                 </span>
                 <span class="chat-welcome-go">
                     <Button :class="{ 'is-unneeded': step === 0 }" data-testid="welcome-back" @click="goTo(step - 1)">Back</Button>
@@ -226,6 +265,7 @@
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: -.015em;
+    text-wrap: balance;
     outline: none;
 }
 
@@ -235,6 +275,7 @@
     font-size: var(--chat-fs-body);
     line-height: 1.45;
     color: var(--chat-muted);
+    text-wrap: balance;
 }
 
 .chat-welcome-step:first-child {
@@ -251,6 +292,17 @@
     width: 100%;
     max-width: 540px;
     text-align: left;
+}
+
+/* A channel's tile, as the sidebar draws it. */
+.chat-welcome-tile {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    overflow: hidden;
+    border-radius: var(--chat-r-control);
 }
 
 /* Their face, the Rock Chat mark on its corner. */
@@ -497,6 +549,13 @@
     }
 }
 
+/* A phone stacks the foot and the choices, so the card is a little taller there and no step is cut. */
+@container chat-welcome (max-width: 520px) and (min-height: 600px) {
+    .chat-welcome-card {
+        height: min(572px, calc(100% - 32px));
+    }
+}
+
 /* The app's smallest windows: the card takes nearly all of it, and the foot and headings sit closer. */
 @container chat-welcome (max-height: 560px) {
     .chat-welcome-card {
@@ -517,18 +576,23 @@
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
+    import { useChatSession } from "../chatSession.partial";
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
+    import { MeKey, MeSettings, meTitles, PersonSettingKey } from "../composables/usePrefs.partial";
     import { PushState } from "../composables/usePush.partial";
     import { isApple } from "../shortcuts.partial";
     import { useAnnouncer, useAnnouncerModal } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
+    import ChannelMark from "../ui/channelMark.partial.obs";
     import { focusQuietly, useFocusTrap } from "../ui/focusTrap.partial";
+    import { Note } from "../ui/inlineNotice.partial.obs";
     import Keys from "../ui/keys.partial.obs";
     import RockChatLogo from "../ui/rockChatLogo.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
-    import { useIsMotionReduced } from "../ui/viewport.partial";
+    import SettingSwitch from "../ui/settingSwitch.partial.obs";
+    import { isHoverless, useIsMotionReduced } from "../ui/viewport.partial";
     import AnimationsRow from "./animationsRow.partial.obs";
     import LightOrDarkRow from "./lightOrDarkRow.partial.obs";
     import MessageSample from "./messageSample.partial.obs";
@@ -536,10 +600,14 @@
     import StartupSwitch from "./startupSwitch.partial.obs";
     import TextSizeRow from "./textSizeRow.partial.obs";
 
-    // The welcome guide, shown once in the desktop app the first time a person lands in chat on this
-    // computer: five steps over the chat, each choice the same row Settings draws, kept by the same
-    // owner, so a choice made here is in Settings at once and nothing here keeps one of its own.
-    // Skip at any step, like finishing, keeps what was chosen and the defaults for the rest.
+    // The welcome guide, shown once over the chat: the steps about the person, the first time they
+    // open chat on anything, then the steps about the device, the first time on this one. Each choice
+    // is the same row Settings draws, kept by the same owner, so a choice made here is in Settings at
+    // once and nothing here keeps one of its own. Skip at any step, like finishing, keeps what was
+    // chosen and the defaults for the rest.
+
+    /** A channel the person is in, as the guide lists it. */
+    type GuideChannel = { id: string, title: string, isPublic: boolean, imageUrl: string | null, memberCount: number | null };
 
     const props = defineProps({
         /** What the person is called, for the first step's greeting. */
@@ -559,7 +627,42 @@
             default: null
         },
 
-        /** The desktop app's notifications, as Settings shows them. */
+        /** Whether the person is new to chat, and is shown who can reach them and their channels. */
+        isNewPerson: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether this device is new to them, and is asked how it should look, move and notify. */
+        isNewDevice: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The person's own switches, as Settings shows them, and the note under each. */
+        switches: {
+            type: Object as PropType<Pick<MeSettings, "show_profile_details" | "is_open_dm_allowed">>,
+            required: true
+        },
+
+        notes: {
+            type: Object as PropType<Partial<Record<MeKey, Note>>>,
+            default: () => ({})
+        },
+
+        /** Every channel they are in, in the sidebar's order; a count is null until it is read. */
+        channels: {
+            type: Array as PropType<GuideChannel[]>,
+            default: () => []
+        },
+
+        /** Whether they may start a conversation with someone. */
+        isNewMessageShown: {
+            type: Boolean,
+            default: false
+        },
+
+        /** This device's notifications, as Settings shows them. */
         push: {
             type: String as PropType<PushState>,
             required: true
@@ -567,8 +670,12 @@
     });
 
     const emit = defineEmits<{
-        /** Finished or skipped: it is not shown on this computer again. */
+        /** Finished or skipped: it is not shown again. */
         (e: "done"): void;
+        /** One of the person's own switches, as Settings changes it. */
+        (e: "toggle", key: PersonSettingKey, value: boolean): void;
+        /** The channels the guide lists are about to show, so their member counts are wanted. */
+        (e: "countChannels", ids: string[]): void;
         /** Turn notifications on here, as Settings' switch does. */
         (e: "pushOn"): void;
         /** Turn notifications off here. */
@@ -577,12 +684,39 @@
 
     // #region Values
 
-    const stepCount = 5;
     const baseId = `chat-welcome-${newGuid()}`;
     const cardElement = ref<HTMLElement>();
     const step = ref(0);
 
     const desktop = useDesktopApp();
+    const session = useChatSession();
+
+    /** The most channels listed, so the step never scrolls on a computer. */
+    const maxChannels = 4;
+
+    /**
+     * The steps, decided as the guide opens: what it writes as it goes on would otherwise take a step
+     * away under the person. The app alone opens at start and has a shortcut to bring it up.
+     */
+    const steps = [
+        "hello",
+        ...(props.isNewPerson ? ["reach", "channels"] : []),
+        ...(props.isNewDevice ? ["look", "motion", "alerts", ...(desktop.canWelcome ? ["ready"] : [])] : [])
+    ];
+
+    /** This device as its steps name it. A narrow window on a computer lays out as a phone and is still a browser. */
+    const isPhone = session.isPhone.value;
+    const device = window.rockChatDesktop ? "computer" : isPhone && isHoverless() ? "phone" : "browser";
+
+    const greeting = props.isNewPerson
+        ? "This is the name and photo people see here. Let’s set a few things up. It takes a minute, and you can change any of it later in Settings."
+        : `Let’s set up this ${device}. It takes a minute, and you can change any of it later in Settings.`;
+
+    /** Said of how the two switches stood as the guide opened, since an organization may start either one off. */
+    const reachLine = props.switches.show_profile_details && props.switches.is_open_dm_allowed
+        ? "Both are on to start with."
+        : "Choose what suits you.";
+
     const isStill = useIsMotionReduced();
     const announcer = useAnnouncer();
     /** The notifications switch, drawn once though among the steps' list, so held in a list of one. */
@@ -602,11 +736,23 @@
 
     // #region Computed Values
 
-    const nextLabel = computed((): string => step.value === 0 ? "Set up" : step.value === stepCount - 1 ? "Open Rock Chat" : "Next");
+    const nextLabel = computed((): string => step.value === 0 ? "Set up" : step.value === steps.length - 1 ? "Open Rock Chat" : "Next");
+
+    const shownChannels = computed((): GuideChannel[] => props.channels.slice(0, maxChannels));
 
     // #endregion Computed Values
 
     // #region Functions
+
+    function headingId(stepName: string): string {
+        return `${baseId}-${stepName}`;
+    }
+
+    /** A channel's members; a blank line until they are read, so the rows never move as they are. */
+    function countLine(channel: GuideChannel): string {
+        const count = channel.memberCount;
+        return count === null ? "\u00a0" : `${count.toLocaleString()} ${count === 1 ? "member" : "members"}`;
+    }
 
     /** Plays the scene from its start, each part at its moment; still, it is all there at once. */
     function play(): void {
@@ -623,11 +769,11 @@
 
     /** Turns to a step, its heading taking focus so a screen reader says where the person is. */
     function goTo(to: number): void {
-        step.value = Math.min(Math.max(to, 0), stepCount - 1);
+        step.value = Math.min(Math.max(to, 0), steps.length - 1);
     }
 
     function next(): void {
-        if (step.value === stepCount - 1) {
+        if (step.value === steps.length - 1) {
             finish();
         }
         else {
@@ -667,7 +813,7 @@
 
     watch(step, (now, before) => {
         void nextTick(() => {
-            const heading = document.getElementById(`${baseId}-h${now}`);
+            const heading = document.getElementById(headingId(steps[now]));
             if (heading) {
                 const section = heading.closest(".chat-welcome-step");
                 if (section) {
@@ -678,13 +824,13 @@
         });
         // The tray changes light or dark and opening at start too, so the steps showing them read
         // them again as they come, through the owner Settings reads by.
-        if (now === 1 || now === 4) {
+        if (steps[now] === "look" || steps[now] === "ready") {
             desktop.read();
         }
-        if (now === 2) {
+        if (steps[now] === "motion") {
             play();
         }
-        else if (before === 2) {
+        else if (steps[before] === "motion") {
             sceneTimers.forEach(timer => window.clearTimeout(timer));
         }
     });
@@ -693,13 +839,13 @@
     // under the keyboard: focus stays in the guide, on the step's heading, and the reason is said
     // at once, with the way back the switch's line gives.
     watch(() => props.push, (now, before) => {
-        if (before !== "on" || now === "on" || step.value !== 3) {
+        if (before !== "on" || now === "on" || steps[step.value] !== "alerts") {
             return;
         }
 
         void nextTick(() => {
             const active = document.activeElement as HTMLElement | null;
-            const heading = document.getElementById(`${baseId}-h3`);
+            const heading = document.getElementById(headingId("alerts"));
             if (heading && (!active || active === document.body || (active as HTMLButtonElement).disabled || !cardElement.value?.contains(active))) {
                 focusQuietly(heading, { preventScroll: true });
             }
@@ -709,19 +855,24 @@
 
     // Off shows the scene finished at once; On plays it again.
     watch(isStill, () => {
-        if (step.value === 2) {
+        if (steps[step.value] === "motion") {
             play();
         }
     });
 
     // #endregion Watchers
 
+    // Asked for once, as the guide opens: two steps before they show, and after the chat behind has loaded.
+    if (props.isNewPerson && shownChannels.value.length > 0) {
+        emit("countChannels", shownChannels.value.map(channel => channel.id));
+    }
+
     // The app's choices as they stand now, since its tray changes them too.
     desktop.read();
 
     // The chat behind is inert while the guide is up; the keyboard and a screen reader stay in it,
     // starting on the first heading.
-    useFocusTrap(() => cardElement.value, { initialFocus: () => document.getElementById(`${baseId}-h0`) });
+    useFocusTrap(() => cardElement.value, { initialFocus: () => document.getElementById(headingId("hello")) });
     useAnnouncerModal(() => cardElement.value);
 
     onBeforeUnmount(() => sceneTimers.forEach(timer => window.clearTimeout(timer)));

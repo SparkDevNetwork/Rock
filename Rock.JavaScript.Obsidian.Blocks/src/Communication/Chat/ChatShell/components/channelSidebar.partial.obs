@@ -83,7 +83,7 @@
                         @action="emit('retry')" />
 
             <div v-else-if="rows.length === 0" class="chat-side-empty" data-testid="sidebar-empty">
-                <EmptyState icon="message" title="No conversations yet" text="Message someone from your groups, or browse channels to join." />
+                <EmptyState icon="message" title="No conversations yet" :text="isNewMessageShown ? 'Write to someone, or browse channels to join.' : 'Browse channels to join one.'" />
                 <div class="chat-side-empty-actions">
                     <Button v-if="isNewMessageShown" kind="brand" icon="compose" data-testid="empty-new-message" @click="emit('newMessage')">New message</Button>
                     <!-- With no New message beside it, this is the one way in, so it is the filled one. -->

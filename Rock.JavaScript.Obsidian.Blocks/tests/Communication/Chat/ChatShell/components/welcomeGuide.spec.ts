@@ -27,6 +27,22 @@ const guideFile = "../components/welcomeGuide.partial.obs";
 
 let wrapper: VueWrapper | null = null;
 
+/** The person's two switches as an organization starts them. */
+const switches = { show_profile_details: true, is_open_dm_allowed: true };
+
+/** In a browser, where there is no app to ask. */
+function mountInBrowser(props: Record<string, unknown> = {}, isPhone = false): VueWrapper {
+    wrapper = mount(WelcomeGuide, {
+        attachTo: document.body,
+        props: { firstName: "Ted", personName: "Ted Decker", push: "offered", isNewPerson: true, isNewDevice: true, switches, ...props },
+        global: { provide: providedSession({ computer: computerOf(), isPhone }) }
+    });
+    return wrapper;
+}
+
+const stepNames = (): string[] => wrapper!.findAll(".chat-welcome-step").map(step => step.attributes("data-testid")!.replace("welcome-step-", ""));
+
+/** In the desktop app, to somebody who knows chat already, unless a test says otherwise. */
 function mountGuide(props: Record<string, unknown> = {}): VueWrapper {
     window.rockChatDesktop = {
         live: jest.fn(),
@@ -40,7 +56,7 @@ function mountGuide(props: Record<string, unknown> = {}): VueWrapper {
     } as unknown as Window["rockChatDesktop"];
     wrapper = mount(WelcomeGuide, {
         attachTo: document.body,
-        props: { firstName: "Ted", personName: "Ted Decker", push: "on", ...props },
+        props: { firstName: "Ted", personName: "Ted Decker", push: "on", isNewDevice: true, switches, ...props },
         global: { provide: providedSession({ computer: computerOf() }) }
     });
     return wrapper;
@@ -83,7 +99,7 @@ test("a step the window cannot hold opens at its heading, however far it was scr
     await w.get("[data-testid='welcome-back']").trigger("click");
     await flushPromises();
 
-    expect(current().getAttribute("data-testid")).toBe("welcome-step-2");
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-look");
     expect(current().scrollTop).toBe(0);
 });
 
@@ -94,7 +110,7 @@ test("Enter goes on, and focus and the dialog's name move to the new step's head
     key(document.activeElement!, "Enter");
     await flushPromises();
 
-    expect(current().getAttribute("data-testid")).toBe("welcome-step-2");
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-look");
     expect(document.activeElement?.textContent).toBe("Make it yours");
     expect(document.getElementById(w.get("[role='dialog']").attributes("aria-labelledby")!)!.textContent).toBe("Make it yours");
     expect(w.get("[data-testid='welcome-dots']").attributes("aria-label")).toBe("Step 2 of 5");
@@ -110,7 +126,7 @@ test("Enter on a button presses that button, not Next", async () => {
     const event = key(back, "Enter");
 
     expect(event.defaultPrevented).toBe(false);
-    expect(current().getAttribute("data-testid")).toBe("welcome-step-2");
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-look");
 });
 
 test("Escape does nothing, and the chat behind never sees it", async () => {
@@ -141,7 +157,7 @@ test("Back and Skip keep their places on every step, the last naming the way int
     expect(w.get("[data-testid='welcome-next']").text()).toBe("Open Rock Chat");
 
     await w.get("[data-testid='welcome-back']").trigger("click");
-    expect(current().getAttribute("data-testid")).toBe("welcome-step-4");
+    expect(current().getAttribute("data-testid")).toBe("welcome-step-alerts");
     await w.get("[data-testid='welcome-skip']").trigger("click");
     expect(w.emitted("done")).toHaveLength(1);
 });
@@ -256,4 +272,74 @@ test("names the shortcut the app registers, in this computer's keys", async () =
     const keys = w.findAll("[data-testid='welcome-shortcut'] kbd").map(one => one.text());
 
     expect(keys).toEqual(["Ctrl", "Alt", "Shift", "J"]);
+});
+
+test("who sees which steps: the person's once, the device's on each one, the app's own only in the app", () => {
+    mountInBrowser();
+    expect(stepNames()).toEqual(["hello", "reach", "channels", "look", "motion", "alerts"]);
+    wrapper!.unmount();
+
+    mountInBrowser({ isNewDevice: false });
+    expect(stepNames()).toEqual(["hello", "reach", "channels"]);
+    wrapper!.unmount();
+
+    mountGuide();
+    expect(stepNames()).toEqual(["hello", "look", "motion", "alerts", "ready"]);
+    wrapper!.unmount();
+
+    mountGuide({ isNewPerson: true });
+    expect(stepNames()).toEqual(["hello", "reach", "channels", "look", "motion", "alerts", "ready"]);
+});
+
+test("the steps stay as they were decided, though the marks they came from are written meanwhile", async () => {
+    const w = mountInBrowser();
+    await w.setProps({ isNewPerson: false, isNewDevice: false });
+
+    expect(stepNames()).toHaveLength(6);
+});
+
+test("the two switches are the person's own, and a change goes to the owner Settings writes by", async () => {
+    const w = mountInBrowser({ switches: { ...switches, is_open_dm_allowed: false } });
+    const reach = w.get("[data-testid='welcome-step-reach']");
+    expect(reach.findAll("[role='switch']").map(one => one.attributes("aria-checked"))).toEqual(["true", "false"]);
+    expect(reach.get(".chat-welcome-sub").text()).toBe("Choose what suits you.");
+
+    await reach.findAll("[role='switch']")[1].trigger("click");
+
+    expect(w.emitted("toggle")).toEqual([["open_dm", true]]);
+});
+
+test("says the switches start on only where both do", () => {
+    const w = mountInBrowser();
+    expect(w.get("[data-testid='welcome-step-reach'] .chat-welcome-sub").text()).toBe("Both are on to start with.");
+});
+
+test("lists the first channels of all the person is in, and asks for the counts of those alone", async () => {
+    const channels = ["a", "b", "c", "d", "e"].map(id => ({ id, title: `Channel ${id}`, isPublic: true, imageUrl: null, memberCount: null as number | null }));
+    const w = mountInBrowser({ channels });
+    const step = w.get("[data-testid='welcome-step-channels']");
+
+    expect(step.get("h2").text()).toBe("You’re already in 5 channels");
+    expect(step.findAll("[data-testid='welcome-channel']")).toHaveLength(4);
+    expect(w.emitted("countChannels")).toEqual([[["a", "b", "c", "d"]]]);
+
+    await w.setProps({ channels: channels.map(one => ({ ...one, memberCount: one.id === "a" ? 1 : 12 })) });
+    expect(step.findAll("[data-testid='welcome-channel']").slice(0, 2).map(row => row.get(".chat-sg-sub").text())).toEqual(["1 member", "12 members"]);
+});
+
+test("somebody who knows chat is not shown their channels, so nothing is counted", () => {
+    const w = mountGuide({ channels: [{ id: "a", title: "A", isPublic: true, imageUrl: null, memberCount: null }] });
+
+    expect(w.emitted("countChannels")).toBeUndefined();
+});
+
+test("in no channel yet, says where to begin, and offers a new message only to who may write one", async () => {
+    const w = mountInBrowser({ isNewMessageShown: true });
+    const step = w.get("[data-testid='welcome-step-channels']");
+    expect(step.get("h2").text()).toBe("Start with a person or a channel");
+    expect(step.text()).toContain("New message");
+
+    await w.setProps({ isNewMessageShown: false });
+    expect(step.get("h2").text()).toBe("Start with a channel");
+    expect(step.text()).not.toContain("New message");
 });

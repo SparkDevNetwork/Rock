@@ -49,7 +49,7 @@
 
     const address = inject(shellAiKey)!.current.serverAddress ?? "";
     const steps = [
-        { label: "1. Add your church to Claude Code", title: "Run this in a terminal", name: "the first command", text: `claude mcp add --transport http rock-chat ${address}`, isCommand: true },
+        { label: "1. Add your organization to Claude Code", title: "Run this in a terminal", name: "the first command", text: `claude mcp add --transport http rock-chat ${address}`, isCommand: true },
         { label: "2. Sign in", title: "Run this, then accept in your browser", name: "the second command", text: "claude mcp login rock-chat", isCommand: true },
         { label: "Another app", title: "Address", name: "the address", text: address, isCommand: false }
     ];

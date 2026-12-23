@@ -151,10 +151,38 @@ export function gateMessage(gate: string | null): string {
             return "Chat is not available at your age.";
         case "invalid_key":
         case "gate_unavailable":
-            return "Chat could not start. Try again later, and let your church know if this keeps happening.";
+            return "Chat could not start. Try again later, and let your organization know if this keeps happening.";
         default:
-            return "Chat is not available for your account. If you think this is wrong, let your church know.";
+            return "Chat is not available for your account. If you think this is wrong, let your organization know.";
     }
+}
+
+/** The gates of a chat that is closed to everybody, for now or for good, and what each says in the whole chat's place. */
+const closedScreens: Record<string, { icon: string, title: string, text: string }> = {
+    "chat_off": {
+        icon: "message",
+        title: "Chat is turned off",
+        text: "Your conversations are kept, and come back when your organization turns chat on again."
+    },
+    "chat_paused": {
+        icon: "pause",
+        title: "Chat is paused",
+        text: "Your conversations are kept. If this lasts, let your organization know."
+    }
+};
+// the service having ended is the organization's to know; to a person chat is off
+closedScreens.chat_ended = closedScreens.chat_off;
+
+/**
+ * The screen of a chat that is closed to everybody, which is nothing about the person and nothing
+ * that failed, so it stands in the whole chat's place instead of a warning.
+ *
+ * @param gate The gate chat stopped at.
+ *
+ * @returns The screen, or null for a gate that is about the person or a failure.
+ */
+export function closedScreen(gate: string | null): { icon: string, title: string, text: string } | null {
+    return gate === null ? null : closedScreens[gate] ?? null;
 }
 
 /**
@@ -166,6 +194,11 @@ export function gateMessage(gate: string | null): string {
  * @returns The sentence.
  */
 export function refusalMessage(phase: ShellState["phase"], gate: string | null): string {
+    const closed = closedScreen(gate);
+    if (closed) {
+        return `${closed.title}. ${closed.text}`;
+    }
+
     // Failed means Rock's gates passed and the platform did not finish signing in, so the
     // sentence is about chat not starting rather than about the person.
     return gateMessage(phase === "failed" ? "gate_unavailable" : gate);

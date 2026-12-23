@@ -73,7 +73,7 @@ describe("the question", () => {
         const w = draw();
 
         expect(w.get(".chat-dialog-title").text()).toBe("Report this message?");
-        expect(w.get(".chat-dialog-body").text()).toBe("Your church's chat moderators will see this. Jim won't be told who reported.");
+        expect(w.get(".chat-dialog-body").text()).toBe("Your organization's chat moderators will see this. Jim won't be told who reported.");
     });
 
     test("for a person: their full name", () => {
@@ -85,7 +85,7 @@ describe("the question", () => {
     test("for a message by someone whose name the reader is not shown, as a blocked sender's, no name", () => {
         const w = draw({ subject: { ...aboutMessage, person: { ...jim, nick_name: null, last_name: null } }, canAlsoBlock: false });
 
-        expect(w.get(".chat-dialog-body").text()).toBe("Your church's chat moderators will see this. They won't be told who reported.");
+        expect(w.get(".chat-dialog-body").text()).toBe("Your organization's chat moderators will see this. They won't be told who reported.");
         expect(w.find("[data-testid='switch-also_block']").exists()).toBe(false);
     });
 

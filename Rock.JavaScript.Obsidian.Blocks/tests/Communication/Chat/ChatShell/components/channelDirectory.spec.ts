@@ -366,7 +366,7 @@ describe("the campus menu", () => {
         const state = directory();
         const w = mountDirectory({ campuses, directory: state, previewId: volunteers.channel_id });
         expect(w.find("[data-testid='directory-campus']").exists()).toBe(false);
-        expect(w.text()).not.toMatch(/campus|whole church/i);
+        expect(w.text()).not.toMatch(/campus|whole organization/i);
         expect(w.get("[data-testid='directory-preview-meta']").text()).toBe("1,248 members");
         expect(rowOf(w, worship.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Worship Team, joined. Preview channel");
         state.isCampusLimited = true;
@@ -377,7 +377,7 @@ describe("the campus menu", () => {
         for (const kind of ["campus", "filters", "allJoined"] as const) {
             state.emptyKind = kind;
             await nextTick();
-            expect(w.get("[data-testid='directory-empty']").text()).not.toMatch(/campus|whole church/i);
+            expect(w.get("[data-testid='directory-empty']").text()).not.toMatch(/campus|whole organization/i);
         }
     });
 
@@ -396,21 +396,21 @@ describe("the campus menu", () => {
     });
 
     // The rest of the block says "Downtown Campus"; a short code here was a second name for it.
-    test("names on its button the campus chosen, or Whole church for the rooms with no campus", () => {
+    test("names on its button the campus chosen, or Whole organization for the rooms with no campus", () => {
         const at = mountDirectory({ directory: directory({ campus: { kind: "campus", campusId: north.guid } }) });
         expect(at.get("[data-testid='directory-campus']").text()).toBe("North Campus");
         at.unmount();
 
         const whole = mountDirectory({ directory: directory({ campus: { kind: "wholeChurch" } }) });
-        expect(whole.get("[data-testid='directory-campus']").text()).toBe("Whole church");
+        expect(whole.get("[data-testid='directory-campus']").text()).toBe("Whole organization");
     });
 
-    test("offers every campus by its name, between All campuses and Whole church, the one chosen checked and focused", async () => {
+    test("offers every campus by its name, between All campuses and Whole organization, the one chosen checked and focused", async () => {
         const w = mountDirectory({ directory: directory({ campus: { kind: "campus", campusId: north.guid } }) });
         const button = await openMenu(w);
 
         expect(campusMenu()?.getAttribute("aria-label")).toBe("Campus");
-        expect(choices().map(choice => choice.textContent?.trim())).toEqual(["All campuses", "Downtown Campus", "North Campus", "Whole church"]);
+        expect(choices().map(choice => choice.textContent?.trim())).toEqual(["All campuses", "Downtown Campus", "North Campus", "Whole organization"]);
         expect(choices().map(choice => choice.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "false"]);
         expect(choices().map(choice => choice.getAttribute("data-key"))).toEqual(["all", downtown.guid, north.guid, "whole-church"]);
         expect(document.activeElement).toBe(choices()[2]);
@@ -484,7 +484,7 @@ describe("the campus menu", () => {
 
         expect(w.find("[data-testid='directory-campus']").exists()).toBe(false);
         const note = w.get("[data-testid='directory-campus-note']");
-        expect(note.text()).toBe("Showing channels for Downtown Campus and the whole church.");
+        expect(note.text()).toBe("Showing channels for Downtown Campus and the whole organization.");
         expect(note.get("b").text()).toBe("Downtown Campus");
     });
 });
@@ -552,14 +552,14 @@ describe("a row", () => {
         expect(row.get("[data-testid='directory-row-name']").text()).toBe("Local Outreach");
         expect(row.findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Downtown Campus", "1 member"]);
         expect(row.text()).not.toContain("Small Group");
-        expect(rowOf(w, volunteers.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole church", "1,248 members"]);
+        expect(rowOf(w, volunteers.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole organization", "1,248 members"]);
         expect(rowOf(w, volunteers.channel_id).get("[data-testid='directory-row-desc']").text()).toBe("Serve teams across the church");
     });
 
     test("draws its campus alone from a platform that sends no count", () => {
         const w = mountDirectory();
 
-        expect(rowOf(w, worship.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole church"]);
+        expect(rowOf(w, worship.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole organization"]);
     });
 
     // A room made since the platform last counted (up to a minute) is sent with no count yet, null,
@@ -569,15 +569,15 @@ describe("a row", () => {
         const fresh = room({ channel_id: "c0000004-0000-4000-8000-000000000000", name: "Young Adults", member_count: null });
         const w = mountDirectory({ directory: directory({ rows: [fresh, volunteers] }), previewId: fresh.channel_id });
 
-        expect(rowOf(w, fresh.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole church"]);
-        expect(w.get("[data-testid='directory-preview-meta']").text()).toBe("Whole church");
-        expect(rowOf(w, fresh.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Young Adults, Whole church. Preview channel");
+        expect(rowOf(w, fresh.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole organization"]);
+        expect(w.get("[data-testid='directory-preview-meta']").text()).toBe("Whole organization");
+        expect(rowOf(w, fresh.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Young Adults, Whole organization. Preview channel");
     });
 
-    test("says Whole church for a room with no campus, and draws no description line without one", () => {
+    test("says Whole organization for a room with no campus, and draws no description line without one", () => {
         const w = mountDirectory();
 
-        expect(rowOf(w, volunteers.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole church", "1,248 members"]);
+        expect(rowOf(w, volunteers.channel_id).findAll("[data-testid='directory-row-meta'] > span").map(part => part.text())).toEqual(["Whole organization", "1,248 members"]);
         expect(rowOf(w, outreach.channel_id).find("[data-testid='directory-row-desc']").exists()).toBe(false);
     });
 
@@ -627,8 +627,8 @@ describe("a row", () => {
     test("tells a screen reader the room, whether it is joined, its facts and that it shows a preview", () => {
         const w = mountDirectory();
 
-        expect(rowOf(w, volunteers.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Volunteers, Whole church, 1,248 members. Preview channel");
-        expect(rowOf(w, worship.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Worship Team, joined, Whole church. Preview channel");
+        expect(rowOf(w, volunteers.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Volunteers, Whole organization, 1,248 members. Preview channel");
+        expect(rowOf(w, worship.channel_id).get("[data-testid='directory-row-open']").attributes("aria-label")).toBe("Worship Team, joined, Whole organization. Preview channel");
     });
 
     test("marks a room the person is in with a check, and the row previewed as the current one", () => {
@@ -799,7 +799,7 @@ describe("the preview", () => {
         const summary = preview.get("[data-testid='directory-preview-summary']");
         expect(summary.getComponent(ChannelMark).props("imageUrl")).toBe("https://church.example/volunteers.jpg");
         expect(summary.get("[data-testid='directory-preview-name']").text()).toBe("Volunteers");
-        expect(summary.findAll("[data-testid='directory-preview-meta'] > span").map(part => part.text())).toEqual(["Whole church", "1,248 members"]);
+        expect(summary.findAll("[data-testid='directory-preview-meta'] > span").map(part => part.text())).toEqual(["Whole organization", "1,248 members"]);
         expect(summary.get("[data-testid='directory-preview-desc']").text()).toBe("Serve teams across the church");
 
         // the summary stands outside the feed's own scroller, before it, so only the feed scrolls
@@ -1166,7 +1166,7 @@ describe("an empty answer", () => {
     test("to a search under the whole church says so", () => {
         const w = mountDirectory({ directory: directory({ query: "zzz", campus: { kind: "wholeChurch" }, rows: [], total: 0, emptyKind: "filters" }) });
 
-        expect(w.get("[data-testid='directory-empty']").text()).toContain("You're only looking at the whole church. Clear the filters to search every public channel.");
+        expect(w.get("[data-testid='directory-empty']").text()).toContain("You're only looking at the whole organization. Clear the filters to search every public channel.");
     });
 
     test("with every room joined says nothing is left and offers Show all", async () => {
@@ -1192,7 +1192,7 @@ describe("an empty answer", () => {
 
         const empty = w.get("[data-testid='directory-empty']");
         expect(empty.get(".chat-empty-title").text()).toBe("No channels for this campus yet");
-        expect(empty.text()).toContain("Try another campus, or the whole church.");
+        expect(empty.text()).toContain("Try another campus, or the whole organization.");
         const action = empty.get("[data-testid='directory-empty-action']");
         expect(action.text()).toBe("All campuses");
         await action.trigger("click");

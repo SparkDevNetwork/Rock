@@ -22,6 +22,7 @@
 // it reads the same failure the caller does.
 import { CallKind, CallResult, createPlatformCall, PlatformCall, PlatformCallOptions } from "./platformCall.partial";
 import type { ChatSession } from "./composables/useSession.partial";
+import { closedGateOf } from "./errors.partial";
 import { TimelineMessage } from "./types.partial";
 
 /** What the call path reads from the shell. */
@@ -31,7 +32,7 @@ export type ShellCallDependencies = {
     publishableKey: string;
 
     /** The signed-in session, which holds the token, the routes and the service state. */
-    session: Pick<ChatSession, "currentToken" | "settings" | "withFreshToken" | "applyServiceRefusal">;
+    session: Pick<ChatSession, "currentToken" | "settings" | "withFreshToken" | "applyServiceRefusal" | "endAt">;
 
     /** Puts the session's latest settings on the page: the banner and whether the composer is open. */
     showSettings: () => void;
@@ -87,6 +88,12 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
     /** What a path answers its caller, shown to the connection owner as it is answered. */
     function answer(result: CallResult, kind: CallKind): CallResult {
         const settled = unendedSession(result);
+        // Chat was turned off, or its service ended: a page that missed the news learns it here,
+        // whichever call met it, and closes as one that heard it.
+        const gate = settled.ok ? null : closedGateOf(settled.error.code);
+        if (gate !== null) {
+            session.endAt(gate);
+        }
         dependencies.observe?.(settled, kind);
         return settled;
     }
@@ -144,22 +151,25 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
     }
 
     /**
-     * A token refused as expired that the session could not refresh, while it still holds one, is
+     * A token refused as past its time that the session could not refresh, while it still holds one, is
      * the outage the session is waiting out, not an ended session: it keeps a started chat's token
      * through an outage, and only a session that ended holds none. It answers as the platform being
      * unavailable, which another try can pass and the connection owner reads.
      */
     function unendedSession(result: CallResult): CallResult {
-        if (result.ok || result.error.code !== "auth.expired" || session.currentToken() === null) {
+        if (result.ok || !isExpired(result) || session.currentToken() === null) {
             return result;
         }
 
         return { ...result, error: { code: "rpc.unavailable", severity: "failed" } };
     }
 
-    /** Whether the platform refused the token as expired, which the session refreshes once for. */
+    /**
+     * Whether the platform refused the token as past its time, which the session refreshes once for:
+     * expired, or stale, from before chat was last turned off, when a new one says what holds now.
+     */
     function isExpired(result: CallResult): boolean {
-        return !result.ok && result.error.code === "auth.expired";
+        return !result.ok && (result.error.code === "auth.expired" || result.error.code === "auth.stale_token");
     }
 
     /** A refusal in the shape the classifier reads, for callers that throw it on. */

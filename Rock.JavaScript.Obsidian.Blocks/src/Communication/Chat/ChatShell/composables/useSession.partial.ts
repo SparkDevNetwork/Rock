@@ -22,7 +22,7 @@
 // released years ago still learns the service state, the route of the send and its limits: it is
 // the one call every client already makes at load and every few minutes.
 import { shallowRef } from "vue";
-import { maintenanceSentence, readOnlySentence } from "../errors.partial";
+import { closedGateOf, maintenanceSentence, readOnlySentence } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
 import { ChatError } from "../types.partial";
 
@@ -277,7 +277,7 @@ export function readSettings(raw: unknown): ChatSettings {
  */
 export function serviceBanner(settings: ChatSettings): string | null {
     if (settings.client.update_required) {
-        return "Chat needs a newer version of Rock. Ask your church's Rock administrator to update.";
+        return "Chat needs a newer version of Rock. Ask your organization's Rock administrator to update.";
     }
 
     if (settings.service.state === "normal") {
@@ -456,11 +456,12 @@ export type ChatSession = {
     stop: () => void;
 
     /**
-     * Rock has ended this sign-in because the person asked it to, so the session ends now, as one
-     * refused as signed out does, rather than asking Rock. A refresh already out may hold a church
-     * token signed before the sign-in ended, so it is given up and whatever it answers is not kept.
+     * The page has learned, other than from a refresh, that the person may not go on, so the session
+     * ends now at the gate that says why, as a refresh refused there would end it, rather than asking
+     * Rock: they signed out of every app, or chat was turned off. A refresh already out may hold a
+     * church token signed before that, so it is given up and whatever it answers is not kept.
      */
-    signedOut: () => void;
+    endAt: (gate: string) => void;
 
     /**
      * Hands a try to the session's one wait, the clock every retry of the page rides: a wait
@@ -706,6 +707,8 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
                     return "unavailable";
                 }
                 held = null;
+                // Rock's gates passed, but chat is closed: that is the reason, not a chat that failed
+                state.gate = closedGateOf(exchanged.code) ?? state.gate;
                 return "refused";
             }
         }
@@ -1002,14 +1005,14 @@ export function createSession(dependencies: SessionDependencies): ChatSession {
             bringForward();
         },
         stop,
-        signedOut: (): void => {
+        endAt: (gate: string): void => {
             if (isStopped) {
                 return;
             }
             stop();
             token = null;
             held = null;
-            state.gate = "sign_in_required";
+            state.gate = gate;
             dependencies.onEnded?.();
         },
         backoff,

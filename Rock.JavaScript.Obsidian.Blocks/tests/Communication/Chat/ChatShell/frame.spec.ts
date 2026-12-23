@@ -537,6 +537,10 @@ function fakeSearch(): Record<string, unknown> {
     };
 }
 
+/** Whether the person has been through the welcome guide on some device of theirs, as most cells' has. */
+let mockWelcomed = true;
+afterEach(() => mockWelcomed = true);
+
 function fakePrefs(): Record<string, unknown> {
     const state = reactive({
         me: { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, busy_until: null as string | null, appear_offline: false },
@@ -549,13 +553,18 @@ function fakePrefs(): Record<string, unknown> {
         sidebarNotes: {},
         rooms: {} as Record<string, unknown>,
         announcement: null,
-        isStatusRetrying: false
+        isStatusRetrying: false,
+        isMeRead: true,
+        isWelcomed: mockWelcomed
     });
 
     return {
         state,
         roomOf: (channelId: string) => state.rooms[channelId] ?? { notes: {} },
         setMe: jest.fn(),
+        setWelcomed: jest.fn(() => {
+            state.isWelcomed = true;
+        }),
         setNotifyMode: jest.fn(async () => undefined),
         setStarred: jest.fn(async () => undefined),
         setHidden: jest.fn(async () => undefined),
@@ -620,6 +629,7 @@ function fakeRooms(): Record<string, unknown> {
         join: jest.fn(async () => undefined),
         joinOf: (channelId: string) => state.joins[channelId] ?? { kind: "idle" },
         factsOf: (channelId: string) => state.facts[channelId] ?? null,
+        channelOpened: jest.fn(async () => undefined),
         previewRoom: jest.fn(),
         // a found room with no row gets a stand-in row, as useRooms gives it, its facts unread
         searchRoomFound: jest.fn((room: { channel_id: string, title: string, is_public: boolean }) => {
@@ -5964,12 +5974,12 @@ describe("a missed-message email's links", () => {
         Object.assign(mockShell!.state as Record<string, unknown>, { isChurchEmailOn: false, isStatusShown: true });
         await settle();
         expect(emailSwitch().getAttribute("aria-disabled")).toBe("true");
-        expect(emailRow()).toContain("Chat emails are off for your church");
+        expect(emailRow()).toContain("Chat emails are off for your organization");
 
         Object.assign(mockShell!.state as Record<string, unknown>, { isChurchEmailOn: true, isStatusShown: false });
         await settle();
         expect(emailSwitch().getAttribute("aria-disabled")).toBe("true");
-        expect(emailRow()).toContain("Your church has online status off");
+        expect(emailRow()).toContain("Your organization has online status off");
 
         Object.assign(mockShell!.state as Record<string, unknown>, { isChurchEmailOn: true, isStatusShown: true });
         await settle();
@@ -6930,7 +6940,7 @@ describe("report and remove from a message's menu", () => {
             person: { person_alias_guid: sam, nick_name: "Sam", last_name: "Ortiz", avatar_url: null }
         });
         expect(w.get("[data-testid='report-dialog'] .chat-dialog-title").text()).toBe("Report this message?");
-        expect(w.get("[data-testid='report-dialog'] .chat-dialog-body").text()).toBe("Your church's chat moderators will see this. Sam won't be told who reported.");
+        expect(w.get("[data-testid='report-dialog'] .chat-dialog-body").text()).toBe("Your organization's chat moderators will see this. Sam won't be told who reported.");
 
         await w.get("[data-testid='report-dialog'] [data-testid='dialog']").trigger("keydown", { key: "Escape" });
         await fadeOut();
@@ -10304,7 +10314,7 @@ describe("a start still signing in", () => {
 
         expect(said).toEqual([
             "Connecting to chat\u2026",
-            "Chat could not start. Try again later, and let your church know if this keeps happening."
+            "Chat could not start. Try again later, and let your organization know if this keeps happening."
         ]);
         // the region outlives the frame's swap for the notice, so the sentence is heard
         expect(w.find("[data-testid='chat-frame']").exists()).toBe(false);
@@ -11244,18 +11254,48 @@ describe("the welcome guide", () => {
         localStorage.clear();
     });
 
-    test("a browser without the app's bridge never sees it", async () => {
-        await mountWithGuide();
+    /** Somebody who has never been through the guide on any device. */
+    function neverWelcomed(): void {
+        mockWelcomed = false;
+    }
 
+    test("somebody who knows chat is not stopped in a browser, nor in an app older than the guide", async () => {
+        await mountWithGuide();
         expect(guide()).toBeNull();
         expect(document.querySelector("[data-testid='chat-frame']")!.hasAttribute("inert")).toBe(false);
-    });
 
-    test("an app older than the guide never sees it", async () => {
+        wrapper!.unmount();
+        wrapper = null;
         standInApp({ isOlder: true });
         await mountWithGuide();
-
         expect(guide()).toBeNull();
+    });
+
+    test("somebody new sees it in a browser, and Skip marks them and this browser", async () => {
+        neverWelcomed();
+        await mountWithGuide();
+        expect(stepShown()).toBe("welcome-step-hello");
+        expect(document.querySelectorAll("[data-testid='welcome-guide'] .chat-welcome-step")).toHaveLength(6);
+
+        press("welcome-skip");
+        await settle();
+
+        expect((mockShell!.prefs as { setWelcomed: jest.Mock }).setWelcomed).toHaveBeenCalledTimes(1);
+        expect(localStorage.getItem("rock-chat:computer:welcomed")).toBe("done");
+        expect(guide()).toBeNull();
+    });
+
+    test("waits for the person's own list, which says whether they are new", async () => {
+        neverWelcomed();
+        await mountBlock(1200);
+        const state = (mockShell!.prefs as { state: { isMeRead: boolean } }).state;
+        state.isMeRead = false;
+        await settle();
+        expect(guide()).toBeNull();
+
+        state.isMeRead = true;
+        await settle();
+        expect(guide()).not.toBeNull();
     });
 
     test("shown once: over the chat, the chat out of reach behind it, and never again once finished", async () => {
@@ -11266,13 +11306,13 @@ describe("the welcome guide", () => {
         expect(dialog.getAttribute("aria-modal")).toBe("true");
         expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent).toContain("Welcome to Rock Chat");
         expect(document.querySelector("[data-testid='chat-frame']")!.hasAttribute("inert")).toBe(true);
-        expect(stepShown()).toBe("welcome-step-1");
+        expect(stepShown()).toBe("welcome-step-hello");
 
         for (let i = 0; i < 4; i++) {
             press("welcome-next");
             await settle();
         }
-        expect(stepShown()).toBe("welcome-step-5");
+        expect(stepShown()).toBe("welcome-step-ready");
         expect(document.querySelector("[data-testid='welcome-next']")!.textContent!.trim()).toBe("Open Rock Chat");
         press("welcome-next");
         await settle();
@@ -11370,7 +11410,7 @@ describe("the welcome guide", () => {
         wrapper = null;
         w = await mountWithGuide();
 
-        expect(stepShown()).toBe("welcome-step-1");
+        expect(stepShown()).toBe("welcome-step-hello");
         expect(localStorage.getItem("rock-chat:computer:text-size")).toBe("large");
     });
 
@@ -11426,8 +11466,31 @@ describe("the welcome guide", () => {
         await settle();
         await settle();
 
-        const row = document.querySelector("[data-testid='welcome-step-5'] [data-testid='switch-startup']")!;
+        const row = document.querySelector("[data-testid='welcome-step-ready'] [data-testid='switch-startup']")!;
         expect(row.querySelector("[role='switch']")!.getAttribute("aria-checked")).toBe("false");
         expect(row.querySelector("[data-testid='switch-note']")!.textContent).toContain("This computer didn’t allow it.");
+    });
+});
+
+describe("chat closed to everybody", () => {
+    test.each([["chat_off", "Chat is turned off"], ["chat_ended", "Chat is turned off"], ["chat_paused", "Chat is paused"]])("at %s, nothing of the chat is left on the page but its one screen", async (gate, title) => {
+        await mountBlock(1200);
+        expect(document.querySelector("[data-testid='sidebar-search']")).not.toBeNull();
+
+        Object.assign(mockShell!.state as Record<string, unknown>, { phase: "refused", gate });
+        await settle();
+
+        expect(document.querySelector("[data-testid='chat-closed']")!.textContent).toContain(title);
+        expect(document.querySelector("[data-testid='chat-closed']")!.textContent).toContain("Your conversations are kept");
+        expect(document.querySelector("[data-testid='sidebar-search'], [data-testid='channel-row'], .alert")).toBeNull();
+    });
+
+    test("a gate about the person keeps its warning", async () => {
+        await mountBlock(1200);
+        Object.assign(mockShell!.state as Record<string, unknown>, { phase: "refused", gate: "banned" });
+        await settle();
+
+        expect(document.querySelector("[data-testid='chat-closed']")).toBeNull();
+        expect(document.querySelector(".alert")).not.toBeNull();
     });
 });

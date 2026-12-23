@@ -20,6 +20,7 @@
 // however the earlier opens and saves settle.
 import { peoplePlace } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createChatShell, PlatformClientLike, ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
+import { arrivalTries } from "../../../../src/Communication/Chat/ChatShell/shellLive.partial";
 import { churchTokenFromAction, refusalMessage } from "../../../../src/Communication/Chat/ChatShell/shellSession.partial";
 import { bellTopic, channelTopic, personalTopic } from "../../../../src/Communication/Chat/ChatShell/composables/useRealtimeHub.partial";
 import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
@@ -157,7 +158,9 @@ function build(options: {
     // what the page says to a screen reader; nothing aloud unless a test listens
     announce?: ShellOptions["announce"],
     // whether a worker could run on the page; none unless a test asks
-    probeWorker?: ShellOptions["probeWorker"]
+    probeWorker?: ShellOptions["probeWorker"],
+    // Rock putting a person the platform does not hold yet in chat; none unless a test asks
+    ensurePerson?: ShellOptions["ensurePerson"]
 } = {}): {
     shell: ReturnType<typeof createChatShell>,
     history: Record<string, Deferred<Response>[]>,
@@ -359,8 +362,9 @@ function build(options: {
             const channel = {
                 topic,
                 rejoinTimer: { timerCalc: () => 1000 },
-                on: (type: string, _filter: unknown, callback: (message: unknown) => void) => {
+                on: (type: string, filter: { event?: string }, callback: (message: unknown) => void) => {
                     live.listeners[type] = callback;
+                    live.listeners[`${type} ${filter.event}`] = callback;
                     return channel;
                 },
                 subscribe: (callback: (status: string, error?: unknown) => void) => {
@@ -603,6 +607,7 @@ function build(options: {
         addMembers: options.addMembers,
         removeMember: options.removeMember,
         savePersonSetting: options.savePersonSetting,
+        ensurePerson: options.ensurePerson,
         endDesktopSignIns: options.endDesktopSignIns,
         push: options.push,
         areSharedChannelsFilteredByCampus: options.areSharedChannelsFilteredByCampus,
@@ -2287,14 +2292,14 @@ describe("the live cut", () => {
         expect(h.counts.mints).toBe(before + 1);
     });
 
-    test("a refresh Rock refuses leaves both topics and shows the gate", async () => {
+    test("a refresh Rock refuses leaves every topic and shows the gate", async () => {
         const h = await started();
         h.mintGate.value = "banned";
 
         personal(h, "session.recheck", {});
         await settle();
 
-        expect(h.removed.sort()).toEqual([channelTopic(tenant, channelA), personalTopic(tenant, person)].sort());
+        expect(h.removed.sort()).toEqual([channelTopic(tenant, channelA), personalTopic(tenant, person), `t:${tenant}:badges`].sort());
         expect(h.shell.state.phase).toBe("refused");
         expect(h.shell.state.gate).toBe("banned");
     });
@@ -11922,7 +11927,7 @@ describe("a start the platform cannot answer yet", () => {
         await starting;
 
         expect(h.shell.state.phase).toBe("failed");
-        expect(refusalMessage(h.shell.state.phase, h.shell.state.gate)).toBe("Chat could not start. Try again later, and let your church know if this keeps happening.");
+        expect(refusalMessage(h.shell.state.phase, h.shell.state.gate)).toBe("Chat could not start. Try again later, and let your organization know if this keeps happening.");
         expect(jest.getTimerCount()).toBe(0);
         await advance(600000);
         expect(h.exchangeTimes).toEqual([0, 2000]);
@@ -14530,5 +14535,149 @@ describe("a reply sent while the live connection was down, in the thread left op
 
         expect(replies()).toEqual([11, 12]);
         expect(threadReads()).toBe(2);
+    });
+});
+
+// Chat closed to everybody: the page hears it on the organization's topic, or learns it from the next
+// call that is refused, and either way ends at once at the gate that says why.
+describe("chat turned off", () => {
+    const say = (h: ReturnType<typeof build>, payload: unknown): void =>
+        topicOf(h, `t:${tenant}:badges`).listeners["broadcast chat_state"]({ event: "chat_state", payload });
+
+    test("every page listens to the organization's topic, one with no badge to draw included", async () => {
+        const h = await started();
+
+        expect(h.joined.filter(topic => topic === `t:${tenant}:badges`)).toHaveLength(1);
+    });
+
+    test.each([["off", "chat_off"], ["ended", "chat_ended"], ["new", "chat_off"], ["a reason of a later release", "chat_off"]])("told %s, the page ends at once with no word asked of Rock", async (reason, gate) => {
+        const h = await started();
+        const mints = h.counts.mints;
+
+        say(h, { is_open: false, reason, epoch: 2 });
+        await settle();
+
+        expect([h.shell.state.phase, h.shell.state.gate]).toEqual(["refused", gate]);
+        expect(h.counts.mints).toBe(mints);
+        expect(h.removed).toEqual(expect.arrayContaining([channelTopic(tenant, channelA), personalTopic(tenant, person), `t:${tenant}:badges`]));
+        expect(refusalMessage(h.shell.state.phase, h.shell.state.gate)).toContain("Chat is turned off");
+    });
+
+    test("told it is open, or told nothing it can read, the page goes on", async () => {
+        const h = await started();
+
+        say(h, { is_open: true, reason: "off" });
+        say(h, null);
+        say(h, {});
+        await settle();
+
+        expect(h.shell.state.phase).toBe("ready");
+    });
+
+    test.each([["rpc.chat_off", "chat_off"], ["rpc.chat_ended", "chat_ended"]])("a page that missed the news learns it from any call refused as %s", async (code, gate) => {
+        const h = await started();
+        h.bootstrapRefusal.value = { status: 403, body: { code: "42501", message: code } };
+
+        personal(h, "resync", {});
+        await settle();
+
+        expect([h.shell.state.phase, h.shell.state.gate]).toEqual(["refused", gate]);
+    });
+
+    test("a page opened while chat is off says so, not that chat could not start", async () => {
+        const h = build();
+        h.exchangeAnswers.value = [{ status: 403, code: "rpc.chat_off" }];
+
+        await h.shell.start();
+        await settle();
+
+        expect(h.shell.state.gate).toBe("chat_off");
+        expect(refusalMessage(h.shell.state.phase, h.shell.state.gate)).toContain("Chat is turned off");
+    });
+
+    test("a Rock that has paused its sending says paused", () => {
+        expect(refusalMessage("refused", "chat_paused")).toContain("Chat is paused");
+    });
+});
+
+// A new account can open chat before Rock has sent it to the platform, which refuses somebody it does
+// not know. Rock has just let them in, so the page keeps loading, asks Rock to send them, and asks again.
+describe("a person the platform does not hold yet", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    // the refusal chat_get_bootstrap raises for a person it does not hold
+    const unknown = { status: 403, body: { code: "42501", message: "authz.not_eligible" } };
+    const somebody = { channels: [], me: { is_welcomed: false } };
+    const advance = async (ms: number): Promise<void> => {
+        await jest.advanceTimersByTimeAsync(ms);
+        await settle();
+    };
+
+    test("is sent by Rock and read again at once, the list loading until then", async () => {
+        const sent = deferred<boolean>();
+        const ensurePerson = jest.fn(() => sent.promise);
+        const h = build({ ensurePerson, linkedChannelId: null });
+        h.bootstrap.value = somebody;
+        h.bootstrapRefusal.value = unknown;
+        void h.shell.start();
+        await advance(0);
+        expect(h.shell.channels.loadState).toBe("loading");
+
+        h.bootstrapRefusal.value = null;
+        sent.resolve(true);
+        await advance(0);
+
+        expect(h.shell.channels.loadState).toBe("loaded");
+        expect(ensurePerson).toHaveBeenCalledTimes(1);
+        expect(h.counts.bootstraps).toBe(2);
+        expect(h.shell.prefs.state.isWelcomed).toBe(false);
+        await h.shell.stop();
+    });
+
+    test("where Rock could not send them, is waited for, then the list says it did not load and can be asked again", async () => {
+        const h = build({ ensurePerson: async () => false, linkedChannelId: null });
+        h.bootstrap.value = somebody;
+        h.bootstrapRefusal.value = unknown;
+        void h.shell.start();
+        for (let waited = 0; waited < 60 && h.shell.channels.loadState !== "failed"; waited++) {
+            expect(h.shell.channels.loadState).toBe("loading");
+            await advance(1000);
+        }
+        expect(h.shell.channels.loadState).toBe("failed");
+        // a read of the page's own that overtakes one goes on from its count, never from none
+        expect(h.counts.bootstraps).toBeLessThanOrEqual(2 + arrivalTries);
+
+        h.bootstrapRefusal.value = null;
+        h.shell.channels.retryLoad();
+        await advance(0);
+        expect(h.shell.channels.loadState).toBe("loaded");
+        await h.shell.stop();
+    });
+
+    test("once their list has been read, the same refusal is about them, and Rock is not asked", async () => {
+        const ensurePerson = jest.fn(async () => true);
+        const h = build({ ensurePerson, linkedChannelId: null });
+        h.bootstrap.value = somebody;
+        void h.shell.start();
+        await advance(0);
+        h.bootstrapRefusal.value = unknown;
+        personal(h, "resync", {});
+        await advance(5000);
+
+        expect(h.counts.bootstraps).toBeGreaterThan(1);
+        expect(ensurePerson).not.toHaveBeenCalled();
+        await h.shell.stop();
+    });
+
+    test("a person it holds costs the one read, and nothing is asked of Rock", async () => {
+        const ensurePerson = jest.fn(async () => true);
+        const h = build({ ensurePerson, linkedChannelId: null });
+        h.bootstrap.value = somebody;
+        void h.shell.start();
+        await advance(0);
+
+        expect([h.counts.bootstraps, ensurePerson.mock.calls.length]).toEqual([1, 0]);
+        await h.shell.stop();
     });
 });

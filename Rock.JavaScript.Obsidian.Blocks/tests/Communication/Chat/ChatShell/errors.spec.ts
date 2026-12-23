@@ -363,6 +363,8 @@ describe("failureWords", () => {
         ["rpc.message_deleted", "That message was deleted."],
         ["rpc.message_hidden", "That message is hidden and can't be changed."],
         ["rpc.channel_not_found", "That channel no longer exists."],
+        ["rpc.chat_off", "Chat is turned off."],
+        ["rpc.chat_ended", "Chat has ended."],
         ["rpc.not_editable", "This message can't be edited."],
         ["rpc.person_not_found", "That person isn't available in chat."],
         ["rpc.idempotency_mismatch", "This message could not be sent. Try sending it again."]

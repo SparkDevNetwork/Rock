@@ -29,7 +29,7 @@ test("how long ago reads as a person says it", () => {
 
 test("who can read it is said from the facts, never guessed", () => {
     const to = (audience: AiMessage["audience"], firstName: string | null = "Anna"): string => audienceWords({ conversationName: "Anna Kim", audience } as AiMessage, firstName);
-    expect(to({ kind: "public" })).toBe("Anyone at your church can read it.");
+    expect(to({ kind: "public" })).toBe("Anyone in your organization can read it.");
     expect(to({ kind: "members", count: 2 })).toBe("2 members can read it.");
     expect(to({ kind: "members", count: 1 })).toBe("1 member can read it.");
     expect(to({ kind: "members", count: null })).toBe("The members of this channel can read it.");

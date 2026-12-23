@@ -14,6 +14,11 @@
                          :isSaving="isSavingBirthdate"
                          @save="onSaveBirthdate" />
 
+        <!-- Chat closed to everybody, for now or for good: its one screen, in the whole chat's place. -->
+        <div v-else-if="closed" class="chat-closed" data-testid="chat-closed" :data-gate="shell.state.gate">
+            <EmptyState :icon="closed.icon" :title="closed.title" :text="closed.text" />
+        </div>
+
         <NotificationBox v-else-if="isRefused" :alertType="AlertType.Warning">
             {{ refusal }}
         </NotificationBox>
@@ -209,7 +214,7 @@
                                  @reload="shell.reloadChannel(activeChannelId)" />
                     <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
                     <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
-                        {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : "Choose a conversation." }}
+                        {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : shell.channels.listed.length > 0 ? "Choose a conversation." : "Your conversations will open here." }}
                     </div>
 
                     <!--
@@ -829,17 +834,27 @@
                          :state="shell.state.connection"
                          @retry="shell.connection.retry" />
 
-        <!-- The welcome guide, once on this computer in the desktop app, over the chat once it is ready. -->
+        <!-- The welcome guide, once for the person and once for each desktop app, over the chat once their list is read. -->
         <WelcomeGuide v-if="isWelcomeShown"
                       :firstName="personNickName"
                       :personName="personName"
                       :photoUrl="personPhotoUrl"
+                      :isNewPerson="!shell.prefs.state.isWelcomed"
+                      :isNewDevice="!computer.isWelcomed.value"
+                      :switches="shell.prefs.state.me"
+                      :notes="shell.prefs.state.meNotes"
+                      :channels="ownChannels"
+                      :isNewMessageShown="shell.isNewMessageShown"
                       :push="shell.state.push"
+                      @toggle="shell.prefs.setSwitch"
+                      @countChannels="onCountChannels"
                       @done="onWelcomeDone"
                       @pushOn="onTurnOnPush"
                       @pushOff="shell.turnOffPush" />
 
-        <ErrorToast :place="noticePlace" :errors="shell.state.errors" :notices="shownNotices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
+        <!-- What failed as chat closed failed because it closed, which its screen says. -->
+        <ErrorToast v-if="!closed"
+                    :place="noticePlace" :errors="shell.state.errors" :notices="shownNotices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
     </div>
 </template>
 
@@ -847,6 +862,13 @@
 .chat-shell {
     display: flex;
     flex-direction: column;
+}
+
+.chat-closed {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    background: var(--chat-surface);
 }
 
 /*
@@ -1270,7 +1292,7 @@
     import { useOverlaysView } from "./composables/useOverlaysView.partial";
     import type { ThreadPlace } from "./composables/useThreads.partial";
     import { closedThreadSentence, lockedReason } from "./composables/useSend.partial";
-    import { refusalMessage, startWaitMessage } from "./shellSession.partial";
+    import { closedScreen, refusalMessage, startWaitMessage } from "./shellSession.partial";
     import { blockSentence } from "./composables/useBlocks.partial";
     import { appSignOutFailed, messageForError, placeSentence } from "./errors.partial";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
@@ -1483,13 +1505,28 @@
     const isPromptShown = computed((): boolean => isBirthdatePromptShown(shell.value.state.phase, shell.value.state.gate));
 
     /**
-     * The welcome guide, shown once on this computer, in a desktop app new enough for it, over the
-     * chat once it is ready; an older app or a browser never sees it. Nothing of it is drawn or run
-     * until it is shown. Its code rides in the block's one file, since a block cannot load a part of
-     * its own later. While it is up it covers every pane, so nothing behind it is read.
+     * The welcome guide, over the chat once the person's list has been read, which says whether they
+     * have been through it on any device: shown to somebody new to chat, whatever they opened it on,
+     * and to anybody the first time in a desktop app new enough to be set up by it. Somebody who
+     * knows chat is not stopped in another browser. Nothing of it is drawn or run until it is shown.
+     * Its code rides in the block's one file, since a block cannot load a part of its own later.
+     * While it is up it covers every pane, so nothing behind it is read.
      */
-    const canWelcome = useDesktopApp().canWelcome;
-    const isWelcomeShown = computed((): boolean => canWelcome && !computer.isWelcomed.value && shell.value.state.phase === "ready" && !isPromptShown.value);
+    const canWelcomeDevice = useDesktopApp().canWelcome;
+    const isWelcomeShown = computed((): boolean => shell.value.state.phase === "ready"
+        && shell.value.prefs.state.isMeRead
+        && (!shell.value.prefs.state.isWelcomed || canWelcomeDevice && !computer.isWelcomed.value));
+
+    /** The channels the person is in, in the sidebar's order, as the guide lists them. */
+    const ownChannels = computed(() => shell.value.channels.listed
+        .filter(row => row.room_kind === "channel" && row.is_member && !row.hidden)
+        .map(row => ({
+            id: row.channel_id,
+            title: row.title,
+            isPublic: row.is_public,
+            imageUrl: row.icon_url,
+            memberCount: shell.value.rooms.factsOf(row.channel_id)?.member_count ?? null
+        })));
 
     const frame = useFrameView({
         shell,
@@ -1683,8 +1720,17 @@
      */
     function onWelcomeDone(): void {
         computer.setWelcomed();
+        shell.value.prefs.setWelcomed();
         void askFocus(["composer", "header"], { within: "main", isOnlyLost: true });
     }
+
+    /** The guide lists these channels with their member counts, which only a channel's own facts hold; the open one's are read already. */
+    function onCountChannels(ids: string[]): void {
+        ids.filter(id => !shell.value.rooms.factsOf(id)).forEach(id => void shell.value.rooms.channelOpened(id));
+    }
+
+    /** The screen of a chat that is closed to everybody, or null. */
+    const closed = computed(() => isRefused.value ? closedScreen(shell.value.state.gate) : null);
 
     const refusal = computed((): string => refusalMessage(shell.value.state.phase, shell.value.state.gate));
 
@@ -2156,6 +2202,13 @@
             isSettingsOpen.value = true;
         }
     }, { immediate: true });
+
+    // Finished or skipped in another tab of this browser, the guide is over in this one too.
+    watch(computer.isWelcomed, isDone => {
+        if (isDone && isWelcomeShown.value) {
+            shell.value.prefs.setWelcomed();
+        }
+    });
 
     watch(isSettingsOpen, isOpen => {
         if (!isOpen) {
