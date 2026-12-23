@@ -63,6 +63,12 @@ export type ChatBotsInitializationBox = {
     selectedBotIdKey?: string | null;
 
     /**
+     * Gets or sets the church's id in chat, which the page keeps unsent words on the device
+     * under, as chat does its drafts; null when chat has none yet.
+     */
+    tenantId?: Guid | null;
+
+    /**
      * Gets or sets the address of Rock's Workflow Configuration page, where a workflow is set
      * to post as a bot; null for a reader that page does not let in.
      */

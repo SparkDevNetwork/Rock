@@ -73,6 +73,10 @@ namespace Rock.Blocks.Communication.Chat
             var box = new ChatBotsInitializationBox();
             var person = GetChatPerson();
 
+            // The page keeps the words typed for a bot on the device only while the browser is marked
+            // as this person's, and they may never have opened chat itself.
+            ChatSessionHelper.SetBrowserMark( RequestContext, RequestContext.PersonSession, person?.PrimaryAliasGuid, Rock.Model.PersonSessionService.AuthCookieTimeout );
+
             if ( person == null )
             {
                 box.ErrorMessage = SignInMessage;
@@ -92,6 +96,7 @@ namespace Rock.Blocks.Communication.Chat
             box.DefaultPosterNames = ChatDoorHelper.PosterNames( ( int? ) null, RockContext );
             box.SecurityEntityTypeIdKey = ChatDoorHelper.SecurityEntityTypeIdKeyOf( new ChatBot(), person );
             box.PersonAliasGuid = person.PrimaryAliasGuid;
+            box.TenantId = context.Configuration.TenantId;
             box.PersonName = person.FullName;
             box.PersonPhotoUrl = person.PhotoUrl;
             box.WorkflowHelpUrl = ChatDoorHelper.WorkflowHelpUrlOf( person );
