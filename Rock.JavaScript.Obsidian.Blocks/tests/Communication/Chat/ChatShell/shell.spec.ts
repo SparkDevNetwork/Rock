@@ -4215,8 +4215,124 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    // A device that takes nothing holds no row for another tab to have given back.
+    test("two lines a full device would not take both come back, though the first holds the second's words", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        h.isFull.value = true;
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        const lost = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+        h.sendRefusals.value = [lost, lost];
+        const sending = h.shell.directMessages.sendFirst("Meet tomorrow");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        h.shell.directMessages.close();
+        await h.shell.send("tomorrow");
+        const changed = { status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } };
+        h.sendRefusals.value = [changed, changed];
+
+        await h.shell.sender.retryAll(h.shell.sender.pending(channelB).map(row => row.localId));
+
+        expect(h.shell.drafts.of(peoplePlace([other])).text).toBe("Meet tomorrow\n\ntomorrow");
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        await h.shell.stop();
+    });
+
+    /** Her first line goes to the conversation found, she types on, and only then is it refused. */
+    async function refusedWhileTyping(h: ReturnType<typeof build>, type: () => void): Promise<void> {
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.heldSends.value = [];
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.shell.directMessages.close();
+        type();
+        h.heldSends.value[0].resolve();
+        h.heldSends.value = null;
+        await sending;
+        expect(h.shell.drafts.of(peoplePlace([other])).text).toBe("Only for you");
+    }
+
+    test.each([false, true])("words in the box as the first line is refused are for the same people when sent, a reload between: %s", async isReloaded => {
+        const signInMark = () => ({ owner: person, kept: true });
+        let h = await started({ signInMark });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        if (isReloaded) {
+            await h.shell.stop();
+            h = await started({ signInMark, stored: h.stored });
+            const opening = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await opening;
+        }
+        h.sent.length = 0;
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+
+        await h.shell.send("And this");
+
+        expect(h.sent.map(send => [send.body, send.args.p_people])).toEqual([["And this", [other.person_alias_guid]]]);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(h.shell.drafts.of(channelB).text).toBe("");
+        expect(h.shell.drafts.of(peoplePlace([other])).text).toBe("Only for you\n\nAnd this");
+
+        // told of it, she writes to those who are in it now
+        h.shell.drafts.write(channelB, "For all of you");
+        await h.shell.send("For all of you");
+        expect(h.sent[1].args).not.toHaveProperty("p_people");
+        await h.shell.stop();
+    });
+
+    test("a reply in the thread box as the first line is refused is for the same people when sent", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(quoteKey(channelB, 20), "And this"));
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+
+        await h.shell.sendReply(20, "And this", false);
+
+        expect(h.sent[1].args).toMatchObject({ p_parent_id: 20, p_people: [other.person_alias_guid] });
+        expect(h.shell.sender.pending(channelB)).toMatchObject([{ body: "And this", parentId: 20, status: "failed" }]);
+        await h.shell.stop();
+    });
+
+    test("words that come back to the box for an expired GIF are still for the same people", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        h.shell.trayOf(channelB).stageGif({ slug: "a", title: "A", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280, token: "stale" });
+        h.sendRefusals.value = [{ status: 400, body: { code: "P0001", message: "rpc.bad_gif", hint: "That GIF can't be sent. Search again." } }];
+        await h.shell.send("And this");
+        expect(h.shell.drafts.of(channelB).text).toBe("And this");
+
+        await h.shell.send("And this");
+
+        expect(h.sent.map(send => send.args.p_people)).toEqual([1, 2, 3].map(() => [other.person_alias_guid]));
+        await h.shell.stop();
+    });
+
+    test("words typed anew after the box was emptied are for everybody in the conversation", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        h.shell.drafts.write(channelB, "");
+        h.shell.drafts.write(channelB, "Hello all");
+
+        await h.shell.send("Hello all");
+
+        expect(h.sent[1].body).toBe("Hello all");
+        expect(h.sent[1].args).not.toHaveProperty("p_people");
+        await h.shell.stop();
+    });
+
     // Two tabs hold the one row that failed, and both try it again.
-    test("words given back by another tab are not given back a second time", async () => {
+    test.each([false, true])("words given back by another tab are not given back a second time, sent from there since: %s", async isSent => {
         const signInMark = () => ({ owner: person, kept: true });
         const h = await started({ signInMark });
         h.foundDm.value = channelB;
@@ -4237,14 +4353,20 @@ describe("a direct message's first message", () => {
         tab.sendRefusals.value = [changed];
         await tab.shell.sender.retryAll([localId]);
         expect(tab.shell.drafts.of(place).text).toBe("Only for you");
+        const key = Object.keys(h.stored).find(key => key.startsWith("rock-chat:draft:") && key.endsWith(place))!;
+        if (isSent) {
+            tab.shell.drafts.write(place, "");
+        }
         await tab.shell.stop();
 
         // this tab hears of the other's write before its own refusal
-        h.fireStorage(Object.keys(h.stored).find(key => key.startsWith("rock-chat:draft:") && key.endsWith(place))!);
+        h.fireStorage(key);
+        h.shell.directMessages.close();
         h.sendRefusals.value = [changed];
         await h.shell.sender.retryAll([localId]);
 
-        expect(h.shell.drafts.of(place).text).toBe("Only for you");
+        expect(h.shell.drafts.of(place).text).toBe(isSent ? "" : "Only for you");
+        expect(h.shell.directMessages.returned).toBeNull();
         expect(h.shell.sender.pending(channelB)).toEqual([]);
         await h.shell.stop();
     });

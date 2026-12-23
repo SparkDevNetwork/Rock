@@ -1383,11 +1383,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onHandBack: (row, notice) => {
             if (row.errorCode === peopleChangedCode && row.people) {
-                // Another tab that held this row too may have given its words back already.
-                const place = peoplePlace(row.people);
-                const isBack = drafts.of(place).text.includes(row.body) && !drafts.unsent().some(send => send.localId === row.localId);
-                // New message, or the toast in its place, says why
-                if (returnWords(place, isBack ? "" : row.body, null, row.mentions)) {
+                // Whichever tab takes the row off the device gives its words back. New message, or
+                // the toast in its place, says why.
+                if (drafts.holdsSend(row) && returnWords(peoplePlace(row.people), row.body, null, row.mentions)) {
                     directMessages.giveBack({ channelId: row.channelId, people: row.people, text: notice });
                 }
                 sender.discard(row.localId);
@@ -1397,6 +1395,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (!returnWords(place, row.body, notice, row.mentions)) {
                 sender.discard(row.localId);
                 return;
+            }
+            if (row.people) {
+                drafts.keepFor(row.channelId, row.people);
             }
             if (row.errorCode === "authz.leaders_only" && row.attachments) {
                 attachments.restore(place, row.attachments);

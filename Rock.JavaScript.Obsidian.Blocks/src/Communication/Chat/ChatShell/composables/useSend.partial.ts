@@ -918,6 +918,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
             if (finalRefusals.roomRefusals.includes(result.error.code)) {
                 dependencies.onRoomRefused?.(row.channelId, inRoomKind(result.error, dependencies.roomKind?.(row.channelId)));
             }
+            if (result.error.code === peopleChangedCode && row.people) {
+                // What she wrote meanwhile was for the same people: she has yet to be told of the others.
+                dependencies.drafts?.keepFor(row.channelId, row.people);
+            }
             // The forward dialog owns its note and keeps it on refusal.
             // New message takes words alone, so a file, a quote or a reply for people since joined stays a row.
             const isKept = row.quoteKind === "forward" || result.error.code === peopleChangedCode && (!!row.attachments?.length || row.parentId !== undefined || row.quotedMessageId !== undefined);
@@ -1074,8 +1078,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const quoted = preview && layOnQuote(revisions.ledger, preview);
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
-            // While a row that names its people is unsent, those written after it are for the same people.
-            const people = attempt?.people ?? rows.find(r => r.channelId === channelId && r.people && !r.refusal)?.people;
+            // Words that stood in the box as such a send was refused are for its people, and while a
+            // row that names its people is unsent, so are those written after it.
+            const people = (attempt ? attempt.people : dependencies.drafts?.of(quoteKey(channelId, reply?.parentId)).people) ?? rows.find(r => r.channelId === channelId && r.people && !r.refusal)?.people;
 
             rows.push(reactive({
                 localId,
