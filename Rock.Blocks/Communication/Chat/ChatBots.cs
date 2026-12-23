@@ -42,7 +42,7 @@ namespace Rock.Blocks.Communication.Chat
 
     [DisplayName( "Chat Bots" )]
     [Category( "Communication > Chat" )]
-    [Description( "Lists the church's chat bots, shows what each posted, and lets the people allowed post as a bot and manage bots." )]
+    [Description( "Lists the organization's chat bots, shows what each posted, and lets the people allowed post as a bot and manage bots." )]
     [IconCssClass( "ti ti-robot" )]
     [SupportedSiteTypes( Model.SiteType.Web )]
 
@@ -80,7 +80,7 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             var context = SessionContext();
-            if ( !context.Configuration.IsConfigured )
+            if ( !context.Configuration.IsOpenToPeople )
             {
                 box.ErrorMessage = NotConfiguredMessage;
                 return box;
@@ -171,7 +171,7 @@ namespace Rock.Blocks.Communication.Chat
             var person = GetChatPerson();
             var context = SessionContext();
 
-            if ( person == null || !context.Configuration.IsConfigured )
+            if ( person == null || !context.Configuration.IsOpenToPeople )
             {
                 return ActionForbidden( ChatDoorHelper.BotNotAllowedMessage );
             }
@@ -338,7 +338,7 @@ namespace Rock.Blocks.Communication.Chat
 
             var me = GetChatPerson();
             var settings = SessionContext();
-            if ( me == null || !settings.Configuration.IsConfigured )
+            if ( me == null || !settings.Configuration.IsOpenToPeople )
             {
                 return ActionForbidden( ChatDoorHelper.BotNotAllowedMessage );
             }

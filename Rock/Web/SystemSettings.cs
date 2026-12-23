@@ -241,9 +241,20 @@ namespace Rock.Web
             // Route through the RockApp (as LoadSettings does) so a mocked
             // IRockContextFactory can substitute an in-memory context in tests.
             var rockContext = RockApp.Current.CreateRockContext();
-            var attributeService = new AttributeService( rockContext );
-            var attribute = attributeService.GetSystemSetting( key );
 
+            SetValue( key, value, guid, rockContext, new AttributeService( rockContext ).GetSystemSetting( key ) );
+        }
+
+        /// <summary>
+        /// Stores a system setting in a context the caller owns, so it can belong to the caller's transaction.
+        /// </summary>
+        /// <param name="key">The key.</param>
+        /// <param name="value">The value.</param>
+        /// <param name="guid">The guid to use where <paramref name="attribute"/> is <c>null</c>.</param>
+        /// <param name="rockContext">The context to save in.</param>
+        /// <param name="attribute">The setting as <paramref name="rockContext"/> holds it, or <c>null</c> to add it.</param>
+        internal static void SetValue( string key, string value, Guid guid, RockContext rockContext, Rock.Model.Attribute attribute )
+        {
             if ( attribute == null )
             {
                 attribute = new Rock.Model.Attribute
@@ -256,7 +267,7 @@ namespace Rock.Web
                     DefaultValue = value,
                     Guid = guid
                 };
-                attributeService.Add( attribute );
+                new AttributeService( rockContext ).Add( attribute );
             }
             else
             {

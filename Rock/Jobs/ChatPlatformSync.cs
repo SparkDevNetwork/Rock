@@ -36,7 +36,7 @@ using Rock.Data;
 namespace Rock.Jobs
 {
     [DisplayName( "Chat Platform Sync" )]
-    [Description( "Sends this church's people, channels, memberships and badges to the chat platform, as a whole picture each time." )]
+    [Description( "Sends this organization's people, channels, memberships and badges to the chat platform, as a whole picture each time." )]
     /// <summary>
     /// Sends this church's people, channels, memberships and badges to the chat platform.
     /// </summary>
@@ -126,22 +126,22 @@ namespace Rock.Jobs
         {
             var configuration = ChatPlatformConfigurationService.Read();
 
-            if ( configuration.IsOnAnotherDatabase )
+            if ( configuration.State == ChatState.Paused )
             {
                 // Red, because a church that did move its Rock has no chat until someone says so.
-                Result = "Nothing was sent. " + ChatPlatformConfiguration.OnAnotherDatabaseSentence;
+                Result = "Nothing was sent. " + configuration.PausedSentence;
                 throw new RockJobWarningException( Result );
             }
 
-            if ( !configuration.IsConfigured )
+            if ( !configuration.IsSyncKept )
             {
-                Result = configuration.HasBeenEnabled
-                    ? "Nothing was sent. Chat is set up for this church, but this installation cannot read the signing key it was given."
-                    : "Nothing was sent. Chat is not set up for this church.";
+                Result = configuration.State != ChatState.NotSetUp
+                    ? "Nothing was sent. Chat is set up for this organization, but this installation cannot read the signing key it was given."
+                    : "Nothing was sent. Chat is not set up for this organization.";
                 return;
             }
 
-            if ( configuration.IsDatabaseUnreadable )
+            if ( !configuration.MaySync )
             {
                 Result = "Nothing was sent. " + ChatPlatformConfiguration.DatabaseUnreadableSentence;
                 throw new RockJobWarningException( Result );
@@ -342,7 +342,7 @@ namespace Rock.Jobs
             }
 
             // Checked without minting, so an unusable key fails before the projection runs.
-            if ( !configuration.IsConfigured || !ChatSigningKey.IsUsable( configuration.PrivateKey ) )
+            if ( !configuration.MaySync || !ChatSigningKey.IsUsable( configuration.PrivateKey ) )
             {
                 return new RunResult
                 {
@@ -380,8 +380,34 @@ namespace Rock.Jobs
 
                 if ( acknowledgement.CarriesBackoffAdvice )
                 {
-                    // Saved for a refusal as for an acceptance.
-                    ChatPlatformConfigurationService.SaveSyncBackoff( acknowledgement.SyncBackoffUntil );
+                    // Saved for a refusal as for an acceptance. The platform has answered by now, and
+                    // advice that could not be kept is no reason to lose the answer.
+                    try
+                    {
+                        ChatPlatformConfigurationService.SaveSyncBackoff( acknowledgement.SyncBackoffUntil );
+                    }
+                    catch ( InvalidOperationException exception )
+                    {
+                        Rock.Model.ExceptionLogService.LogException( exception );
+                    }
+                }
+
+                if ( acknowledgement.ErrorCode == ChatPlatformSyncHelper.RestoredCode && !configuration.IsRestoreConfirmed )
+                {
+                    // Nothing more is said from this Rock until somebody confirms it, the list of
+                    // people kept out included.
+                    ChatPlatformConfigurationService.PauseAfterRestore( configuration.TenantId );
+
+                    return new RunResult
+                    {
+                        IsFailure = true,
+                        Message = Join( Describe( submissionId, rowCounts, ChatPlatformSyncHelper.Resolve( acknowledgement, null ).Message ), ChatPlatformConfiguration.RestoredSentence )
+                    };
+                }
+
+                if ( acknowledgement.Status == ChatPlatformSyncHelper.SubmissionStatus.Accepted && configuration.IsRestoreConfirmed )
+                {
+                    ChatPlatformConfigurationService.ForgetRestore();
                 }
 
                 ChatPlatformSyncHelper.Outcome polled = null;

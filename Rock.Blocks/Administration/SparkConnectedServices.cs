@@ -25,6 +25,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 
 using Rock.Attribute;
+using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
@@ -222,6 +223,15 @@ namespace Rock.Blocks.Administration
             if ( !ChatPlatformConfigurationService.MayEnable( ChatPlatformConfigurationService.Read() ) )
             {
                 return ActionBadRequest( "Chat is already enabled for this organization." );
+            }
+
+            // Asked before the platform sets anything up, and again when the credentials are saved.
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                if ( ChatHelper.HasStoredKeys( rockContext ) )
+                {
+                    return ActionBadRequest( ChatHelper.OtherProviderHasKeysSentence );
+                }
             }
 
             // Asked first, because the credentials cannot be stored without it and what the platform

@@ -685,7 +685,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </remarks>
         internal static List<int> GroupTypesKeptWhileInactive()
         {
-            var isKept = !ChatHelper.IsChatEnabled && ChatPlatformConfigurationService.Read().HasBeenEnabled;
+            var isKept = !ChatHelper.IsChatEnabled && ChatPlatformConfigurationService.Read().State != ChatState.NotSetUp;
 
             return isKept
                 ? new[] { Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE, Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_SHARED_CHANNEL }
@@ -957,7 +957,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 changes.Configuration = ChatPlatformConfigurationService.Read();
             }
 
-            if ( !changes.Configuration.IsConfigured )
+            if ( !changes.Configuration.IsSyncKept )
             {
                 return null;
             }
@@ -1466,7 +1466,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 try
                 {
                     var configuration = ChatPlatformConfigurationService.Read();
-                    if ( !configuration.IsConfigured )
+                    if ( !configuration.IsSyncKept )
                     {
                         return;
                     }

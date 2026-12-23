@@ -165,6 +165,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             return new ChatPlatformConfiguration
             {
                 TenantId = tenantId,
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = _url,
                 PublishableKey = _publishableKey,
                 Kid = kid,

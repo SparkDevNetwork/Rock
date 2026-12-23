@@ -215,7 +215,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 try
                 {
-                    ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } );
+                    // Neither can be set up beside the other any more, but a Rock may hold both from before.
+                    SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_CONFIGURATION,
+                        new ChatConfiguration { ApiKey = "key", ApiSecret = Rock.Security.Encryption.EncryptString( "secret" ) }.ToJson() );
                     Assert.AreEqual( 0, ChatPlatformSyncHelper.GroupTypesKeptWhileInactive().Count );
                 }
                 finally
@@ -232,6 +234,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             fixture.StoreConfiguration( new ChatPlatformConfiguration
             {
                 TenantId = Guid.NewGuid(),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = "https://example.supabase.co",
                 PublishableKey = "sb_publishable_test",
                 Kid = kid,

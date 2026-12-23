@@ -26,8 +26,9 @@ namespace Rock.Data.Migrations;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every signed-in person may open the agent. The skill asks at every call whether this church, this
-/// person and this way of signing in may use AI in chat, and says why when they may not.
+/// Nobody may open the agent until chat is turned on, and then every signed-in person may. The skill
+/// asks at every call whether this organization, this person and this way of signing in may use AI in
+/// chat, and says why when they may not.
 /// </para>
 /// <para>
 /// The skill's and the tools' names and descriptions are exactly the ones Rock derives from the
@@ -56,7 +57,7 @@ internal class AddChatAssistant : Migration
 
     private const string Instructions = @"# Who you are
 
-You help one person with their own chat at their church. You read what they can read, and you prepare messages for them to send.
+You help one person with their own chat at their organization. You read what they can read, and you prepare messages for them to send.
 
 # What you can and cannot do
 
@@ -169,7 +170,7 @@ IF NOT EXISTS (SELECT 1 FROM [AIAgentSkill] WHERE [AIAgentId] = @AgentId AND [AI
     INSERT INTO [AIAgentSkill] ([AIAgentId], [AISkillId], [AdditionalSettingsJson], [Guid])
     VALUES (@AgentId, @SkillId, '{{ ""AgentSkillSettings"": {{ ""EnabledTools"": [{enabledTools}] }} }}', NEWID());" );
 
-        RockMigrationHelper.AddSecurityAuthForAIAgent( AgentGuid, 0, Authorization.VIEW, true, null, ( int ) SpecialRole.AllAuthenticatedUsers, "62273140-6112-495B-AF6B-F8171809FE1C" );
+        // Second, since turning chat on adds the rule that lets everybody signed in open it before this one.
         RockMigrationHelper.AddSecurityAuthForAIAgent( AgentGuid, 1, Authorization.VIEW, false, null, ( int ) SpecialRole.AllUsers, "F8352F86-65CC-4BA3-81BB-2B075CA49DD5" );
     }
 

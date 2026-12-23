@@ -109,6 +109,52 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// A restored backup holds people removed since, so nothing of it is sent, and nobody uses
+        /// chat, until somebody says that chat may go on from it.
+        /// </summary>
+        [TestMethod]
+        public void ARockRestoredFromABackupPausesChatUntilSomebodySaysItMayGoOn()
+        {
+            var storedSetting = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
+            try
+            {
+                using ( var fixture = new ChatSyncProjectionFixture() )
+                {
+                    fixture.AddMember( fixture.AddChannel( fixture.SharedGroupTypeId, "Restored channel" ), fixture.AddPerson( "Restored" ) );
+                    fixture.StoreConfiguration( Configuration() );
+                    var handler = new PlatformStandIn { SubmitRefusal = "sync.marks_regressed" };
+
+                    var refused = Run( handler );
+                    Assert.IsTrue( refused.IsFailure );
+                    StringAssert.Contains( refused.Message, "restored from a backup" );
+                    Assert.IsFalse( handler.Requests.Any( r => r.Path == KeptOutPath ), "nothing more is said from it" );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+
+                    Assert.IsTrue( ChatPlatformConfigurationService.SaveDatabaseIdentity() );
+                    Run( handler );
+                    Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "somebody answered, and the platform catches up over the next runs" );
+
+                    handler.SubmitRefusal = null;
+                    Assert.IsFalse( Run( handler ).IsFailure );
+                    Assert.IsFalse( ChatPlatformConfigurationService.Read().IsRestoreConfirmed, "a later restore is asked about again" );
+                }
+            }
+            finally
+            {
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, storedSetting );
+            }
+        }
+
+        private static ChatPlatformSync.RunResult Run( PlatformStandIn handler )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), false, handler );
+            }
+        }
+
         [TestMethod]
         public void ARunNamesEveryoneInChatTheMinimumAgeKeepsOutAndNobodyWithoutOne()
         {
@@ -168,6 +214,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     var unreadResult = RunOnce( unread );
                     Assert.IsFalse( unread.Requests.Any( r => r.Path == KeptOutPath ), "settings that can't be read never let everyone in" );
                     StringAssert.Contains( unreadResult.Message, "could not be read" );
+
+                    // No save writes over settings it could not read, which would lose the signing key.
+                    Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys ) );
+                    StoreBehindTheCache( configuration.ToJson() );
 
                     configuration.MinimumAge = null;
                     Assert.AreEqual( 0, KeptOutBy( configuration, HttpStatusCode.OK, out _ ).Count, "an empty list lets everyone in again" );
@@ -433,6 +483,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             return new ChatPlatformConfiguration
             {
                 TenantId = Guid.NewGuid(),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = ProjectUrl,
                 PublishableKey = PublishableKey,
                 Kid = kid,
@@ -496,6 +548,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             /// </summary>
             public int KeptOutMissing { get; set; }
 
+            /// <summary>
+            /// Why the platform refuses the full copy, or null where it takes it.
+            /// </summary>
+            public string SubmitRefusal { get; set; }
+
             public bool IsKeptOutSuperseded { get; set; }
 
             /// <summary>
@@ -528,7 +585,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 else if ( path == "/rest/v1/rpc/sync_submit" )
                 {
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
-                    answer = "{\"submission_id\":\"" + submissionId + "\",\"status\":\"accepted\",\"error_code\":null,"
+                    answer = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null," : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"," )
                         + "\"previous_outcome\":null,\"sync_backoff_until\":null}";
                 }
                 else if ( path == "/rest/v1/rpc/sync_status" )

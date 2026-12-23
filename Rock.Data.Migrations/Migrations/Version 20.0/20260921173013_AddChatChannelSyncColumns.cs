@@ -40,7 +40,8 @@ namespace Rock.Data.Migrations
         }
 
         /// <summary>
-        /// Adds the scheduled job that sends this church's chat picture to the chat platform.
+        /// Adds the scheduled job that sends this organization's chat picture to the chat platform. It
+        /// is inactive until chat is turned on.
         /// </summary>
         /// <remarks>
         /// Hourly by default, and the church may change it. Hourly is a starting point rather than a
@@ -72,9 +73,9 @@ BEGIN
     VALUES
     (
         0
-        , 1
+        , 0
         , 'Chat Platform Sync'
-        , 'Sends this church''s people, channels, memberships and badges to the chat platform, as a whole picture each time.'
+        , 'Sends this organization''s people, channels, memberships and badges to the chat platform, as a whole picture each time.'
         , 'Rock.Jobs.ChatPlatformSync'
         , '0 0 0/1 1/1 * ? *'
         , 1

@@ -45,7 +45,7 @@ namespace Rock.Jobs
     /// </para>
     /// </remarks>
     [DisplayName( "Chat Platform Events" )]
-    [Description( "Takes the events the chat platform holds for this church and delivers them, such as the email for chat messages a person missed while away." )]
+    [Description( "Takes the events the chat platform holds for this organization and delivers them, such as the email for chat messages a person missed while away." )]
     public class ChatPlatformEvents : RockJob
     {
         #region Execute
@@ -57,16 +57,18 @@ namespace Rock.Jobs
 
             // Nothing is claimed until chat can run, so a church that never sets chat up pays one
             // cached settings read a minute.
-            if ( !configuration.IsConfigured )
-            {
-                Result = "Nothing was claimed. " + ( configuration.IsOnAnotherDatabase ? ChatPlatformConfiguration.OnAnotherDatabaseSentence : "Chat is not set up for this church." );
-                return;
-            }
-
-            if ( configuration.IsDatabaseUnreadable )
+            if ( configuration.IsSyncKept && configuration.IsDatabaseUnreadable )
             {
                 Result = "Nothing was claimed. " + ChatPlatformConfiguration.DatabaseUnreadableSentence;
                 throw new RockJobWarningException( Result );
+            }
+
+            if ( !configuration.IsOpenToPeople )
+            {
+                Result = "Nothing was claimed. " + ( configuration.State == ChatState.Paused ? configuration.PausedSentence
+                    : configuration.State == ChatState.NotSetUp || configuration.IsEnabledWithoutCredentials ? "Chat is not set up for this organization."
+                    : "Chat is closed to people." );
+                return;
             }
 
             ChatPlatformEventHelper.RunReport report;

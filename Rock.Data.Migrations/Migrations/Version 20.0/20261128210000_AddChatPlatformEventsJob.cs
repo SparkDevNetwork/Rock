@@ -101,8 +101,7 @@ namespace Rock.Data.Migrations
 
         /// <summary>
         /// Adds the job, every minute, since a missed chat email is meant to arrive minutes after
-        /// the message. It claims nothing until chat is set up for this church, so an installation
-        /// without chat pays one cached settings read a run. The church turns the emails off in
+        /// the message. It is inactive until chat is turned on. The church turns the emails off in
         /// Chat Configuration, where the job then acknowledges them unsent; making the job
         /// inactive also stops them, but leaves them waiting on the platform until they expire.
         /// </summary>
@@ -130,9 +129,9 @@ BEGIN
     VALUES
     (
         0
-        , 1
+        , 0
         , 'Chat Platform Events'
-        , 'Takes the events the chat platform holds for this church and delivers them, such as the email for chat messages a person missed while away.'
+        , 'Takes the events the chat platform holds for this organization and delivers them, such as the email for chat messages a person missed while away.'
         , 'Rock.Jobs.ChatPlatformEvents'
         , '0 * * * * ?'
         , 3

@@ -30,7 +30,7 @@ import { styleRules } from "../statusStore";
 
 // A plain stylesheet the block links from RockWeb, so it loads with the page rather than with the script.
 const sheetPath = resolve(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css");
-const themePath = resolve(__dirname, "../../../../../../Rock.Frontend.Styles/src/themes/Chat");
+const themePath = resolve(__dirname, "../../../../../../Rock.Frontend.Styles/src/themes/RockChatFullWindow");
 const blockPath = resolve(__dirname, "../../../../../../Rock.Blocks/Communication/Chat/ChatShell.cs");
 const badgePath = resolve(__dirname, "../../../../../src/Communication/Chat/ChatShell/ui/statusBadge.partial.obs");
 

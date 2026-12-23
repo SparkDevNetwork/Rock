@@ -144,7 +144,7 @@ namespace Rock.Communication.Chat.Platform.Ai
         internal async Task<ChatPersonAnswer> CallAsync( Person person, string functionName, JObject arguments, CancellationToken cancellationToken, bool isRepeatable = true )
         {
             var configuration = ReadConfiguration();
-            if ( person?.PrimaryAliasGuid == null || configuration?.IsConfigured != true )
+            if ( person?.PrimaryAliasGuid == null || configuration?.IsOpenToPeople != true )
             {
                 return Refuse( SessionRefusedCode );
             }

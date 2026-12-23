@@ -160,16 +160,133 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
         #endregion Platform half
 
+        #region Whether chat runs
+
         /// <summary>
-        /// True once this church has been set up on the chat platform, whether or not
-        /// Rock can use what it was given. Asked by the Enable path alone, and the only
-        /// question it may ask: a database restored onto an installation with a
-        /// different encryption key cannot read the signing key, so it cannot chat, but
-        /// the church is still live on the platform and setting it up a second time
-        /// would strand the first.
+        /// Whether the organization wants chat on. Only turning chat on or off changes it: neither a
+        /// subscription that ends nor a pause does, so nothing but a person turns chat back on.
+        /// </summary>
+        public bool IsWanted { get; set; }
+
+        /// <summary>
+        /// Whether the chat platform last said that people may use this organization's chat.
+        /// </summary>
+        public bool IsDoorOpen { get; set; }
+
+        /// <summary>
+        /// How many times the platform has closed this organization's chat, as it last said. A
+        /// session from before a closing carries a lower number and is refused.
+        /// </summary>
+        public long DoorEpoch { get; set; }
+
+        /// <summary>
+        /// When the subscription ends, or null where no end is known.
+        /// </summary>
+        public DateTimeOffset? ServiceEndsAt { get; set; }
+
+        /// <summary>
+        /// When something last changed that the platform must read a full copy after, or null where
+        /// nothing waits for one.
+        /// </summary>
+        public DateTimeOffset? SyncRequiredSince { get; set; }
+
+        /// <summary>
+        /// Whether the platform saw this Rock go back in time, as restoring a backup does, and
+        /// nobody has yet said that chat may go on from it. Somebody removed from a room since the
+        /// backup is in it again here.
+        /// </summary>
+        public bool IsPausedAfterRestore { get; set; }
+
+        /// <summary>
+        /// Whether somebody said that chat may go on from a restored backup. The platform goes on
+        /// refusing the full copy for a while, and without this each refusal would pause chat again.
+        /// Cleared by the first copy it takes.
+        /// </summary>
+        public bool IsRestoreConfirmed { get; set; }
+
+        /// <summary>
+        /// What chat ships that was already shown to this organization once. One that staff then
+        /// hid, stopped or closed is never brought back.
+        /// </summary>
+        public List<Guid> WokenObjectGuids { get; set; }
+
+        #endregion Whether chat runs
+
+        #region State
+
+        /// <summary>
+        /// Where chat stands, worked out from what is stored and from the database Rock runs on. The
+        /// one answer every caller asks, itself or through <see cref="MaySync"/>,
+        /// <see cref="IsOpenToPeople"/> and <see cref="AreSettingsShown"/>.
+        /// </summary>
+        /// <remarks>
+        /// The order is the rule. An organization once set up is never <see cref="ChatState.NotSetUp"/>
+        /// again, whatever Rock can or cannot read, because setting it up a second time would strand
+        /// the tenant it has. A Rock chat does not belong to is paused before anything else is asked.
+        /// </remarks>
+        [Newtonsoft.Json.JsonIgnore]
+        public ChatState State
+        {
+            get
+            {
+                if ( !TenantId.HasValue )
+                {
+                    return ChatState.NotSetUp;
+                }
+
+                if ( IsOnAnotherDatabase || IsPausedAfterRestore )
+                {
+                    return ChatState.Paused;
+                }
+
+                if ( !HasCredentials || IsDatabaseUnreadable )
+                {
+                    return ChatState.Unreadable;
+                }
+
+                if ( !IsWanted )
+                {
+                    return IsDoorOpen ? ChatState.Closing : ChatState.Off;
+                }
+
+                if ( ServiceEndsAt.HasValue && ServiceEndsAt.Value <= DateTimeOffset.UtcNow )
+                {
+                    return ChatState.Ended;
+                }
+
+                return IsDoorOpen ? ChatState.On : ChatState.Opening;
+            }
+        }
+
+        /// <summary>
+        /// True when Rock may send as this organization: it holds the credentials, and this is the
+        /// Rock they belong to. True while chat is closed as well, since it only opens again once
+        /// the platform holds a new copy.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
-        public bool HasBeenEnabled => TenantId.HasValue;
+        public bool MaySync => IsSyncKept && !IsDatabaseUnreadable;
+
+        /// <summary>
+        /// True when a change must reach the platform, now or later. Where <see cref="MaySync"/> is
+        /// not true as well, only the database's name is missing, and the change waits for it.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsSyncKept => HasCredentials && !IsOnAnotherDatabase && !IsPausedAfterRestore;
+
+        /// <summary>
+        /// True when people may use chat, and what chat posts or sends for them may go out.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool IsOpenToPeople => State == ChatState.On;
+
+        /// <summary>
+        /// True when Rock's screens show chat's settings: chat is wanted, and this Rock could run
+        /// it. Says nothing about whether people may use chat or whether anything may be sent.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        public bool AreSettingsShown => IsWanted && IsSyncKept;
+
+        #endregion State
 
         /// <summary>
         /// True when these settings were stored by a different database than the one Rock is
@@ -186,9 +303,20 @@ namespace Rock.Communication.Chat.Platform.Configuration
         internal const string OnAnotherDatabaseSentence = "Chat is paused, because this Rock runs on a different database than the one chat was turned on for. Chat Configuration says what to do.";
 
         /// <summary>
+        /// What a job or Sync Now says where <see cref="IsPausedAfterRestore"/> is true.
+        /// </summary>
+        internal const string RestoredSentence = "Chat is paused, because this Rock looks like it was restored from a backup, and people removed since then would be let back in. Chat Configuration says what to do.";
+
+        /// <summary>
+        /// What a job or Sync Now says where <see cref="State"/> is <see cref="ChatState.Paused"/>.
+        /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
+        internal string PausedSentence => IsOnAnotherDatabase ? OnAnotherDatabaseSentence : RestoredSentence;
+
+        /// <summary>
         /// True when Rock could not read which database it is running on, so whether this is a copy
-        /// is not known. People keep their chat, and what Rock sends as the church waits until it
-        /// is. Set when the settings are read.
+        /// is not known. Nobody uses chat and nothing is sent as the church until it is. Set when the
+        /// settings are read.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
         public bool IsDatabaseUnreadable { get; set; }
@@ -196,23 +324,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <summary>
         /// What a job or the settings page says where <see cref="IsDatabaseUnreadable"/> is true.
         /// </summary>
-        internal const string DatabaseUnreadableSentence = "Chat could not read which database this Rock runs on, so it waits to send. It tries again by itself. If this keeps happening, open Exception List for the cause, and check that the login Rock uses for SQL Server may read sys.databases.";
-
-        /// <summary>
-        /// True when chat has everything it needs to run: a church to be, somewhere to
-        /// reach, a key the browser may use, a key to sign with, and the database it was
-        /// turned on for. One question with one answer for everything that runs chat,
-        /// because the configuration screen and the session gates both ask it and a church
-        /// that saw two different answers could not be told why.
-        /// </summary>
-        /// <remarks>
-        /// Not the question Enable asks. The two disagree on a church whose stored key this
-        /// installation cannot decrypt, and on a copy of a church's database: each is set up
-        /// and it cannot chat. Both answers are true, and the alternative, a single answer,
-        /// would offer that church an Enable that strands the tenant it already has.
-        /// </remarks>
-        [Newtonsoft.Json.JsonIgnore]
-        public bool IsConfigured => HasCredentials && !IsOnAnotherDatabase;
+        internal const string DatabaseUnreadableSentence = "Chat could not read which database this Rock runs on, so it is closed and waits to send. It tries again by itself. If this keeps happening, open Exception List for the cause, and check that the login Rock uses for SQL Server may read sys.databases.";
 
         /// <summary>
         /// True when this church holds everything the platform gave it, in a form Rock can use.
@@ -230,17 +342,18 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// Named once so both admin screens say the same thing about it.
         /// </summary>
         [Newtonsoft.Json.JsonIgnore]
-        public bool IsEnabledWithoutCredentials => HasBeenEnabled && !HasCredentials;
+        public bool IsEnabledWithoutCredentials => TenantId.HasValue && !HasCredentials;
 
         /// <summary>
         /// Whether Group Type Detail shows and saves a group type's chat settings, which is when
-        /// either this platform or the chat provider Rock shipped before it is configured.
+        /// either this platform's settings are shown or the chat provider Rock shipped before it is
+        /// configured.
         /// </summary>
         /// <param name="isPreviousProviderEnabled">Whether the chat provider Rock shipped before this one is configured.</param>
-        /// <returns>True when either provider is configured.</returns>
+        /// <returns>True when either has settings to show.</returns>
         public bool IsChatSectionShown( bool isPreviousProviderEnabled )
         {
-            return isPreviousProviderEnabled || IsConfigured;
+            return isPreviousProviderEnabled || AreSettingsShown;
         }
     }
 }

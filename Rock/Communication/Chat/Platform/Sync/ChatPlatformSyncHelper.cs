@@ -81,6 +81,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         // but the newer submission carries everything it would have.
         private const string SupersededCode = "sync.superseded";
 
+        // This Rock's identity seeds went back, which only restoring a backup does.
+        internal const string RestoredCode = "sync.marks_regressed";
+
         // A tick is a hundred nanoseconds and the platform stores microseconds.
         private const long TicksPerMicrosecond = 10L;
 
@@ -1103,13 +1106,14 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             var stored = configuration ?? new ChatPlatformConfiguration();
-            if ( !stored.IsConfigured )
+            if ( !stored.MaySync )
             {
                 return new SyncNowResult
                 {
-                    RefusalMessage = stored.IsOnAnotherDatabase ? ChatPlatformConfiguration.OnAnotherDatabaseSentence
-                        : stored.HasBeenEnabled ? UnreadableKeyMessage
-                        : NeverEnabledMessage
+                    RefusalMessage = stored.State == ChatState.NotSetUp ? NeverEnabledMessage
+                        : stored.State == ChatState.Paused ? stored.PausedSentence
+                        : stored.IsEnabledWithoutCredentials ? UnreadableKeyMessage
+                        : ChatPlatformConfiguration.DatabaseUnreadableSentence
                 };
             }
 

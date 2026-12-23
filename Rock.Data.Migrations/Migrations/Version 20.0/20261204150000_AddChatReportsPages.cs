@@ -83,8 +83,9 @@ namespace Rock.Data.Migrations
             RockMigrationHelper.AddOrUpdatePageRoute( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL, "communications/chat-reports/{CaseId}", DetailRouteGuid );
             RockMigrationHelper.AddBlock( true, Rock.SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid(), null, RockRmsSiteGuid.AsGuid(), DetailBlockTypeGuid.AsGuid(), "Chat Report Detail", "Main", @"", @"", 0, DetailBlockGuid );
 
-            // A case is reached from the queue, never from a menu.
-            Sql( $"UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never} WHERE [Guid] = '{Rock.SystemGuid.Page.CHAT_REPORT_DETAIL}'" );
+            // A case is reached from the queue, never from a menu, and the queue joins the menu when
+            // chat is turned on.
+            Sql( $"UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never} WHERE [Guid] IN ( '{Rock.SystemGuid.Page.CHAT_REPORTS}', '{Rock.SystemGuid.Page.CHAT_REPORT_DETAIL}' )" );
 
             // The first rule that matches wins, so each closing deny keeps out anyone a page above
             // lets in, Admin Tools' grants to Communication and Web Administration included. Edit

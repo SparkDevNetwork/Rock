@@ -81,11 +81,14 @@ CREATE UNIQUE INDEX [IX_Guid] ON [dbo].[ChatBot] ([Guid]);" );
 
             // Rock registers a block type when it starts, but the block below needs its type now.
             RockMigrationHelper.UpdateEntityType( "Rock.Blocks.Communication.Chat.ChatBots", "Chat Bots", "Rock.Blocks.Communication.Chat.ChatBots, Rock.Blocks, Version=20.0.2.0, Culture=neutral, PublicKeyToken=null", false, false, BlockEntityTypeGuid );
-            RockMigrationHelper.AddOrUpdateEntityBlockType( "Chat Bots", "Lists the church's chat bots, shows what each posted, and lets the people allowed post as a bot and manage bots.", "Rock.Blocks.Communication.Chat.ChatBots", "Communication > Chat", BlockTypeGuid );
+            RockMigrationHelper.AddOrUpdateEntityBlockType( "Chat Bots", "Lists the organization's chat bots, shows what each posted, and lets the people allowed post as a bot and manage bots.", "Rock.Blocks.Communication.Chat.ChatBots", "Communication > Chat", BlockTypeGuid );
 
-            RockMigrationHelper.AddPage( true, Rock.SystemGuid.Page.COMMUNICATIONS_ROCK_SETTINGS, FullWorksurfaceLayoutGuid, "Chat Bots", "The church's chat bots: what each posted, and posting as one.", Rock.SystemGuid.Page.CHAT_BOTS, "ti ti-robot", Rock.SystemGuid.Page.CHAT_REPORTS );
+            RockMigrationHelper.AddPage( true, Rock.SystemGuid.Page.COMMUNICATIONS_ROCK_SETTINGS, FullWorksurfaceLayoutGuid, "Chat Bots", "The organization's chat bots: what each posted, and posting as one.", Rock.SystemGuid.Page.CHAT_BOTS, "ti ti-robot", Rock.SystemGuid.Page.CHAT_REPORTS );
             RockMigrationHelper.AddOrUpdatePageRoute( Rock.SystemGuid.Page.CHAT_BOTS, "communications/chat-bots", RouteGuid );
             RockMigrationHelper.AddBlock( true, Rock.SystemGuid.Page.CHAT_BOTS.AsGuid(), null, RockRmsSiteGuid.AsGuid(), BlockTypeGuid.AsGuid(), "Chat Bots", "Main", @"", @"", 0, BlockGuid );
+
+            // It joins the menu when chat is turned on.
+            Sql( $"UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never} WHERE [Guid] = '{Rock.SystemGuid.Page.CHAT_BOTS}'" );
 
             // After the table, which the procedure reads.
             Sql( "DROP PROCEDURE IF EXISTS [dbo].[spChat_SyncProjection];" );

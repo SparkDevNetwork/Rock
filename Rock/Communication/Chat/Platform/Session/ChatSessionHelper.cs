@@ -118,9 +118,9 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.SignInRequired );
             }
 
-            if ( !configuration.IsConfigured )
+            if ( !configuration.IsOpenToPeople )
             {
-                return Fail( ChatMintGate.NotConfigured );
+                return Fail( configuration.IsSyncKept && configuration.IsDatabaseUnreadable ? ChatMintGate.GateUnavailable : ChatMintGate.NotConfigured );
             }
 
             // A bot's person posts only through the Chat Bots page and the send action, each
@@ -194,16 +194,11 @@ namespace Rock.Communication.Chat.Platform.Session
         public static ChatMintResult TryMintSyncToken( ChatSessionContext context )
         {
             var configuration = context?.Configuration ?? new ChatPlatformConfiguration();
-            if ( !configuration.IsConfigured )
-            {
-                return Fail( ChatMintGate.NotConfigured );
-            }
-
             // Everything Rock sends as the church is signed here, so this is where a Rock that may be
-            // a copy is stopped. A person's own session is not: it says nothing for the church.
-            if ( configuration.IsDatabaseUnreadable )
+            // a copy is stopped.
+            if ( !configuration.MaySync )
             {
-                return Fail( ChatMintGate.GateUnavailable );
+                return Fail( configuration.IsSyncKept ? ChatMintGate.GateUnavailable : ChatMintGate.NotConfigured );
             }
 
             var result = new ChatMintResult

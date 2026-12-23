@@ -72,10 +72,11 @@ namespace Rock.Blocks.Communication.Chat
 
             var box = new ChatConfigurationInitializationBox
             {
-                IsChatConfigured = configuration.IsConfigured,
+                IsChatConfigured = configuration.AreSettingsShown,
                 IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
                 IsOnAnotherDatabase = configuration.IsOnAnotherDatabase,
+                IsRestoredFromBackup = configuration.IsPausedAfterRestore,
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
                 ReportsUrl = GetReportsUrl(),
                 NavigationUrls = new System.Collections.Generic.Dictionary<string, string>
@@ -84,7 +85,7 @@ namespace Rock.Blocks.Communication.Chat
                 }
             };
 
-            if ( configuration.IsConfigured )
+            if ( configuration.AreSettingsShown )
             {
                 var bag = ToScreenBag( configuration );
                 var person = GetCurrentPerson();
@@ -176,7 +177,7 @@ namespace Rock.Blocks.Communication.Chat
 
         /// <summary>
         /// Turns chat on again after a church moves its Rock to another database, which until then
-        /// is read as a copy of the church and sends nothing.
+        /// is read as a copy of the church and sends nothing, or restores it from a backup.
         /// </summary>
         /// <returns>Success, or a refusal.</returns>
         [BlockAction]
@@ -200,7 +201,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private static bool? PointsSetting( ChatPlatformConfiguration configuration, bool? enabled )
         {
-            if ( !configuration.IsConfigured )
+            if ( !configuration.MaySync )
             {
                 return null;
             }

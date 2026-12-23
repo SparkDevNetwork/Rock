@@ -1509,6 +1509,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                 var configuration = new ChatPlatformConfiguration
                 {
                     TenantId = Guid.Parse( "11111111-1111-4111-8111-111111111111" ),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     ProjectUrl = ProjectUrl,
                     PublishableKey = "sb_publishable_test"
                 };

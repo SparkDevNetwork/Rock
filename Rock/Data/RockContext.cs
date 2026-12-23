@@ -132,6 +132,53 @@ namespace Rock.Data
             }
         }
 
+        /// <summary>
+        /// Locks one system setting until the transaction this context is in ends, and reads it from
+        /// the database past the lock. Every other caller, on any server, waits for the same setting
+        /// until then.
+        /// </summary>
+        /// <param name="key">The setting's key.</param>
+        /// <returns>The setting, tracked by this context, or <c>null</c> where it was never stored.</returns>
+        /// <remarks>
+        /// Where there is no row to lock yet, a lock on its name stands in for it, so that two first
+        /// writers do not each add one.
+        /// </remarks>
+        internal virtual Rock.Model.Attribute LockSystemSetting( string key )
+        {
+            var id = Database.SqlQuery<int?>( @"
+DECLARE @Id INT = ( SELECT MIN( [Id] ) FROM [Attribute] WHERE [EntityTypeId] IS NULL AND [EntityTypeQualifierColumn] = @p0 AND [Key] = @p1 );
+
+IF @Id IS NULL
+BEGIN
+    DECLARE @Resource NVARCHAR(255) = N'Rock system setting ' + @p1;
+    DECLARE @Result INT;
+    EXEC @Result = [sp_getapplock] @Resource = @Resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
+    IF @Result < 0
+        THROW 50000, 'The system setting could not be locked.', 1;
+
+    SET @Id = ( SELECT MIN( [Id] ) FROM [Attribute] WHERE [EntityTypeId] IS NULL AND [EntityTypeQualifierColumn] = @p0 AND [Key] = @p1 );
+END
+
+IF @Id IS NOT NULL
+    SET @Id = ( SELECT [Id] FROM [Attribute] WITH ( UPDLOCK, ROWLOCK ) WHERE [Id] = @Id );
+
+SELECT @Id;",
+                Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER,
+                key ).Single();
+
+            if ( !id.HasValue )
+            {
+                return null;
+            }
+
+            var setting = new AttributeService( this ).Get( id.Value );
+
+            // This context may have read it before the lock was held.
+            Entry( setting ).Reload();
+
+            return setting;
+        }
+
 #if NET
         /// <summary>
         /// The type the CHECKSUM argument is cast to, so it hashes the same way

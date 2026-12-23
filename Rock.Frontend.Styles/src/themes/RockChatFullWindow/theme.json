@@ -1,6 +1,6 @@
 {
     "$schema": "https://community.rockrms.com/schema/2024-10-01/theme.schema.json",
-    "name": "Chat",
+    "name": "RockChatFullWindow",
     "description": "Full-window chat and sign-in.",
     "purpose": "web",
     "availableIconSets": ["tabler"],

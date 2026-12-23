@@ -573,6 +573,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
                 ProfileCardEnabledLavaCommands = new List<string> { "RockEntity" },
                 PrivateKey = PrivateKey,
                 TenantId = Guid.Parse( "11111111-1111-4111-8111-111111111111" ),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = "https://example.supabase.co",
                 PublishableKey = "sb_publishable_test",
                 Kid = "platform-kid-1"

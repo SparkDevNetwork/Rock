@@ -387,6 +387,7 @@ namespace Rock.Communication.Chat
         /// Saves the provided chat configuration to system settings.
         /// </summary>
         /// <param name="chatConfiguration">The chat configuration to save.</param>
+        /// <exception cref="InvalidOperationException">New keys were given while Rock Chat is set up. Clearing or keeping the ones stored is always allowed.</exception>
         internal static void SaveChatConfiguration( ChatConfiguration chatConfiguration )
         {
             if ( chatConfiguration == null )
@@ -394,15 +395,56 @@ namespace Rock.Communication.Chat
                 chatConfiguration = new ChatConfiguration();
             }
 
+            var apiKey = chatConfiguration.ApiKey;
+            var apiSecret = chatConfiguration.ApiSecret;
+
             if ( chatConfiguration.ApiSecret.IsNotNullOrWhiteSpace() )
             {
                 chatConfiguration.ApiSecret = Encryption.EncryptString( chatConfiguration.ApiSecret );
             }
 
             lock ( _saveChatConfigurationLock )
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                Rock.Web.SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, chatConfiguration.ToJson() );
+                rockContext.WrapTransaction( () =>
+                {
+                    // Rock Chat's settings are locked first, as setting it up locks them, so the two
+                    // cannot both find the other without keys.
+                    var isRockChatSetUp = rockContext.LockSystemSetting( SystemSetting.CHAT_PLATFORM_CONFIGURATION )
+                        ?.DefaultValue.FromJsonOrNull<Platform.Configuration.ChatPlatformConfiguration>()?.TenantId != null;
+                    var setting = rockContext.LockSystemSetting( SystemSetting.CHAT_CONFIGURATION );
+                    var stored = setting?.DefaultValue.FromJsonOrNull<ChatConfiguration>();
+
+                    var isKeyNew = apiKey.IsNotNullOrWhiteSpace() && apiKey != stored?.ApiKey;
+                    var isSecretNew = apiSecret.IsNotNullOrWhiteSpace()
+                        && ( stored?.ApiSecret.IsNotNullOrWhiteSpace() != true || apiSecret != Encryption.DecryptString( stored.ApiSecret ) );
+
+                    if ( isRockChatSetUp && ( isKeyNew || isSecretNew ) )
+                    {
+                        throw new InvalidOperationException( "This organization uses Rock Chat, so keys for Stream chat cannot be stored." );
+                    }
+
+                    Rock.Web.SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, chatConfiguration.ToJson(), Guid.NewGuid(), rockContext, setting );
+                } );
             }
+        }
+
+        /// <summary>
+        /// Why Rock Chat is not set up while Stream's keys are stored.
+        /// </summary>
+        internal const string OtherProviderHasKeysSentence = "This organization uses Stream chat. Clear Stream's key and secret first, then enable Rock Chat.";
+
+        /// <summary>
+        /// Whether a key or a secret for Stream is stored. Not <see cref="IsChatEnabled"/>, which also
+        /// turns false when Stream refuses the keys.
+        /// </summary>
+        /// <param name="rockContext">The context read in, past the cached settings.</param>
+        /// <returns><c>true</c> when either is stored.</returns>
+        internal static bool HasStoredKeys( RockContext rockContext )
+        {
+            var stored = new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_CONFIGURATION ).FromJsonOrNull<ChatConfiguration>();
+
+            return stored != null && ( stored.ApiKey.IsNotNullOrWhiteSpace() || stored.ApiSecret.IsNotNullOrWhiteSpace() );
         }
 
         /// <summary>

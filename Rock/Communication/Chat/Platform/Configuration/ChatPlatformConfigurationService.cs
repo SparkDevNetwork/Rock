@@ -48,26 +48,15 @@ namespace Rock.Communication.Chat.Platform.Configuration
     /// stored settings and the caller's authority.
     /// </summary>
     /// <remarks>
-    ///     <para>
-    ///         Each writer owns different fields. An administrator
-    ///         at the settings screen owns the church half; enabling chat owns the
-    ///         credentials the platform issued and the signing key that came with them.
-    ///         The jobs own the backoff and last points resend. Each writer reads inside the
-    ///         lock and overwrites only the fields it owns, and the settings screen only
-    ///         those an administrator changed on it, so a save made from a reading taken
-    ///         minutes ago cannot carry back a stale copy of the rest.
-    ///     </para>
-    ///     <para>
-    ///         The lock is this process only. Rock runs on web farms and system settings
-    ///         offer a whole-string write with no compare and set, so two nodes can still
-    ///         read one snapshot and have the later write carry the earlier one's stale
-    ///         copy. A collision needs two saves in the same instant on different nodes;
-    ///         closing it properly needs a version column or a row lock.
-    ///     </para>
+    /// Every write goes through <see cref="Change"/>, which reads the settings from the database under
+    /// a lock on their row and stores them before it lets go, in the caller's transaction. So no
+    /// writer, on this server or another, can carry back what somebody else changed meanwhile, and a
+    /// writer changes only what it means to.
     /// </remarks>
     internal static class ChatPlatformConfigurationService
     {
-        private static readonly object _saveLock = new object();
+        // One server's own guard around making the points attribute, where distributed locks are off.
+        private static readonly object _pointsAttributeLock = new object();
 
         // Kept for the process, which cannot change its database without starting again. Only an
         // answer is kept, so a failed read is asked again.
@@ -98,25 +87,105 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <summary>
         /// The settings as stored, with the signing key decrypted. A church that has
         /// never saved any gets an empty configuration rather than null, so every caller
-        /// can ask <see cref="ChatPlatformConfiguration.IsConfigured"/> without a null check first.
+        /// can ask <see cref="ChatPlatformConfiguration.State"/> without a null check first.
         /// </summary>
         public static ChatPlatformConfiguration Read()
         {
-            var configuration = ReadStored();
+            return ToRead( SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ).FromJsonOrNull<ChatPlatformConfiguration>() );
+        }
 
-            if ( configuration.PrivateKey.IsNotNullOrWhiteSpace() )
+        /// <summary>
+        /// The settings as the database holds them now, for a caller about to do something it cannot
+        /// take back, such as sending an email: this server's cached settings may be older than a
+        /// save made on another.
+        /// </summary>
+        /// <param name="context">The context read in.</param>
+        /// <returns>The settings as <see cref="Read"/> gives them.</returns>
+        /// <exception cref="InvalidOperationException">Something is stored and cannot be read, which is not the same as nothing stored.</exception>
+        internal static ChatPlatformConfiguration ReadSaved( RockContext context )
+        {
+            return ToRead( ParseSaved( new AttributeService( context ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ) ) );
+        }
+
+        /// <summary>
+        /// Changes chat's settings. The only way they are written.
+        /// </summary>
+        /// <param name="context">
+        /// The context to save in. Where it is inside <see cref="Rock.Data.DbContext.WrapTransaction(Action)"/>
+        /// the change belongs to that transaction, and every other writer waits until it ends, so
+        /// nothing slow, such as a call to another service, may follow in it. Anything else the
+        /// context holds unsaved is saved with it.
+        /// </param>
+        /// <param name="change">
+        /// Changes the settings it is given, which are the ones stored now, with the signing key
+        /// decrypted. One it does not touch is stored again exactly as it was.
+        /// </param>
+        /// <returns>The settings as now stored, as <see cref="Read"/> gives them once the transaction ends.</returns>
+        /// <exception cref="InvalidOperationException">
+        /// Something is stored and cannot be read, or the change sets chat up while the chat provider
+        /// Rock shipped before it still holds keys.
+        /// </exception>
+        internal static ChatPlatformConfiguration Change( RockContext context, Action<ChatPlatformConfiguration> change )
+        {
+            ChatPlatformConfiguration stored = null;
+
+            context.WrapTransaction( () =>
             {
-                // A value this installation cannot decrypt, because the database came from
-                // one with a different encryption key, decrypts to null. Reading it as absent
-                // is right: the church genuinely cannot sign anything. Nothing is lost by
-                // saying so, because no writer here takes a key from what it was handed.
-                configuration.PrivateKey = Encryption.DecryptString( configuration.PrivateKey );
-            }
+                var setting = context.LockSystemSetting( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+                stored = ParseSaved( setting?.DefaultValue ) ?? new ChatPlatformConfiguration();
 
-            if ( configuration.HasBeenEnabled )
+                var before = stored.ToJson();
+                var wasSetUp = stored.State != ChatState.NotSetUp;
+                var encryptedKey = stored.PrivateKey;
+                var key = Decrypt( encryptedKey );
+
+                stored.PrivateKey = key;
+                change( stored );
+
+                // A key this server cannot decrypt reads as none, and must not be lost by saving
+                // something else.
+                stored.PrivateKey = stored.PrivateKey == key ? encryptedKey
+                    : stored.PrivateKey.IsNotNullOrWhiteSpace() ? Encryption.EncryptString( stored.PrivateKey ) : null;
+
+                if ( !wasSetUp && stored.State != ChatState.NotSetUp && ChatHelper.HasStoredKeys( context ) )
+                {
+                    throw new InvalidOperationException( ChatHelper.OtherProviderHasKeysSentence );
+                }
+
+                var after = stored.ToJson();
+                if ( after != before )
+                {
+                    SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, after, Guid.NewGuid(), context, setting );
+                }
+            } );
+
+            return ToRead( stored );
+        }
+
+        /// <summary>
+        /// Changes chat's settings in a transaction of their own.
+        /// </summary>
+        private static ChatPlatformConfiguration Change( Action<ChatPlatformConfiguration> change )
+        {
+            using ( var context = RockApp.Current.CreateRockContext() )
+            {
+                return Change( context, change );
+            }
+        }
+
+        /// <summary>
+        /// Settings as a caller may use them: the signing key decrypted, and whether this is the
+        /// database they belong to.
+        /// </summary>
+        private static ChatPlatformConfiguration ToRead( ChatPlatformConfiguration stored )
+        {
+            var configuration = stored ?? new ChatPlatformConfiguration();
+            configuration.PrivateKey = Decrypt( configuration.PrivateKey );
+
+            if ( configuration.TenantId.HasValue )
             {
                 // One that could not be read is neither the same nor different, or a moment's trouble
-                // with the database would turn a church's chat off, or let a copy send.
+                // with the database would have staff told that this is a copy.
                 var current = ReadDatabaseIdentity();
                 configuration.IsDatabaseUnreadable = current.IsNullOrWhiteSpace();
                 configuration.IsOnAnotherDatabase = !configuration.IsDatabaseUnreadable
@@ -125,6 +194,30 @@ namespace Rock.Communication.Chat.Platform.Configuration
             }
 
             return configuration;
+        }
+
+        /// <summary>
+        /// The signing key in the clear, or null. A value this installation cannot decrypt, because
+        /// the database came from one with a different encryption key, reads as absent: the church
+        /// genuinely cannot sign anything.
+        /// </summary>
+        private static string Decrypt( string privateKey )
+        {
+            return privateKey.IsNotNullOrWhiteSpace() ? Encryption.DecryptString( privateKey ) : null;
+        }
+
+        /// <summary>
+        /// The settings in a stored value, signing key still encrypted, or null where none is stored.
+        /// </summary>
+        private static ChatPlatformConfiguration ParseSaved( string json )
+        {
+            if ( json.IsNullOrWhiteSpace() )
+            {
+                return null;
+            }
+
+            return json.FromJsonOrNull<ChatPlatformConfiguration>()
+                ?? throw new InvalidOperationException( "The chat settings could not be read from the database." );
         }
 
         /// <summary>
@@ -200,8 +293,9 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// Ties the chat settings to the database Rock is running on now: when staff say Rock moved,
-        /// and once for a church that turned chat on before this was kept.
+        /// Ties the chat settings to the database Rock is running on now: when staff say Rock moved, or
+        /// that chat may go on from a restored backup, and once for a church that turned chat on
+        /// before this was kept.
         /// </summary>
         /// <returns>False where the database could not be named, and nothing was changed.</returns>
         public static bool SaveDatabaseIdentity()
@@ -212,12 +306,12 @@ SELECT COALESCE(
                 return false;
             }
 
-            lock ( _saveLock )
+            Change( stored =>
             {
-                var stored = ReadStored();
                 stored.DatabaseIdentity = identity;
-                Write( stored );
-            }
+                stored.IsRestoreConfirmed |= stored.IsPausedAfterRestore;
+                stored.IsPausedAfterRestore = false;
+            } );
 
             return true;
         }
@@ -231,10 +325,8 @@ SELECT COALESCE(
         /// <param name="changed">The names of the changed settings, as <see cref="ChurchSettings"/> has them.</param>
         public static void SaveChurchSettings( ChatPlatformConfiguration configuration, IEnumerable<string> changed )
         {
-            lock ( _saveLock )
+            Change( stored =>
             {
-                var stored = ReadStored();
-
                 foreach ( var name in changed )
                 {
                     if ( ChurchSettings.TryGetValue( name, out var store ) )
@@ -242,9 +334,7 @@ SELECT COALESCE(
                         store( stored, configuration );
                     }
                 }
-
-                Write( stored );
-            }
+            } );
         }
 
         /// <summary>
@@ -252,17 +342,13 @@ SELECT COALESCE(
         /// </summary>
         internal static void RememberPointsResend( Guid? destination )
         {
-            lock ( _saveLock )
-            {
-                var stored = ReadStored();
-                stored.LastResentPointsAttributeGuid = destination;
-                Write( stored );
-            }
+            Change( stored => stored.LastResentPointsAttributeGuid = destination );
         }
 
         /// <summary>
         /// Stores what the platform issued when chat was enabled, encrypting the signing
-        /// key on the way. The church's own settings are left exactly as they are.
+        /// key on the way, and lets people in, which is all that enabling does today. The church's own
+        /// settings are left exactly as they are.
         /// </summary>
         /// <param name="entry">The credentials enabling chat returned.</param>
         /// <exception cref="InvalidOperationException">The database could not be named. Stored without its name, a copy of it could not be told from the church's own.</exception>
@@ -279,19 +365,17 @@ SELECT COALESCE(
                 throw new InvalidOperationException( "Rock could not read which database it runs on." );
             }
 
-            lock ( _saveLock )
+            Change( stored =>
             {
-                var stored = ReadStored();
-
                 stored.DatabaseIdentity = identity;
                 stored.TenantId = entry.TenantId;
                 stored.ProjectUrl = entry.ProjectUrl;
                 stored.PublishableKey = entry.PublishableKey;
                 stored.Kid = entry.Kid;
-                stored.PrivateKey = Encryption.EncryptString( entry.PrivateKey );
-
-                Write( stored );
-            }
+                stored.PrivateKey = entry.PrivateKey;
+                stored.IsWanted = true;
+                stored.IsDoorOpen = true;
+            } );
         }
 
         /// <summary>
@@ -302,20 +386,26 @@ SELECT COALESCE(
         /// <param name="until">The time it would rather not hear from this church before, or null to clear it.</param>
         public static void SaveSyncBackoff( DateTimeOffset? until )
         {
-            lock ( _saveLock )
-            {
-                var stored = ReadStored();
+            Change( stored => stored.SyncBackoffUntil = until );
+        }
 
-                // Most runs are told what is already stored, usually no backoff at all.
-                if ( stored.SyncBackoffUntil == until )
-                {
-                    return;
-                }
+        /// <summary>
+        /// Pauses chat where the platform refused a full copy because this Rock went back in time, as
+        /// restoring a backup does, unless somebody already said that chat may go on from it.
+        /// </summary>
+        /// <param name="tenantId">The tenant the copy was sent for.</param>
+        internal static void PauseAfterRestore( Guid? tenantId )
+        {
+            Change( stored => stored.IsPausedAfterRestore |= stored.TenantId == tenantId && !stored.IsRestoreConfirmed );
+        }
 
-                stored.SyncBackoffUntil = until;
-
-                Write( stored );
-            }
+        /// <summary>
+        /// Notes that the platform takes this Rock's full copies again, so a later restore pauses
+        /// chat anew.
+        /// </summary>
+        internal static void ForgetRestore()
+        {
+            Change( stored => stored.IsRestoreConfirmed = false );
         }
 
         /// <summary>
@@ -461,7 +551,7 @@ SELECT COALESCE(
                 }
 
                 // Keep the local guarantee when distributed locking is disabled.
-                lock ( _saveLock )
+                lock ( _pointsAttributeLock )
                 using ( var context = RockApp.Current.CreateRockContext() )
                 {
                     var personTypeId = EntityTypeCache.GetId<Person>();
@@ -482,14 +572,17 @@ SELECT COALESCE(
                         return false;
                     }
 
-                    // A deleted attribute loses all its values even though its replacement has the same Guid.
-                    if ( ReadStored().LastResentPointsAttributeGuid == guid )
-                    {
-                        RememberPointsResend( null );
-                    }
-
                     context.WrapTransaction( () =>
                     {
+                        // A deleted attribute loses all its values even though its replacement has the same Guid.
+                        Change( context, stored =>
+                        {
+                            if ( stored.LastResentPointsAttributeGuid == guid )
+                            {
+                                stored.LastResentPointsAttributeGuid = null;
+                            }
+                        } );
+
                         var attribute = new Rock.Model.Attribute
                         {
                             Guid = guid,
@@ -595,7 +688,7 @@ SELECT COALESCE(
         {
             var configuration = stored ?? new ChatPlatformConfiguration();
 
-            if ( !configuration.HasBeenEnabled )
+            if ( configuration.State == ChatState.NotSetUp )
             {
                 return new ConnectedServicesChatBag { IsEnabled = false };
             }
@@ -618,17 +711,7 @@ SELECT COALESCE(
         /// <returns><c>true</c> when Enable may be offered and acted on.</returns>
         public static bool MayEnable( ChatPlatformConfiguration stored )
         {
-            return !( stored ?? new ChatPlatformConfiguration() ).HasBeenEnabled;
-        }
-
-        /// <summary>
-        /// The settings exactly as storage holds them, signing key still encrypted.
-        /// </summary>
-        private static ChatPlatformConfiguration ReadStored()
-        {
-            var json = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
-
-            return json.FromJsonOrNull<ChatPlatformConfiguration>() ?? new ChatPlatformConfiguration();
+            return ( stored ?? new ChatPlatformConfiguration() ).State == ChatState.NotSetUp;
         }
 
         /// <summary>
@@ -640,15 +723,9 @@ SELECT COALESCE(
         /// <exception cref="InvalidOperationException">The settings are missing or unreadable, which is not the same as no minimum age.</exception>
         internal static int? ReadSavedMinimumAge( RockContext rockContext )
         {
-            var stored = new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION )
-                .FromJsonOrNull<ChatPlatformConfiguration>();
+            var stored = ParseSaved( new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ) );
 
             return stored != null ? stored.MinimumAge : throw new InvalidOperationException( "The chat settings could not be read from the database." );
-        }
-
-        private static void Write( ChatPlatformConfiguration stored )
-        {
-            SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored.ToJson() );
         }
 
         /// <summary>

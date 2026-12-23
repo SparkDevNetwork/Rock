@@ -160,9 +160,31 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 Assert.IsFalse( stored.Contains( "secret-part" ), "the stored settings carry the key in the clear" );
 
                 var configuration = ChatPlatformConfigurationService.Read();
-                Assert.IsTrue( configuration.IsConfigured, "the church is not ready to mint after enabling" );
+                Assert.IsTrue( configuration.IsOpenToPeople, "the church is not ready to mint after enabling" );
                 Assert.AreEqual( tenantId, configuration.TenantId );
                 Assert.AreEqual( ChurchPrivateKey, configuration.PrivateKey );
+            }
+        }
+
+        [TestMethod]
+        public async Task EnableChat_WhileStreamsKeysAreStored_AsksThePlatformForNothing()
+        {
+            var handler = new RecordingMessageHandler();
+            handler.SetResponse( HttpMethod.Post, EnabledPath, HttpStatusCode.OK, EnableResponse() );
+
+            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton( ProviderFor( handler ) ) ) )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            {
+                PrimeSettingKeys();
+                SeedGatewayKey( GatewayKey );
+                SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, "{\"ApiKey\":\"key\"}" );
+                RockCache.ClearAllCachedItems( false );
+
+                var refused = await new SparkConnectedServices().EnableChat();
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, refused.StatusCode );
+                StringAssert.Contains( refused.Error, "Stream" );
+                Assert.AreEqual( 0, handler.Requests.Count );
             }
         }
 
@@ -189,7 +211,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 Assert.AreEqual( 0, handler.Requests.Count );
 
                 RockCache.ClearAllCachedItems( false );
-                Assert.IsFalse( ChatPlatformConfigurationService.Read().HasBeenEnabled );
+                Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.Read().State );
 
                 ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
                 Assert.AreEqual( HttpStatusCode.OK, ( await new SparkConnectedServices().EnableChat() ).StatusCode );
@@ -210,7 +232,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( entry ) );
 
                 RockCache.ClearAllCachedItems( false );
-                Assert.IsFalse( ChatPlatformConfigurationService.Read().HasBeenEnabled );
+                Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.Read().State );
             }
         }
 
@@ -371,7 +393,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 SystemSetting.CONNECTED_SERVICES_CONFIGURATION_ENCRYPTED,
                 SystemSetting.CONNECTED_SERVICES_MANIFEST,
                 SystemSetting.CONNECTED_SERVICES_MANIFEST_ENCRYPTED,
-                SystemSetting.CHAT_PLATFORM_CONFIGURATION
+                SystemSetting.CHAT_PLATFORM_CONFIGURATION,
+                SystemSetting.CHAT_CONFIGURATION
             } )
             {
                 attributes.Add( new Rock.Model.Attribute

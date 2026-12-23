@@ -37,6 +37,16 @@ export const anotherDatabaseSentences = [
 /** What someone is asked before the button turns chat back on, since on a copy it does harm. */
 export const rockMovedQuestion = "Continue only if you moved Rock here: if this is a copy, whatever it changes from now on also changes your live church's chat.";
 
+/** Said when this Rock was restored from a backup after chat had gone on without it. */
+export const restoredSentences = [
+    "This Rock looks like it was restored from a backup, so it sends nothing to chat, and nobody can use chat for now.",
+    "People may be in groups again that they were removed from since the backup. Check those groups first.",
+    "Then press the button to turn chat back on."
+];
+
+/** What someone is asked before chat goes on from a restored backup. */
+export const restoredQuestion = "Continue only if this is your live Rock and you have checked its groups: everybody in them gets their chat rooms back.";
+
 /** What the screen says when it has no settings to show. */
 export type ChatConfigurationEmptyState = {
     message: string;

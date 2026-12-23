@@ -122,7 +122,7 @@ namespace Rock.Blocks.Group
             {
                 EnableGroupViewLavaTemplate = GetAttributeValue( AttributeKey.EnableGroupViewLavaTemplate ).AsBoolean(),
                 IsChatEnabledSystem = IsChatSettingsEnabled( chatPlatformConfiguration ),
-                IsChatPlatformConfigured = chatPlatformConfiguration.IsConfigured,
+                IsChatPlatformConfigured = chatPlatformConfiguration.AreSettingsShown,
                 IsStreamChatEnabled = ChatHelper.IsChatEnabled,
                 GroupRequirementTypeOptions = new GroupRequirementTypeService( RockContext ).Queryable()
                     .OrderBy( req => req.Name )

@@ -317,6 +317,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             {
                 PrivateKey = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"kid-1\",\"d\":\"secret-part\"}",
                 TenantId = Guid.Parse( "11111111-1111-4111-8111-111111111111" ),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = "https://example.supabase.co",
                 PublishableKey = "sb_publishable_test",
                 Kid = "platform-kid-1"

@@ -696,6 +696,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Fixture.StoreConfiguration( new ChatPlatformConfiguration
                 {
                     TenantId = Guid.NewGuid(),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     ProjectUrl = "https://example.supabase.co",
                     PublishableKey = "sb_publishable_test",
                     Kid = kid,

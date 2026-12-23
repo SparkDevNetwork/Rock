@@ -330,7 +330,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             var lastPosts = new Dictionary<Guid, ChatPlatformSyncHelper.BotLastPost>();
             var aliases = bots.Where( b => b.Bot.Person.PrimaryAliasGuid.HasValue ).Select( b => b.Bot.Person.PrimaryAliasGuid.Value ).ToList();
 
-            if ( aliases.Any() && viewer.PrimaryAliasGuid.HasValue && context.Configuration.IsConfigured )
+            if ( aliases.Any() && viewer.PrimaryAliasGuid.HasValue && context.Configuration.IsOpenToPeople )
             {
                 var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).ReadBotLastPostsAsync( viewer.PrimaryAliasGuid.Value, aliases, token ) );
                 if ( answer.IsOk )

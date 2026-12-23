@@ -979,6 +979,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             return new ChatPlatformConfiguration
             {
                 TenantId = Guid.NewGuid(),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = projectUrl,
                 PublishableKey = PublishableKey,
                 PrivateKey = "{}"

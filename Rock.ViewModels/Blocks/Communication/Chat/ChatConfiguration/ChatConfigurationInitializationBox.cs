@@ -49,6 +49,13 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool IsOnAnotherDatabase { get; set; }
 
         /// <summary>
+        /// Gets or sets whether chat is paused because this Rock was restored from a backup, so
+        /// that people removed since then would be let back in. A person who can edit may say that
+        /// chat goes on from it.
+        /// </summary>
+        public bool IsRestoredFromBackup { get; set; }
+
+        /// <summary>
         /// Gets or sets the settings, when there are any to show.
         /// </summary>
         public ChatConfigurationBag Configuration { get; set; }

@@ -24,6 +24,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
@@ -84,6 +85,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         [TestMethod]
         public void SaveBirthdate_FirstVisitMarksTheSessionBeforeTheComposerOpens()
         {
+            using var database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
             using var scope = TestHelper.CreateScopedRockApp();
             using var settings = scope.App.CreateRockContext();
             settings.Set<FieldType>().Add( new FieldType { Id = 1, Guid = SystemGuid.FieldType.TEXT.AsGuid() } );

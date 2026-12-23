@@ -215,7 +215,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                         // Nothing may be sent from here any more, and turning chat on again starts with
                         // a full sync.
-                        if ( !configuration.IsConfigured )
+                        if ( !configuration.IsSyncKept )
                         {
                             return (false, false);
                         }

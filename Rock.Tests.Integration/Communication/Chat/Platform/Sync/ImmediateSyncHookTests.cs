@@ -1710,6 +1710,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             return new ChatPlatformConfiguration
             {
                 TenantId = Guid.NewGuid(),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = ProjectUrl,
                 PublishableKey = PublishableKey,
                 Kid = kid,

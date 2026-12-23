@@ -139,7 +139,7 @@ namespace Rock.Blocks.Communication.Chat
                 return box;
             }
 
-            if ( !ChatPlatformConfigurationService.Read().IsConfigured )
+            if ( !ChatPlatformConfigurationService.Read().IsOpenToPeople )
             {
                 box.ErrorMessage = NotConfiguredMessage;
                 return box;
@@ -403,7 +403,7 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             var configuration = ChatPlatformConfigurationService.Read();
-            if ( !configuration.IsConfigured )
+            if ( !configuration.IsOpenToPeople )
             {
                 return ActionBadRequest( NotConfiguredMessage );
             }

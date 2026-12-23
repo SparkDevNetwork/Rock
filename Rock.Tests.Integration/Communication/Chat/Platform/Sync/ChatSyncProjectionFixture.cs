@@ -500,6 +500,25 @@ DROP TABLE #Seeded;",
                 Kid = configuration.Kid,
                 PrivateKey = configuration.PrivateKey
             } );
+
+            // Both jobs are installed asleep, and turning chat on wakes them.
+            SetJobsActive( true );
+            _restores.Add( context => SetJobsActive( false ) );
+        }
+
+        private static void SetJobsActive( bool isActive )
+        {
+            var jobs = new[] { Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB.AsGuid(), Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() };
+
+            using ( var rockContext = new RockContext() )
+            {
+                foreach ( var job in new ServiceJobService( rockContext ).Queryable().Where( j => jobs.Contains( j.Guid ) ) )
+                {
+                    job.IsActive = isActive;
+                }
+
+                rockContext.SaveChanges();
+            }
         }
 
         /// <summary>

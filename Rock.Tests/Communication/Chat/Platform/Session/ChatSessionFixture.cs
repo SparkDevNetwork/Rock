@@ -128,6 +128,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 Configuration = new ChatPlatformConfiguration
                 {
                     TenantId = Guid.Parse( "11111111-1111-4111-8111-111111111111" ),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     PrivateKey = "{\"kty\":\"EC\"}",
                     ProjectUrl = "http://127.0.0.1:54321",
                     PublishableKey = "sb_publishable_test",

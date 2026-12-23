@@ -60,6 +60,13 @@ export type ChatConfigurationInitializationBox = {
      */
     isOnAnotherDatabase: boolean;
 
+    /**
+     * Gets or sets whether chat is paused because this Rock was restored from a backup, so
+     * that people removed since then would be let back in. A person who can edit may say that
+     * chat goes on from it.
+     */
+    isRestoredFromBackup: boolean;
+
     /** Gets or sets the navigation urls. */
     navigationUrls?: Record<string, string> | null;
 

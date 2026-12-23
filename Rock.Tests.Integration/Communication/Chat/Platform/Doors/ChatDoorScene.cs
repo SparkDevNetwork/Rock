@@ -78,6 +78,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             Configuration = new ChatPlatformConfiguration
             {
                 TenantId = Guid.NewGuid(),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = ChatDoorScene.ProjectUrl,
                 PublishableKey = "sb_publishable_test",
                 Kid = kid,

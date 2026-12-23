@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Bus.Locking;
+using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration;
 using Rock.Model;
@@ -133,6 +134,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 {
                     PrivateKey = Undecryptable,
                     TenantId = Guid.NewGuid(),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     ProjectUrl = "https://example.supabase.co",
                     PublishableKey = "sb_publishable_test"
                 } );
@@ -140,12 +143,12 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var read = ChatPlatformConfigurationService.Read();
 
                 Assert.IsNull( read.PrivateKey );
-                Assert.IsFalse( read.IsConfigured );
+                Assert.AreEqual( ChatState.Unreadable, read.State );
             }
         }
 
         [TestMethod]
-        public void Read_WhenNothingWasEverSaved_IsNotConfiguredAndDoesNotThrow()
+        public void Read_WhenNothingWasEverSaved_IsNotSetUpAndDoesNotThrow()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
@@ -154,7 +157,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var read = ChatPlatformConfigurationService.Read();
 
                 Assert.IsNotNull( read );
-                Assert.IsFalse( read.IsConfigured );
+                Assert.AreEqual( ChatState.NotSetUp, read.State );
             }
         }
 
@@ -169,8 +172,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 var json = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
 
-                Assert.IsFalse( json.Contains( "IsConfigured" ) );
-                Assert.IsFalse( json.Contains( "HasBeenEnabled" ) );
+                foreach ( var derived in typeof( ChatPlatformConfiguration ).GetProperties().Where( p => !p.CanWrite ) )
+                {
+                    Assert.IsFalse( json.Contains( $"\"{derived.Name}\"" ), derived.Name );
+                }
+
+                Assert.IsFalse( json.Contains( "IsOnAnotherDatabase" ) );
+                Assert.IsFalse( json.Contains( "IsDatabaseUnreadable" ) );
             }
         }
 
@@ -441,6 +449,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 {
                     MinimumAge = 16,
                     TenantId = Guid.NewGuid(),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     ProjectUrl = "https://attacker.example",
                     PublishableKey = "sb_publishable_attacker",
                     Kid = "attacker-kid",
@@ -468,7 +478,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 SaveChurchSettings( new ChatPlatformConfiguration { IsDesktopTestAppAllowed = true } );
 
-                Assert.IsFalse( StoredForm().IsDesktopTestAppAllowed );
+                Assert.IsFalse( ChatPlatformConfigurationService.Read().IsDesktopTestAppAllowed );
             }
         }
 
@@ -540,6 +550,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 {
                     PrivateKey = Undecryptable,
                     TenantId = Guid.NewGuid(),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     ProjectUrl = "https://example.supabase.co",
                     PublishableKey = "sb_publishable_test"
                 } );
@@ -569,7 +581,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 var read = ChatPlatformConfigurationService.Read();
                 Assert.AreEqual( "NEW-SQL/Rock", read.DatabaseIdentity );
-                Assert.IsTrue( read.IsConfigured );
+                Assert.AreEqual( ChatState.On, read.State );
                 Assert.IsTrue( read.IsAiConnectionAllowed );
 
                 SavePlatformCredentials( Credentials() );
@@ -727,93 +739,217 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
         #endregion Who owns which field
 
-        #region IsConfigured
+        #region State
 
-        [TestMethod]
-        public void IsConfigured_WithEveryPartTheGatesNeed_IsTrue()
+        private static readonly DateTimeOffset Past = DateTimeOffset.UtcNow.AddMinutes( -1 );
+        private static readonly DateTimeOffset Future = DateTimeOffset.UtcNow.AddDays( 1 );
+
+        private static IEnumerable<object[]> States()
         {
-            Assert.IsTrue( Complete().IsConfigured );
+            // name, what is stored, state, may send, may keep a change for later, shows its settings
+            object[] Row( string name, Action<ChatPlatformConfiguration> change, ChatState state, bool maySync, bool isSyncKept, bool areSettingsShown )
+            {
+                return new object[] { name, change, state, maySync, isSyncKept, areSettingsShown };
+            }
+
+            yield return Row( "nothing stored", c => { c.TenantId = null; c.PrivateKey = null; c.IsWanted = false; c.IsDoorOpen = false; }, ChatState.NotSetUp, false, false, false );
+            yield return Row( "wanted, but never set up", c => c.TenantId = null, ChatState.NotSetUp, false, false, false );
+            yield return Row( "wanted and open", c => { }, ChatState.On, true, true, true );
+            yield return Row( "wanted, door not yet open", c => c.IsDoorOpen = false, ChatState.Opening, true, true, true );
+            yield return Row( "turned off, door not yet closed", c => c.IsWanted = false, ChatState.Closing, true, true, false );
+            yield return Row( "turned off", c => { c.IsWanted = false; c.IsDoorOpen = false; }, ChatState.Off, true, true, false );
+            yield return Row( "paid until later", c => c.ServiceEndsAt = Future, ChatState.On, true, true, true );
+            yield return Row( "subscription over", c => c.ServiceEndsAt = Past, ChatState.Ended, true, true, true );
+            yield return Row( "subscription over, door closed", c => { c.ServiceEndsAt = Past; c.IsDoorOpen = false; }, ChatState.Ended, true, true, true );
+            yield return Row( "turned off, then the subscription ended", c => { c.ServiceEndsAt = Past; c.IsWanted = false; c.IsDoorOpen = false; }, ChatState.Off, true, true, false );
+            yield return Row( "waits for a full copy", c => c.SyncRequiredSince = Past, ChatState.On, true, true, true );
+            yield return Row( "on another database", c => c.IsOnAnotherDatabase = true, ChatState.Paused, false, false, false );
+            yield return Row( "restored from a backup", c => c.IsPausedAfterRestore = true, ChatState.Paused, false, false, false );
+            yield return Row( "restored, and confirmed", c => c.IsRestoreConfirmed = true, ChatState.On, true, true, true );
+            yield return Row( "a copy while turned off", c => { c.IsOnAnotherDatabase = true; c.IsWanted = false; }, ChatState.Paused, false, false, false );
+            yield return Row( "a copy with a key it cannot read", c => { c.IsOnAnotherDatabase = true; c.PrivateKey = null; }, ChatState.Paused, false, false, false );
+            yield return Row( "database not named", c => c.IsDatabaseUnreadable = true, ChatState.Unreadable, false, true, true );
+            yield return Row( "no signing key", c => c.PrivateKey = null, ChatState.Unreadable, false, false, false );
+            yield return Row( "no project address", c => c.ProjectUrl = null, ChatState.Unreadable, false, false, false );
+            yield return Row( "no publishable key", c => c.PublishableKey = " ", ChatState.Unreadable, false, false, false );
         }
 
         [TestMethod]
-        public void HasBeenEnabled_WhenTheStoredKeyCannotBeDecrypted_IsStillTrue()
+        public void State_ForEverythingThatCanBeStored()
+        {
+            foreach ( var row in States() )
+            {
+                var name = ( string ) row[0];
+                var configuration = Complete();
+                ( ( Action<ChatPlatformConfiguration> ) row[1] )( configuration );
+
+                Assert.AreEqual( ( ChatState ) row[2], configuration.State, name );
+                Assert.AreEqual( ( ChatState ) row[2] == ChatState.On, configuration.IsOpenToPeople, name );
+                Assert.AreEqual( ( bool ) row[3], configuration.MaySync, name + ": may send" );
+                Assert.AreEqual( ( bool ) row[4], configuration.IsSyncKept, name + ": keeps what changed" );
+                Assert.AreEqual( ( bool ) row[5], configuration.AreSettingsShown, name + ": shows its settings" );
+            }
+
+            CollectionAssert.AreEquivalent( Enum.GetValues( typeof( ChatState ) ), States().Select( r => ( ChatState ) r[2] ).Distinct().ToList(), "a state nothing leads to" );
+        }
+
+        [TestMethod]
+        public void State_WhenTheStoredKeyCannotBeDecrypted_IsUnreadableAndNeverNotSetUp()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
 
                 // A database restored onto an installation with a different encryption key.
-                // The church cannot chat, but it is live on the chat platform: asking it to
-                // enable again would set it up a second time and strand the first.
-                SeedStored( new ChatPlatformConfiguration
+                var stored = Complete();
+                stored.PrivateKey = Undecryptable;
+                SeedStored( stored );
+
+                Assert.AreEqual( ChatState.Unreadable, ChatPlatformConfigurationService.Read().State, "an organization that is live on the platform would be offered Enable again" );
+            }
+        }
+
+        #endregion State
+
+        #region One way to change what is stored
+
+        [TestMethod]
+        public void Change_GivesTheKeyInTheClear_StoresItUntouched_AndReturnsWhatIsStored()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                SavePlatformCredentials( Credentials() );
+                var encrypted = StoredForm().PrivateKey;
+                string given = null;
+
+                var returned = Change( stored =>
                 {
-                    PrivateKey = Undecryptable,
-                    TenantId = Guid.NewGuid(),
-                    ProjectUrl = "https://example.supabase.co",
-                    PublishableKey = "sb_publishable_test"
+                    given = stored.PrivateKey;
+                    stored.DoorEpoch = 7;
                 } );
 
-                var read = ChatPlatformConfigurationService.Read();
-
-                Assert.IsTrue( read.HasBeenEnabled, "a church that is live on the platform would be offered Enable again" );
-                Assert.IsFalse( read.IsConfigured );
+                Assert.AreEqual( PrivateKey, given );
+                Assert.AreEqual( encrypted, StoredForm().PrivateKey, "a key nobody touched was written anew" );
+                Assert.AreEqual( 7, StoredForm().DoorEpoch );
+                Assert.AreEqual( 7, returned.DoorEpoch );
+                Assert.AreEqual( PrivateKey, returned.PrivateKey );
+                Assert.AreEqual( 7, ChatPlatformConfigurationService.ReadSaved( RockApp.Current.CreateRockContext() ).DoorEpoch );
             }
         }
 
         [TestMethod]
-        public void HasBeenEnabled_WhenNothingWasEverSaved_IsFalse()
+        public void Change_OfSettingsThatCannotBeRead_ThrowsAndLeavesThem()
         {
-            Assert.IsFalse( new ChatPlatformConfiguration().HasBeenEnabled );
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, "{ not json" );
+                RockCache.ClearAllCachedItems( false );
+
+                Assert.ThrowsExactly<InvalidOperationException>( () => Change( stored => stored.IsWanted = true ) );
+                Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.ReadSaved( RockApp.Current.CreateRockContext() ) );
+                Assert.AreEqual( "{ not json", SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ) );
+            }
         }
 
         [TestMethod]
-        public void IsConfigured_MissingTenant_IsFalse()
+        public void ARestoredBackup_PausesUntilSomebodyConfirms_AndNotAgainUntilACopyIsTaken()
         {
-            var configuration = Complete();
-            configuration.TenantId = null;
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                var tenantId = Guid.NewGuid();
+                SavePlatformCredentials( Credentials( tenantId ) );
 
-            Assert.IsFalse( configuration.IsConfigured );
+                Pause( Guid.NewGuid() );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "the answer was for another tenant" );
+
+                Pause( tenantId );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+
+                Assert.IsTrue( ChatPlatformConfigurationService.SaveDatabaseIdentity() );
+                RockCache.ClearAllCachedItems( false );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+
+                Pause( tenantId );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State, "the platform still refuses for a while, and somebody already answered" );
+
+                ChatPlatformConfigurationService.ForgetRestore();
+                RockCache.ClearAllCachedItems( false );
+                Pause( tenantId );
+                Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State, "a later restore is asked about again" );
+            }
+        }
+
+        private static void Pause( Guid tenantId )
+        {
+            ChatPlatformConfigurationService.PauseAfterRestore( tenantId );
+            RockCache.ClearAllCachedItems( false );
+        }
+
+        private static ChatPlatformConfiguration Change( Action<ChatPlatformConfiguration> change )
+        {
+            var changed = ChatPlatformConfigurationService.Change( RockApp.Current.CreateRockContext(), change );
+            RockCache.ClearAllCachedItems( false );
+
+            return changed;
+        }
+
+        #endregion One way to change what is stored
+
+        #region Stream and Rock Chat
+
+        [TestMethod]
+        public void StreamAndRockChat_EachRefusesWhereTheOtherIsSetUp()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                PrimeSettingKey( SystemSetting.CHAT_CONFIGURATION, 2 );
+
+                ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } );
+                RockCache.ClearAllCachedItems( false );
+
+                var refused = Assert.ThrowsExactly<InvalidOperationException>( () => ChatPlatformConfigurationService.SavePlatformCredentials( Credentials() ) );
+                StringAssert.Contains( refused.Message, "Stream" );
+                RockCache.ClearAllCachedItems( false );
+                Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.Read().State );
+
+                ChatHelper.SaveChatConfiguration( new ChatConfiguration() );
+                RockCache.ClearAllCachedItems( false );
+                SavePlatformCredentials( Credentials() );
+
+                Assert.ThrowsExactly<InvalidOperationException>( () => ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } ) );
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsFalse( ChatHelper.HasStoredKeys( RockApp.Current.CreateRockContext() ) );
+
+                ChatHelper.SaveChatConfiguration( new ChatConfiguration { AreChatProfilesVisible = true } );
+            }
         }
 
         [TestMethod]
-        public void IsConfigured_MissingProjectUrl_IsFalse()
+        public void WhereBothAreAlreadyStored_StreamsKeysMayBeKeptOrCleared()
         {
-            var configuration = Complete();
-            configuration.ProjectUrl = null;
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                PrimeSettingKey( SystemSetting.CHAT_CONFIGURATION, 2 );
 
-            Assert.IsFalse( configuration.IsConfigured );
+                ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret" } );
+                SeedStored( new ChatPlatformConfiguration { TenantId = Guid.NewGuid() } );
+
+                ChatHelper.SaveChatConfiguration( new ChatConfiguration { ApiKey = "key", ApiSecret = "secret", AreChatProfilesVisible = true } );
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsTrue( ChatHelper.HasStoredKeys( RockApp.Current.CreateRockContext() ) );
+
+                ChatHelper.SaveChatConfiguration( new ChatConfiguration() );
+                RockCache.ClearAllCachedItems( false );
+                Assert.IsFalse( ChatHelper.HasStoredKeys( RockApp.Current.CreateRockContext() ) );
+            }
         }
 
-        [TestMethod]
-        public void IsConfigured_MissingPublishableKey_IsFalse()
-        {
-            var configuration = Complete();
-            configuration.PublishableKey = null;
-
-            Assert.IsFalse( configuration.IsConfigured );
-        }
-
-        [TestMethod]
-        public void IsConfigured_MissingPrivateKey_IsFalse()
-        {
-            var configuration = Complete();
-            configuration.PrivateKey = null;
-
-            Assert.IsFalse( configuration.IsConfigured );
-        }
-
-        [TestMethod]
-        public void IsConfigured_IsTrueOnlyWhenThisPlatformCanRun()
-        {
-            var unreadable = Complete();
-            unreadable.PrivateKey = null;
-
-            Assert.IsTrue( Complete().IsConfigured );
-            Assert.IsFalse( unreadable.IsConfigured );
-            Assert.IsFalse( new ChatPlatformConfiguration().IsConfigured );
-        }
-
-        #endregion IsConfigured
+        #endregion Stream and Rock Chat
 
         #region Group Type Detail
 
@@ -835,6 +971,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             {
                 PrivateKey = PrivateKey,
                 TenantId = Guid.NewGuid(),
+                IsWanted = true,
+                IsDoorOpen = true,
                 ProjectUrl = "https://example.supabase.co",
                 PublishableKey = "sb_publishable_test",
                 Kid = "platform-kid-1"
@@ -893,18 +1031,18 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         /// the first write takes the insert branch, which resolves a field type the mock
         /// context does not have.
         /// </summary>
-        private static void PrimeSettingKey()
+        private static void PrimeSettingKey( string key = SystemSetting.CHAT_PLATFORM_CONFIGURATION, int id = 1 )
         {
             var rockContext = RockApp.Current.CreateRockContext();
 
             rockContext.Set<Rock.Model.Attribute>().Add( new Rock.Model.Attribute
             {
-                Id = 1,
+                Id = id,
                 EntityTypeId = null,
                 EntityTypeQualifierColumn = Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER,
                 EntityTypeQualifierValue = string.Empty,
-                Key = SystemSetting.CHAT_PLATFORM_CONFIGURATION,
-                Name = SystemSetting.CHAT_PLATFORM_CONFIGURATION.SplitCase(),
+                Key = key,
+                Name = key.SplitCase(),
                 DefaultValue = string.Empty,
                 Guid = Guid.NewGuid(),
                 Categories = new List<Category>(),

@@ -6,10 +6,10 @@
 
     <Panel v-else type="block" title="Chat Configuration">
 
-        <NotificationBox v-if="config.isOnAnotherDatabase" class="text-interface-stronger" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
-            <p v-for="sentence in anotherDatabaseSentences" :key="sentence">{{ sentence }}</p>
+        <NotificationBox v-if="isPaused" class="text-interface-stronger" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
+            <p v-for="sentence in pausedSentences" :key="sentence">{{ sentence }}</p>
             <p v-if="message">{{ message }}</p>
-            <RockButton v-if="isEditable" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">We moved this Rock</RockButton>
+            <RockButton v-if="isEditable" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">{{ config.isOnAnotherDatabase ? "We moved this Rock" : "Turn Chat Back On" }}</RockButton>
             <p v-else>Someone who can edit these settings can do this.</p>
         </NotificationBox>
 
@@ -177,7 +177,7 @@
 
 <script setup lang="ts">
     import { computed, ref } from "vue";
-    import { anotherDatabaseSentences, hasUnsavedChanges, isChangedElsewhere, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "./ChatConfiguration/viewModel.partial";
+    import { anotherDatabaseSentences, hasUnsavedChanges, isChangedElsewhere, restoredQuestion, restoredSentences, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "./ChatConfiguration/viewModel.partial";
     import CheckBox from "@Obsidian/Controls/checkBox.obs";
     import ChatSyncNowButton from "@Obsidian/Controls/Internal/chatSyncNowButton.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
@@ -220,6 +220,11 @@
 
     /** What the screen says when chat cannot run here, which depends on why. */
     const emptyState = toEmptyState(config);
+
+    /** Whether a person has to say that this Rock is the one chat belongs to, before chat goes on. */
+    const isPaused = config.isOnAnotherDatabase || config.isRestoredFromBackup;
+
+    const pausedSentences = config.isOnAnotherDatabase ? anotherDatabaseSentences : restoredSentences;
 
     /**
      * What the missed message email's job last did, or why no email is sent. Read only: the server
@@ -306,9 +311,9 @@
         }
     }
 
-    /** Turns chat on again for a Rock that moved, and opens the settings that were hidden until then. */
+    /** Turns chat on again for a Rock that moved or was restored, and opens the settings that were hidden until then. */
     async function onRockMoved(): Promise<void> {
-        if (!await confirm(rockMovedQuestion)) {
+        if (!await confirm(config.isOnAnotherDatabase ? rockMovedQuestion : restoredQuestion)) {
             return;
         }
 

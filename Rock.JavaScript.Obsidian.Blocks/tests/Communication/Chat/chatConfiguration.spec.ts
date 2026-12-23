@@ -18,7 +18,7 @@ import { flushPromises, mount, shallowMount } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
 import CheckBox from "@Obsidian/Controls/checkBox.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
-import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+import { anotherDatabaseSentences, credentialUnreadableSentence, hasUnsavedChanges, restoredQuestion, restoredSentences, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
@@ -103,8 +103,8 @@ it("calls a person's own settings by the name chat's window has", () => {
 });
 
 describe("a Rock on another database than chat was turned on for", () => {
-    function drawPaused(isEditable: boolean): ReturnType<typeof mount> {
-        Object.assign(mockConfig, { isEditable, isChatConfigured: false, isOnAnotherDatabase: true });
+    function drawPaused(isEditable: boolean, isOnAnotherDatabase: boolean = true): ReturnType<typeof mount> {
+        Object.assign(mockConfig, { isEditable, isChatConfigured: false, isOnAnotherDatabase });
         const slot = { template: "<div><slot /></div>" };
 
         return mount(ChatConfiguration, {
@@ -113,7 +113,7 @@ describe("a Rock on another database than chat was turned on for", () => {
     }
 
     afterEach(() => {
-        Object.assign(mockConfig, { isChatConfigured: true, isOnAnotherDatabase: false });
+        Object.assign(mockConfig, { isChatConfigured: true, isOnAnotherDatabase: false, isRestoredFromBackup: false });
     });
 
     it("says that nothing is sent, in place of the settings and of the way to turn chat on", () => {
@@ -144,6 +144,18 @@ describe("a Rock on another database than chat was turned on for", () => {
         await flushPromises();
         expect(mockConfirm).toHaveBeenCalledWith(rockMovedQuestion);
         expect(mockInvoke).not.toHaveBeenCalled();
+        wrapper.unmount();
+    });
+
+    it("says what is true of a Rock restored from a backup, and asks that question instead", async () => {
+        Object.assign(mockConfig, { isRestoredFromBackup: true });
+        const wrapper = drawPaused(true, false);
+        restoredSentences.forEach(sentence => expect(wrapper.text()).toContain(sentence));
+        expect(wrapper.text()).not.toContain(anotherDatabaseSentences[0]);
+        mockConfirm.mockResolvedValueOnce(false);
+        await wrapper.get("button").trigger("click");
+        await flushPromises();
+        expect(mockConfirm).toHaveBeenCalledWith(restoredQuestion);
         wrapper.unmount();
     });
 

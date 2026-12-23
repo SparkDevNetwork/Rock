@@ -902,7 +902,7 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The post's outcome, or why chat could not take it.</returns>
         private static ChatDoorOutcome RunWorkflowPost( ChatPlatformConfiguration configuration, Func<Stopwatch, Task<ChatDoorOutcome>> post )
         {
-            if ( configuration == null || !configuration.IsConfigured )
+            if ( configuration == null || !configuration.IsOpenToPeople )
             {
                 return Outcome( ChatSessionHelper.ToGateCode( ChatMintGate.NotConfigured ), "Chat is not set up for this church." );
             }

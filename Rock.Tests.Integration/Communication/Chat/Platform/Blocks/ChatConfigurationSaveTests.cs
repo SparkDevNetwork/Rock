@@ -65,6 +65,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 fixture.StoreConfiguration( new ChatPlatformConfiguration
                 {
                     TenantId = Guid.NewGuid(),
+                    IsWanted = true,
+                    IsDoorOpen = true,
                     ProjectUrl = "https://example.supabase.co",
                     PublishableKey = "sb_publishable_test",
                     Kid = kid,
@@ -243,7 +245,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Copied room" );
                 var member = scene.AddChatPerson( "Copied" );
 
-                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsConfigured, "chat runs on the database it was turned on for" );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsOpenToPeople, "chat runs on the database it was turned on for" );
 
                 using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "TEST-SQL/Rock" ) )
                 {
@@ -276,7 +278,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         [TestMethod]
-        public void WhereTheDatabaseCannotBeNamedPeopleKeepChatAndSendingWaits()
+        public void WhereTheDatabaseCannotBeNamedNobodyUsesChatAndSendingWaits()
         {
             using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             using ( var scene = new ChatDoorScene() )
@@ -290,9 +292,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty );
 
                 var configuration = ChatPlatformConfigurationService.Read();
-                Assert.IsTrue( configuration.IsConfigured, "a moment's trouble with the database does not turn a church's chat off" );
+                Assert.AreEqual( ChatState.Unreadable, configuration.State );
+                Assert.AreEqual( ChatMintGate.GateUnavailable, ChatSessionHelper.Evaluate( new PersonService( new RockContext() ).Get( member ), new ChatSessionContext { Configuration = configuration }, new RockContext() ).Gate,
+                    "this may be a copy, so nobody uses chat until the database can be named" );
                 Assert.IsNull( ChatSessionHelper.TryMintSyncToken( new ChatSessionContext { Configuration = configuration } ).ChurchToken,
-                    "but this may be a copy, so nothing is sent as the church" );
+                    "and nothing is sent as the church" );
 
                 AddInRequest( room, member );
                 Assert.AreEqual( before, scene.WaitForPushes().Count );
@@ -325,11 +329,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 stored.DatabaseIdentity = null;
                 stored.PrivateKey = Rock.Security.Encryption.EncryptString( stored.PrivateKey );
                 Rock.Web.SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored.ToJson() );
-                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsConfigured, "a church with none stored keeps its chat" );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsOpenToPeople, "a church with none stored keeps its chat" );
 
                 ChatPlatformConfigurationService.SaveDatabaseIdentity();
                 Assert.AreEqual( identity, ChatPlatformConfigurationService.Read().DatabaseIdentity );
-                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsConfigured );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsOpenToPeople );
             }
         }
 
