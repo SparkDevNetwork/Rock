@@ -547,7 +547,7 @@ namespace Rock.Security
         /// <param name="purpose">The purpose the encrypted text is being used for.</param>
         /// <param name="decryptedWithCurrentKey"><c>true</c> when the current data encryption key decrypted the text; <c>false</c> when an old key did, or when decryption failed.</param>
         /// <returns>The decrypted text; otherwise <c>null</c>.</returns>
-        internal static string DecryptStringForPurpose( string cipherText, string purpose, out bool decryptedWithCurrentKey )
+        public static string DecryptStringForPurpose( string cipherText, string purpose, out bool decryptedWithCurrentKey )
         {
             decryptedWithCurrentKey = false;
 
