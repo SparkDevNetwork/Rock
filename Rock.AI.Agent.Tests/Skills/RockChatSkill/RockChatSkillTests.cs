@@ -343,6 +343,7 @@ public partial class RockChatSkillTests
             Wait = ( duration, cancellationToken ) => Task.CompletedTask
         };
 
+        skill.Clock = () => new DateTime( 2026, 12, 22, 9, 5, 0 );
         skill.StartTime = time => ( time == ChatSkill.ReadingTime ? _readTime : _callTime ) ?? new CancellationTokenSource( time );
 
         return skill;
@@ -681,6 +682,12 @@ public partial class RockChatSkillTests
 
     private static JObject Page( IEnumerable<JObject> messages, JObject arguments )
     {
+        if ( arguments["p_after_id"]?.Type == JTokenType.Integer )
+        {
+            var later = messages.Where( m => ( long ) m["id"] > ( long ) arguments["p_after_id"] ).OrderBy( m => ( long ) m["id"] ).ToList();
+            return new JObject { ["messages"] = new JArray( later.Take( ( int ) arguments["p_limit"] ).Select( m => m.DeepClone() ) ), ["has_more"] = later.Count > ( int ) arguments["p_limit"] };
+        }
+
         var found = Newest( messages.Select( m => (Guid.Empty, m) ), arguments, "p_before_id" );
 
         return new JObject { ["messages"] = new JArray( found.Rows.Select( r => r.Message.DeepClone() ) ), ["has_more"] = found.HasMore, ["first_unread_id"] = null, ["read_cursor"] = null };

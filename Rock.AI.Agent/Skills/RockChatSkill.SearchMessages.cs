@@ -47,6 +47,11 @@ internal sealed partial class RockChatSkill
 
     private const int MaxNearMessages = 10;
 
+    // What to do with what stands around a hit. Said where the words are, since that is what is read last.
+    private const string ReadAround = "writtenAround holds what was written before and after, oldest first, and what was looked for is marked isFound. Answer from all of it: the latest word counts, and a later message or reply may change, add to or take back what was found. When it is not answered here, read the one of yourConversations where people would have written it with ListMessages, or search once with other words, before you say so. Each message is by its sender, who is not always the one it speaks of.";
+
+    private const string ReadLast = "writtenLast holds the newest messages of the conversations the person used last. The answer may stand there in other words. If not, search once with other words joined by or, or read the one of yourConversations where it would be with ListMessages. Only then say that you found nothing. Say what you looked at.";
+
     #endregion
 
     #region Tool(s)
@@ -64,11 +69,10 @@ internal sealed partial class RockChatSkill
     /// <param name="cursor">Where the page before ended, or null.</param>
     /// <param name="limit">How many messages, or null for the usual number.</param>
     /// <returns>The messages, newest first, and those that mention the person before those that only hold their name.</returns>
-    [Description( "Searches the chat messages the current person can read by their words, or lists the messages that mention the person. Newest first. Each message holds its newest replies." )]
+    [Description( "Searches the chat messages the current person can read by their words, or lists the messages that mention the person. Newest first. Each message holds its newest replies, and writtenAround holds what was written before and after it." )]
     [AgentPurpose( "Finds chat messages across conversations." )]
     [AgentUsage( "The search matches whole words, not meaning, and needs all of them. Use one or two that people would have written, and put other words for the same thing beside them with or: chairs or seats or benches." )]
-    [AgentUsage( "The newest word counts. Before you give a time, a number or say that something is still needed, look at the replies and at what was written later: ListMessages of its conversation with since set to when the message was sent." )]
-    [AgentUsage( "One search that finds nothing does not mean that nobody wrote it. Search other words, then read the conversation where it would be, before you say so, and say what you looked at." )]
+    [AgentUsage( "It looks at the words and not at who wrote them. For what somebody wrote, or is doing, use SearchConversations with their name first: it gives what they wrote last, and their personIdKey for a search here." )]
     [AgentUsage( "To find what somebody said to or about the current person, search for the current person's first name with the other's personIdKey. That finds mentions of them too, marked mentionsYou." )]
     [AgentToolGuid( "67d98da7-aa24-450e-b501-c65a6b929e53" )]
     public Task<AgentToolResult> SearchMessages(
@@ -81,7 +85,7 @@ internal sealed partial class RockChatSkill
         [Description( "The nextCursor of the page before, with the same other arguments." )] string cursor = null,
         [Description( "How many messages, 1 to 50. The default is 20." )] int? limit = null )
     {
-        return RunAsync( "searched_messages", BoundLimit( limit ) + MaxRepliesInAnswer, conversationIdKey, async reading =>
+        return RunAsync( "searched_messages", BoundLimit( limit ) + MaxRepliesInAnswer + MaxAroundInAnswer, conversationIdKey, async reading =>
         {
             var size = ReadLimit( limit );
             var words = ChatAiText.ToOneLine( query );
@@ -111,30 +115,66 @@ internal sealed partial class RockChatSkill
 
             // Looked for here and not left to the AI, which would need one more step for it.
             string readOn = null;
+            var ownName = AgentRequestContext.CurrentPerson.NickName.IfEmpty( AgentRequestContext.CurrentPerson.FirstName );
+            var isByName = !isNobody && mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null && ownName.IsNotNullOrWhiteSpace();
+            if ( isByName )
+            {
+                // Many people write a name without its sign, and whoever asks for mentions wants those too.
+                page = await FillPageAsync( reading, size, null, position => ReadSearchAsync( reading, ownName, writer, since, until, position ) );
+                page = (page.Messages.Where( m => !m.IsOwn ).ToList(), null);
+            }
+
+            var isByOthers = writer != null && start == null && !mentionsMe && page.Messages.Count == 0 && page.Next == null;
+            if ( isByOthers )
+            {
+                // An answer seldom says again what was asked, so somebody's reply stands under another's words.
+                page = await FillPageAsync( reading, size, null, position => ReadSearchAsync( reading, words, null, since, until, position ) );
+                page.Next = null;
+                writer = null;
+            }
+
             var nearWords = !isNobody && !mentionsMe && start == null && page.Messages.Count == 0 && page.Next == null ? ReadNearWords( words ) : null;
             if ( nearWords != null )
             {
-                var near = await FillPageAsync( reading, Math.Min( size, MaxNearMessages ), null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
-                page = (near.Messages, null);
-                readOn = near.Next == null ? null : "Search for one of the words alone, or in one conversation or a shorter time,";
+                var near = await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
+                var most = Math.Min( size, MaxNearMessages );
+                page = (OrderByWordsHeld( near.Messages, words ).Take( most ).ToList(), null);
+                readOn = near.Next == null && near.Messages.Count <= most ? null : "Search for one of the words alone, or in one conversation or a shorter time,";
             }
 
-            reading.GivenCount = page.Messages.Count;
+            page.Messages.ForEach( m => reading.MayGive( m ) );
 
+            // Only where the person did not say in which conversation.
+            var own = start == null && !isNobody && !mentionsMe && !reading.ChannelGuid.HasValue ? await ReadOwnConversationsAsync( reading ) : new List<ChatAiConversation>();
+
+            var isNothing = page.Messages.Count == 0 && page.Next == null && readOn == null;
             var answer = ListOf( reading, new ChatMessageListResult
             {
                 Messages = page.Messages.Select( m => Describe( reading, m, true, page.Messages ) ).ToList(),
+                WrittenAround = start == null && !isNobody ? await ReadAroundAsync( reading, page.Messages, FindNamed( own, words ) ) : null,
+                YourConversations = own.Count > 0 ? own.Take( MaxConversationsNamed ).Select( ChatConversationResult.From ).ToList() : null,
+                WrittenLast = isNothing && !mentionsMe ? DescribeRecent( reading, await ReadRecentAsync( reading ) ) : null,
                 NextCursor = SealCursor( nameof( SearchMessages ), arguments, page.Next )
             }, "Nothing was found in what AI may see. That does not mean that nobody wrote it.", readOn );
 
             if ( nearWords != null && page.Messages.Count > 0 )
             {
-                return answer.WithInstructions( "No message holds all that was searched for. These hold only some of the words, the newest first, and may be about something else. Read what was written around the one that fits before you answer." );
+                answer.WithInstructions( "No message holds all that was searched for. These hold only some of the words, those with the most first, and may be about something else." );
             }
 
-            return page.Messages.Count == 0 && page.Next == null && readOn == null && !mentionsMe
-                ? answer.WithInstructions( "People often write it in other words. Unless you did already, search once with other words joined by or, then read the conversation or direct message where it would be with ListMessages. Only then say that you found nothing. Say what you looked at." )
-                : answer;
+            if ( isByName && page.Messages.Count > 0 )
+            {
+                answer.WithInstructions( "Nobody mentioned the person with @. These messages only hold their first name: tell those that speak of them, and leave out those that speak of somebody else with that name." );
+            }
+
+            if ( isByOthers && page.Messages.Count > 0 )
+            {
+                answer.WithInstructions( "The person asked for wrote none of the messages found. Others did: look for that person's own words in the replies and in writtenAround." );
+            }
+
+            return isNothing && !mentionsMe
+                ? answer.WithInstructions( ReadLast )
+                : page.Messages.Count > 0 && start == null ? answer.WithInstructions( ReadAround ) : answer;
         } );
     }
 
@@ -201,7 +241,6 @@ internal sealed partial class RockChatSkill
     /// <returns>The search, or null where the words were meant exactly as they stand.</returns>
     private string ReadNearWords( string words )
     {
-        var person = AgentRequestContext.CurrentPerson;
         var parts = words.Split( ' ' );
 
         if ( words.Contains( "\"" ) || parts.Any( w => w.StartsWith( "-" ) ) )
@@ -209,18 +248,46 @@ internal sealed partial class RockChatSkill
             return null;
         }
 
+        var near = ReadLongestWords( words ).SelectMany( ReadForms ).ToList();
+        var query = string.Join( " or ", near );
+
+        return near.Count > 0 && query.Length <= MaxQueryLength ? query : null;
+    }
+
+    /// <summary>
+    /// The longest words of a search, which say most of what is asked.
+    /// </summary>
+    private List<string> ReadLongestWords( string words )
+    {
         // The person's own name was looked for among the mentions and says nothing of what is asked.
+        var person = AgentRequestContext.CurrentPerson;
         var names = new[] { person.NickName, person.FirstName, person.LastName };
-        var near = parts.Select( ReadBareWord )
+
+        return words.Split( ' ' ).Select( ReadBareWord )
             .Where( w => w.Length > 2 && w.All( char.IsLetterOrDigit ) && !names.Contains( w, StringComparer.CurrentCultureIgnoreCase ) )
             .Distinct( StringComparer.CurrentCultureIgnoreCase )
             .OrderByDescending( w => w.Length )
             .Take( MaxNearWords )
-            .SelectMany( w => new[] { w, w.EndsWith( "s", StringComparison.OrdinalIgnoreCase ) ? w.Substring( 0, w.Length - 1 ) : w + "s" } )
             .ToList();
-        var query = string.Join( " or ", near );
+    }
 
-        return near.Count > 0 && query.Length <= MaxQueryLength ? query : null;
+    /// <summary>
+    /// A word as written and with or without an s at its end.
+    /// </summary>
+    private static string[] ReadForms( string word )
+    {
+        return new[] { word, word.EndsWith( "s", StringComparison.OrdinalIgnoreCase ) ? word.Substring( 0, word.Length - 1 ) : word + "s" };
+    }
+
+    /// <summary>
+    /// Messages by how many of a search's words they hold, those with the most first and the newest
+    /// first among the same.
+    /// </summary>
+    private IEnumerable<ChatAiMessage> OrderByWordsHeld( List<ChatAiMessage> messages, string words )
+    {
+        var forms = ReadLongestWords( words ).Select( ReadForms ).ToList();
+
+        return messages.OrderByDescending( m => forms.Count( f => f.Any( w => IsMatch( $"{m.Text} {m.Sender?.Name}", w ) ) ) );
     }
 
     private static bool IsOr( string word )

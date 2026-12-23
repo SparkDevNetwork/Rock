@@ -26,6 +26,11 @@ internal class ChatMessageListResult
     #region Properties
 
     /// <summary>
+    /// Gets or sets the time now, in the church's time, with its day.
+    /// </summary>
+    public string CurrentDateTime { get; set; }
+
+    /// <summary>
     /// Gets or sets the conversation they are all in, or null where each names its own.
     /// </summary>
     public ChatConversationResult Conversation { get; set; }
@@ -42,6 +47,18 @@ internal class ChatMessageListResult
     public List<ChatMessageResult> EarlierThreads { get; set; }
 
     /// <summary>
+    /// Gets or sets what was written around the messages that were looked for, by conversation, or null
+    /// where nothing was looked for.
+    /// </summary>
+    public List<ChatConversationMessagesResult> WrittenAround { get; set; }
+
+    /// <summary>
+    /// Gets or sets what was written last in the conversations the person used last, or null where the
+    /// answer is about something else.
+    /// </summary>
+    public List<ChatConversationMessagesResult> WrittenLast { get; set; }
+
+    /// <summary>
     /// Gets or sets what an empty answer means, or null where something was found.
     /// </summary>
     public string NothingFound { get; set; }
@@ -55,6 +72,11 @@ internal class ChatMessageListResult
     /// Gets or sets the sentence every answer carries.
     /// </summary>
     public string Notice { get; set; }
+
+    /// <summary>
+    /// Gets or sets the conversations with a name that the person is in, to choose one to read, or null.
+    /// </summary>
+    public List<ChatConversationResult> YourConversations { get; set; }
 
     #endregion
 }

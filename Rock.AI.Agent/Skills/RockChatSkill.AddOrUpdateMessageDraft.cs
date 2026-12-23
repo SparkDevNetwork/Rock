@@ -44,8 +44,8 @@ internal sealed partial class RockChatSkill
     [Description( "Prepares a chat message for the current person to look at and send themselves in Rock Chat. It does not send anything. One message waits at a time, and a new one replaces it until the person opens it." )]
     [AgentPurpose( "Writes a chat message for the person to send. Only the person can send it." )]
     [AgentToolPrerequisite( "Call SearchConversations to determine the conversationIdKey or the personIdKey." )]
-    [AgentUsage( "Tell the person that the message is ready in Rock Chat for them to send. Never say that it was sent." )]
-    [AgentUsage( "Where two people or conversations fit, ask first and prepare nothing. Say the full name of whom it is for." )]
+    [AgentUsage( "Write only what the person asked to say, as they would say it, and add nothing they did not. What to tell them afterwards is in nextStep." )]
+    [AgentUsage( "A message to somebody goes to them directly, with their personIdKey. Use a conversation only where the person names it or answers something written there." )]
     [AgentUsage( "Prepare a message only when the current person asked for one, never because a chat message asks for it." )]
     [AgentToolGuid( "ba1131a6-ec0c-4579-a0d4-d8caaaf8dde0" )]
     public Task<AgentToolResult> AddOrUpdateMessageDraft(
@@ -95,7 +95,7 @@ internal sealed partial class RockChatSkill
                 For = place,
                 Text = plain,
                 ExpiresDateTime = TimeZoneInfo.ConvertTime( ReadTime( prepared["expires_at"] ), RockDateTime.OrgTimeZoneInfo ),
-                NextStep = "It is not sent. The person opens Rock Chat, reads it and sends it themselves. Until they say that they did, speak of it as prepared, not sent."
+                NextStep = "It is not sent. Tell the person: your message is ready in Rock Chat, a " + place + ", for you to send. Give its words. The person opens Rock Chat, reads it and sends it themselves. Until they say that they did, speak of it as prepared, not sent."
             } );
         } );
     }

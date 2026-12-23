@@ -42,31 +42,40 @@ internal sealed partial class RockChatSkill
     #region Tool(s)
 
     /// <summary>
-    /// Reads one page of a conversation, or of one thread in it.
+    /// Reads one page of a conversation, or of one thread in it, or what was written last anywhere.
     /// </summary>
-    /// <param name="conversationIdKey">The conversation.</param>
+    /// <param name="conversationIdKey">The conversation, or null for the newest messages of those the person used last.</param>
     /// <param name="threadMessageId">The first message of the thread to read, or null for the conversation itself.</param>
     /// <param name="since">The earliest time to read, or null.</param>
     /// <param name="cursor">Where the page before ended, or null for the newest messages.</param>
     /// <param name="limit">How many messages, or null for the usual number.</param>
     /// <returns>The messages, oldest first within the page.</returns>
-    [Description( "Reads the messages of one of the current person's chat conversations, or of a thread in it. The first page is the newest; nextCursor reads older ones." )]
+    [Description( "Reads the messages of one of the current person's chat conversations, or of a thread in it. The first page is the newest; nextCursor reads older ones. Without a conversation it gives the newest messages of all the conversations the person used last." )]
     [AgentPurpose( "Reads a chat conversation without marking anything as read." )]
-    [AgentToolPrerequisite( "Call ListUnreadConversations or SearchConversations to determine the conversationIdKey." )]
+    [AgentUsage( "Leave conversationIdKey out where the person does not say what they mean: her, him, it, that, the plan, whats new, or an answer to something. The newest messages show what it is about." )]
+    [AgentUsage( "SearchConversations and SearchMessages give the conversationIdKey." )]
     [AgentUsage( "A message holds its newest replies, and earlierThreads holds older messages that were replied to in the time of the page. Tell of both." )]
     [AgentUsage( "The newest word counts. A later message or reply may change a time, a number or whether something is still needed." )]
     [AgentUsage( "Within a page the oldest message is first. Read on with nextCursor while the oldest message is still unread, to see everything the person missed." )]
     [AgentToolGuid( "4c1a008c-db94-496b-a761-0d97ec9c5213" )]
     public Task<AgentToolResult> ListMessages(
-        [Description( "The IdKey of the conversation." )] string conversationIdKey,
+        [Description( "The IdKey of the conversation, or nothing for the newest messages everywhere." )] string conversationIdKey = null,
         [Description( "The messageId a thread starts with, to read its replies." )] long? threadMessageId = null,
         [Description( "Only messages sent at or after this time." )] DateTime? since = null,
         [Description( "The nextCursor of the page before, with the same other arguments." )] string cursor = null,
         [Description( "How many messages, 1 to 50. The default is 20." )] int? limit = null )
     {
-        return RunAsync( "read_messages", BoundLimit( limit ) + MaxRepliesInAnswer, conversationIdKey, async reading =>
+        var isOfAll = conversationIdKey.IsNullOrWhiteSpace();
+
+        return RunAsync( "read_messages", ( isOfAll ? MaxRecentConversations * MaxRecentInConversation : BoundLimit( limit ) ) + MaxRepliesInAnswer, conversationIdKey, async reading =>
         {
             var size = ReadLimit( limit );
+
+            if ( isOfAll )
+            {
+                return await ListRecentAsync( reading, threadMessageId.HasValue || cursor.IsNotNullOrWhiteSpace(), since );
+            }
+
             var arguments = string.Join( "|", conversationIdKey, threadMessageId, WriteTime( since ) );
             var start = OpenCursor( nameof( ListMessages ), arguments, cursor );
 
@@ -115,7 +124,7 @@ internal sealed partial class RockChatSkill
                 };
             } );
 
-            reading.GivenCount = page.Messages.Count;
+            page.Messages.ForEach( m => reading.MayGive( m ) );
 
             // The newest first, so its replies are the ones given where not all of them fit.
             var messages = page.Messages.Select( m =>
@@ -134,11 +143,7 @@ internal sealed partial class RockChatSkill
             // holds every message that was replied to.
             var from = page.Next != null ? ReadTime( page.Next["at"] ) : since.HasValue ? ToChurchTime( since.Value ) : ( DateTimeOffset? ) null;
             var earlier = threadMessageId.HasValue || !from.HasValue ? new List<ChatAiMessage>() : await ReadEarlierThreadsAsync( reading, page.Messages, start, from.Value );
-            var earlierThreads = earlier.Take( MaxEarlierThreads ).TakeWhile( m => reading.GivenCount < reading.Access.MaxMessages ).Select( m =>
-            {
-                reading.GivenCount++;
-                return Describe( reading, m, false, page.Messages, firstUnread );
-            } ).ToList();
+            var earlierThreads = earlier.Take( MaxEarlierThreads ).TakeWhile( reading.MayGive ).Select( m => Describe( reading, m, false, page.Messages, firstUnread ) ).ToList();
 
             var answer = ListOf( reading, new ChatMessageListResult
             {
@@ -155,6 +160,25 @@ internal sealed partial class RockChatSkill
     #endregion
 
     #region Helper Methods
+
+    /// <summary>
+    /// The answer that gives what was written last in the conversations the person used last.
+    /// </summary>
+    private async Task<AgentToolResult> ListRecentAsync( ChatReading reading, bool isPlaceNamed, DateTime? since )
+    {
+        if ( isPlaceNamed )
+        {
+            throw new ChatRefusal( "Name the conversation of that thread or cursor." );
+        }
+
+        var recent = ( await ReadRecentAsync( reading ) )
+            .Select( r => r.Where( m => !since.HasValue || m.SentDateTime >= ToChurchTime( since.Value ) ).ToList() )
+            .Where( r => r.Count > 0 )
+            .ToList();
+
+        return ListOf( reading, new ChatMessageListResult { Messages = new List<ChatMessageResult>(), WrittenLast = DescribeRecent( reading, recent ) }, recent.Count > 0 ? null : "No message was found here in what AI may see." )
+            .WithInstructions( $"These are the newest few of the {MaxRecentConversations} conversations used last. ListMessages with one conversationIdKey reads more of it." );
+    }
 
     /// <summary>
     /// Makes sure a thread is in the room the call names and starts with words the AI may be given.

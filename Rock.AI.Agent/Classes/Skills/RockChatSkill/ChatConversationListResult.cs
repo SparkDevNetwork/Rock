@@ -29,6 +29,11 @@ internal class ChatConversationListResult
     #region Properties
 
     /// <summary>
+    /// Gets or sets the time now, in the church's time, with its day.
+    /// </summary>
+    public string CurrentDateTime { get; set; }
+
+    /// <summary>
     /// Gets or sets the conversations.
     /// </summary>
     public List<ChatConversationResult> Conversations { get; set; }
@@ -42,6 +47,18 @@ internal class ChatConversationListResult
     /// Gets or sets the people the person can write to, or null where none were looked for.
     /// </summary>
     public List<ChatPersonResult> People { get; set; }
+
+    /// <summary>
+    /// Gets or sets the newest messages the person has not read, by conversation, or null where they
+    /// were not asked for.
+    /// </summary>
+    public List<ChatConversationMessagesResult> Unread { get; set; }
+
+    /// <summary>
+    /// Gets or sets the messages that hold the word where no conversation and nobody has it for a
+    /// name, by conversation, or null.
+    /// </summary>
+    public List<ChatConversationMessagesResult> Messages { get; set; }
 
     /// <summary>
     /// Gets or sets what an empty answer means, or null where something was found.
@@ -88,6 +105,16 @@ internal class ChatThreadResult
     /// </summary>
     public bool MentionsYou { get; set; }
 
+    /// <summary>
+    /// Gets or sets the words it starts with, or null where the person's hour has no room for them.
+    /// </summary>
+    public string FirstText { get; set; }
+
+    /// <summary>
+    /// Gets or sets its newest replies the person has not read, oldest first.
+    /// </summary>
+    public List<ChatMessageResult> NewReplies { get; set; }
+
     #endregion
 }
 
@@ -113,6 +140,12 @@ internal class ChatPersonResult : KeyNameResult
     /// Gets or sets when the newest message in it was sent, in the church's time, or null.
     /// </summary>
     public DateTimeOffset? LastMessageDateTime { get; set; }
+
+    /// <summary>
+    /// Gets or sets the newest messages they wrote in the conversations the person used last, or null.
+    /// They tell who is meant where several have the name.
+    /// </summary>
+    public List<ChatMessageResult> LatestMessages { get; set; }
 
     #endregion
 }
