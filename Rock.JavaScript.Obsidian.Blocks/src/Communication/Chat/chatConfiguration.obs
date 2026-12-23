@@ -9,8 +9,8 @@
         <NotificationBox v-if="isPaused" class="text-interface-stronger" :alertType="AlertType.Warning" heading="Chat is paused on this Rock">
             <p v-for="sentence in pausedSentences" :key="sentence">{{ sentence }}</p>
             <p v-if="message">{{ message }}</p>
-            <RockButton v-if="isEditable" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">{{ config.isOnAnotherDatabase ? "We moved this Rock" : "Turn Chat Back On" }}</RockButton>
-            <p v-else>Someone who can edit these settings can do this.</p>
+            <RockButton v-if="config.mayConfirmRock" class="margin-t-md" :btnType="BtnType.Primary" :disabled="isSaving" @click="onRockMoved">{{ config.isOnAnotherDatabase ? "We moved this Rock" : "Turn Chat Back On" }}</RockButton>
+            <p v-else>A Rock administrator can do this.</p>
         </NotificationBox>
 
         <div v-else-if="!config.isChatConfigured" class="chat-configuration-empty-state">

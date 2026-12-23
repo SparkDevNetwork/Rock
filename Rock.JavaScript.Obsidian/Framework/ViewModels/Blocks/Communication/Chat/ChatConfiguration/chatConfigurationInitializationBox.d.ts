@@ -56,16 +56,22 @@ export type ChatConfigurationInitializationBox = {
     /**
      * Gets or sets whether chat is paused because this Rock runs on a different database
      * than the one chat was turned on for: a test copy, or a Rock that has moved. The
-     * screen then asks which, and a person who can edit may say it moved.
+     * screen then asks which, and a Rock administrator may say it moved.
      */
     isOnAnotherDatabase: boolean;
 
     /**
      * Gets or sets whether chat is paused because this Rock was restored from a backup, so
-     * that people removed since then would be let back in. A person who can edit may say that
+     * that people removed since then would be let back in. A Rock administrator may say that
      * chat goes on from it.
      */
     isRestoredFromBackup: boolean;
+
+    /**
+     * Gets or sets whether the current person may say that Rock moved, or that chat goes on
+     * from a restored backup.
+     */
+    mayConfirmRock: boolean;
 
     /** Gets or sets the navigation urls. */
     navigationUrls?: Record<string, string> | null;

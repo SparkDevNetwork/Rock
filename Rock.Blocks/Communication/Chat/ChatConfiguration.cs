@@ -77,6 +77,7 @@ namespace Rock.Blocks.Communication.Chat
                 IsCredentialUnreadable = configuration.IsEnabledWithoutCredentials,
                 IsOnAnotherDatabase = configuration.IsOnAnotherDatabase,
                 IsRestoredFromBackup = configuration.IsPausedAfterRestore,
+                MayConfirmRock = IsRockAdministrator(),
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
                 ReportsUrl = GetReportsUrl(),
                 NavigationUrls = new System.Collections.Generic.Dictionary<string, string>
@@ -114,10 +115,9 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public BlockActionResult EndDesktopSignIns( Guid personGuid )
         {
-            var actor = RequestContext.CurrentPerson;
             if ( !ChatSessionHelper.MayUseChat( RequestContext )
-                || !BlockCache.IsAuthorized( Authorization.ADMINISTRATE, actor )
-                || RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() )?.IsPersonInRole( actor.Guid ) != true )
+                || !BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson )
+                || !IsRockAdministrator() )
             {
                 return ActionForbidden( "You are not authorized to end desktop sign-ins." );
             }
@@ -177,15 +177,16 @@ namespace Rock.Blocks.Communication.Chat
 
         /// <summary>
         /// Turns chat on again after a church moves its Rock to another database, which until then
-        /// is read as a copy of the church and sends nothing, or restores it from a backup.
+        /// is read as a copy of the church and sends nothing, or restores it from a backup. A wrong
+        /// answer lets removed people back in, so editing the settings is not enough to give it.
         /// </summary>
         /// <returns>Success, or a refusal.</returns>
         [BlockAction]
         public BlockActionResult ConfirmRockMoved()
         {
-            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            if ( !IsRockAdministrator() )
             {
-                return ActionForbidden( "You are not authorized to change these settings." );
+                return ActionForbidden( "Only a Rock administrator can turn chat back on." );
             }
 
             if ( !ChatPlatformConfigurationService.SaveDatabaseIdentity() )
@@ -194,6 +195,13 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             return ActionOk();
+        }
+
+        private bool IsRockAdministrator()
+        {
+            var person = RequestContext.CurrentPerson;
+
+            return person != null && RoleCache.Get( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid() )?.IsPersonInRole( person.Guid ) == true;
         }
 
         /// <summary>

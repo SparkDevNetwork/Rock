@@ -103,8 +103,8 @@ it("calls a person's own settings by the name chat's window has", () => {
 });
 
 describe("a Rock on another database than chat was turned on for", () => {
-    function drawPaused(isEditable: boolean, isOnAnotherDatabase: boolean = true): ReturnType<typeof mount> {
-        Object.assign(mockConfig, { isEditable, isChatConfigured: false, isOnAnotherDatabase });
+    function drawPaused(mayConfirmRock: boolean, isOnAnotherDatabase: boolean = true): ReturnType<typeof mount> {
+        Object.assign(mockConfig, { isEditable: true, mayConfirmRock, isChatConfigured: false, isOnAnotherDatabase });
         const slot = { template: "<div><slot /></div>" };
 
         return mount(ChatConfiguration, {
@@ -124,7 +124,7 @@ describe("a Rock on another database than chat was turned on for", () => {
         wrapper.unmount();
     });
 
-    it("lets someone who may edit say that Rock moved, and says so when that fails", async () => {
+    it("lets a Rock administrator say that Rock moved, and says so when that fails", async () => {
         const wrapper = drawPaused(true);
         mockInvoke.mockClear();
         mockInvoke.mockResolvedValueOnce({ isSuccess: false, errorMessage: "Not now." });
@@ -159,10 +159,10 @@ describe("a Rock on another database than chat was turned on for", () => {
         wrapper.unmount();
     });
 
-    it("offers no button to someone who may only view", () => {
+    it("offers no button to someone who may only edit the settings", () => {
         const wrapper = drawPaused(false);
         expect(wrapper.find("button").exists()).toBe(false);
-        expect(wrapper.text()).toContain("Someone who can edit these settings can do this.");
+        expect(wrapper.text()).toContain("A Rock administrator can do this.");
         wrapper.unmount();
     });
 });

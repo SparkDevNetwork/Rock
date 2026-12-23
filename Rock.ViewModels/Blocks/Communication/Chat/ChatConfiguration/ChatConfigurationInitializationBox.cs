@@ -44,16 +44,22 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// <summary>
         /// Gets or sets whether chat is paused because this Rock runs on a different database
         /// than the one chat was turned on for: a test copy, or a Rock that has moved. The
-        /// screen then asks which, and a person who can edit may say it moved.
+        /// screen then asks which, and a Rock administrator may say it moved.
         /// </summary>
         public bool IsOnAnotherDatabase { get; set; }
 
         /// <summary>
         /// Gets or sets whether chat is paused because this Rock was restored from a backup, so
-        /// that people removed since then would be let back in. A person who can edit may say that
+        /// that people removed since then would be let back in. A Rock administrator may say that
         /// chat goes on from it.
         /// </summary>
         public bool IsRestoredFromBackup { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the current person may say that Rock moved, or that chat goes on
+        /// from a restored backup.
+        /// </summary>
+        public bool MayConfirmRock { get; set; }
 
         /// <summary>
         /// Gets or sets the settings, when there are any to show.

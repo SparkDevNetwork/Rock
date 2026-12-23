@@ -39,6 +39,7 @@ using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
+using Authorization = Rock.Security.Authorization;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 {
@@ -357,6 +358,40 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         [TestMethod]
+        public void OnlyARockAdministratorSaysThatChatGoesOnAfterARestore()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( rockContext, stored => stored.IsPausedAfterRestore = true );
+                var editor = new PersonService( rockContext ).Get( scene.AddChatPerson( "Editor" ) );
+                var block = CreateBlock( rockContext, editor );
+                Authorization.AllowPerson( block.BlockCache, Authorization.EDIT, editor, rockContext );
+                Authorization.Clear();
+
+                try
+                {
+                    var box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
+                    Assert.IsTrue( box.IsEditable && box.IsRestoredFromBackup );
+                    Assert.IsFalse( box.MayConfirmRock, "the page offers them no button" );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.ConfirmRockMoved().StatusCode, "they may edit the settings, and no more" );
+                    Assert.AreEqual( ChatState.Paused, ChatPlatformConfigurationService.Read().State );
+                }
+                finally
+                {
+                    rockContext.Database.ExecuteSqlCommand( @"DELETE FROM [Auth] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );
+DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );", editor.Id );
+                    Authorization.Clear();
+                }
+
+                block = CreateBlock( rockContext );
+                Assert.IsTrue( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayConfirmRock );
+                Assert.AreEqual( HttpStatusCode.OK, block.ConfirmRockMoved().StatusCode );
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.Read().State );
+            }
+        }
+
+        [TestMethod]
         public void TheDatabaseCanBeNamedAndAChurchThatTurnedChatOnBeforeThisIsTiedToItsOwn()
         {
             using ( var scene = new ChatDoorScene() )
@@ -422,13 +457,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
-        /// Builds the block as a page request does, for a Rock administrator.
+        /// Builds the block as a page request does, for the person given or a Rock administrator.
         /// </summary>
         /// <remarks>
         /// The block reads only its own authorization and the page's site, so any placed block will
         /// do; a Chat Configuration one is preferred when it exists.
         /// </remarks>
-        private static ChatConfiguration CreateBlock( RockContext rockContext )
+        private static ChatConfiguration CreateBlock( RockContext rockContext, Person person = null )
         {
             var blockTypeGuid = typeof( ChatConfiguration ).GetCustomAttribute<Rock.SystemGuid.BlockTypeGuidAttribute>().Guid;
 
@@ -451,7 +486,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             return new ChatConfiguration
             {
                 RockContext = rockContext,
-                RequestContext = ChatSyncProjectionFixture.RequestFor( administrator ),
+                RequestContext = ChatSyncProjectionFixture.RequestFor( person ?? administrator ),
                 BlockCache = blockCache,
                 PageCache = blockCache.Page
             };
