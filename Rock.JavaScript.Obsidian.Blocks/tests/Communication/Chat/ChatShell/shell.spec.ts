@@ -4243,9 +4243,9 @@ describe("a direct message's first message", () => {
     });
 
     /** Her first line goes to the conversation found, she types on, and only then is it refused. */
-    async function refusedWhileTyping(h: ReturnType<typeof build>, type: () => void): Promise<void> {
+    async function refusedWhileTyping(h: ReturnType<typeof build>, type: () => void, people = [other]): Promise<void> {
         h.foundDm.value = channelB;
-        h.shell.directMessages.begin([other]);
+        h.shell.directMessages.begin(people);
         await settle();
         answerHistory(h, channelB, 20);
         await settle();
@@ -4260,8 +4260,20 @@ describe("a direct message's first message", () => {
         h.heldSends.value[0].resolve();
         h.heldSends.value = null;
         await sending;
-        expect(h.shell.drafts.of(peoplePlace([other])).text).toBe("Only for you");
+        expect(h.shell.drafts.of(peoplePlace(people)).text).toBe("Only for you");
     }
+
+    test("words in the box stay for the first people they were for, when a later message to more people is refused too", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        const joined = { ...other, person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Lu" };
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        await refusedWhileTyping(h, () => undefined, [other, joined]);
+
+        await h.shell.send("And this");
+
+        expect(h.sent[2]).toMatchObject({ body: "And this", args: { p_people: [other.person_alias_guid] } });
+        await h.shell.stop();
+    });
 
     test.each([false, true])("words in the box as the first line is refused are for the same people when sent, a reload between: %s", async isReloaded => {
         const signInMark = () => ({ owner: person, kept: true });

@@ -686,7 +686,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             if (waiting.has(place)) {
                 // words not written yet here stand in the same box
                 if (draft?.text.trim() && fresh?.people) {
-                    draft.people = fresh.people;
+                    draft.people ??= fresh.people;
                 }
                 continue;
             }
@@ -840,7 +840,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             countDevice();
             for (const place of Array.from(written).filter(place => place === channelId || place.startsWith(`${channelId}/`))) {
                 const { text, attempt } = latest(place);
-                draftOf(place).people = people;
+                // the first people stand, whoever a later message was for
+                draftOf(place).people ??= people;
                 setWords(place, text, attempt);
             }
         },
