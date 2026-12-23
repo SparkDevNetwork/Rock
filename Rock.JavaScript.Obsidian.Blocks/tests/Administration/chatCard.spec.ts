@@ -274,6 +274,18 @@ describe("each cause on a running card", () => {
         expect(all.filter(one => wrapper.find(one).exists())).toEqual([selector]);
     });
 
+    it.each([
+        ["needsAttention", { needsAttention: true }, ".chat-card-attention", "/admin/chat-configuration", undefined],
+        ["endsOnText", { endsOnText: "January 14" }, ".chat-card-ends", "https://spark.example/renew", "_blank"]
+    ])("says %s in Rock's plain warning, with the link in its words", async (_name, cause, selector, url, target) => {
+        const box = (await draw(page({ ...plain, ...cause }))).get(selector);
+        const link = box.get("a");
+
+        expect([...box.classes()].sort()).toEqual(["alert", "alert-warning", selector.slice(1)].sort());
+        expect([link.classes(), link.attributes("href"), link.attributes("target")]).toEqual([["alert-link"], url, target]);
+        expect(box.find("[style], button").exists()).toBe(false);
+    });
+
     it("names a short link that holds the address as a short link", async () => {
         const wrapper = await draw(page(on({ chatAddressHolder: "chat", isChatAddressHolderShortLink: true })));
 

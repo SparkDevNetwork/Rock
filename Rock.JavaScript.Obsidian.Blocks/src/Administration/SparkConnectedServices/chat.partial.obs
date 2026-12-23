@@ -56,21 +56,19 @@
             <NotificationBox v-if="state.warning" class="text-interface-stronger" :alertType="AlertType.Warning">{{ state.warning }}</NotificationBox>
             <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
 
-            <NotificationBox v-if="state.endsOnText" class="chat-card-ends text-interface-stronger" :alertType="AlertType.Warning">
+            <NotificationBox v-if="state.endsOnText" class="chat-card-ends" :alertType="AlertType.Warning">
                 <strong>Chat ends on {{ state.endsOnText }}.</strong> Renew your subscription to keep it.
                 <a v-if="configuration?.renewUrl"
-                   class="text-interface-stronger"
-                   style="text-decoration: underline;"
+                   class="alert-link"
                    :href="configuration.renewUrl"
                    target="_blank"
                    rel="noopener noreferrer">Renew</a>
             </NotificationBox>
 
-            <NotificationBox v-if="state.isAttentionShown" class="chat-card-attention text-interface-stronger" :alertType="AlertType.Warning">
+            <NotificationBox v-if="state.isAttentionShown" class="chat-card-attention" :alertType="AlertType.Warning">
                 <strong>Chat needs attention.</strong> Something keeps part of chat from working.
                 <a v-if="configuration?.chatConfigurationUrl"
-                   class="text-interface-stronger"
-                   style="text-decoration: underline;"
+                   class="alert-link"
                    :href="configuration.chatConfigurationUrl">See what to do in Chat Configuration</a>
             </NotificationBox>
 

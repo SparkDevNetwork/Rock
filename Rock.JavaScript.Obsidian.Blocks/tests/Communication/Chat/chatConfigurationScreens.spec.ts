@@ -43,7 +43,7 @@ jest.mock("@Obsidian/Controls/grid", () => ({
         template: `<div class="grid"><div v-for="row in data.rows" class="row-of">{{ row.person.nickName }} {{ row.person.lastName }} {{ row.note }}</div>
             <button v-if="onAddItem" @click="onAddItem">+</button><slot /></div>`
     },
-    PersonColumn: { template: "<i></i>" },
+    PersonColumn: { name: "PersonColumn", props: { field: String, showAsLink: Boolean }, template: "<i></i>" },
     TextColumn: { template: "<i></i>" },
     DateColumn: { template: "<i></i>" },
     DeleteColumn: { name: "DeleteColumn", props: ["onClick"], template: "<i class='delete-column'></i>" }
@@ -216,6 +216,14 @@ describe("the lists of people", () => {
 
         await press(wrapper, "Banned People (2)");
         expect(rows(wrapper)).toEqual(["Chris Walton Kept posting ads in the Small Groups rooms", "Dana Pruitt Asked to be kept out of chat"]);
+    });
+
+    it.each(["Chat Administrators (3)", "Banned People (2)"])("lead from a person on %s to their profile", async tab => {
+        const wrapper = await draw();
+        await press(wrapper, tab);
+        const column = stubOf(wrapper, "PersonColumn");
+
+        expect([column.props("field"), column.props("showAsLink")]).toEqual(["person", true]);
     });
 
     it.each([
