@@ -145,8 +145,11 @@ export type Drafts = {
     /** Ends a send that was refused, or that the person has been told of: its words stay, to go under a key of their own. */
     release: (place: string, key: string) => void;
 
-    /** Says where a place's words go, on the device at once. A send of them on its way elsewhere no longer stands for them. */
-    setPlan: (place: string, plan: DraftPlan) => void;
+    /**
+     * Changes where a place's words go, or when, on the device at once. A send of them on its way elsewhere
+     * no longer stands for them. Words another tab has since written to go elsewhere are shown and left as they are.
+     */
+    setPlan: (place: string, change: Partial<DraftPlan>) => void;
 
     /** A message reached the page under this key, so the words waiting under it were sent. */
     landed: (key: string) => void;
@@ -867,8 +870,15 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }),
         settle,
         release,
-        setPlan: (place, plan) => {
+        setPlan: (place, change) => {
+            const shown = draftOf(place).plan;
             const draft = latest(place);
+            // The change was meant for the words in the box, never for these.
+            if (draft.text.trim() && !isSamePlan(draft.plan, shown)) {
+                return;
+            }
+
+            const plan = { channelId: null, at: null, ...draft.plan, ...change };
             if (!isSamePlan(draft.plan, plan)) {
                 draft.attempt = undefined;
             }

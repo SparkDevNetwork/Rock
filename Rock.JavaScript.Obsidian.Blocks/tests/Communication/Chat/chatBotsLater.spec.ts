@@ -1111,6 +1111,29 @@ describe("the Chat Bots page, posting later", () => {
             expect(box().props()).toMatchObject({ text: "Hello", channel: staff });
         });
 
+        test.each([["time", "update:at", at], ["channel", "update:channel", null]])("a %s chosen here leaves alone the words another tab has just written for another channel", async (_what, event, value) => {
+            const staff = { ...prayer, channel_id: "c0000009-0000-4000-8000-000000000000", name: "Staff" };
+            answers.GetChannels = () => ok([prayer, staff]);
+            await load();
+            await write("for staff", null);
+            box().vm.$emit("update:channel", staff);
+            await flushPromises();
+            await inAnotherTab(async there => {
+                there.findComponent(BotBox).vm.$emit("update:text", "for prayer alone");
+                there.findComponent(BotBox).vm.$emit("update:channel", prayer);
+                await flushPromises();
+            });
+            expect(box().props()).toMatchObject({ text: "for staff", channel: staff });
+
+            box().vm.$emit(event, value);
+            await flushPromises();
+            expect(box().props()).toMatchObject({ text: "for prayer alone", channel: prayer, at: null });
+
+            await reload();
+
+            expect(box().props()).toMatchObject({ text: "for prayer alone", channel: prayer, at: null });
+        });
+
         test("To names the channel as it is offered now, and none that is offered no longer", async () => {
             await load();
             await write("half a post");
