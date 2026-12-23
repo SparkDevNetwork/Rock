@@ -76,5 +76,11 @@ namespace Rock.ViewModels.Blocks.Engagement.ConnectionsHub
         /// Gets or sets the display value of the requester's marital status.
         /// </summary>
         public string MaritalStatus { get; set; }
+
+        /// <summary>
+        /// Gets or sets a security grant token that lets the badge list render this person's badges.
+        /// </summary>
+        /// <value>The security grant token for the requester's badges.</value>
+        public string BadgeSecurityGrantToken { get; set; }
     }
 }

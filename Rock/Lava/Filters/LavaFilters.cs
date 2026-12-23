@@ -3537,7 +3537,7 @@ namespace Rock.Lava
         /// Reads a cookie value from the current HttpRequest.
         /// </summary>
         /// <param name="input"></param>
-        /// <returns>The cookie value, or null if the cookie does not exist.</returns>
+        /// <returns>The cookie value, or null if the cookie does not exist or a <see cref="PersonTokenScope"/> is active.</returns>
         public static string ReadCookie( object input )
         {
             var key = input.ToStringSafe().Trim();
@@ -3545,6 +3545,20 @@ namespace Rock.Lava
             if ( string.IsNullOrEmpty( key ) )
             {
                 return "ReadCookie failed: A Key must be specified.";
+            }
+
+            /*
+                12/17/26 - JMH
+
+                A person token scope is used when the author of the text isn't trusted with credentials.
+                The visitor's cookies, and the server variables that repeat them, carry their sign-in.
+                Checking the value isn't reliable, so reading them is off for the whole scope.
+
+                Reason: Limited text should not be able to read the visitor's cookies.
+            */
+            if ( PersonTokenScope.IsActive )
+            {
+                return null;
             }
 
             var request = System.Web.HttpContext.Current?.Request;
@@ -3602,6 +3616,12 @@ namespace Rock.Lava
                     }
                 case "LOGIN":
                     {
+                        // A sign-in from a personalized link uses its token as the user name.
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return null;
+                        }
+
                         return HttpContext.Current.Request.ServerVariables["AUTH_USER"];
                     }
                 case "BROWSER":
@@ -3617,6 +3637,12 @@ namespace Rock.Lava
                     }
                 default:
                     {
+                        // Server variables include the cookies and headers of the request.
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return null;
+                        }
+
                         return HttpContext.Current.Request.ServerVariables[parm];
                     }
             }
@@ -3776,6 +3802,12 @@ namespace Rock.Lava
                 case "Cookies":
                     {
                         var cookies = new List<HttpCookieDrop>();
+
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return cookies;
+                        }
+
                         foreach ( string cookieKey in System.Web.HttpContext.Current.Request.Cookies )
                         {
                             cookies.Add( new HttpCookieDrop( System.Web.HttpContext.Current.Request.Cookies[cookieKey] ) );
@@ -4923,7 +4955,14 @@ namespace Rock.Lava
                 }
 
                 // The new System.Linq.Dynamic.Core only works on Queryables
-                return enumerableInput.AsQueryable().Where( filter );
+                var query = enumerableInput.AsQueryable().Where( filter );
+
+                if ( PersonTokenScope.IsActive )
+                {
+                    Rock.Core.EntitySearch.RestrictedMemberExpressionVisitor.Validate( query.Expression, includeCredentialColumns: true );
+                }
+
+                return query;
             }
 
             return null;

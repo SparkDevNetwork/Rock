@@ -124,14 +124,26 @@ namespace Rock.Blocks.CheckIn
             var kioskConfiguration = await GetConfigurationByUrlAsync( director )
                 ?? await GetConfigurationByIpOrNameAsync( director );
 
+            var isManualSetupAllowed = GetAttributeValue( AttributeKey.AllowManualSetup ).AsBoolean();
+            var campuses = GetCampusesAndKiosks( RockContext );
+
+            // The kiosk picker is only shown for manual setup.
+            if ( !isManualSetupAllowed )
+            {
+                foreach ( var campus in campuses )
+                {
+                    campus.Kiosks = new List<WebKioskBag>();
+                }
+            }
+
             return new
             {
                 KioskConfiguration = kioskConfiguration,
                 IsEditAllowed = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ),
-                IsManualSetupAllowed = GetAttributeValue( AttributeKey.AllowManualSetup ).AsBoolean(),
+                IsManualSetupAllowed = isManualSetupAllowed,
                 IsConfigureByLocationEnabled = GetAttributeValue( AttributeKey.EnableLocationSharing ).AsBoolean(),
                 GeoLocationCacheInMinutes = GetAttributeValue( AttributeKey.TimeToCacheKioskLocation ).AsInteger(),
-                Campuses = GetCampusesAndKiosks( RockContext ),
+                Campuses = campuses,
                 CurrentTheme = PageParameter( PageParameterKey.Theme )?.ToLower()
                     .IfEmpty( PageCache.Layout?.Site?.Theme?.ToLower() ),
                 Templates = director.GetConfigurationTemplateBags(),
@@ -262,11 +274,19 @@ namespace Rock.Blocks.CheckIn
             var urlAreaIds = ( PageParameter( PageParameterKey.GroupTypeIds ) ?? string.Empty ).SplitDelimitedValues().AsIntegerList();
 
             // Get all the data from cache.
+            var kioskTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.DEVICE_TYPE_CHECKIN_KIOSK.AsGuid(), RockContext )?.Id;
             var urlKiosk = urlKioskId.HasValue
                 ? DeviceCache.Get( urlKioskId.Value )
                 : null;
+
+            // Only use the device if it is a check-in kiosk.
+            if ( urlKiosk != null && urlKiosk.DeviceTypeValueId != kioskTypeId )
+            {
+                urlKiosk = null;
+            }
+
             var urlAreas = urlAreaIds.Select( id => GroupTypeCache.Get( id, RockContext ) )
-                .Where( gt => gt != null )
+                .Where( gt => gt != null && gt.TakesAttendance && gt.GetCheckInConfigurationType() != null )
                 .ToList();
             ConfigurationTemplateBag urlTemplate = null;
 
@@ -617,8 +637,8 @@ namespace Rock.Blocks.CheckIn
 
             // Order the items.
             promotionItems = contentChannel.ItemsManuallyOrdered
-                ? contentChannel.Items.OrderBy( item => item.Order )
-                : contentChannel.Items.OrderBy( item => item.StartDateTime );
+                ? promotionItems.OrderBy( item => item.Order )
+                : promotionItems.OrderBy( item => item.StartDateTime );
 
             var promotions = promotionItems
                 .Select( item => new PromotionBag
@@ -639,6 +659,11 @@ namespace Rock.Blocks.CheckIn
         [BlockAction]
         public BlockActionResult SaveConfiguration( ValidPropertiesBox<SavedCheckInConfigurationBag> box )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "You don't have permission to edit saved configurations." );
+            }
+
             var savedConfigurationDefinedTypeId = DefinedTypeCache.Get( SystemGuid.DefinedType.SAVED_KIOSK_TEMPLATES.AsGuid(), RockContext )?.Id;
             var definedValueService = new DefinedValueService( RockContext );
             DefinedValue definedValue;
@@ -650,11 +675,6 @@ namespace Rock.Blocks.CheckIn
 
             if ( box.Bag.Id.IsNotNullOrWhiteSpace() )
             {
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
-                {
-                    return ActionBadRequest( "You don't have permission to edit saved configurations." );
-                }
-
                 definedValue = definedValueService.Get( box.Bag.Id, false );
 
                 if ( definedValue == null || definedValue.DefinedTypeId != savedConfigurationDefinedTypeId.Value )

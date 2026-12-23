@@ -123,8 +123,12 @@ namespace Rock.Reporting.DataFilter
                 control.RenderControl( writer );
             }
 
+            // Only fields offered in the picker get a format case, so fields hidden from this person
+            // don't reach the page source. A saved selection was already added to the picker.
+            var offeredFieldNames = new HashSet<string>( ddlEntityField.Items.OfType<ListItem>().Select( i => i.Value ) );
+
             // create a javascript block for all the possible entityFields which will get rendered once per entityType
-            foreach ( var entityField in entityFields )
+            foreach ( var entityField in entityFields.Where( f => offeredFieldNames.Contains( f.UniqueName ) ) )
             {
                 string clientFormatSelection = entityField.FieldType.Field.GetFilterFormatScript( entityField.FieldConfig, entityField.TitleWithoutQualifier );
 
@@ -341,6 +345,71 @@ namespace Rock.Reporting.DataFilter
         public Expression GetAttributeExpression( IService serviceInstance, ParameterExpression parameterExpression, EntityField entityField, List<string> values )
         {
             return Rock.Utility.ExpressionHelper.GetAttributeExpression( serviceInstance, parameterExpression, entityField, values );
+        }
+
+        /// <summary>
+        /// Determines whether the person may view the attribute identified by the specified unique identifier.
+        /// </summary>
+        /// <param name="attributeGuid">The unique identifier of the attribute, or <c>null</c> when the field is not an attribute.</param>
+        /// <param name="person">The person who is selecting the filter field.</param>
+        /// <returns><c>true</c> if there is no attribute to check, the attribute no longer exists, or the person is authorized to view it; otherwise <c>false</c>.</returns>
+        protected static bool IsAttributeViewable( Guid? attributeGuid, Rock.Model.Person person )
+        {
+            if ( !attributeGuid.HasValue )
+            {
+                return true;
+            }
+
+            var attribute = Rock.Web.Cache.AttributeCache.Get( attributeGuid.Value );
+
+            return attribute == null || attribute.IsAuthorized( Rock.Security.Authorization.VIEW, person );
+        }
+
+        /// <summary>
+        /// Gets the entity fields that the person may select, leaving out attributes the person is not authorized to view.
+        /// </summary>
+        /// <param name="entityFields">The entity fields available to the filter.</param>
+        /// <param name="person">The person who is selecting the filter field.</param>
+        /// <returns>The property fields and the attribute fields the person is authorized to view.</returns>
+        protected static List<EntityField> GetViewableAttributeFields( List<EntityField> entityFields, Rock.Model.Person person )
+        {
+            return entityFields
+                .Where( f => f.FieldKind != FieldKind.Attribute || IsAttributeViewable( f.AttributeGuid, person ) )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Determines whether the person may view the field that a stored filter selection refers to.
+        /// </summary>
+        /// <param name="entityFields">The entity fields available to the filter.</param>
+        /// <param name="fieldSelection">The field part of the stored selection, in any of the forms <see cref="EntityFieldExtensions.FindFromFilterSelection(List{EntityField}, string)"/> accepts.</param>
+        /// <param name="person">The person who is editing the filter.</param>
+        /// <returns><c>true</c> if no field is selected, the field is not found or is not an attribute, or the person is authorized to view the attribute; otherwise <c>false</c>.</returns>
+        protected static bool IsFieldSelectionViewable( List<EntityField> entityFields, string fieldSelection, Rock.Model.Person person )
+        {
+            return IsFieldSelectionViewable( entityFields, fieldSelection, attributeGuid => IsAttributeViewable( attributeGuid, person ) );
+        }
+
+        /// <summary>
+        /// Determines whether the field that a stored filter selection refers to passes the specified attribute check.
+        /// </summary>
+        /// <param name="entityFields">The entity fields available to the filter.</param>
+        /// <param name="fieldSelection">The field part of the stored selection.</param>
+        /// <param name="isAttributeViewable">Returns <c>true</c> if the attribute with the given unique identifier may be viewed.</param>
+        /// <returns><c>true</c> if no field is selected, the field is not found or is not an attribute, or the attribute passes the check; otherwise <c>false</c>.</returns>
+        internal static bool IsFieldSelectionViewable( List<EntityField> entityFields, string fieldSelection, Func<Guid?, bool> isAttributeViewable )
+        {
+            if ( fieldSelection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            // Resolve the same way GetExpression does, so older stored forms of the key are judged too.
+            var entityField = entityFields.FindFromFilterSelection( fieldSelection );
+
+            return entityField == null
+                || entityField.FieldKind != FieldKind.Attribute
+                || isAttributeViewable( entityField.AttributeGuid );
         }
 
         /// <summary>

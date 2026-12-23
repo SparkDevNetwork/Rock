@@ -15,7 +15,9 @@
 // </copyright>
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Data.Entity;
 using System.Linq;
 
 using Microsoft.Extensions.Logging;
@@ -111,6 +113,26 @@ internal sealed partial class ConnectionSkill : AgentSkillComponent
         result.Sanitize( AgentRequestContext );
 
         return result;
+    }
+
+    /// <summary>
+    /// Gets the identifiers of every connection opportunity, active or not,
+    /// that the current person is allowed to view. The opportunity inherits
+    /// its connection type's rules, so the type is loaded with it.
+    /// </summary>
+    /// <returns>A list of connection opportunity identifiers.</returns>
+    private List<int> GetViewableConnectionOpportunityIds()
+    {
+        var currentPerson = AgentRequestContext.CurrentPerson;
+
+        return new ConnectionOpportunityService( AgentRequestContext.RockContext )
+            .Queryable()
+            .Include( co => co.ConnectionType )
+            .AsNoTracking()
+            .ToList()
+            .Where( co => co.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) )
+            .Select( co => co.Id )
+            .ToList();
     }
 
     #endregion

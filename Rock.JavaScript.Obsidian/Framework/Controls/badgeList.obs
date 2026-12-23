@@ -8,6 +8,7 @@
 <script setup lang="ts">
     import { nextTick, PropType, ref, watch } from "vue";
     import { Guid } from "@Obsidian/Types";
+    import { useSecurityGrantToken } from "@Obsidian/Utility/block";
     import { emptyGuid, toGuidOrNull } from "@Obsidian/Utility/guid";
     import { useHttp } from "@Obsidian/Utility/http";
     import { popover } from "@Obsidian/Utility/popover";
@@ -35,12 +36,22 @@
         badgeTypeGuids: {
             type: Array as PropType<Guid[]>,
             required: false
+        },
+
+        /**
+         * A security grant token to send with the request. When not set,
+         * the grant provided by the hosting block is used.
+         */
+        securityGrantToken: {
+            type: String as PropType<string | null>,
+            required: false
         }
     });
 
     // #region Values
 
     const http = useHttp();
+    const providedGrantToken = useSecurityGrantToken();
     const badges = ref<string[]>([]);
     const containerRef = ref<HTMLElement | null>(null);
 
@@ -53,7 +64,8 @@
         const data: BadgeListGetBadgesOptionsBag = {
             badgeTypeGuids: props.badgeTypeGuids?.map(b => toGuidOrNull(b)).filter(g => g !== null).map(g => g as Guid),
             entityTypeGuid: toGuidOrNull(props.entityTypeGuid) ?? emptyGuid,
-            entityKey: props.entityKey
+            entityKey: props.entityKey,
+            securityGrantToken: props.securityGrantToken ?? providedGrantToken.value
         };
 
         const result = await http.post<RenderedBadgeBag[]>("/api/v2/Controls/BadgeListGetBadges", undefined, data);

@@ -70,6 +70,7 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 128 )]
         [HideFromReporting]
+        [NotAudited]
         [StringValidation( StringValidationProfile.Unrestricted )]
         public string Password { get; set; }
         

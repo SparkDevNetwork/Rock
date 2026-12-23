@@ -39,10 +39,11 @@ namespace Rock.IpAddress
     [Export( typeof( IpAddressLookupComponent ) )]
     [ExportMetadata( "ComponentName", "IpRegistry" )]
 
-    [TextField(
+    [EncryptedTextField(
         "API Key",
         Description = "The IpRegistry API Key.",
         IsRequired = true,
+        IsPassword = true,
         Order = 0,
         Key = AttributeKey.APIKey )]
     [Rock.SystemGuid.EntityTypeGuid( "7AFE6DFA-5FC4-4554-98D2-5BD4C909558B" )]
@@ -416,7 +417,9 @@ namespace Rock.IpAddress
         /// <returns></returns>
         private RestClient GetIpRegistryRestClient()
         {
-            var apiKey = GetAttributeValue( AttributeKey.APIKey );
+            // A plain text value is still stored until start-up encrypts it.
+            var storedApiKey = GetAttributeValue( AttributeKey.APIKey );
+            var apiKey = Rock.Security.Encryption.DecryptString( storedApiKey ) ?? storedApiKey;
             var restClient = new RestClient( "https://api.ipregistry.co" );
             restClient.AddDefaultParameter( "key", apiKey, ParameterType.QueryString );
             return restClient;

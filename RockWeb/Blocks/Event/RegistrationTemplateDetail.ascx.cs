@@ -788,7 +788,7 @@ The logged-in person's information will be used to complete the registrar inform
                             newQualifier.Id = 0;
                             newQualifier.Guid = Guid.NewGuid();
                             newQualifier.IsSystem = false;
-                            newAttribute.AttributeQualifiers.Add( qualifier );
+                            newAttribute.AttributeQualifiers.Add( newQualifier );
                         }
                     }
                 }
@@ -917,6 +917,8 @@ The logged-in person's information will be used to complete the registrar inform
             {
                 registrationTemplate = new RegistrationTemplate();
             }
+
+            var originalCategoryId = registrationTemplate.CategoryId;
 
             var notify = RegistrationNotify.None;
             foreach ( var li in cblNotify.Items.Cast<ListItem>() )
@@ -1073,22 +1075,32 @@ The logged-in person's information will be used to complete the registrar inform
 
             // Perform Validation
             var validationErrors = new List<string>();
+            foreach ( var attributeName in GetInvalidRegistrantAttributeNames( registrationTemplate, rockContext ) )
+            {
+                validationErrors.Add( $"The '{attributeName.EncodeHtml()}' form field uses an attribute that does not belong to this registration template. Remove the field and add it again." );
+            }
+
             if ( ( ( registrationTemplate.SetCostOnInstance ?? false ) || registrationTemplate.Cost > 0 || FeeState.Any() )
                  && !registrationTemplate.FinancialGatewayId.HasValue )
             {
                 validationErrors.Add( "A Financial Gateway is required when the registration has a cost or additional fees or is configured to allow instances to set a cost." );
             }
 
-            // Check security on category to verify they are authorized to use it.
+            // The category decides which security rules the registration template inherits,
+            // so only accept a category that belongs to the RegistrationTemplate entity type.
             var categoryId = cpCategory.SelectedValueAsInt();
-            if ( categoryId.HasValue )
+            var category = categoryId.HasValue ? CategoryCache.Get( categoryId.Value ) : null;
+            var isRegistrationTemplateCategory = category != null && category.EntityTypeId == EntityTypeCache.GetId<RegistrationTemplate>();
+            if ( isRegistrationTemplateCategory )
             {
-                var category = CategoryCache.Get( categoryId.Value );
-                if ( !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+                // Edit rights to the category are only needed to add a template to it or move one into it.
+                // Saving a template that stays in its category only needs the edit rights checked above.
+                var isCategoryEditRequired = registrationTemplate.Id == 0 || categoryId != originalCategoryId;
+                if ( isCategoryEditRequired && !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
                 {
                     var categoryValidator = cpCategory.RequiredFieldValidator;
                     categoryValidator.IsValid = false;
-                    categoryValidator.ErrorMessage = "You are not authorized to create or edit templates for the selected category.";
+                    categoryValidator.ErrorMessage = "You are not authorized to add a registration template to the selected category.";
                     return;
                 }
             }
@@ -1444,6 +1456,12 @@ The logged-in person's information will be used to complete the registrar inform
                     nbValidationError.Visible = true;
                     nbValidationError.Text = $"<ul class='list-unstyled'><li>{validationErrors.AsDelimited( "</li><li>" )}</li></ul>";
                 }
+                catch ( PropertyValidationException ex )
+                {
+                    // Nothing was saved, so leave the edits on screen.
+                    nbValidationError.Visible = true;
+                    nbValidationError.Text = ex.Message.EncodeHtml();
+                }
             }
         }
 
@@ -1475,6 +1493,72 @@ The logged-in person's information will be used to complete the registrar inform
             {
                 Helper.SaveAttributeEdits( attributeState, entityTypeId, qualifierColumn, qualifierValue, rockContext );
             }
+        }
+
+        /// <summary>
+        /// Gets the names of the attributes on registrant attribute form fields that may not be saved with the registration template.
+        /// </summary>
+        /// <param name="registrationTemplate">The registration template being saved.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The attribute names, or an empty list when every registrant attribute may be saved.</returns>
+        private List<string> GetInvalidRegistrantAttributeNames( RegistrationTemplate registrationTemplate, RockContext rockContext )
+        {
+            var attributeIds = FormFieldsState
+                .SelectMany( s => s.Value )
+                .Where( f => f.FieldSource == RegistrationFieldSource.RegistrantAttribute )
+                .SelectMany( f => new[] { f.AttributeId ?? 0, f.Attribute?.Id ?? 0 } )
+                .Where( id => id > 0 )
+                .Distinct()
+                .ToList();
+
+            if ( !attributeIds.Any() )
+            {
+                return new List<string>();
+            }
+
+            /*
+                12/16/26 - JMH
+
+                Saving a registrant attribute moves it to this registration template, whatever it belonged to before.
+                Only an attribute this registration template owns, or a registrant attribute it already uses, may be saved.
+                Registration templates copied by an early version of Rock still share registrant attributes with the original,
+                so those are allowed too.
+
+                Reason: Saving a registration template must not change attributes that belong to something else.
+            */
+            var registrantEntityTypeId = EntityTypeCache.Get( typeof( Rock.Model.RegistrationRegistrant ) ).Id;
+            var registrationTemplateIdValue = registrationTemplate.Id.ToString();
+
+            var savedRegistrantAttributeIds = new RegistrationTemplateFormFieldService( rockContext )
+                .Queryable()
+                .Where( f =>
+                    f.RegistrationTemplateForm.RegistrationTemplateId == registrationTemplate.Id
+                    && f.FieldSource == RegistrationFieldSource.RegistrantAttribute
+                    && f.AttributeId.HasValue )
+                .Select( f => f.AttributeId.Value )
+                .ToList();
+
+            var attributes = new AttributeService( rockContext )
+                .Queryable()
+                .AsNoTracking()
+                .Where( a => attributeIds.Contains( a.Id ) )
+                .ToList();
+
+            var invalidAttributeNames = new List<string>();
+            foreach ( var attribute in attributes )
+            {
+                var isRegistrantAttribute = attribute.EntityTypeId == registrantEntityTypeId
+                    && "RegistrationTemplateId".Equals( attribute.EntityTypeQualifierColumn, StringComparison.OrdinalIgnoreCase );
+                var isOwnedOrAlreadyUsed = attribute.EntityTypeQualifierValue == registrationTemplateIdValue
+                    || savedRegistrantAttributeIds.Contains( attribute.Id );
+
+                if ( !isRegistrantAttribute || !isOwnedOrAlreadyUsed )
+                {
+                    invalidAttributeNames.Add( attribute.Name );
+                }
+            }
+
+            return invalidAttributeNames;
         }
 
         /// <summary>
@@ -1838,6 +1922,9 @@ The logged-in person's information will be used to complete the registrar inform
                         Rock.Model.Attribute attribute = new Rock.Model.Attribute();
                         edtRegistrantAttribute.GetAttributeProperties( attribute );
                         attributeFormField.Attribute = attribute;
+
+                        // The field may still hold the attribute of its previous source, so use the one from the editor.
+                        attributeFormField.AttributeId = attribute.Id > 0 ? attribute.Id : ( int? ) null;
                         attributeFormField.Id = attribute.Id;
                         attributeFormField.ShowCurrentValue = false;
                         attributeFormField.IsGridField = attribute.IsGridColumn;
@@ -2458,6 +2545,13 @@ The logged-in person's information will be used to complete the registrar inform
                 if ( parentCategoryId.HasValue )
                 {
                     parentCategory = new CategoryService( rockContext ).Get( parentCategoryId.Value );
+
+                    var isRegistrationTemplateCategory = parentCategory != null && parentCategory.EntityTypeId == EntityTypeCache.GetId<RegistrationTemplate>();
+                    if ( !isRegistrationTemplateCategory )
+                    {
+                        parentCategory = new Category();
+                        parentCategoryId = null;
+                    }
                 }
 
                 registrationTemplate = new RegistrationTemplate

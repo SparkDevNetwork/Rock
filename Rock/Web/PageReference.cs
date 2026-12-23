@@ -29,6 +29,7 @@ using Rock.Blocks;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -863,6 +864,11 @@ namespace Rock.Web
 
             // Get previous page references in nav history.
             var key = BuildStorageKey( keySuffix );
+            if ( HttpContext.Current?.Session != null )
+            {
+                ResetPageReferenceHistoryForNewPerson( key, rockPage?.CurrentPersonId );
+            }
+
             var pageReferenceHistory = ( Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)> ) HttpContext.Current?.Session?[key];
             var newPageReferenceHistory = new Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)>();
 
@@ -902,6 +908,11 @@ namespace Rock.Web
                     // Check the blocks that support the new breadcrumb behavior.
                     foreach ( var block in pageBlocks )
                     {
+                        if ( rockPage != null && !IsBlockRenderedFor( block, rockPage.CurrentPerson ) )
+                        {
+                            continue;
+                        }
+
                         var compiledType = block.BlockType.GetCompiledType();
 
                         if ( compiledType == null || !typeof( IBreadCrumbBlock ).IsAssignableFrom( compiledType ) )
@@ -918,6 +929,7 @@ namespace Rock.Web
                             instanceAsRockBlockType.RockContext = rockContext;
                             instanceAsRockBlockType.BlockCache = block;
                             instanceAsRockBlockType.PageCache = page;
+                            instanceAsRockBlockType.RequestContext = rockPage?.RequestContext;
                         }
                         else if ( instance is RockBlock instanceAsRockBlock )
                         {
@@ -989,6 +1001,11 @@ namespace Rock.Web
                             // Check the legacy blocks for custom breadcrumbs.
                             foreach ( var block in pageBlocks.Where( b => b.BlockType.Path.IsNotNullOrWhiteSpace() ) )
                             {
+                                if ( !IsBlockRenderedFor( block, rockPage.CurrentPerson ) )
+                                {
+                                    continue;
+                                }
+
                                 try
                                 {
                                     System.Web.UI.Control control = rockPage.TemplateControl.LoadControl( block.BlockType.Path );
@@ -1049,6 +1066,49 @@ namespace Rock.Web
             pageReferences.Reverse();
 
             return pageReferences;
+        }
+
+        /// <summary>
+        /// Empties the saved breadcrumb history when it was saved for a different person.
+        /// </summary>
+        /// <param name="key">The session key of the breadcrumb history.</param>
+        /// <param name="currentPersonId">The person viewing the page, or <c>null</c> for an anonymous visitor.</param>
+        private static void ResetPageReferenceHistoryForNewPerson( string key, int? currentPersonId )
+        {
+            /*
+                12/4/26 - JMH
+
+                The session outlives sign-in and sign-out, and saved crumbs are not checked
+                against the current person again. So the history remembers whose it is and is
+                emptied when someone else signs in. The history keeps its session key and type
+                because blocks such as Group Member Detail read it directly.
+
+                Reason: Saved breadcrumbs must not carry over to the next person on a browser.
+            */
+            var session = HttpContext.Current.Session;
+            var personKey = $"{key}PersonId";
+
+            if ( session[personKey] as int? == currentPersonId )
+            {
+                return;
+            }
+
+            session[key] = new Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)>();
+            session[personKey] = currentPersonId;
+        }
+
+        /// <summary>
+        /// Determines whether the page would render the block for the person.
+        /// </summary>
+        /// <param name="block">The block on the page.</param>
+        /// <param name="person">The person viewing the page, or <c>null</c> for an anonymous visitor.</param>
+        /// <returns><c>true</c> when the person may view, edit or administrate the block.</returns>
+        /// <remarks>Matches the check <see cref="RockPage"/> makes before it adds a block to the page.</remarks>
+        private static bool IsBlockRenderedFor( BlockCache block, Person person )
+        {
+            return block.IsAuthorized( Authorization.ADMINISTRATE, person )
+                || block.IsAuthorized( Authorization.EDIT, person )
+                || block.IsAuthorized( Authorization.VIEW, person );
         }
 
         #endregion

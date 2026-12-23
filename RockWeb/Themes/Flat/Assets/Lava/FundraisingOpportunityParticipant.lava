@@ -65,7 +65,7 @@
         {% for member in FamilyMemberGroupMembers %}
             <div class="d-flex align-items-center mb-3">
                 <img class="pull-left margin-r-md img-circle" src="{{ member.PhotoUrl }}" width="42" />
-                <h5>{{ member.FullName }}</h5>
+                <h5>{{ member.FullName | Escape }}</h5>
 
                 <a href="{{ member.ParticipantPageUrl }}" class="btn btn-xs btn-primary ml-auto">Participant Page</a>
             </div>

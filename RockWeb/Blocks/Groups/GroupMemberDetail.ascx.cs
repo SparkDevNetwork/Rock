@@ -381,13 +381,15 @@ namespace RockWeb.Blocks.Groups
                     if ( !this.IsSignUpMode && !groupIdParam.HasValue || groupIdParam.Value != groupMember.GroupId )
                     {
                         // if the GroupMember's Group isn't included in the breadcrumbs, make sure to add the Group to the breadcrumbs so we know which group the group member is in
-                        if ( !currentBreadCrumbs.Exists( bc => bc.Name == groupMember.Group.Name ) )
+                        // Crumb names are rendered as HTML, so the group name is encoded here and in the Group Detail crumb it's compared against.
+                        var groupCrumbName = groupMember.Group.Name.EncodeHtml();
+                        if ( !currentBreadCrumbs.Exists( bc => bc.Name == groupCrumbName ) )
                         {
-                            breadCrumbs.Add( new BreadCrumb( groupMember.Group.Name, true ) );
+                            breadCrumbs.Add( new BreadCrumb( groupCrumbName, true ) );
                         }
                     }
 
-                    breadCrumbs.Add( new BreadCrumb( groupMember.Person.FullName, pageReference ) );
+                    breadCrumbs.Add( new BreadCrumb( groupMember.Person.FullName.EncodeHtml(), pageReference ) );
                 }
             }
             else
@@ -950,16 +952,17 @@ namespace RockWeb.Blocks.Groups
                     var lastSent = documents.Any( d => d.Status == SignatureDocumentStatus.Sent ) ?
                         documents.Where( d => d.Status == SignatureDocumentStatus.Sent ).Max( d => d.LastInviteDate ) : ( DateTime? ) null;
                     pnlRequiredSignatureDocument.Visible = true;
+                    lbResendDocumentRequest.Visible = CanEditGroup( group );
 
                     if ( lastSent.HasValue )
                     {
                         lbResendDocumentRequest.Text = "Resend Signature Request";
-                        lRequiredSignatureDocumentMessage.Text = string.Format( "A signed {0} document has not yet been received for {1}. The last request was sent {2}.", group.RequiredSignatureDocumentTemplate.Name, groupMember.Person.NickName, lastSent.Value.ToElapsedString() );
+                        lRequiredSignatureDocumentMessage.Text = string.Format( "A signed {0} document has not yet been received for {1}. The last request was sent {2}.", group.RequiredSignatureDocumentTemplate.Name.EncodeHtml(), groupMember.Person.NickName.EncodeHtml(), lastSent.Value.ToElapsedString() );
                     }
                     else
                     {
                         lbResendDocumentRequest.Text = "Send Signature Request";
-                        lRequiredSignatureDocumentMessage.Text = string.Format( "The required {0} document has not yet been sent to {1} for signing.", group.RequiredSignatureDocumentTemplate.Name, groupMember.Person.NickName );
+                        lRequiredSignatureDocumentMessage.Text = string.Format( "The required {0} document has not yet been sent to {1} for signing.", group.RequiredSignatureDocumentTemplate.Name.EncodeHtml(), groupMember.Person.NickName.EncodeHtml() );
                     }
                 }
                 else
@@ -1542,7 +1545,7 @@ namespace RockWeb.Blocks.Groups
             var isValid = groupMemberToRestore.IsValidGroupMember( rockContext );
             if ( !isValid )
             {
-                nbRestoreError.Text = groupMemberToRestore.ValidationResults.Select( a => a.ErrorMessage ).ToList().AsDelimited( "<br />" );
+                nbRestoreError.Text = groupMemberToRestore.ValidationResults.Select( a => a.ErrorMessage.EncodeHtml() ).ToList().AsDelimited( "<br />" );
                 nbRestoreError.Visible = true;
                 return;
             }
@@ -1812,7 +1815,7 @@ namespace RockWeb.Blocks.Groups
 
                         if ( !cvGroupMember.IsValid )
                         {
-                            cvGroupMember.ErrorMessage = archivedGroupMember.ValidationResults.Select( a => a.ErrorMessage ).ToList().AsDelimited( "<br />" );
+                            cvGroupMember.ErrorMessage = archivedGroupMember.ValidationResults.Select( a => a.ErrorMessage.EncodeHtml() ).ToList().AsDelimited( "<br />" );
                             return false;
                         }
 
@@ -1822,8 +1825,8 @@ namespace RockWeb.Blocks.Groups
                         var person = new PersonService( rockContext ).Get( personId.Value );
                         nbRestoreArchivedGroupMember.Text = string.Format(
                             "There is an archived record for {0} as a {1} in this group. Do you want to restore the previous settings? Notes will be retained.",
-                            person,
-                            role );
+                            person.FullName.EncodeHtml(),
+                            role.Name.EncodeHtml() );
 
                         hfRestoreGroupMemberId.Value = archivedGroupMember.Id.ToString();
                         return false;
@@ -1926,13 +1929,9 @@ namespace RockWeb.Blocks.Groups
                     }
 
                     // Only accept the document's current file or a new upload, otherwise keep the current file.
-                    if ( binaryFileId.HasValue && binaryFileId != document?.BinaryFileId )
+                    if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFileId, document?.BinaryFileId, CurrentPerson ) )
                     {
-                        var postedBinaryFile = binaryFileService.Get( binaryFileId.Value );
-                        if ( postedBinaryFile == null || !postedBinaryFile.IsTemporary )
-                        {
-                            binaryFileId = document?.BinaryFileId;
-                        }
+                        binaryFileId = document?.BinaryFileId;
                     }
 
                     if ( document == null && binaryFileId.HasValue )
@@ -2014,7 +2013,7 @@ namespace RockWeb.Blocks.Groups
                 {
                     // If the groupMember is not valid, display the reason in the CustomValidator's validation summary
                     cvGroupMember.IsValid = false;
-                    cvGroupMember.ErrorMessage = gmvex.Message.Replace( "; ", "<br/>" );
+                    cvGroupMember.ErrorMessage = gmvex.Message.EncodeHtml().Replace( "; ", "<br/>" );
                     return false;
                 }
             }
@@ -2055,6 +2054,13 @@ namespace RockWeb.Blocks.Groups
                     var groupMember = new GroupMemberService( rockContext ).Get( groupMemberId );
                     if ( groupMember != null && groupMember.Group != null )
                     {
+                        // Sending a signature request acts on the member, so it follows the same rule as editing members.
+                        if ( !CanEditGroup( groupMember.Group ) )
+                        {
+                            maSignatureRequestSent.Show( "You are not authorized to send a signature request for this group member.", Rock.Web.UI.Controls.ModalAlertType.Alert );
+                            return;
+                        }
+
                         var sendErrorMessages = new List<string>();
 
                         string documentName = string.Format( "{0}_{1}", groupMember.Group.Name.RemoveSpecialCharacters(), groupMember.Person.FullName.RemoveSpecialCharacters() );
@@ -2340,7 +2346,7 @@ namespace RockWeb.Blocks.Groups
             var groupMember = new GroupMemberService( rockContext ).Get( hfGroupMemberId.Value.AsInteger() );
             if ( groupMember != null && CanEditGroup( groupMember.Group ) )
             {
-                lCurrentGroup.Text = groupMember.Group.Name;
+                lCurrentGroup.Text = groupMember.Group.Name.EncodeHtml();
                 gpMoveGroupMember.SetValue( null );
                 grpMoveGroupMember.Visible = false;
                 nbMoveGroupMemberWarning.Visible = false;
@@ -2380,7 +2386,7 @@ namespace RockWeb.Blocks.Groups
             if ( destGroupMember != null )
             {
                 nbMoveGroupMemberWarning.Visible = true;
-                nbMoveGroupMemberWarning.Text = string.Format( "{0} is already in {1}", groupMember.Person, destGroupMember.Group );
+                nbMoveGroupMemberWarning.Text = string.Format( "{0} is already in {1}", groupMember.Person.FullName.EncodeHtml(), destGroupMember.Group.Name.EncodeHtml() );
                 return;
             }
 
@@ -2549,7 +2555,7 @@ namespace RockWeb.Blocks.Groups
             var groupMember = new GroupMemberService( rockContext ).Get( hfGroupMemberId.Value.AsInteger() );
             if ( groupMember != null && CanViewGroup( groupMember.Group ) )
             {
-                lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName );
+                lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName.EncodeHtml() );
                 bool enableSMS = this.GetAttributeValue( AttributeKey.EnableSMS ).AsBooleanOrNull() ?? true;
                 tglCommunicationPreference.Visible = enableSMS;
                 mdQuickCommunication.Visible = true;
@@ -2577,14 +2583,14 @@ namespace RockWeb.Blocks.Groups
                         pnlSMSControls.Visible = false;
                         tbCommunicationMessage.Visible = false;
                         nbSendGroupMemberCommunication.Visible = true;
-                        nbSendGroupMemberCommunication.Text = string.Format( "No SMS enabled phone number exists for {0}.", groupMember.Person.FullName );
+                        nbSendGroupMemberCommunication.Text = string.Format( "No SMS enabled phone number exists for {0}.", groupMember.Person.FullName.EncodeHtml() );
 
                         return;
                     }
 
                     tbCommunicationMessage.Visible = true;
                     nbSendGroupMemberCommunication.Visible = false;
-                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0} | {1}", groupMember.Person.FullName, smsAvailablePhoneNumbers.First().ToString() );
+                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0} | {1}", groupMember.Person.FullName.EncodeHtml(), smsAvailablePhoneNumbers.First().ToString() );
                     hfToSMSNumber.Value = smsAvailablePhoneNumbers.First().ToSmsNumber();
                 }
                 else
@@ -2599,13 +2605,13 @@ namespace RockWeb.Blocks.Groups
                         pnlEmailControls.Visible = false;
                         tbCommunicationMessage.Visible = false;
                         nbSendGroupMemberCommunication.Visible = true;
-                        nbSendGroupMemberCommunication.Text = string.Format( "No email address is available for {0}.", groupMember.Person.FullName );
+                        nbSendGroupMemberCommunication.Text = string.Format( "No email address is available for {0}.", groupMember.Person.FullName.EncodeHtml() );
                         return;
                     }
 
                     tbCommunicationMessage.Visible = true;
                     nbSendGroupMemberCommunication.Visible = false;
-                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName );
+                    lCommunicationTo.Text = string.Format( "<strong>To: </strong>{0}", groupMember.Person.FullName.EncodeHtml() );
                 }
             }
         }

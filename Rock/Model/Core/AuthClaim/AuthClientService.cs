@@ -19,13 +19,13 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using Newtonsoft.Json;
 
 using Rock.Attribute;
+using Rock.Net;
 using Rock.Security;
 using Rock.Utility;
 using Rock.Web.Cache;
@@ -38,6 +38,10 @@ namespace Rock.Model
     public partial class AuthClientService
     {
         private const string ScopeCookiePrefix = ".ROCK-OidcScopeApproval-";
+
+        private static readonly int MaxCachedMetadataClients = 1000;
+
+        private static readonly int MetadataCacheMinutes = 60;
 
         /// <summary>
         /// The OAuth scopes that are allowed for dynamically registered clients.
@@ -185,36 +189,14 @@ namespace Rock.Model
             // AuthClient on the fly.
             if ( clientId != null && clientId.StartsWith( "https://" ) )
             {
-                var cache = GetMetadataCache();
-
-                if ( cache.TryGetValue( clientId, out AuthClient authClient ) )
+                if ( TryGetCachedMetadataClient( clientId, out var cachedClient ) )
                 {
-                    return authClient;
+                    return cachedClient;
                 }
 
-                using ( var httpClient = new HttpClient() )
-                {
-                    var response = await httpClient.GetAsync( clientId );
+                var json = await RemoteMetadataDownloader.TryDownloadJsonAsync( clientId );
 
-                    if ( !response.IsSuccessStatusCode )
-                    {
-                        return null;
-                    }
-
-                    var json = await response.Content.ReadAsStringAsync();
-                    var payload = json.FromJsonOrNull<ClientMetadata>();
-
-                    if ( payload == null )
-                    {
-                        return null;
-                    }
-
-                    authClient = GetAuthClientFromMetadata( payload, clientId );
-
-                    cache.AddOrReplace( clientId, authClient );
-
-                    return authClient;
-                }
+                return GetAndCacheMetadataClient( json, clientId );
             }
 
             return await Queryable().AsNoTracking().FirstOrDefaultAsync( ac => ac.ClientId == clientId && ac.IsActive );
@@ -232,36 +214,14 @@ namespace Rock.Model
             // AuthClient on the fly.
             if ( clientId != null && clientId.StartsWith( "https://" ) )
             {
-                var cache = GetMetadataCache();
-
-                if ( cache.TryGetValue( clientId, out AuthClient authClient ) )
+                if ( TryGetCachedMetadataClient( clientId, out var cachedClient ) )
                 {
-                    return authClient;
+                    return cachedClient;
                 }
 
-                using ( var httpClient = new HttpClient() )
-                {
-                    var response = httpClient.GetAsync( clientId ).GetAwaiter().GetResult();
+                RemoteMetadataDownloader.TryDownloadJson( clientId, out var json );
 
-                    if ( !response.IsSuccessStatusCode )
-                    {
-                        return null;
-                    }
-
-                    var json = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                    var payload = json.FromJsonOrNull<ClientMetadata>();
-
-                    if ( payload == null )
-                    {
-                        return null;
-                    }
-
-                    authClient = GetAuthClientFromMetadata( payload, clientId );
-
-                    cache.AddOrReplace( clientId, authClient );
-
-                    return authClient;
-                }
+                return GetAndCacheMetadataClient( json, clientId );
             }
 
             return Queryable().AsNoTracking().FirstOrDefault( ac => ac.ClientId == clientId && ac.IsActive );
@@ -324,20 +284,37 @@ namespace Rock.Model
         }
 
         /// <summary>
-        /// Gets the encrypted scope approval cookie value for the <see cref="AuthClient"/> and <see cref="UserLogin"/>
-        /// combination. The value names both, so an approval can't be reused by any other client or login.
+        /// Gets the encrypted scope approval cookie value that records the scopes the individual approved for the
+        /// <see cref="AuthClient"/>, along with any scopes the existing cookie value already approved.
         /// </summary>
+        /// <remarks>
+        /// The value names the client and login, so an approval can't be reused by any other client or login.
+        /// An existing value issued for another client or login, or one that doesn't record approved scopes, contributes no scopes.
+        /// Earlier approvals of scopes the client is no longer allowed are dropped, so they must be approved again if the client regains them.
+        /// </remarks>
+        /// <param name="existingCookieValue">The current encrypted scope approval cookie value, if any.</param>
         /// <param name="authClient">The <see cref="AuthClient"/> whose scopes were approved.</param>
         /// <param name="userLogin">The <see cref="UserLogin"/> that approved the scopes.</param>
+        /// <param name="approvedScopes">The scopes the individual just approved.</param>
+        /// <param name="clientAllowedScopes">The active scopes the client is allowed right now.</param>
         /// <returns>The encrypted scope approval cookie value.</returns>
         [RockInternal( "19.8", true )]
-        public static string GetScopeCookieValue( AuthClient authClient, UserLogin userLogin )
+        public static string GetScopeCookieValue( string existingCookieValue, AuthClient authClient, UserLogin userLogin, IEnumerable<string> approvedScopes, IEnumerable<string> clientAllowedScopes )
         {
+            var stillAllowedScopes = clientAllowedScopes ?? Enumerable.Empty<string>();
+            var earlierApprovedScopes = ( GetCookieApprovedScopes( existingCookieValue, authClient, userLogin ) ?? new List<string>() )
+                .Where( scope => stillAllowedScopes.Contains( scope, StringComparer.Ordinal ) );
+
+            var allApprovedScopes = earlierApprovedScopes
+                .Union( approvedScopes ?? Enumerable.Empty<string>(), StringComparer.Ordinal )
+                .OrderBy( scope => scope, StringComparer.Ordinal )
+                .ToList();
+
             var cookieData = new ScopeApprovalCookieData
             {
                 ClientId = authClient.ClientId,
                 UserLoginId = userLogin.Id,
-                AllowedScopes = authClient.AllowedScopes
+                ApprovedScopes = allApprovedScopes
             };
 
             return Encryption.EncryptString( cookieData.ToJson() );
@@ -345,30 +322,56 @@ namespace Rock.Model
 
         /// <summary>
         /// Determines whether a scope approval cookie value was issued for this exact <see cref="AuthClient"/> and
-        /// <see cref="UserLogin"/>, and for the client's current allowed scopes.
+        /// <see cref="UserLogin"/>, and approves every requested scope.
+        /// </summary>
+        /// <remarks>
+        /// The <c>openid</c> scope only asks for an id_token, so it never needs an approval of its own.
+        /// </remarks>
+        /// <param name="cookieValue">The encrypted scope approval cookie value.</param>
+        /// <param name="authClient">The <see cref="AuthClient"/> for which authorization is being requested.</param>
+        /// <param name="userLogin">The <see cref="UserLogin"/> that is currently logged in.</param>
+        /// <param name="requestedScopes">The requested scopes that would be granted, already narrowed to the client's allowed scopes.</param>
+        /// <returns><c>true</c> if the individual already approved every requested scope for this client and login; otherwise, <c>false</c>.</returns>
+        [RockInternal( "19.8", true )]
+        public static bool IsScopeCookieValueValid( string cookieValue, AuthClient authClient, UserLogin userLogin, IEnumerable<string> requestedScopes )
+        {
+            var approvedScopes = GetCookieApprovedScopes( cookieValue, authClient, userLogin );
+
+            if ( approvedScopes == null )
+            {
+                return false;
+            }
+
+            return ( requestedScopes ?? Enumerable.Empty<string>() )
+                .Where( scope => scope != "openid" )
+                .All( scope => approvedScopes.Contains( scope, StringComparer.Ordinal ) );
+        }
+
+        /// <summary>
+        /// Gets the scopes a scope approval cookie value approved for this exact <see cref="AuthClient"/> and
+        /// <see cref="UserLogin"/>.
         /// </summary>
         /// <param name="cookieValue">The encrypted scope approval cookie value.</param>
         /// <param name="authClient">The <see cref="AuthClient"/> for which authorization is being requested.</param>
         /// <param name="userLogin">The <see cref="UserLogin"/> that is currently logged in.</param>
-        /// <returns><c>true</c> if the cookie value approves this client for this login; otherwise, <c>false</c>.</returns>
-        [RockInternal( "19.8", true )]
-        public static bool IsScopeCookieValueValid( string cookieValue, AuthClient authClient, UserLogin userLogin )
+        /// <returns>
+        /// The approved scopes, or <c>null</c> if the value is missing, can't be decrypted, was issued for another
+        /// client or login, or doesn't record which scopes were approved.
+        /// </returns>
+        private static List<string> GetCookieApprovedScopes( string cookieValue, AuthClient authClient, UserLogin userLogin )
         {
             if ( cookieValue.IsNullOrWhiteSpace() || authClient == null || userLogin == null )
             {
-                return false;
+                return null;
             }
 
             var cookieData = Encryption.DecryptString( cookieValue )?.FromJsonOrNull<ScopeApprovalCookieData>();
 
-            if ( cookieData == null )
-            {
-                return false;
-            }
+            var isForThisClientAndLogin = cookieData != null
+                && string.Equals( cookieData.ClientId, authClient.ClientId, StringComparison.Ordinal )
+                && cookieData.UserLoginId == userLogin.Id;
 
-            return string.Equals( cookieData.ClientId, authClient.ClientId, StringComparison.Ordinal )
-                && cookieData.UserLoginId == userLogin.Id
-                && string.Equals( cookieData.AllowedScopes, authClient.AllowedScopes, StringComparison.Ordinal );
+            return isForThisClientAndLogin ? cookieData.ApprovedScopes : null;
         }
 
         /// <summary>
@@ -387,9 +390,25 @@ namespace Rock.Model
             public int UserLoginId { get; set; }
 
             /// <summary>
-            /// The client's allowed scopes at the time they were approved.
+            /// The scopes the individual approved for the client.
             /// </summary>
-            public string AllowedScopes { get; set; }
+            public List<string> ApprovedScopes { get; set; }
+        }
+
+        /// <summary>
+        /// A client built from CIMD metadata, held in the metadata cache until it expires.
+        /// </summary>
+        private class CachedAuthClient
+        {
+            /// <summary>
+            /// The client built from the metadata document.
+            /// </summary>
+            public AuthClient Client { get; set; }
+
+            /// <summary>
+            /// The time after which the metadata must be downloaded again.
+            /// </summary>
+            public DateTime ExpiresDateTime { get; set; }
         }
 
         /// <summary>
@@ -452,9 +471,95 @@ namespace Rock.Model
         /// Get the cache object used to store dynamically registered client metadata.
         /// </summary>
         /// <returns>A <see cref="ConcurrentDictionary{TKey, TValue}"/> used to store dynamically registered client metadata.</returns>
-        private static ConcurrentDictionary<string, AuthClient> GetMetadataCache()
+        private static ConcurrentDictionary<string, CachedAuthClient> GetMetadataCache()
         {
-            return RockCache.GetOrAddExisting( "core.AuthClient.MetadataLookup", () => new ConcurrentDictionary<string, AuthClient>() ) as ConcurrentDictionary<string, AuthClient>;
+            return RockCache.GetOrAddExisting( "core.AuthClient.MetadataLookup.v2", () => new ConcurrentDictionary<string, CachedAuthClient>() ) as ConcurrentDictionary<string, CachedAuthClient>;
+        }
+
+        /// <summary>
+        /// Gets an unexpired client built from CIMD metadata out of the cache.
+        /// </summary>
+        /// <param name="clientId">The client identifier, which is the address of the metadata document.</param>
+        /// <param name="authClient">On success, the cached client.</param>
+        /// <returns><c>true</c> if an unexpired client was found; otherwise <c>false</c>.</returns>
+        private static bool TryGetCachedMetadataClient( string clientId, out AuthClient authClient )
+        {
+            var cache = GetMetadataCache();
+
+            if ( cache.TryGetValue( clientId, out var cachedClient ) )
+            {
+                if ( cachedClient.ExpiresDateTime > RockDateTime.Now )
+                {
+                    authClient = cachedClient.Client;
+                    return true;
+                }
+
+                RemoveCachedEntry( cache, new KeyValuePair<string, CachedAuthClient>( clientId, cachedClient ) );
+            }
+
+            authClient = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Removes an entry from the metadata cache only if it has not been replaced since it was read.
+        /// </summary>
+        /// <param name="cache">The metadata cache.</param>
+        /// <param name="entry">The entry that was read from the cache.</param>
+        private static void RemoveCachedEntry( ConcurrentDictionary<string, CachedAuthClient> cache, KeyValuePair<string, CachedAuthClient> entry )
+        {
+            ( ( ICollection<KeyValuePair<string, CachedAuthClient>> ) cache ).Remove( entry );
+        }
+
+        /// <summary>
+        /// Builds a client from downloaded CIMD metadata and caches it when it is valid.
+        /// </summary>
+        /// <param name="json">The downloaded metadata document, or <c>null</c> if the download was rejected.</param>
+        /// <param name="clientId">The client identifier, which is the address of the metadata document.</param>
+        /// <returns>The client described by the metadata, or <c>null</c> if the metadata is missing or invalid.</returns>
+        private static AuthClient GetAndCacheMetadataClient( string json, string clientId )
+        {
+            var payload = json?.FromJsonOrNull<ClientMetadata>();
+
+            if ( payload == null )
+            {
+                return null;
+            }
+
+            var authClient = GetAuthClientFromMetadata( payload, clientId );
+
+            // Failed lookups are not cached, and the entry count is capped,
+            // so unique metadata addresses cannot grow the cache without limit.
+            if ( authClient != null )
+            {
+                var cache = GetMetadataCache();
+
+                if ( cache.Count >= MaxCachedMetadataClients )
+                {
+                    var now = RockDateTime.Now;
+
+                    foreach ( var entry in cache )
+                    {
+                        if ( entry.Value.ExpiresDateTime <= now )
+                        {
+                            RemoveCachedEntry( cache, entry );
+                        }
+                    }
+
+                    if ( cache.Count >= MaxCachedMetadataClients )
+                    {
+                        cache.Clear();
+                    }
+                }
+
+                cache.AddOrReplace( clientId, new CachedAuthClient
+                {
+                    Client = authClient,
+                    ExpiresDateTime = RockDateTime.Now.AddMinutes( MetadataCacheMinutes )
+                } );
+            }
+
+            return authClient;
         }
 
         /// <summary>

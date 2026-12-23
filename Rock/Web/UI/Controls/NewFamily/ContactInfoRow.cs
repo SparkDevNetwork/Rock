@@ -327,7 +327,7 @@ namespace Rock.Web.UI.Controls
                 writer.AddAttribute( "class", "person-name" );
                 writer.RenderBeginTag( HtmlTextWriterTag.Td );
 
-                writer.Write( PersonName );
+                writer.WriteEncodedText( PersonName ?? string.Empty );
                 writer.RenderEndTag();
 
                 if ( ShowCellPhoneFirst )

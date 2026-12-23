@@ -96,6 +96,11 @@ namespace Rock.Lava.Filters
             }
 
             var inputString = input.ToString();
+            if ( textToRemove == string.Empty )
+            {
+                return inputString;
+            }
+
             while ( textToRemove != null && inputString.StartsWith( textToRemove ) )
             {
                 inputString = inputString.Substring( textToRemove.Length );
@@ -123,6 +128,11 @@ namespace Rock.Lava.Filters
             }
 
             var inputString = input.ToString();
+            if ( textToRemove == string.Empty )
+            {
+                return inputString;
+            }
+
             while ( textToRemove != null && inputString.EndsWith( textToRemove ) )
             {
                 inputString = inputString.Substring( 0, inputString.Length - textToRemove.Length );

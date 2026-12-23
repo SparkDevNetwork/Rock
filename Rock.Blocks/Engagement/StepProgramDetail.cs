@@ -300,7 +300,7 @@ namespace Rock.Blocks.Engagement
             var defaultDateRange = GetAttributeValue( AttributeKey.SlidingDateRange );
 
             bag.DefaultDateRange = GetSlidingDateRangeBag( defaultDateRange );
-            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.Id}/flow" );
+            bag.StepFlowPageUrl = RequestContext.ResolveRockUrl( $"~/steps/program/{entity.IdKey}/flow" );
 
             var kpi = GetKpi( defaultDateRange, entity.Id, out string errorMessage );
             if ( kpi.IsNullOrWhiteSpace() )
@@ -2194,9 +2194,9 @@ namespace Rock.Blocks.Engagement
                 SaveWorkflowTriggers( box.Bag, entity, RockContext );
 
                 RockContext.SaveChanges();
-            } );
 
-            SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Bag.StepProgramAttributes );
+                SaveAttributes( new StepType().TypeId, "StepProgramId", entity.Id.ToString(), box.Bag.StepProgramAttributes );
+            } );
 
             entity = entityService.Get( entity.Id );
 

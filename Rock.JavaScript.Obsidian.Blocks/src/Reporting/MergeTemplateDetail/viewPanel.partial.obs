@@ -26,6 +26,7 @@
     import { ValueDetailListItem } from "@Obsidian/Types/Controls/valueDetailListItem";
     import { MergeTemplateBag } from "@Obsidian/ViewModels/Blocks/Reporting/MergeTemplateDetail/mergeTemplateBag";
     import { MergeTemplateDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Reporting/MergeTemplateDetail/mergeTemplateDetailOptionsBag";
+    import { escapeHtml } from "@Obsidian/Utility/stringUtils";
 
     const props = defineProps({
         modelValue: {
@@ -68,7 +69,7 @@
         }
 
         if (props.modelValue.templateBinaryFile) {
-            var getFileUrl = `<a href='/GetFile.ashx?guid=${props.modelValue.templateBinaryFile.value}'>${props.modelValue.templateBinaryFile.text}</a>`;
+            var getFileUrl = `<a href='/GetFile.ashx?guid=${props.modelValue.templateBinaryFile.value}'>${escapeHtml(props.modelValue.templateBinaryFile.text ?? "")}</a>`;
             valueBuilder.addHtmlValue("Template File", getFileUrl);
         }
 

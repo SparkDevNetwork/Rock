@@ -685,6 +685,11 @@ namespace Rock.Blocks.Finance
                     return actionError;
                 }
 
+                if ( !entity.IsAuthorized( Rock.Security.Authorization.DELETE, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to delete {FinancialBatch.FriendlyTypeName}." );
+                }
+
                 if ( !entityService.CanDelete( entity, out var errorMessage ) )
                 {
                     return ActionBadRequest( errorMessage );

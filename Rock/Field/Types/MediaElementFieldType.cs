@@ -216,13 +216,16 @@ namespace Rock.Field.Types
 
             var (name, thumbnailUrl) = GetNameAndThumbnail( privateValue, condensed );
 
+            // A link that can't be made safe, such as a javascript: scheme, gives an empty src.
+            var safeUrl = SocialMediaAccountFieldType.GetSafeUrl( thumbnailUrl ) ?? string.Empty;
+
             if ( condensed )
             {
-                return $"<img src='{thumbnailUrl}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
+                return $"<img src='{safeUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive grid-img' />";
             }
             else
             {
-                return $"<img src='{thumbnailUrl}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
+                return $"<img src='{safeUrl.EncodeXml( true )}' alt='{name.EncodeXml( true )}' class='img-responsive' />";
             }
         }
 
@@ -686,6 +689,13 @@ namespace Rock.Field.Types
             return !condensed
                 ? GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
                 : GetCondensedHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
+        {
+            // Filter descriptions are plain text, so use the text value instead of the HTML from FormatValue.
+            return AddQuotes( GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) ) );
         }
 
         /// <summary>

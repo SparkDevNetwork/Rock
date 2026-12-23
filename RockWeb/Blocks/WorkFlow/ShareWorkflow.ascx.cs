@@ -29,6 +29,7 @@ using Rock;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility.EntityCoding;
 using Rock.Web;
 using Rock.Web.Cache;
@@ -54,7 +55,11 @@ namespace RockWeb.Blocks.WorkFlow
             ScriptManager.GetCurrent( this.Page ).RegisterPostBackControl( btnExport );
             if ( !Page.IsPostBack )
             {
-                wtpExport.SetValue( PageParameter( "WorkflowTypeId" ).AsInteger() );
+                var workflowType = WorkflowTypeCache.Get( PageParameter( "WorkflowTypeId" ).AsInteger() );
+                if ( workflowType != null && workflowType.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+                {
+                    wtpExport.SetValue( workflowType.Id );
+                }
             }
         }
 
@@ -106,6 +111,31 @@ namespace RockWeb.Blocks.WorkFlow
             return name;
         }
 
+        /// <summary>
+        /// Gets the workflow type selected for export when the current person may edit it.
+        /// </summary>
+        /// <returns>The selected workflow type, or <c>null</c> when none is selected or the current person may not edit it.</returns>
+        private WorkflowType GetSelectedWorkflowType()
+        {
+            nbWarning.Text = string.Empty;
+
+            var workflowTypeId = wtpExport.SelectedValueAsId();
+            if ( !workflowTypeId.HasValue )
+            {
+                return null;
+            }
+
+            var workflowType = new WorkflowTypeService( new RockContext() ).Get( workflowTypeId.Value );
+            // The export holds every action's settings, so it needs the same access as editing the type.
+            if ( workflowType == null || !workflowType.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+            {
+                nbWarning.Text = "You are not authorized to export the selected workflow type.";
+                return null;
+            }
+
+            return workflowType;
+        }
+
         #endregion
 
         #region Event Handlers
@@ -122,9 +152,13 @@ namespace RockWeb.Blocks.WorkFlow
             gPreview.Visible = true;
             ltImportResults.Text = string.Empty;
 
-            RockContext rockContext = new RockContext();
-            var workflowTypeService = new WorkflowTypeService( rockContext );
-            var workflowType = workflowTypeService.Get( wtpExport.SelectedValueAsId().Value );
+            var workflowType = GetSelectedWorkflowType();
+            if ( workflowType == null )
+            {
+                gPreview.Visible = false;
+                return;
+            }
+
             var coder = new EntityCoder( new RockContext() );
             var exporter = new WorkflowTypeExporter();
             coder.EnqueueEntity( workflowType, exporter );
@@ -165,9 +199,12 @@ namespace RockWeb.Blocks.WorkFlow
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnExport_Click( object sender, EventArgs e )
         {
-            RockContext rockContext = new RockContext();
-            var workflowTypeService = new WorkflowTypeService( rockContext );
-            var workflowType = workflowTypeService.Get( wtpExport.SelectedValueAsId().Value );
+            var workflowType = GetSelectedWorkflowType();
+            if ( workflowType == null )
+            {
+                return;
+            }
+
             var coder = new EntityCoder( new RockContext() );
             coder.EnqueueEntity( workflowType, new WorkflowTypeExporter() );
 
@@ -190,6 +227,7 @@ namespace RockWeb.Blocks.WorkFlow
         protected void lbImport_Click( object sender, EventArgs e )
         {
             gPreview.Visible = false;
+            nbWarning.Text = string.Empty;
 
             if ( !fuImport.BinaryFileId.HasValue || !cpImportCategory.SelectedValueAsId().HasValue )
             {
@@ -209,12 +247,21 @@ namespace RockWeb.Blocks.WorkFlow
 
                 var binaryFile = binaryFileService.Get( fuImport.BinaryFileId ?? 0 );
                 var categoryService = new CategoryService( rockContext );
+                var category = categoryService.Get( cpImportCategory.SelectedValueAsId().Value );
+
+                if ( category == null
+                    || category.EntityTypeId != EntityTypeCache.GetId<WorkflowType>()
+                    || !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+                {
+                    nbWarning.Text = "You are not authorized to import workflows into the selected category.";
+                    return;
+                }
 
                 var container = Newtonsoft.Json.JsonConvert.DeserializeObject<ExportedEntitiesContainer>( binaryFile.ContentsToString() );
                 List<string> messages;
 
                 var decoder = new EntityDecoder( new RockContext() );
-                decoder.UserValues.Add( "WorkflowCategory", categoryService.Get( cpImportCategory.SelectedValueAsId().Value ) );
+                decoder.UserValues.Add( "WorkflowCategory", category );
 
                 var success = decoder.Import( container, cbDryRun.Checked, out messages );
 

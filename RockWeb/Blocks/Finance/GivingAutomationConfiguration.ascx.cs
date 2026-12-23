@@ -70,7 +70,9 @@ namespace RockWeb.Blocks.Finance
             base.OnInit( e );
 
             gAlerts.DataKeyNames = new string[] { "Id" };
-            gAlerts.Actions.ShowAdd = true;
+            gAlerts.Actions.ShowAdd = UserCanEdit;
+            gAlerts.IsDeleteEnabled = UserCanEdit;
+            btnSave.Visible = UserCanEdit;
             gAlerts.Actions.AddClick += gAlerts_AddClick;
             gAlerts.GridRebind += gAlerts_GridRebind;
             gAlerts.GridReorder += gAlerts_GridReorder;
@@ -160,6 +162,12 @@ namespace RockWeb.Blocks.Finance
         /// <param name="e">The <see cref="RowEventArgs"/> instance containing the event data.</param>
         protected void gAlerts_Delete( object sender, RowEventArgs e )
         {
+            if ( !UserCanEdit )
+            {
+                mdGridWarning.Show( "Not authorized to change giving automation.", ModalAlertType.Information );
+                return;
+            }
+
             DeleteFinancialTransactionAlertType( e.RowKeyId );
             BindAlerts();
         }
@@ -229,6 +237,12 @@ namespace RockWeb.Blocks.Finance
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void gAlerts_AddClick( object sender, EventArgs e )
         {
+            if ( !UserCanEdit )
+            {
+                mdGridWarning.Show( "Not authorized to change giving automation.", ModalAlertType.Information );
+                return;
+            }
+
             ShowEdit( 0 );
         }
 
@@ -239,6 +253,12 @@ namespace RockWeb.Blocks.Finance
         /// <param name="e">The <see cref="GridReorderEventArgs"/> instance containing the event data.</param>
         protected void gAlerts_GridReorder( object sender, GridReorderEventArgs e )
         {
+            if ( !UserCanEdit )
+            {
+                mdGridWarning.Show( "Not authorized to change giving automation.", ModalAlertType.Information );
+                return;
+            }
+
             var rockContext = new RockContext();
             var financialTransactionAlertTypes = GetFinancialTransactionAlertTypes( rockContext );
             if ( financialTransactionAlertTypes != null )
@@ -257,6 +277,13 @@ namespace RockWeb.Blocks.Finance
         /// <param name="e">The <see cref="EventArgs" /> instance containing the event data.</param>
         protected void mdAlertDetails_SaveClick( object sender, EventArgs e )
         {
+            if ( !UserCanEdit )
+            {
+                mdAlertDetails.Hide();
+                mdGridWarning.Show( "Not authorized to change giving automation.", ModalAlertType.Information );
+                return;
+            }
+
             int financialTransactionAlertTypeId = hfFinancialTransactionAlertTypeId.Value.AsIntegerOrNull() ?? 0;
 
             var rockContext = new RockContext();
@@ -266,6 +293,32 @@ namespace RockWeb.Blocks.Finance
             if ( financialTransactionAlertTypeId != 0 )
             {
                 financialTransactionAlertType = financialTransactionAlertTypeService.Get( financialTransactionAlertTypeId );
+            }
+
+            // Require VIEW on a newly selected data view or workflow type.
+            var dataViewId = dvpPersonDataView.SelectedValueAsInt();
+            var workflowTypeId = wtpLaunchWorkflow.SelectedValueAsId();
+            var isDataViewChanged = dataViewId.HasValue && dataViewId != financialTransactionAlertType?.DataViewId;
+            var isWorkflowTypeChanged = workflowTypeId.HasValue && workflowTypeId != financialTransactionAlertType?.WorkflowTypeId;
+
+            if ( isDataViewChanged )
+            {
+                var dataView = DataViewCache.Get( dataViewId.Value );
+                if ( dataView == null || !dataView.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
+                {
+                    mdGridWarning.Show( "You are not authorized to use the selected data view.", ModalAlertType.Information );
+                    return;
+                }
+            }
+
+            if ( isWorkflowTypeChanged )
+            {
+                var workflowType = WorkflowTypeCache.Get( workflowTypeId.Value );
+                if ( workflowType == null || !workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson ) )
+                {
+                    mdGridWarning.Show( "You are not authorized to use the selected workflow type.", ModalAlertType.Information );
+                    return;
+                }
             }
 
             if ( financialTransactionAlertType == null )
@@ -288,12 +341,12 @@ namespace RockWeb.Blocks.Finance
             financialTransactionAlertType.MinimumMedianGiftAmount = cbMinimumMedianGiftAmount.Value;
             financialTransactionAlertType.MaximumMedianGiftAmount = cbMaximumMedianGiftAmount.Value;
             financialTransactionAlertType.MaximumDaysSinceLastGift = nbMaxDaysSinceLastGift.IntegerValue;
-            financialTransactionAlertType.DataViewId = dvpPersonDataView.SelectedValueAsInt();
+            financialTransactionAlertType.DataViewId = dataViewId;
             financialTransactionAlertType.SendBusEvent = cbSendBusEvent.Checked;
             financialTransactionAlertType.ConnectionOpportunityId = ddlConnectionOpportunity.SelectedValueAsId();
             financialTransactionAlertType.SystemCommunicationId = ddlDonorSystemCommunication.SelectedValueAsId();
             financialTransactionAlertType.AccountParticipantSystemCommunicationId = ddlAccountParticipantSystemCommunication.SelectedValueAsId();
-            financialTransactionAlertType.WorkflowTypeId = wtpLaunchWorkflow.SelectedValueAsId();
+            financialTransactionAlertType.WorkflowTypeId = workflowTypeId;
             financialTransactionAlertType.AlertSummaryNotificationGroupId = gpNotificationGroup.GroupId;
             financialTransactionAlertType.RunDaysOfWeek = dwpDaysToRunAlertType.SelectedDaysOfWeek.AsFlags();
             rockContext.SaveChanges();
@@ -325,6 +378,12 @@ namespace RockWeb.Blocks.Finance
 
         private void SaveConfiguration( bool isConfirmed )
         {
+            if ( !UserCanEdit )
+            {
+                ShowError( "Not authorized to change giving automation." );
+                return;
+            }
+
             if ( !Page.IsValid )
             {
                 return;

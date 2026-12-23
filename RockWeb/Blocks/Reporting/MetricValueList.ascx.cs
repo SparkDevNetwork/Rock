@@ -203,13 +203,13 @@ namespace RockWeb.Blocks.Reporting
                                 if ( entityTypeEditControl is IRockControl )
                                 {
                                     var entityTypeRockControl = ( entityTypeEditControl as IRockControl );
-                                    entityTypeRockControl.Label = metricPartition.Label;
+                                    entityTypeRockControl.Label = metricPartition.Label.EncodeHtml();
                                 }
                             }
                             else
                             {
                                 var errorControl = new LiteralControl();
-                                errorControl.Text = string.Format("<span class='label label-danger'>Unable to create Partition control for {0}. Verify that the metric partition settings are set correctly</span>", metricPartition.Label);
+                                errorControl.Text = string.Format("<span class='label label-danger'>Unable to create Partition control for {0}. Verify that the metric partition settings are set correctly</span>", metricPartition.Label.EncodeHtml() );
                                 phMetricValuePartitions.Controls.Add( errorControl );
                             }
                         }

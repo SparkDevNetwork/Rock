@@ -253,7 +253,15 @@ namespace Rock.Blocks.Engagement
 
             var bag = GetCommonEntityBag( entity );
 
-            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false );
+            /*
+                11/25/2026 - MSE
+
+                Attribute values shown in the view bag must respect each attribute's
+                own view security, so the person only receives values they may view.
+
+                Reason: Attribute-level security on the streak detail view.
+            */
+            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: true );
 
             return bag;
         }
@@ -299,12 +307,55 @@ namespace Rock.Blocks.Engagement
                 () => entity.EnrollmentDate = box.Entity.EnrollmentDate );
 
             box.IfValidProperty( nameof( box.Entity.Location ),
-                () => entity.LocationId = box.Entity.Location.GetEntityId<Location>( rockContext ) );
+                () => entity.LocationId = GetAllowedLocationId( box.Entity.Location.GetEntityId<Location>( rockContext ), entity.LocationId, rockContext ) );
 
-            box.IfValidProperty( nameof( box.Entity.PersonAlias ),
-                () => entity.PersonAliasId = box.Entity.PersonAlias.GetEntityId<PersonAlias>( rockContext ).Value );
+            /*
+                12/03/2026 - MSE
+
+                The person is shown read-only when editing an enrollment and is
+                only chosen when enrolling (see Save). Do not read it from the
+                box here, or a posted value could move the enrollment to
+                another person.
+
+                Reason: Saves must not trust posted references.
+            */
 
             return true;
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            The location picker only offers active, named locations that the
+            person can view. The save repeats that check so a posted value
+            cannot store a location the picker would not offer. A value that
+            is not changed is kept, so re-saving a streak never loses its
+            stored location.
+
+            Reason: Saves must not trust posted references.
+        */
+
+        /// <summary>
+        /// Gets the location identifier to store for a posted location.
+        /// </summary>
+        /// <param name="postedLocationId">The location identifier sent by the client.</param>
+        /// <param name="currentLocationId">The location identifier currently stored.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The posted identifier if it is empty, unchanged or one the picker would offer; otherwise the current identifier.</returns>
+        private int? GetAllowedLocationId( int? postedLocationId, int? currentLocationId, RockContext rockContext )
+        {
+            if ( !postedLocationId.HasValue || postedLocationId == currentLocationId )
+            {
+                return postedLocationId;
+            }
+
+            var location = new LocationService( rockContext ).Get( postedLocationId.Value );
+            var isOffered = location != null
+                && location.IsActive
+                && location.Name.IsNotNullOrWhiteSpace()
+                && location.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+
+            return isOffered ? postedLocationId : currentLocationId;
         }
 
         /// <summary>
@@ -461,7 +512,7 @@ namespace Rock.Blocks.Engagement
                     var personId = new PersonAliasService( rockContext ).GetPersonId( box.Entity.PersonAlias.Value.AsGuid() ).ToIntSafe();
                     var streakTypeCache = StreakTypeCache.Get( box.Entity.StreakType.Value.AsGuid() );
                     var streakTypeService = new StreakTypeService( rockContext );
-                    var locationId = box.Entity.Location.GetEntityId<Location>( rockContext );
+                    var locationId = GetAllowedLocationId( box.Entity.Location.GetEntityId<Location>( rockContext ), null, rockContext );
                     entity = streakTypeService.Enroll( streakTypeCache, personId, out errorMessage, box.Entity.EnrollmentDate, locationId );
                     if ( !string.IsNullOrEmpty( errorMessage ) )
                     {
@@ -752,15 +803,28 @@ namespace Rock.Blocks.Engagement
                 var enrollment = new StreakService( rockContext ).Get( enrollmentId );
                 var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageReference.Parameters );
                 var breadCrumbName = "";
+                var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+
                 if ( enrollment == null || enrollment.Id == 0 )
                 {
                     breadCrumbName = "New Enrollment";
+                }
+                else if ( !enrollment.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                {
+                    breadCrumbName = "Streak";
                 }
                 else
                 {
                     breadCrumbName = new PersonAliasService( rockContext ).GetPersonNoTracking( enrollment.PersonAliasId )?.FullName ?? "";
                 }
-                var breadCrumb = new BreadCrumbLink( breadCrumbName, breadCrumbPageRef );
+                /*
+                    11/25/2026 - MSE
+
+                    The breadcrumb name is written to the page as HTML, so the person's name must be encoded.
+
+                    Reason: Prevent stored HTML in a person name from rendering in the breadcrumb.
+                */
+                var breadCrumb = new BreadCrumbLink( breadCrumbName.EncodeHtml(), breadCrumbPageRef );
 
                 return new BreadCrumbResult
                 {

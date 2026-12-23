@@ -76,9 +76,10 @@ namespace Rock.Storage.AssetStorage
         Order = 5,
         Key = AttributeKeys.AWSAccessKey )]
 
-    [TextField( "AWS Secret Key",
+    [EncryptedTextField( "AWS Secret Key",
         Description = "The seceret key for the user. Amazon only gives this when the user is created. If lost then a new user will need to be created.",
         IsRequired = true,
+        IsPassword = true,
         Order = 6,
         Key = AttributeKeys.AWSSecretKey )]
 
@@ -180,6 +181,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -380,6 +382,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFile( asset );
 
             try
@@ -444,6 +447,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -479,6 +483,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             AmazonS3Client client = GetAmazonS3Client( assetStorageProvider );
 
             if ( asset.Type == AssetType.File )
@@ -528,6 +533,9 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = asset.Key.IsNullOrWhiteSpace() ? rootFolder + asset.Name : asset.Key;
+            var destinationKey = GetPathFromKey( asset.Key ) + newName;
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
+            VerifyKeyIsWithinRoot( assetStorageProvider, destinationKey );
             string bucket = GetAttributeValue( assetStorageProvider, AttributeKeys.Bucket );
             try
             {
@@ -537,7 +545,7 @@ namespace Rock.Storage.AssetStorage
                 copyRequest.SourceBucket = bucket;
                 copyRequest.DestinationBucket = bucket;
                 copyRequest.SourceKey = asset.Key;
-                copyRequest.DestinationKey = GetPathFromKey( asset.Key ) + newName;
+                copyRequest.DestinationKey = destinationKey;
                 CopyObjectResponse copyResponse = client.CopyObject( copyRequest );
                 if ( copyResponse.HttpStatusCode != System.Net.HttpStatusCode.OK )
                 {
@@ -969,49 +977,6 @@ namespace Rock.Storage.AssetStorage
         }
 
         /// <summary>
-        /// Verifies that the key is inside the provider's root folder and throws an exception if it isn't.
-        /// A blank root folder, or "/", means the whole bucket, so any key is allowed.
-        /// </summary>
-        /// <param name="assetStorageProvider">The asset storage provider.</param>
-        /// <param name="key">The asset key, after <see cref="FixKey(Asset, string)"/>.</param>
-        /// <exception cref="Rock.Web.FileUploadException">The key is outside the root folder.</exception>
-        private void VerifyKeyIsWithinRoot( AssetStorageProvider assetStorageProvider, string key )
-        {
-            /*
-                11/20/2026 - MSE
-
-                Callers pass the full key, so without this check any key in the bucket could be
-                listed and the provider's root folder would only be a default. S3 keys are plain
-                strings with no folder navigation, so a prefix match is the boundary. This is the
-                same check FileSystemComponent.VerifyPathFromRoot makes.
-
-                The same root reaches us in three spellings, and each one is inside the root:
-                as saved (FixKey builds the default key from it), trimmed (GetRootFolder, which
-                the WebForms asset manager builds its keys from) and trimmed without its leading
-                "/" (the Obsidian asset manager strips it from every key).
-
-                Reason: Keep S3 listings inside the provider's configured root folder.
-            */
-            var savedRootFolder = GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) ?? string.Empty;
-            var rootFolder = FixRootFolder( savedRootFolder.Trim() );
-            var rootFolderWithoutLeadingSlash = rootFolder.TrimStart( '/' );
-
-            if ( rootFolderWithoutLeadingSlash.IsNullOrWhiteSpace() )
-            {
-                return;
-            }
-
-            var isKeyWithinRoot = key.StartsWith( FixRootFolder( savedRootFolder ), StringComparison.Ordinal )
-                || key.StartsWith( rootFolder, StringComparison.Ordinal )
-                || key.StartsWith( rootFolderWithoutLeadingSlash, StringComparison.Ordinal );
-
-            if ( !isKeyWithinRoot )
-            {
-                throw new Rock.Web.FileUploadException( "Invalid path.", System.Net.HttpStatusCode.BadRequest );
-            }
-        }
-
-        /// <summary>
         /// Makes adjustments to the Key string based on the root folder, the name, and the AssetType.
         /// </summary>
         /// <param name="asset">The asset.</param>
@@ -1060,7 +1025,10 @@ namespace Rock.Storage.AssetStorage
         {
 
             string awsAccessKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSAccessKey );
-            string awsSecretKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSSecretKey );
+
+            // A plain text value is still stored until start-up encrypts it.
+            string storedAwsSecretKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSSecretKey );
+            string awsSecretKey = Rock.Security.Encryption.DecryptString( storedAwsSecretKey ) ?? storedAwsSecretKey;
             string awsRegion = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSRegion );
             RegionEndpoint regionEndPoint = Amazon.RegionEndpoint.GetBySystemName( awsRegion );
 

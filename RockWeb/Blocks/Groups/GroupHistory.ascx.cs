@@ -23,6 +23,7 @@ using Rock.Attribute;
 using Rock.Web.Cache;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.UI;
 using Rock.Web.UI.Controls;
 
@@ -136,15 +137,28 @@ namespace RockWeb.Blocks.Groups
             EntityTypeCache primaryEntityType;
             EntityTypeCache secondaryEntityType = null;
 
+            var group = new GroupService( new RockContext() ).Get( groupId );
+
+            /*
+                12/03/2026 - MSE
+
+                The GroupId page parameter and the posted hfGroupId (block settings and the
+                Show Group Members toggle) can name any group, so require VIEW on it before
+                showing its history.
+
+                Reason: Group history shows the group's members and changes.
+            */
+            if ( group == null || !group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+            {
+                this.Visible = false;
+                return;
+            }
+
             hlMemberHistory.NavigateUrl = LinkedPageUrl( "GroupMemberHistoryPage", new Dictionary<string, string> { { "GroupId", groupId.ToString() } } );
 
             primaryEntityType = EntityTypeCache.Get<Rock.Model.Group>();
             entityId = groupId;
-            var group = new GroupService( new RockContext() ).Get( groupId );
-            if ( group != null )
-            {
-                lReadOnlyTitle.Text = group.Name.FormatAsHtmlTitle();
-            }
+            lReadOnlyTitle.Text = group.Name.FormatAsHtmlTitle();
 
             if ( tglShowGroupMembersInHistory.Checked )
             {

@@ -55,23 +55,37 @@ namespace RockWeb.Blocks.WorkFlow
         {
             base.OnInit( e );
 
-            // Notify the Rock Administrators that an obsolete block is being used
-            try
+            /*
+                11/30/2026 - MSE
+
+                The obsolete block notice is sent at most once per block every 24 hours. The marker
+                is set before sending so that concurrent or failing loads are throttled too.
+
+                Reason: Each page load must not email every Rock administrator.
+            */
+            var noticeKey = string.Format( "ActivateWorkflow:ObsoleteNotice:{0}", BlockId );
+            if ( RockCache.Get( noticeKey ) == null )
             {
-                var pageReference = new Rock.Web.PageReference( GetAttributeValue( "WorkflowEntryPage" ) );
-                string subject = string.Format( "Your '{0}' site is using an obsolete block!", RockPage.Site.Name );
-                string message = string.Format( @"Your '{0}' site is still using the 'Activate Workflow' block on page:
+                RockCache.AddOrUpdate( noticeKey, null, true, RockDateTime.Now.AddHours( 24 ) );
+
+                // Notify the Rock Administrators that an obsolete block is being used
+                try
+                {
+                    var pageReference = new Rock.Web.PageReference( GetAttributeValue( "WorkflowEntryPage" ) );
+                    string subject = string.Format( "Your '{0}' site is using an obsolete block!", RockPage.Site.Name );
+                    string message = string.Format( @"Your '{0}' site is still using the 'Activate Workflow' block on page:
 {1}!<br/><br/>The Activate Workflow block has been deprecated and will be removed during a future update. 
 This block was previously used to activate a workflow, set attribute values from any existing query string parameters, 
 and then redirect the user to a page with the Workflow Entry block. Because the Workflow Entry block now also 
 supports setting attribute values from query string parameters, the Activate Workflow block is no 
 longer needed.<br/><br/>Please update any place that links to page ID: {1}, to instead link directly to the Workflow 
 Entry page (Page ID: {2}).", RockPage.Site.Name, RockPage.PageId, pageReference.PageId );
-                Rock.Communication.Email.NotifyAdmins( subject, message, string.Empty, string.Empty, false );
-            }
-            catch ( Exception ex )
-            {
-                ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+                    Rock.Communication.Email.NotifyAdmins( subject, message, string.Empty, string.Empty, false );
+                }
+                catch ( Exception ex )
+                {
+                    ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+                }
             }
 
             // Pass all the query string parameters to the entry page

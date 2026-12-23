@@ -1806,6 +1806,13 @@ namespace Rock.Web.UI
                         // isn't in the database, so it isn't a valid ROCK_VISITOR_KEY.
                         visitorKeyCookie = null;
                     }
+                    else if ( currentPersonAlias == null && currentVisitorCookiePersonAlias.PersonId != new PersonService( rockContext ).GetOrCreateAnonymousVisitorPersonId() )
+                    {
+                        // The browser sets this cookie, so with nobody logged in it only counts when it is an
+                        // anonymous visitor alias. Otherwise this browser starts over as a new visitor.
+                        visitorKeyCookie = null;
+                        currentVisitorCookiePersonAlias = null;
+                    }
                 }
             }
 
@@ -3491,6 +3498,25 @@ Sys.Application.add_load(function () {
                 if ( personalDevice == null || personAliasId == 0 )
                 {
                     return false;
+                }
+
+                // A device that already belongs to someone may only be relinked to another alias of the same person.
+                if ( personalDevice.PersonAliasId.HasValue && personalDevice.PersonAliasId.Value != personAliasId )
+                {
+                    var personAliasService = new PersonAliasService( rockContext );
+                    var ownerPersonId = personAliasService.Queryable()
+                        .Where( a => a.Id == personalDevice.PersonAliasId.Value )
+                        .Select( a => ( int? ) a.PersonId )
+                        .FirstOrDefault();
+                    var newPersonId = personAliasService.Queryable()
+                        .Where( a => a.Id == personAliasId )
+                        .Select( a => ( int? ) a.PersonId )
+                        .FirstOrDefault();
+
+                    if ( !newPersonId.HasValue || ownerPersonId != newPersonId )
+                    {
+                        return false;
+                    }
                 }
 
                 // Assign the current Person.Alias to the device and save

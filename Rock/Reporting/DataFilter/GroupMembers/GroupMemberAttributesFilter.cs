@@ -183,6 +183,7 @@ namespace Rock.Reporting.DataFilter.GroupMember
             var attributes = AttributeCache.AllForEntityType<Rock.Model.GroupMember>()
                 .Where( a => a.IsActive )
                 .Where( a => a.FieldType.Field.HasFilterControl() )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
                 .OrderBy( a => a.Order ).ThenBy( a => a.Name )
                 .ToList();
             var allEntityFields = new List<EntityField>();
@@ -316,6 +317,19 @@ namespace Rock.Reporting.DataFilter.GroupMember
             config.AttributeFilterSettings = filterValue;
 
             return config.ToSelectionString();
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var settings = new FilterSettings( selection );
+
+            return IsFieldSelectionViewable( GetGroupMemberAttributes( settings.GroupTypeId ), settings.AttributeKey, person );
         }
 
         #endregion
@@ -458,6 +472,9 @@ namespace Rock.Reporting.DataFilter.GroupMember
             FilterField filterControl = containerControl.FirstParentControlOfType<FilterField>();
 
             var entityFields = GetGroupMemberAttributes( groupTypePicker.SelectedGroupTypeId );
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
 
             // Create the field selection dropdown
             string propertyControlId = string.Format( "{0}_ddlProperty", containerControl.ID );
@@ -477,7 +494,7 @@ namespace Rock.Reporting.DataFilter.GroupMember
 
             // add Empty option first
             ddlProperty.Items.Add( new ListItem() );
-            foreach ( var entityField in entityFields )
+            foreach ( var entityField in viewableEntityFields )
             {
                 // Add the field to the dropdown of available fields
                 ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );

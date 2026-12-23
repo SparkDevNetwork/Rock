@@ -151,11 +151,11 @@ namespace Rock.Blocks.Event
 
             if ( _registrationInstance == null )
             {
-                var instanceId = PageParameter( PageParameterKey.RegistrationInstanceId ).AsIntegerOrNull();
+                var instanceId = PageParameter( PageParameterKey.RegistrationInstanceId );
 
-                if ( instanceId.HasValue )
+                if ( instanceId.IsNotNullOrWhiteSpace() )
                 {
-                    _registrationInstance = new RegistrationInstanceService( RockContext ).Get( instanceId.Value );
+                    _registrationInstance = new RegistrationInstanceService( RockContext ).Get( instanceId, !PageCache.Layout.Site.DisablePredictableIds );
                 }
             }
 

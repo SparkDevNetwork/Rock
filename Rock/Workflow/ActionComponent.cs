@@ -438,6 +438,51 @@ namespace Rock.Workflow
         }
 
         /// <summary>
+        /// Determines whether the attribute stores its values encrypted.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute is an Encrypted Text or SSN attribute; otherwise <c>false</c>.</returns>
+        internal static bool IsEncryptedStorageField( AttributeCache attribute )
+        {
+            return attribute != null
+                && attribute.FieldType != null
+                && ( attribute.FieldType.Field is Field.Types.EncryptedTextFieldType || attribute.FieldType.Field is Field.Types.SSNFieldType );
+        }
+
+        /// <summary>
+        /// Gets the value to store in the target attribute, encrypted when the attribute stores its values encrypted.
+        /// </summary>
+        /// <param name="targetAttribute">The attribute the value will be saved to.</param>
+        /// <param name="value">The value to store.</param>
+        /// <param name="valueIsAlreadyEncrypted"><c>true</c> if <paramref name="value"/> was copied from an Encrypted Text or SSN workflow attribute and is already encrypted.</param>
+        /// <returns>The value to save to <paramref name="targetAttribute"/>.</returns>
+        internal static string GetStoredAttributeValue( AttributeCache targetAttribute, string value, bool valueIsAlreadyEncrypted = false )
+        {
+            if ( valueIsAlreadyEncrypted || value.IsNullOrWhiteSpace() || !IsEncryptedStorageField( targetAttribute ) )
+            {
+                return value;
+            }
+
+            return Security.Encryption.EncryptString( value );
+        }
+
+        /// <summary>
+        /// Gets the text to show for an attribute value in the workflow log or an error message.
+        /// </summary>
+        /// <param name="attribute">The attribute the value belongs to.</param>
+        /// <param name="value">The value.</param>
+        /// <returns>The text "(hidden)" when the attribute's field type is sensitive; otherwise <paramref name="value"/>.</returns>
+        internal static string GetLoggableAttributeValue( AttributeCache attribute, string value )
+        {
+            if ( attribute?.FieldType?.Field?.IsSensitive() == true )
+            {
+                return "(hidden)";
+            }
+
+            return value;
+        }
+
+        /// <summary>
         /// Resolves the merge fields.
         /// </summary>
         /// <param name="action">The action.</param>

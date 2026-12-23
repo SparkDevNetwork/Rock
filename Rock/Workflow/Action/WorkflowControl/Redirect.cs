@@ -90,7 +90,8 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
-            string url = GetAttributeValue( action, AttributeKey.Url );
+            string setting = GetAttributeValue( action, AttributeKey.Url );
+            string url = setting;
             Guid guid = url.AsGuid();
             if ( guid.IsEmpty() )
             {
@@ -99,6 +100,14 @@ namespace Rock.Workflow.Action
             else
             {
                 url = action.GetWorkflowAttributeValue( guid );
+            }
+
+            url = url?.Trim();
+
+            if ( url.IsNotNullOrWhiteSpace() && !IsAllowedRedirectUrl( url, setting, !guid.IsEmpty(), ( HttpContext.Current?.Handler as Rock.Web.UI.RockPage )?.Site, HttpContext.Current?.Request?.UrlProxySafe() ) )
+            {
+                action.AddLogEntry( "Redirect URL was not used because it is not an allowed destination.", true );
+                url = string.Empty;
             }
 
             var processOpt = GetAttributeValue( action, AttributeKey.ProcessingOptions );
@@ -158,6 +167,134 @@ namespace Rock.Workflow.Action
             return false;
         }
 
+        /*
+            12/02/2026 - MSE
+
+            A redirect URL can carry a value a page parameter filled in, so trust is decided on the
+            raw setting, not on the rendered URL:
+            - Read from a workflow attribute: only a local path, this site, the organization
+              website, the public application root or an Allowed Redirect Domain.
+            - Typed with Lava: the rendered URL must pass the same check, stay on the host the
+              administrator typed before the first Lava tag (for example
+              https://www.example.org/page?id={{ ... }}), or be a relative reference with no
+              scheme that does not start with "/", "\" or "~" (for example ?WorkflowId=5), so a
+              merge value cannot pick the host.
+            - Typed without Lava: the administrator's own text is used as before, except that a
+              scheme other than http or https (javascript:, data:, mailto: and so on) is refused.
+
+            Reason: Prevent an open redirect or script URL through a page parameter.
+        */
+        /// <summary>
+        /// Determines whether the browser may be sent to the URL.
+        /// </summary>
+        /// <param name="url">The trimmed URL to check, after any Lava was rendered.</param>
+        /// <param name="setting">The raw Url setting of the action, before any Lava was rendered.</param>
+        /// <param name="attributeSourced"><c>true</c> if the URL was read from a workflow attribute; <c>false</c> if it was typed into the action setting.</param>
+        /// <param name="site">The site of the current page.</param>
+        /// <param name="requestUri">The URI of the current request.</param>
+        /// <returns><c>true</c> if the URL may be used; otherwise, <c>false</c>.</returns>
+        private static bool IsAllowedRedirectUrl( string url, string setting, bool attributeSourced, Rock.Web.Cache.SiteCache site, Uri requestUri )
+        {
+            if ( url.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            if ( attributeSourced )
+            {
+                return site != null && site.IsSafeRedirectUrl( url, requestUri );
+            }
+
+            // Browsers ignore whitespace and control characters inside a scheme, so
+            // ignore them here too when looking for one.
+            var compact = new string( url.Where( c => c > ' ' && c != '\u007f' ).ToArray() );
+            var colonIndex = compact.IndexOf( ':' );
+            var hasScheme = colonIndex > 0 && char.IsLetter( compact[0] ) && compact.Take( colonIndex ).All( c => char.IsLetterOrDigit( c ) || c == '+' || c == '-' || c == '.' );
+
+            setting = setting ?? string.Empty;
+            var lavaIndex = new[] { "{{", "{%", "{[" }
+                .Select( tag => setting.IndexOf( tag, StringComparison.Ordinal ) )
+                .Where( index => index >= 0 )
+                .DefaultIfEmpty( -1 )
+                .Min();
+
+            if ( lavaIndex >= 0 )
+            {
+                // A relative reference such as "?WorkflowId=5" or "page/5" can only resolve
+                // against the current page. Browsers drop leading whitespace and control
+                // characters, so "/", "\" or "~" is checked after they are removed.
+                var isRelativeReference = !hasScheme
+                    && compact.Length > 0
+                    && compact[0] != '/'
+                    && compact[0] != '\\'
+                    && compact[0] != '~'
+                    && !url.Any( char.IsControl );
+
+                if ( isRelativeReference )
+                {
+                    return true;
+                }
+
+                if ( site == null )
+                {
+                    return false;
+                }
+
+                if ( site.IsSafeRedirectUrl( url, requestUri ) )
+                {
+                    return true;
+                }
+
+                var literalHost = GetLiteralHost( setting.Substring( 0, lavaIndex ) );
+
+                return literalHost != null && url.IsSafeRedirectUrl( new[] { literalHost } );
+            }
+
+            if ( !hasScheme )
+            {
+                return true;
+            }
+
+            // Only web addresses may carry a scheme.
+            var scheme = compact.Substring( 0, colonIndex );
+
+            return scheme.Equals( Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase )
+                || scheme.Equals( Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase );
+        }
+
+        /// <summary>
+        /// Gets the host of the text typed before the first Lava tag, when that text is an
+        /// absolute http(s) URL whose host is already closed by a "/", "?" or "#".
+        /// </summary>
+        /// <param name="literalPrefix">The setting text before the first Lava tag.</param>
+        /// <returns>The host, or <c>null</c> if the Lava could still change the host.</returns>
+        private static string GetLiteralHost( string literalPrefix )
+        {
+            var prefix = literalPrefix.TrimStart();
+            var schemeEnd = prefix.IndexOf( "://", StringComparison.Ordinal );
+            if ( schemeEnd < 0 )
+            {
+                return null;
+            }
+
+            var scheme = prefix.Substring( 0, schemeEnd );
+            if ( !scheme.Equals( Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase ) && !scheme.Equals( Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase ) )
+            {
+                return null;
+            }
+
+            var hostStart = schemeEnd + 3;
+            var hostEnd = prefix.IndexOfAny( new[] { '/', '?', '#', '\\', '@' }, hostStart );
+            if ( hostEnd <= hostStart || prefix[hostEnd] == '\\' || prefix[hostEnd] == '@' )
+            {
+                return null;
+            }
+
+            var authority = prefix.Substring( hostStart, hostEnd - hostStart );
+
+            return Uri.TryCreate( $"{scheme}://{authority}/", UriKind.Absolute, out var uri ) ? uri.Host : null;
+        }
+
         #region IInteractiveAction
 
         /// <inheritdoc/>
@@ -172,7 +309,14 @@ namespace Rock.Workflow.Action
 
                 Reason: Attribute values can hold untrusted input and must not run as Lava.
             */
-            var url = GetTextOrAttributeValue( action, AttributeKey.Url, mergeFields );
+            var url = GetTextOrAttributeValue( action, AttributeKey.Url, mergeFields )?.Trim();
+
+            if ( url.IsNotNullOrWhiteSpace() && !IsAllowedRedirectUrl( url, GetActionAttributeValue( action, AttributeKey.Url ), IsAttributeSourcedSetting( action, AttributeKey.Url ), requestContext?.Page?.Layout?.Site, requestContext?.RequestUri ) )
+            {
+                action.AddLogEntry( "Redirect URL was not used because it is not an allowed destination.", true );
+                url = string.Empty;
+            }
+
             var processOpt = GetAttributeValue( action, AttributeKey.ProcessingOptions );
             var canSendRedirect = url.IsNotNullOrWhiteSpace();
 

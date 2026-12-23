@@ -135,17 +135,20 @@ namespace RockWeb.Blocks.WorkFlow
                 gWorkflows.Actions.ShowAdd = true;
                 gWorkflows.IsDeleteEnabled = _canEdit;
 
-                if ( !string.IsNullOrWhiteSpace( _workflowType.WorkTerm ) )
+                if ( IsWorkflowTypeVisible( _workflowType ) )
                 {
-                    gWorkflows.RowItemText = _workflowType.WorkTerm;
-                    lGridTitle.Text = _workflowType.WorkTerm.Pluralize();
-                }
+                    if ( !string.IsNullOrWhiteSpace( _workflowType.WorkTerm ) )
+                    {
+                        gWorkflows.RowItemText = _workflowType.WorkTerm;
+                        lGridTitle.Text = _workflowType.WorkTerm.Pluralize();
+                    }
 
-                RockPage.PageTitle = _workflowType.Name;
+                    RockPage.PageTitle = _workflowType.Name;
 
-                if ( !string.IsNullOrWhiteSpace( _workflowType.IconCssClass ) )
-                {
-                    lHeadingIcon.Text = string.Format( "<i class='{0}'></i>", _workflowType.IconCssClass );
+                    if ( !string.IsNullOrWhiteSpace( _workflowType.IconCssClass ) )
+                    {
+                        lHeadingIcon.Text = string.Format( "<i class='{0}'></i>", _workflowType.IconCssClass );
+                    }
                 }
             }
             else
@@ -214,12 +217,24 @@ namespace RockWeb.Blocks.WorkFlow
                 workflowType = workflowTypeService.Get( workflowTypeGuid );
             }
 
-            if ( workflowType != null )
+            if ( workflowType != null && IsWorkflowTypeVisible( workflowType ) )
             {
                 breadCrumbs.Add( new BreadCrumb( workflowType.Name, pageReference ) );
             }
 
             return breadCrumbs;
+        }
+
+        /// <summary>
+        /// Determines whether the current person may see the workflow type's name, work term and icon.
+        /// </summary>
+        /// <param name="workflowType">The workflow type.</param>
+        /// <returns><c>true</c> if the person can edit the block or can view or edit the workflow type; otherwise <c>false</c>.</returns>
+        private bool IsWorkflowTypeVisible( WorkflowType workflowType )
+        {
+            return UserCanEdit
+                || workflowType.IsAuthorized( Authorization.EDIT, CurrentPerson )
+                || workflowType.IsAuthorized( Authorization.VIEW, CurrentPerson );
         }
 
         /// <summary>

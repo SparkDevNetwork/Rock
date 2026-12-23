@@ -155,12 +155,12 @@ namespace RockWeb.Blocks.Prayer
         <div class=""col-md-4 col-sm-6 col-xs-12 mb-4"">
             <div class=""card h-100"">
                 <div class=""card-body"">
-                    <h3 class=""card-title mt-0"">{{ item.FirstName }} {{ item.LastName }}</h3>
+                    <h3 class=""card-title mt-0"">{{ item.FirstName | Escape }} {{ item.LastName | Escape }}</h3>
                     {% if item.Category != null %}
-                    <p class=""card-subtitle mb-2""><span class=""label label-primary"">{{ item.Category.Name }}</span></p>
+                    <p class=""card-subtitle mb-2""><span class=""label label-primary"">{{ item.Category.Name | Escape }}</span></p>
                     {% endif %}
                     <p class=""card-text"">
-                    {{ item.Text }}
+                    {{ item.Text | Escape | NewlineToBr }}
                     </p>
                 </div>
 

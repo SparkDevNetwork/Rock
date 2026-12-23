@@ -256,6 +256,23 @@ namespace Rock.Blocks.Finance
             return GetPledgeGridBuilder().Build( gridData );
         }
 
+        /// <summary>
+        /// Gets the person keys of the rows in the pledge grid for the current filters.
+        /// </summary>
+        /// <returns>The keys of the people in the pledge grid rows.</returns>
+        private GridEntityKeys GetPledgeGridEntityKeys()
+        {
+            var allowedEntityKeys = new GridEntityKeys();
+
+            GridHelper.AddGridEntityKeys( allowedEntityKeys, GePledgeGridDataBag( RockContext ), new GridEntityKeyOptions
+            {
+                EntityTypeId = EntityTypeCache.Get<Rock.Model.Person>().Id,
+                RowKeyFieldPaths = new[] { "personGuid" }
+            } );
+
+            return allowedEntityKeys;
+        }
+
         #endregion Methods
 
         #region Block Actions
@@ -292,7 +309,10 @@ namespace Rock.Blocks.Finance
                 return ActionForbidden( "You are not allowed to create entity sets." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            var allowedEntityKeys = entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                ? GetPledgeGridEntityKeys()
+                : null;
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -319,7 +339,7 @@ namespace Rock.Blocks.Finance
                 return ActionForbidden( "You are not allowed to create communications." );
             }
 
-            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext );
+            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext, GetPledgeGridEntityKeys() );
 
             if ( rockCommunication == null )
             {

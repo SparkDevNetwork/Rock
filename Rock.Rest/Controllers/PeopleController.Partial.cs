@@ -804,6 +804,34 @@ namespace Rock.Rest.Controllers
         [Rock.SystemGuid.RestActionGuid( "7AB0E53E-28BD-4EE6-AD31-EBAEC23B123C" )]
         public IHttpActionResult UpdatePersonProfilePhoto( [NakedBody] byte[] photoBytes, Guid personGuid, string filename )
         {
+            /*
+                12/04/2026 - MSE
+
+                REST Edit on this action only says the caller may use the endpoint. Changing a
+                person's photo also needs the rights the Photo Upload block and Edit Person ask
+                for: the person themselves or a family member, or Edit on that person (staff and
+                administrators, through the Person entity rules). A missing person gets the same
+                403 as a refused one so a caller cannot probe for Guids.
+
+                Reason: Any person allowed on this action could replace any person's photo.
+            */
+            var rockContext = ( RockContext ) Service.Context;
+            var currentPerson = GetPerson( rockContext );
+            var targetPerson = new PersonService( rockContext ).Get( personGuid );
+
+            if ( currentPerson == null || targetPerson == null )
+            {
+                return StatusCode( HttpStatusCode.Forbidden );
+            }
+
+            var isAllowed = targetPerson.IsAuthorized( Rock.Security.Authorization.EDIT, currentPerson )
+                || currentPerson.GetFamilyMembers( false, rockContext ).Any( m => m.PersonId == targetPerson.Id );
+
+            if ( !isAllowed )
+            {
+                return StatusCode( HttpStatusCode.Forbidden );
+            }
+
             return Ok( PersonService.UpdatePersonProfilePhoto( personGuid, photoBytes, filename ) );
         }
 
@@ -1245,7 +1273,7 @@ namespace Rock.Rest.Controllers
                 .Select( p => new PersonSearchPhoneNumber
                 {
                     Type = DefinedValueCache.Get( p.NumberTypeValueId ?? 0 )?.Value ?? string.Empty,
-                    Number = p.NumberFormatted,
+                    Number = p.IsUnlisted ? string.Empty : p.NumberFormatted,
                     IsUnlisted = p.IsUnlisted
                 } )
                 .ToList();
@@ -1625,6 +1653,11 @@ namespace Rock.Rest.Controllers
             string attributeKeys = null,
             AttributeReturnType attributeReturnType = AttributeReturnType.Raw )
         {
+            if ( dataViewId.HasValue )
+            {
+                ValidateDataView( DataViewCache.Get( dataViewId.Value ) );
+            }
+
             // limit to 'API Max Items Per Page' global attribute
             int maxPageSize = GlobalAttributesCache.Get().GetValue( "core_ExportAPIsMaxItemsPerPage" ).AsIntegerOrNull() ?? 1000;
             var actualPageSize = Math.Min( pageSize, maxPageSize );

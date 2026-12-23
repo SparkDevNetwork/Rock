@@ -104,6 +104,22 @@ namespace Rock.Rest.Controllers
                     GenerateResponse( HttpStatusCode.Unauthorized, "Not authorized to upload this type of file" );
                 }
 
+                var scrubbedFileName = FileUtilities.ScrubFileName( uploadedFile.FileName );
+
+                /*
+                    11/30/2026 - MSE
+
+                    Apply the same ContentFiletypeBlacklist and ContentFiletypeWhitelist
+                    rules that FileUploader.ashx uses, so this endpoint cannot be used
+                    to store file types the site has blocked.
+
+                    Reason: Keep REST uploads consistent with the site's file type rules.
+                */
+                if ( !FileUtilities.IsFileTypeAllowed( scrubbedFileName ) )
+                {
+                    GenerateResponse( HttpStatusCode.NotAcceptable, "File not allowed." );
+                }
+
                 var binaryFileService = new BinaryFileService( rockContext );
                 var binaryFile = new BinaryFile();
                 binaryFileService.Add( binaryFile );
@@ -119,7 +135,7 @@ namespace Rock.Rest.Controllers
                 binaryFile.MimeType = isImageContentType
                     ? uploadedFile.ContentType
                     : FileUtilities.GetImageMimeType( uploadedFile.InputStream ) ?? uploadedFile.ContentType;
-                binaryFile.FileName = FileUtilities.ScrubFileName( uploadedFile.FileName );
+                binaryFile.FileName = scrubbedFileName;
                 binaryFile.FileSize = uploadedFile.ContentLength;
                 binaryFile.ContentStream = FileUtilities.GetFileContentStream( uploadedFile );
 

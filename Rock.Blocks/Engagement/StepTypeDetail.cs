@@ -626,10 +626,10 @@ namespace Rock.Blocks.Engagement
                 () => entity.AllowManualEditing = box.Bag.AllowManualEditing );
 
             box.IfValidProperty( nameof( box.Bag.AudienceDataView ),
-                () => entity.AudienceDataViewId = box.Bag.AudienceDataView.GetEntityId<DataView>( RockContext ) );
+                () => entity.AudienceDataViewId = GetAllowedDataViewId( box.Bag.AudienceDataView.GetEntityId<DataView>( RockContext ), entity.AudienceDataViewId ) );
 
             box.IfValidProperty( nameof( box.Bag.AutoCompleteDataView ),
-                () => entity.AutoCompleteDataViewId = box.Bag.AutoCompleteDataView.GetEntityId<DataView>( RockContext ) );
+                () => entity.AutoCompleteDataViewId = GetAllowedDataViewId( box.Bag.AutoCompleteDataView.GetEntityId<DataView>( RockContext ), entity.AutoCompleteDataViewId ) );
 
             box.IfValidProperty( nameof( box.Bag.CardLavaTemplate ),
                 () => entity.CardLavaTemplate = box.Bag.CardLavaTemplate );
@@ -660,6 +660,37 @@ namespace Rock.Blocks.Engagement
             }
 
             return entity;
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            The data view pickers only offer data views that the person can
+            view. The save repeats that check so a posted value cannot store a
+            data view the picker would not offer. A value that is not changed
+            is kept, so re-saving a step type never loses its stored value.
+
+            Reason: Saves must not trust posted references.
+        */
+
+        /// <summary>
+        /// Gets the data view identifier to store for a posted data view.
+        /// </summary>
+        /// <param name="postedDataViewId">The data view identifier sent by the client.</param>
+        /// <param name="currentDataViewId">The data view identifier currently stored.</param>
+        /// <returns>The posted identifier if it is empty, unchanged or viewable by the person; otherwise the current identifier.</returns>
+        private int? GetAllowedDataViewId( int? postedDataViewId, int? currentDataViewId )
+        {
+            if ( !postedDataViewId.HasValue || postedDataViewId == currentDataViewId )
+            {
+                return postedDataViewId;
+            }
+
+            var dataView = DataViewCache.Get( postedDataViewId.Value );
+
+            return dataView != null && dataView.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson )
+                ? postedDataViewId
+                : currentDataViewId;
         }
 
         /// <summary>
@@ -1408,11 +1439,11 @@ namespace Rock.Blocks.Engagement
             {
                 RockContext.SaveChanges();
                 entity.SaveAttributeValues( RockContext );
-            } );
 
-            /* Save Attributes */
-            var stepAttributes = box.Bag.StepAttributes.ConvertAll( e => e.Attribute );
-            SaveAttributes( new Step().TypeId, "StepTypeId", entity.Id.ToString(), stepAttributes );
+                /* Save Attributes */
+                var stepAttributes = box.Bag.StepAttributes.ConvertAll( e => e.Attribute );
+                SaveAttributes( new Step().TypeId, "StepTypeId", entity.Id.ToString(), stepAttributes );
+            } );
 
             if ( isNew )
             {
@@ -1481,6 +1512,21 @@ namespace Rock.Blocks.Engagement
             string modalTitle;
 
             var entity = GetInitialEntity();
+
+            if ( entity == null )
+            {
+                return ActionBadRequest( $"{StepType.FriendlyTypeName} not found." );
+            }
+
+            var canEdit = entity.Id == 0
+                ? StepProgramCache.Get( entity.StepProgramId )?.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) == true
+                : entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
+
+            if ( !canEdit )
+            {
+                return ActionForbidden( $"Not authorized to edit {StepType.FriendlyTypeName}." );
+            }
+
             var eventIdQualifierValue = entity.Id.ToString();
             var attributes = GetStepTypeAttributes( eventIdQualifierValue );
             var isNew = entity.Id == 0;

@@ -336,7 +336,7 @@ namespace Rock.Core.Automation.Triggers
                                 }
                             } );
 
-                        return $"Message sent within Channel {"Type".PluralizeIf( groupTypeNames.Count > 1 )}: {groupTypeNames.JoinStrings( ", " )}";
+                        return $"Message sent within Channel {"Type".PluralizeIf( groupTypeNames.Count > 1 )}: {groupTypeNames.JoinStrings( ", " ).EncodeHtml()}";
                     }
 
                 case ChatMessageCriteriaRuleType.Channel:
@@ -353,14 +353,14 @@ namespace Rock.Core.Automation.Triggers
                                 }
                             } );
 
-                        return $"Message sent within {"Channel".PluralizeIf( groupNames.Count > 1 )}: {groupNames.JoinStrings( ", " )}";
+                        return $"Message sent within {"Channel".PluralizeIf( groupNames.Count > 1 )}: {groupNames.JoinStrings( ", " ).EncodeHtml()}";
                     }
 
                 case ChatMessageCriteriaRuleType.MessageContains:
-                    return $"Message contains case-insensitive value: _{rule.CriteriaValue}_";
+                    return $"Message contains case-insensitive value: _{rule.CriteriaValue.EncodeHtml()}_";
 
                 case ChatMessageCriteriaRuleType.MessagePattern:
-                    return $"Message matches Regex pattern: _{rule.CriteriaValue}_";
+                    return $"Message matches Regex pattern: _{rule.CriteriaValue.EncodeHtml()}_";
 
                 default:
                     return "No filter set";

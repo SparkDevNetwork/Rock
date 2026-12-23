@@ -24,6 +24,7 @@ using Rock;
 using Rock.Communication;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace RockWeb
@@ -149,21 +150,12 @@ namespace RockWeb
                 ClearSavedValue( "RockExceptionOrder" );
                 ClearSavedValue( "RockLastException" );
 
+                // Level 66 is only set when Rock fails to start, when no one can sign in.
                 bool showDetails = errorLevel.HasValue && errorLevel.Value == 66;
                 if ( !showDetails )
                 {
-                    try
-                    {
-                        // check to see if the user is an admin, if so allow them to view the error details
-                        var userLogin = Rock.Model.UserLoginService.GetCurrentUser();
-                        GroupService service = new GroupService( new RockContext() );
-                        Group adminGroup = service.GetByGuid( new Guid( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS ) );
-                        showDetails = userLogin != null && adminGroup.Members.Where( m => m.PersonId == userLogin.PersonId ).Count() > 0;
-                    }
-                    catch 
-                    { 
-                        // ignore
-                    }
+                    // Only active administrators may view the error details.
+                    showDetails = Rock.Web.ErrorDetailsAccess.IsActiveAdministrator();
                 }
 
                 if ( ex is HttpRequestValidationException )
@@ -191,6 +183,14 @@ namespace RockWeb
                     if ( ex is HttpRequestValidationException )
                     {
                         Response.Write( "One or more of the fields contains invalid characters. Please make sure that your entries do not contain any angle brackets like &lt; or &gt;." );
+                    }
+                    else if ( ex is PropertyValidationException || ex.InnerException is PropertyValidationException )
+                    {
+                        // The message is written for the person who is saving, and
+                        // tells them what to correct.
+                        var validationException = ex as PropertyValidationException ?? ex.InnerException;
+
+                        Response.Write( HttpUtility.HtmlEncode( validationException.Message ) );
                     }
                     else
                     {
@@ -249,8 +249,10 @@ namespace RockWeb
         /// <returns></returns>
         private object GetSavedValue( string key )
         {
-            object item = null;
-            if ( Context.Session != null )
+            // Values saved for this request come first.
+            object item = Context.Items[key];
+
+            if ( item == null && Context.Session != null )
             {
                 item = Context.Session[key];
             }
@@ -269,6 +271,8 @@ namespace RockWeb
         /// <param name="key">The key.</param>
         private void ClearSavedValue( string key )
         {
+            Context.Items.Remove( key );
+
             if ( Context.Session != null )
             {
                 Context.Session.Remove( key );

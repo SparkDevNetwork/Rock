@@ -321,6 +321,11 @@ namespace Rock.Blocks.Cms
         [BlockAction]
         public BlockActionResult ReorderItem( string idKey, string beforeIdKey )
         {
+            if ( !GetIsAddEnabled() )
+            {
+                return ActionBadRequest( "Not authorized to reorder adaptive messages." );
+            }
+
             using ( var rockContext = new RockContext() )
             {
                 var adaptiveMessageCategoryService = new AdaptiveMessageCategoryService( rockContext );

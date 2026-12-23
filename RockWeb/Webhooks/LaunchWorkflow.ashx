@@ -130,7 +130,7 @@ public class LaunchWorkflow : IHttpHandler
         var dt = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.WEBHOOK_TO_WORKFLOW.AsGuid() );
         if ( dt != null )
         {
-            foreach ( DefinedValueCache hook in dt.DefinedValues.OrderBy( h => h.Order ) )
+            foreach ( DefinedValueCache hook in dt.DefinedValues.Where( h => h.IsActive ).OrderBy( h => h.Order ) )
             {
                 if ( hook.GetAttributeValue( "ProcessRequest" ).ResolveMergeFields( requestDict ).Trim().AsBoolean() )
                 {
@@ -241,10 +241,7 @@ public class LaunchWorkflow : IHttpHandler
         {
             try
             {
-                XmlDocument doc = new XmlDocument();
-                doc.LoadXml( (string)dictionary["RawBody"] );
-                string jsonText = JsonConvert.SerializeXmlNode( doc );
-                dictionary.Add( "Body", Newtonsoft.Json.JsonConvert.DeserializeObject( ( jsonText ) ) );
+                dictionary.Add( "Body", WebhookXmlBodyHelper.ParseToJsonObject( ( string ) dictionary["RawBody"] ) );
             }
             catch { }
         }
@@ -278,8 +275,7 @@ public class LaunchWorkflow : IHttpHandler
                 }
                 else
                 {
-                    WriteToLog( $"Cookie with path {cookieFromDictionary.Path} and value {cookieFromDictionary.Value} was used " );
-                    WriteToLog( $"Cookie with path {cookie.Path} and value {cookie.Value} was not used." );
+                    WriteToLog( $"Cookie with path {cookieFromDictionary.Path} was used and the duplicate cookie with path {cookie.Path} was not used. The values differ." );
                 }
 
                 continue;

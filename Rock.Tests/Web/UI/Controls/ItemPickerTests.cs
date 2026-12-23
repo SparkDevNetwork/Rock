@@ -94,6 +94,34 @@ namespace Rock.Tests.Web.UI.Controls
             Assert.IsTrue( RenderBaseControl( readOnlyPicker ).Contains( "<i class='fa fa-users" ) );
         }
 
+        [TestMethod]
+        public void ToJavaScriptIdArray_Null_ReturnsEmptyArray()
+        {
+            Assert.AreEqual( "[]", TestItemPicker.IdArray( null ) );
+        }
+
+        [TestMethod]
+        public void ToJavaScriptIdArray_Integers_StayBare()
+        {
+            Assert.AreEqual( "[0,12,345]", TestItemPicker.IdArray( "0, 12,,345" ) );
+        }
+
+        [TestMethod]
+        public void ToJavaScriptIdArray_QuotedIds_StayUnchanged()
+        {
+            Assert.AreEqual( "['C12','O3','Person|Nick\\'s']", TestItemPicker.IdArray( "'C12','O3','Person|Nick\\'s'" ) );
+            Assert.AreEqual( "['Say \\\"Hi\\\"']", TestItemPicker.IdArray( "'Say \\\"Hi\\\"'" ) );
+        }
+
+        [TestMethod]
+        public void ToJavaScriptIdArray_OtherText_BecomesStringLiteral()
+        {
+            Assert.AreEqual( "[1,\"X]\"]", TestItemPicker.IdArray( "1,X]" ) );
+            Assert.AreEqual( "[\"\\u0027);alert(1);//\"]", TestItemPicker.IdArray( "');alert(1);//" ) );
+            Assert.AreEqual( "[\"\\u0027\\u003c/script\\u003e\\u0027\"]", TestItemPicker.IdArray( "'</script>'" ) );
+            Assert.AreEqual( "[\"\\u0027a\\u0027b\\u0027\"]", TestItemPicker.IdArray( "'a'b'" ) );
+        }
+
         private static string RenderBaseControl( ItemPicker picker )
         {
             using ( var stringWriter = new StringWriter() )
@@ -112,6 +140,8 @@ namespace Rock.Tests.Web.UI.Controls
         private class TestItemPicker : ItemPicker
         {
             public override string ItemRestUrl => "~/api/test";
+
+            public static string IdArray( string ids ) => ToJavaScriptIdArray( ids );
 
             protected override void RegisterJavaScript()
             {

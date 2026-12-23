@@ -183,13 +183,13 @@ namespace Rock.Web.UI.Controls
             var definedType = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.BUTTON_HTML.AsGuid() );
             foreach ( var definedValue in definedType.DefinedValues )
             {
-                valueHtml.AppendFormat( @"<option value=""{0}"">{1}</option>", definedValue.Guid.ToString(), definedValue.Value );
+                valueHtml.AppendFormat( @"<option value=""{0}"">{1}</option>", definedValue.Guid.ToString(), definedValue.Value.EncodeHtml() );
             }
             valueHtml.Append( @"</select></div>" );
             valueHtml.Append( @"<div class=""col-sm-3""><label class=""control-label d-sm-none"">Activate Activity</label><select class=""form-action-value form-control mb-3 mb-sm-0 js-form-action-input""><option value=""""></option>" );
             foreach ( var activity in Activities )
             {
-                valueHtml.AppendFormat( @"<option value=""{0}"">{1}</option>", activity.Key, activity.Value );
+                valueHtml.AppendFormat( @"<option value=""{0}"">{1}</option>", activity.Key, activity.Value.EncodeHtml() );
             }
             valueHtml.Append( @"</select></div>" );
             valueHtml.Append( @"<div class=""col-sm-4""><label class=""control-label d-sm-none"">Response Text</label><input class=""form-action-response form-control mb-3 mb-sm-0 js-form-action-input"" type=""text"" placeholder=""Response Text""></input></div>" );

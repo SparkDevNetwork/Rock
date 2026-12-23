@@ -565,6 +565,16 @@ btnCopyToClipboard.ClientID );
         /// </summary>
         public void LoadChartAndGrids()
         {
+            if ( !IsSelectedDataViewAllowed() )
+            {
+                pnlUpdateMessage.Visible = true;
+                pnlResults.Visible = false;
+                nbUpdateMessage.NotificationBoxType = NotificationBoxType.Warning;
+                nbUpdateMessage.Heading = string.Empty;
+                nbUpdateMessage.Text = "The selected data view could not be found or you are not authorized to view it.";
+                return;
+            }
+
             pnlUpdateMessage.Visible = false;
             pnlResults.Visible = true;
 
@@ -914,8 +924,36 @@ var headerText = dp.label;
             rblDataViewAction.Visible = dvpDataView.SelectedValueAsInt().HasValue;
         }
 
+        /// <summary>
+        /// Determines whether the selected data view exists, is a Person data view
+        /// and the current person is authorized to view it.
+        /// </summary>
+        /// <returns><c>true</c> if no data view is selected or the selected data view can be used; otherwise <c>false</c>.</returns>
+        private bool IsSelectedDataViewAllowed()
+        {
+            var id = dvpDataView.SelectedValueAsInt();
+            if ( !id.HasValue )
+            {
+                return true;
+            }
+
+            // Load the entity so VIEW is also checked against the data view's category.
+            using ( var rockContext = new RockContext() )
+            {
+                var dataView = new DataViewService( rockContext ).Get( id.Value );
+                return dataView != null
+                    && dataView.EntityTypeId == EntityTypeCache.GetId<Rock.Model.Person>()
+                    && dataView.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson );
+            }
+        }
+
         private IEnumerable<Rock.Chart.IChartData> GetGivingChartData()
         {
+            if ( !IsSelectedDataViewAllowed() )
+            {
+                return new List<Rock.Chart.IChartData>();
+            }
+
             var dateRange = SlidingDateRangePicker.CalculateDateRangeFromDelimitedValues( drpSlidingDateRange.DelimitedValues );
 
             var currencyTypeIds = new List<int>();
@@ -1237,6 +1275,13 @@ var headerText = dp.label;
         /// </summary>
         private void BindGiversGrid( bool isExporting = false )
         {
+            if ( !IsSelectedDataViewAllowed() )
+            {
+                gGiversGifts.DataSource = new List<PersonInfo>();
+                gGiversGifts.DataBind();
+                return;
+            }
+
             // Get all the selected criteria values
             var dateRange = SlidingDateRangePicker.CalculateDateRangeFromDelimitedValues( drpSlidingDateRange.DelimitedValues );
             var start = dateRange.Start;

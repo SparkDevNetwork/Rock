@@ -52,7 +52,7 @@ namespace Rock.Utility
             if ( definedType == null || definedType.DefinedValues == null || !definedType.DefinedValues.Any() ) return;
 
             // get the TextToWorkflow values for the selected "To" number
-            var smsWorkflows = definedType.DefinedValues.Where( v => v.Value.AsNumeric() == toPhone.AsNumeric() )
+            var smsWorkflows = definedType.DefinedValues.Where( v => v.IsActive && v.Value.AsNumeric() == toPhone.AsNumeric() )
                 .OrderBy( v => v.Order ).ToList();
 
             // Iterate through workflows looking for a keyword match (Only the first match will be processed)

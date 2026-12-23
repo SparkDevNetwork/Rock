@@ -94,7 +94,8 @@ namespace Rock.Jobs
             var transactionService = new FinancialTransactionService( rockContext );
             var futureTransactions = transactionService.GetFutureTransactions()
                 .Where( ft => ft.FutureProcessingDateTime <= RockDateTime.Now
-                            && ft.Status != "ChargeFailed" ) // ignore transactions that failed when sent to the gateway.
+                            && ft.Status != "ChargeFailed" // ignore transactions that failed when sent to the gateway.
+                            && ft.Status != "ChargedNotSaved" ) // ignore transactions the gateway charged but could not be saved.
                 .ToList();
 
             var errors = new List<string>();
@@ -102,10 +103,47 @@ namespace Rock.Jobs
 
             foreach ( var futureTransaction in futureTransactions )
             {
+                // Make sure the future transaction still exists and is still waiting to be charged.
+                var isStillWaitingToCharge = transactionService.GetFutureTransactions()
+                    .Any( t => t.Id == futureTransaction.Id && t.Status != "ChargeFailed" && t.Status != "ChargedNotSaved" );
+
+                if ( !isStillWaitingToCharge )
+                {
+                    continue;
+                }
+
                 var automatedPaymentProcessor = new AutomatedPaymentProcessor( futureTransaction, rockContext );
                 var transaction = automatedPaymentProcessor.ProcessCharge( out var errorMessage );
 
-                if ( !string.IsNullOrEmpty( errorMessage ) )
+                if ( !string.IsNullOrEmpty( errorMessage ) && automatedPaymentProcessor.IsChargedButNotRecorded )
+                {
+                    // The gateway charged the payment but the transaction could not be saved. Keep the
+                    // future transaction as the record to reconcile against and flag it so it is not
+                    // charged again. A new context is used so the unsaved changes are not written.
+                    try
+                    {
+                        using ( var failContext = new RockContext() )
+                        {
+                            var failedTransaction = new FinancialTransactionService( failContext ).Get( futureTransaction.Id );
+                            if ( failedTransaction != null )
+                            {
+                                failedTransaction.Status = "ChargedNotSaved";
+                                failedTransaction.StatusMessage = ( "Charged by gateway, not saved: " + errorMessage ).Truncate( 200, false );
+                                failContext.SaveChanges();
+                            }
+                        }
+                    }
+                    catch ( Exception ex )
+                    {
+                        ExceptionLogService.LogException( ex );
+                    }
+
+                    errors.Add( errorMessage );
+
+                    // The shared context still holds the unsaved changes, so stop charging until the next run.
+                    break;
+                }
+                else if ( !string.IsNullOrEmpty( errorMessage ) )
                 {
                     // If the charge attempt fails, flag the transaction so we don't attempt to send it back to the gateway next time the job runs.
                     futureTransaction.Status = "ChargeFailed";

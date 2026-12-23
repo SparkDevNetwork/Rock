@@ -40,7 +40,20 @@ namespace Rock.Rest.Controllers
         [Rock.SystemGuid.RestActionGuid( "272C25FC-C608-4673-99D5-7FB1377D8A61" )]
         public virtual Task Send( int id )
         {
+            /*
+                12/14/2026 - MSE
+
+                Turn on proxy creation before loading, as Put, Patch and Delete do. With proxies
+                off, the communication loads without its CommunicationTemplate and
+                SystemCommunication, and CheckCanEdit's reload returns the same tracked object,
+                so ParentAuthority never sees them and EDIT granted through the template is ignored.
+
+                Reason: EDIT inherited from the communication's template must allow sending.
+            */
+            SetProxyCreation( true );
+
             var communication = GetById( id );
+            CheckCanEdit( communication );
             return Model.Communication.SendAsync( communication );
         }
 

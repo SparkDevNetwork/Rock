@@ -42,7 +42,7 @@
       <p>
         <strong>Contact</strong><br />
         {% if EventItemOccurrence.ContactPersonAliasId != null %}
-        {{ EventItemOccurrence.ContactPersonAlias.Person.FullName }} <br />
+        {{ EventItemOccurrence.ContactPersonAlias.Person.FullName | Escape }} <br />
         {% endif %}
 
         {% if EventItemOccurrence.ContactEmail != '' %}

@@ -1,0 +1,77 @@
+name: Relay CI Results to Mirror
+
+# When the CI build (ci.yml) finishes on develop, sends the result to the
+# private mirror (SparkStealth/Rock-Mirror). There, private-build-results.yml
+# matches the build to the PRs that shipped into it.
+#
+# One finished CI run sends one event, so each build is handled exactly once in
+# the mirror, however many PRs it covers. A re-run sends a new event for its
+# attempt.
+#
+# Only sends the commit ID, the result, and the run's ID and link, which are
+# already public.
+#
+#   success                     -> success
+#   failure, timed_out          -> failure  (the build or a test failed)
+#   cancelled, startup_failure  -> error    (the run itself had a problem; the
+#                                            next build picks up its PRs)
+# Other conclusions (skipped, neutral, ...) aren't sent.
+#
+# workflow_run only fires from the copy of this file on the default branch.
+#
+# Required in this repo (shared with mirror-to-private.yml):
+#   vars.MIRROR_APP_ID              App ID of the "Rock Mirror Sync" GitHub App
+#   secrets.MIRROR_APP_PRIVATE_KEY  Private key of that App
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  relay:
+    # Only CI runs of this repo's own develop. ci.yml doesn't run for pull
+    # requests, but the head repository check makes sure of it.
+    if: >-
+      github.repository == 'SparkDevNetwork/Rock'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && contains(fromJSON('["success", "failure", "timed_out", "cancelled", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create mirror token
+        id: app
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.MIRROR_APP_ID }}
+          private-key: ${{ secrets.MIRROR_APP_PRIVATE_KEY }}
+          owner: SparkStealth
+          repositories: Rock-Mirror
+
+      - name: Send the result to the mirror
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          URL: ${{ github.event.workflow_run.html_url }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          case "$CONCLUSION" in
+            success) state=success ;;
+            failure|timed_out) state=failure ;;
+            *) state=error ;;
+          esac
+
+          gh api -X POST repos/SparkStealth/Rock-Mirror/dispatches \
+            -f event_type=ci-result \
+            -f "client_payload[sha]=$SHA" \
+            -f "client_payload[state]=$state" \
+            -f "client_payload[url]=$URL" \
+            -f "client_payload[run_id]=$RUN_ID" \
+            -f "client_payload[attempt]=$ATTEMPT"
+          echo "Sent $state ($CONCLUSION) for $SHA, run $RUN_ID attempt $ATTEMPT"

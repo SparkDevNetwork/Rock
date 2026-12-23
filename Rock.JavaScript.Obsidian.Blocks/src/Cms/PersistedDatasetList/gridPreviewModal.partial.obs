@@ -7,8 +7,8 @@
         <!-- Preview Message -->
         <NotificationBox v-if="previewMessage"
                          :alertType="previewMessageType"
-                         v-html="previewMessage"
                          :dismissible="false">
+            {{ previewMessage }}
         </NotificationBox>
 
         <!-- Max Length Warning Message -->

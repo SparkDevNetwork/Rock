@@ -501,7 +501,7 @@ namespace RockWeb.Blocks.CheckIn.Manager
                 var img = e.Item.FindControl( "imgPerson" ) as Literal;
                 if ( img != null )
                 {
-                    img.Text = Rock.Model.Person.GetPersonPhotoImageTag( person.Id, person.PhotoId, person.Age.AsIntegerOrNull(), person.Gender, null, 50, 50, person.Name, "avatar avatar-lg mr-3" );
+                    img.Text = Rock.Model.Person.GetPersonPhotoImageTag( person.Id, person.PhotoId, person.Age.AsIntegerOrNull(), person.Gender, null, 50, 50, person.Name.EncodeHtml(), "avatar avatar-lg mr-3" );
                 }
 
                 var lStatus = e.Item.FindControl( "lStatus" ) as Literal;
@@ -888,7 +888,7 @@ namespace RockWeb.Blocks.CheckIn.Manager
                         }
                     }
 
-                    lGroupTypeName.Text = parentGroupType.Name ?? "";
+                    lGroupTypeName.Text = ( parentGroupType.Name ?? string.Empty ).EncodeHtml();
 
                     // Get the groups
                     var groupTypeIds = NavData.GroupTypes.Select( t => t.Id ).ToList();
@@ -1398,7 +1398,7 @@ namespace RockWeb.Blocks.CheckIn.Manager
                         pnlNavHeading.Attributes["onClick"] = upnlContent.GetPostBackEventReference(
                             pathParts.ToList().Take( numParts - 1 ).ToList().AsDelimited( "|" ) );
                     }
-                    lNavHeading.Text = item.Name;
+                    lNavHeading.Text = item.Name.EncodeHtml();
 
                     var locationItem = item as NavigationLocation;
                     if ( locationItem != null && locationItem.HasGroups )
@@ -1647,9 +1647,9 @@ namespace RockWeb.Blocks.CheckIn.Manager
 
                     ScheduleGroupNames = attendances
                         .Select( a => string.Format( "<span class='d-block small text-muted'>{0}{1}{2}</span>",
-                                a.Occurrence.Group.Name,
-                                a.Occurrence.Schedule != null ? " - " + a.Occurrence.Schedule.Name : "",
-                                a.AttendanceCode != null ? " - " + a.AttendanceCode.Code : "" ) )
+                                a.Occurrence.Group.Name.EncodeHtml(),
+                                a.Occurrence.Schedule != null ? " - " + a.Occurrence.Schedule.Name.EncodeHtml() : "",
+                                a.AttendanceCode != null ? " - " + a.AttendanceCode.Code.EncodeHtml() : "" ) )
                         .Distinct()
                         .ToList()
                         .AsDelimited( "\r\n" );

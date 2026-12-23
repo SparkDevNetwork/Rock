@@ -153,6 +153,13 @@ namespace Rock.Field.Types
                 : GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )?.EncodeHtml();
         }
 
+        /// <inheritdoc/>
+        public override string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
+        {
+            // Filter descriptions are plain text, so use the text value instead of the encoded value from FormatValue.
+            return AddQuotes( GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) ) );
+        }
+
 #endif
         #endregion
     }

@@ -157,6 +157,7 @@ namespace Rock.Reporting.DataFilter.Workflow
             var attributes = AttributeCache.AllForEntityType<Rock.Model.Workflow>()
                 .Where( a => a.IsActive )
                 .Where( a => a.FieldType.Field.HasFilterControl() )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
                 .OrderBy( a => a.Order ).ThenBy( a => a.Name )
                 .ToList();
             var allEntityFields = new List<EntityField>();
@@ -291,6 +292,29 @@ namespace Rock.Reporting.DataFilter.Workflow
             config.AttributeFilterSettings = filterValue;
 
             return config.ToJson();
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = SelectionConfig.Parse( selection );
+
+            if ( config?.WorkflowTypeId != null )
+            {
+                var workflowType = WorkflowTypeCache.Get( config.WorkflowTypeId.Value );
+
+                if ( workflowType != null && !workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+            }
+
+            return IsFieldSelectionViewable( GetWorkflowAttributes( config.WorkflowTypeId ), config.AttributeKey, person );
         }
 
         #endregion
@@ -434,6 +458,9 @@ namespace Rock.Reporting.DataFilter.Workflow
             FilterField filterControl = containerControl.FirstParentControlOfType<FilterField>();
 
             var entityFields = GetWorkflowAttributes( workflowTypePicker.SelectedValueAsId() );
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
 
             // Create the field selection dropdown
             string propertyControlId = string.Format( "{0}_ddlProperty", containerControl.ID );
@@ -454,7 +481,7 @@ namespace Rock.Reporting.DataFilter.Workflow
 
             // add Empty option first
             ddlProperty.Items.Add( new ListItem() );
-            foreach ( var entityField in entityFields )
+            foreach ( var entityField in viewableEntityFields )
             {
                 // Add the field to the dropdown of available fields
                 ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );

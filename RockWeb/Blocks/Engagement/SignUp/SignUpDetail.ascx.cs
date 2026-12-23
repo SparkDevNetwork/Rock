@@ -544,16 +544,35 @@ namespace RockWeb.Blocks.Engagement.SignUp
             if ( groupId.HasValue && groupId.Value >= 0 )
             {
                 Group group = null;
+                var canShowName = false;
 
                 if ( groupId.Value > 0 )
                 {
                     using ( var rockContext = new RockContext() )
                     {
                         group = new GroupService( rockContext ).GetNoTracking( groupId.Value );
+
+                        /*
+                            11/30/2026 - MSE
+
+                            The breadcrumb is built before the block body runs its sign-up type and VIEW
+                            checks, so it must apply the same checks before showing the group's name.
+                            The VIEW check runs inside this context because it may lazy-load the parent group.
+
+                            Reason: Don't reveal the names of groups the person may not view.
+                        */
+                        if ( group != null )
+                        {
+                            var groupType = GroupTypeCache.Get( group.GroupTypeId );
+                            var isSignUpType = groupType != null
+                                && ( groupType.Id == this.SignUpGroupTypeId || groupType.InheritedGroupTypeId.GetValueOrDefault() == this.SignUpGroupTypeId );
+
+                            canShowName = isSignUpType && group.IsAuthorized( Authorization.VIEW, this.CurrentPerson );
+                        }
                     }
                 }
 
-                if ( group != null )
+                if ( group != null && canShowName )
                 {
                     /*
                         10/18/2026 - MSE
@@ -564,6 +583,10 @@ namespace RockWeb.Blocks.Engagement.SignUp
                         Reason: Prevent stored cross-site scripting in the breadcrumb.
                     */
                     breadCrumbs.Add( new BreadCrumb( group.Name.EncodeHtml(), pageReference ) );
+                }
+                else if ( groupId.Value > 0 )
+                {
+                    breadCrumbs.Add( new BreadCrumb( "Sign-Up Project", pageReference ) );
                 }
                 else
                 {
@@ -1454,7 +1477,24 @@ namespace RockWeb.Blocks.Engagement.SignUp
                     : default;
 
                 groupRequirement.AppliesToAgeClassification = rblAppliesToAgeClassification.SelectedValue.ConvertToEnum<AppliesToAgeClassification>();
-                groupRequirement.AppliesToDataViewId = dvpAppliesToDataView.SelectedValueAsId();
+                /*
+                    12/03/2026 - MSE
+
+                    The data view picker only offers data views the person can
+                    view. Keep the stored data view unless the posted one is
+                    empty, unchanged or viewable.
+
+                    Reason: Saves must not trust posted references.
+                */
+                var appliesToDataViewId = dvpAppliesToDataView.SelectedValueAsId();
+                var isAppliesToDataViewAllowed = !appliesToDataViewId.HasValue
+                    || appliesToDataViewId == groupRequirement.AppliesToDataViewId
+                    || DataViewCache.Get( appliesToDataViewId.Value )?.IsAuthorized( Authorization.VIEW, CurrentPerson ) == true;
+
+                if ( isAppliesToDataViewAllowed )
+                {
+                    groupRequirement.AppliesToDataViewId = appliesToDataViewId;
+                }
 
                 if ( groupRequirement.GroupRequirementType.DueDateType == DueDateType.GroupAttribute )
                 {
@@ -3837,7 +3877,40 @@ namespace RockWeb.Blocks.Engagement.SignUp
             }
 
             // Ensure a valid Location was selected.
-            parsed.NewLocationId = lpLocation.Location?.Id;
+            var newLocation = lpLocation.Location;
+
+            /*
+                12/03/2026 - MSE
+
+                The named location picker only offers named locations the person
+                can view. Drop any other location posted in that mode, unless it
+                is the location the edited opportunity already has. The picker
+                reads the named picker for any mode that is not Address, Point
+                or Polygon, so check every other mode too.
+
+                Reason: Saves must not trust posted references.
+            */
+            var pickerMode = lpLocation.CurrentPickerMode;
+            var isNamedPickerMode = pickerMode != LocationPickerMode.Address
+                && pickerMode != LocationPickerMode.Point
+                && pickerMode != LocationPickerMode.Polygon;
+
+            if ( newLocation != null && isNamedPickerMode )
+            {
+                var currentLocationId = this.EditGroupLocationId > 0
+                    ? this.OpportunitiesState.FirstOrDefault( o => o.GroupLocationId == this.EditGroupLocationId )?.LocationId
+                    : null;
+
+                var isAllowed = newLocation.Id == currentLocationId
+                    || ( newLocation.Name.IsNotNullOrWhiteSpace() && newLocation.IsAuthorized( Authorization.VIEW, CurrentPerson ) );
+
+                if ( !isAllowed )
+                {
+                    newLocation = null;
+                }
+            }
+
+            parsed.NewLocationId = newLocation?.Id;
             if ( !lpLocation.IsValid || !parsed.NewLocationId.HasValue )
             {
                 parsed.ErrorMessages.Add( "Location is required." );

@@ -34,7 +34,7 @@ namespace Rock.Jobs
 
     [SiteField( "Site", "The site that will be indexed", true, order: 0 )]
     [TextField( "Login Id", "The login to impersonate when navigating to secured pages. Leave blank if secured pages should not be indexed.", false, "", "", 1, "LoginId" )]
-    [TextField( "Password", "The password associated with the Login Id.", false, "", "", 2, "Password", true )]
+    [EncryptedTextField( "Password", Description = "The password associated with the Login Id.", IsRequired = false, IsPassword = true, Order = 2, Key = "Password" )]
 
     public class IndexRockSite : RockJob
     {
@@ -57,7 +57,10 @@ namespace Rock.Jobs
         {
             var siteId = GetAttributeValue( "Site" ).AsIntegerOrNull();
             string loginId = GetAttributeValue( "LoginId" );
-            string password = GetAttributeValue( "Password" );
+
+            // A plain text value is still stored until start-up encrypts it.
+            string storedPassword = GetAttributeValue( "Password" );
+            string password = Rock.Security.Encryption.DecryptString( storedPassword ) ?? storedPassword;
 
             Uri startingUri;
 

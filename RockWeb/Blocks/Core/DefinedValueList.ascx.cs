@@ -74,6 +74,11 @@ namespace RockWeb.Blocks.Core
 
             _definedType = new DefinedTypeService( new RockContext() ).Get( definedTypeId );
 
+            if ( _definedType != null && !_definedType.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+            {
+                _definedType = null;
+            }
+
             if ( _definedType != null )
             {
                 gDefinedValues.DataKeyNames = new string[] { "Id" };
@@ -311,7 +316,7 @@ namespace RockWeb.Blocks.Core
             {
                 definedValue = definedValueService.Get( definedValueId );
 
-                if ( definedValue == null || definedValue.DefinedTypeId != _definedType.Id )
+                if ( definedValue == null || definedValue.DefinedTypeId != _definedType.Id || !definedValue.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 {
                     hfDefinedValueId.Value = string.Empty;
                     modalValue.Hide();
@@ -398,7 +403,37 @@ namespace RockWeb.Blocks.Core
             var rockContext = new RockContext();
             var definedValueService = new DefinedValueService( rockContext );
             var definedValues = definedValueService.Queryable().Where( a => a.DefinedTypeId == definedTypeId ).OrderBy( a => a.Order ).ThenBy( a => a.Value );
-            var changedIds = definedValueService.Reorder( definedValues.ToList(), e.OldIndex, e.NewIndex );
+
+            // The grid's row positions are positions in the list of values the person can view.
+            var allDefinedValues = definedValues.ToList();
+            var visibleDefinedValues = allDefinedValues.Where( v => v.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).ToList();
+
+            if ( e.OldIndex < 0 || e.OldIndex >= visibleDefinedValues.Count || e.NewIndex < 0 )
+            {
+                return;
+            }
+
+            // Find the visible value it is dropped before (none means the end).
+            var movedValue = visibleDefinedValues[e.OldIndex];
+            visibleDefinedValues.RemoveAt( e.OldIndex );
+            var beforeValue = e.NewIndex < visibleDefinedValues.Count ? visibleDefinedValues[e.NewIndex] : null;
+
+            // Reorder the full list, so the values hidden from this person keep
+            // their place instead of tying with a visible value's new Order.
+            var oldIndex = allDefinedValues.IndexOf( movedValue );
+            var newIndex = allDefinedValues.Count;
+
+            if ( beforeValue != null )
+            {
+                newIndex = allDefinedValues.IndexOf( beforeValue );
+
+                if ( newIndex > oldIndex )
+                {
+                    newIndex--;
+                }
+            }
+
+            var changedIds = definedValueService.Reorder( allDefinedValues, oldIndex, newIndex );
             rockContext.SaveChanges();
             BindDefinedValuesGrid();
         }
@@ -466,6 +501,7 @@ namespace RockWeb.Blocks.Core
 
                 var queryable = new DefinedValueService( new RockContext() ).Queryable().Where( a => a.DefinedTypeId == _definedType.Id ).OrderBy( a => a.Order );
                 var result = queryable.ToList();
+                result = result.Where( v => v.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).ToList();
 
                 gDefinedValues.DataSource = result;
                 gDefinedValues.DataBind();

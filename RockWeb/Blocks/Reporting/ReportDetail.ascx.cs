@@ -634,13 +634,12 @@ namespace RockWeb.Blocks.Reporting
         protected void btnSave_Click( object sender, EventArgs e )
         {
             cvSecurityError.IsValid = true;
-            var addAdminToCreator = GetAttributeValue( AttributeKey.AddAdministrateSecurityToItemCreator ).AsBoolean();
-            var rptCategory = CategoryCache.Get( cpCategory.SelectedValueAsInt( false ).Value );
+            var categoryErrorMessage = GetCategoryErrorMessage( cpCategory.SelectedValueAsInt() );
 
-            if ( !addAdminToCreator && !rptCategory.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+            if ( categoryErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 cvSecurityError.IsValid = false;
-                cvSecurityError.ErrorMessage = string.Format( "You are not authorized to create or edit Reports for the Category '{0}'.", rptCategory.Name );
+                cvSecurityError.ErrorMessage = categoryErrorMessage;
                 return;
             }
 
@@ -1032,6 +1031,38 @@ namespace RockWeb.Blocks.Reporting
             return report;
         }
 
+        /// <summary>
+        /// Gets the reason the current person may not save a report in the category.
+        /// </summary>
+        /// <param name="categoryId">The category the report would be saved in.</param>
+        /// <returns>The message to show, or <c>null</c> when the report may be saved in the category.</returns>
+        private string GetCategoryErrorMessage( int? categoryId )
+        {
+            /*
+                12/17/26 - JMH
+
+                A report takes its security from its category, so it may only be saved in a report category.
+                The type is checked even when the block adds Administrate security for the creator,
+                which only waives the Edit check.
+
+                Reason: Only a report category may hold a report.
+            */
+            var category = categoryId.HasValue ? CategoryCache.Get( categoryId.Value ) : null;
+            var isReportCategory = category != null && category.EntityTypeId == EntityTypeCache.GetId<Report>();
+            if ( !isReportCategory )
+            {
+                return "You must select a valid category.";
+            }
+
+            var addAdminToCreator = GetAttributeValue( AttributeKey.AddAdministrateSecurityToItemCreator ).AsBoolean();
+            if ( !addAdminToCreator && !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+            {
+                return string.Format( "You are not authorized to create or edit Reports for the Category '{0}'.", category.Name );
+            }
+
+            return null;
+        }
+
         private int? GetIdFromPageParameter( string pageParameterKey )
         {
             var id = PageParameter( pageParameterKey ).AsIntegerOrNull();
@@ -1260,6 +1291,13 @@ namespace RockWeb.Blocks.Reporting
 
             if ( report == null )
             {
+                // Don't open the add form under a category the new report could not be saved in.
+                var isParentCategoryAllowed = !parentCategoryId.HasValue || GetCategoryErrorMessage( parentCategoryId ).IsNullOrWhiteSpace();
+                if ( !isParentCategoryAllowed )
+                {
+                    return;
+                }
+
                 report = new Report { Id = 0, IsSystem = false, CategoryId = parentCategoryId };
 
                 // Hide the panel drawer that shows created and last modified dates.
@@ -1507,7 +1545,7 @@ namespace RockWeb.Blocks.Reporting
             SetEditMode( false );
             hfReportId.SetValue( report.Id );
             lReadOnlyTitle.Text = report.Name.FormatAsHtmlTitle();
-            lReportDescription.Text = report.Description.ConvertMarkdownToHtml();
+            lReportDescription.Text = report.Description.ConvertMarkdownToSanitizedHtml();
 
             SetupTimeToRunLabel( report );
             SetupNumberOfRuns( report );
@@ -1516,7 +1554,7 @@ namespace RockWeb.Blocks.Reporting
             if ( report.Category != null )
             {
                 lCategory.Text = new DescriptionList()
-                    .Add( "Category", report.Category.Name )
+                    .Add( "Category", report.Category.Name.EncodeHtml() )
                     .Html;
             }
 
@@ -1528,7 +1566,7 @@ namespace RockWeb.Blocks.Reporting
                 queryParams.Add( "DataViewId", report.DataViewId.ToString() );
 
                 lDataView.Text = new DescriptionList()
-                    .Add( "Data View", $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>{report.DataView.Name}</a>" )
+                    .Add( "Data View", $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>{report.DataView.Name.EncodeHtml()}</a>" )
                     .Html;
             }
 

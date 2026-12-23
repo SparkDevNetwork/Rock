@@ -476,6 +476,8 @@ namespace RockWeb.Blocks.Groups
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnSaveGroup_Click( object sender, EventArgs e )
         {
+            nbInactivateChildGroups.Visible = false;
+
             var rockContext = new RockContext();
             GroupService groupService = new GroupService( rockContext );
 
@@ -571,6 +573,29 @@ namespace RockWeb.Blocks.Groups
                     }
                 }
 
+                /*
+                    11/25/2026 - MSE
+
+                    Check EDIT on every active descendant before saving anything, so the
+                    parent's changes are not saved when the child group check fails. A
+                    leader's role gives EDIT on the group they lead, not on its child groups.
+
+                    Reason: Edit rights on a parent group do not grant edit rights on its child groups.
+                */
+                List<Group> childGroupsToInactivate = null;
+                if ( group.IsActive == false && cbInactivateChildGroups.Checked )
+                {
+                    childGroupsToInactivate = groupService.GetAllDescendentGroups( group.Id, false );
+
+                    var unauthorizedCount = childGroupsToInactivate.Count( g => !g.IsAuthorized( Authorization.EDIT, CurrentPerson ) );
+                    if ( unauthorizedCount > 0 )
+                    {
+                        nbInactivateChildGroups.Text = string.Format( "You are not authorized to inactivate {0} of {1} child groups. No groups were changed.", unauthorizedCount, childGroupsToInactivate.Count );
+                        nbInactivateChildGroups.Visible = true;
+                        return;
+                    }
+                }
+
                 rockContext.WrapTransaction( () =>
                 {
 
@@ -578,11 +603,9 @@ namespace RockWeb.Blocks.Groups
 
                     group.SaveAttributeValues( rockContext );
 
-                    if ( group.IsActive == false && cbInactivateChildGroups.Checked )
+                    if ( childGroupsToInactivate != null )
                     {
-                        var allActiveChildGroupsId = groupService.GetAllDescendentGroupIds( group.Id, false );
-                        var allActiveChildGroups = groupService.GetByIds( allActiveChildGroupsId );
-                        foreach ( var childGroup in allActiveChildGroups )
+                        foreach ( var childGroup in childGroupsToInactivate )
                         {
                             if ( childGroup.IsActive )
                             {
@@ -660,7 +683,7 @@ namespace RockWeb.Blocks.Groups
                     nbGroupMemberErrorMessage.Title = "Person Already In Group";
                     nbGroupMemberErrorMessage.Text = string.Format(
                         "{0} already belongs to the {1} role for this {2}, and cannot be added again with the same role.",
-                        person.FullName,
+                        person.FullName.EncodeHtml(),
                         ddlGroupRole.SelectedItem.Text,
                         role.GroupType.GroupTerm,
                         RockPage.PageId,
@@ -1013,6 +1036,9 @@ namespace RockWeb.Blocks.Groups
                 if ( group != null )
                 {
                     group.Members = group.Members.OrderBy( m => m.Person.LastName ).ThenBy( m => m.Person.FirstName ).ToList();
+
+                    group.LoadAttributes( rockContext );
+                    RemoveUnauthorizedAttributes( group );
                 }
 
                 var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( this.RockPage, this.CurrentPerson );
@@ -1060,11 +1086,41 @@ namespace RockWeb.Blocks.Groups
         }
 
         /// <summary>
+        /// Removes the attributes the current person is not authorized to view.
+        /// </summary>
+        /// <param name="entity">The entity, with its attributes already loaded.</param>
+        private void RemoveUnauthorizedAttributes( IHasAttributes entity )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The Lava template can list every attribute value of the group, so any
+                attribute the person may not view is removed first. The attributes are
+                loaded before this runs so a later lazy load cannot bring them back.
+
+                Only rules on the attribute itself are checked. IsAuthorized would
+                fall through to the entity type's defaults (for example Group View
+                is denied to All Users), which would hide every attribute.
+
+                Reason: Attribute view security must apply to the Lava output.
+            */
+            foreach ( var attribute in entity.Attributes.Values.ToList() )
+            {
+                if ( !( Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, CurrentPerson ) ?? true ) )
+                {
+                    entity.Attributes.Remove( attribute.Key );
+                    entity.AttributeValues.Remove( attribute.Key );
+                }
+            }
+        }
+
+        /// <summary>
         /// Displays the edit group panel.
         /// </summary>
         private void DisplayEditGroup()
         {
             this.IsEditingGroup = true;
+            nbInactivateChildGroups.Visible = false;
 
             if ( _groupId != -1 )
             {
@@ -1435,7 +1491,7 @@ namespace RockWeb.Blocks.Groups
                 // persist the group member id for use in partial postbacks
                 this.CurrentGroupMemberId = groupMember.Id;
 
-                lConfirmDeleteMsg.Text = string.Format( "Are you sure you want to remove {0} from {1}?", groupMember.Person.FullName, groupMember.Group.Name );
+                lConfirmDeleteMsg.Text = string.Format( "Are you sure you want to remove {0} from {1}?", groupMember.Person.FullName.EncodeHtml(), groupMember.Group.Name.EncodeHtml() );
 
                 mdConfirmDelete.Show();
                 //mdConfirmDelete.Header.Visible = false;

@@ -196,6 +196,10 @@ namespace Rock.Reporting
                 var clientId = biAccountValue.AttributeValues.Where( v => v.Key == "ClientId" ).Select( v => v.Value.Value ).FirstOrDefault();
                 var clientSecret = biAccountValue.AttributeValues.Where( v => v.Key == "ClientSecret" ).Select( v => v.Value.Value ).FirstOrDefault();
 
+                // A plain text value is still stored until start-up encrypts it.
+                refreshToken = Rock.Security.Encryption.DecryptString( refreshToken ) ?? refreshToken;
+                clientSecret = Rock.Security.Encryption.DecryptString( clientSecret ) ?? clientSecret;
+
                 try
                 {
                     TokenCache TC = new TokenCache();
@@ -211,7 +215,7 @@ namespace Rock.Reporting
                         .Select( a => a.Value )
                         .FirstOrDefault();
 
-                    Helper.SaveAttributeValue( biAccountValue, refreshTokenAttribute, AR.RefreshToken, new Rock.Data.RockContext() );
+                    Helper.SaveAttributeValue( biAccountValue, refreshTokenAttribute, Rock.Security.Encryption.EncryptString( AR.RefreshToken ), new Rock.Data.RockContext() );
                 }
                 catch ( Exception ex )
                 {

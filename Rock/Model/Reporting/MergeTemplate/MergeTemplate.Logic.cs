@@ -56,7 +56,7 @@ namespace Rock.Model
         {
             if ( action == Security.Authorization.VIEW && PersonAlias != null )
             {
-                if ( PersonAlias.PersonId == person.Id )
+                if ( person != null && PersonAlias.PersonId == person.Id )
                 {
                     return true;
                 }

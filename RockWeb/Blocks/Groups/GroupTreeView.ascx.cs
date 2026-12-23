@@ -170,6 +170,12 @@ namespace RockWeb.Blocks.Groups
 
             _groupId = PageParameter( PageParameterKey.GroupId );
 
+            // Fall ahead logic to allow working with Obsidian IdKey passing.
+            if ( _groupId.AsIntegerOrNull() == null && Rock.Utility.IdHasher.Instance.TryGetId( _groupId, out var groupIdFromIdKey ) )
+            {
+                _groupId = groupIdFromIdKey.ToString();
+            }
+
             var preferences = GetBlockPersonPreferences();
             var typePreferences = GetBlockTypePersonPreferences();
             var detailPageReference = new Rock.Web.PageReference( GetAttributeValue( AttributeKey.DetailPage ) );

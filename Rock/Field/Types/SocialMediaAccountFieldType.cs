@@ -130,7 +130,12 @@ namespace Rock.Field.Types
 
                     mergeFields.Add( "value", safeValue );
 
-                    return template.ResolveMergeFields( mergeFields );
+                    // Configuration is not trusted to act on behalf of a person,
+                    // so Lava in it can't create impersonation tokens.
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        return template.ResolveMergeFields( mergeFields );
+                    }
                 }
 
                 return safeValue;
@@ -505,6 +510,13 @@ namespace Rock.Field.Types
         public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
         {
             return GetHtmlValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatFilterValueValue( Dictionary<string, ConfigurationValue> configurationValues, string value )
+        {
+            // Filter descriptions are plain text, so use the text value instead of the HTML from FormatValue.
+            return AddQuotes( GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) ) );
         }
 
         /// <summary>

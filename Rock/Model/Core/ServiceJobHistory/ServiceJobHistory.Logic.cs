@@ -37,7 +37,7 @@ namespace Rock.Model
         {
             get
             {
-                return StatusMessage.ConvertCrLfToHtmlBr();
+                return StatusMessage.ConvertCrLfToHtmlBr().SanitizeHtml( ServiceJob.StatusMessageSanitizeOptions );
             }
         }
 

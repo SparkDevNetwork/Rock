@@ -114,13 +114,6 @@ namespace Rock.Rest
                     return BadRequest( $"Related records in '{relatedPropertyName}' cannot be saved with this item. Save them separately." );
                 }
 
-                if ( !entity.IsValid )
-                {
-                    var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
-
-                    return BadRequest( errorMessage );
-                }
-
                 /*
                     11/16/2026 - MSE
 
@@ -218,6 +211,41 @@ namespace Rock.Rest
                     if ( CheckIsSystem( entity, out var isSystemResult ) )
                     {
                         return isSystemResult;
+                    }
+
+                    /*
+                        12/04/2026 - MSE
+
+                        Validation can read related records (such as the person, group and group type of
+                        a group member) and its messages can include their names. It runs only after the
+                        caller is authorized to edit the record, as in Update and Patch, so a caller who
+                        may not edit it cannot learn those names from a rejected create.
+
+                        Reason: Authorize before validating a new record.
+                    */
+                    if ( !entity.IsValid )
+                    {
+                        var errorMessage = entity.ValidationResults.Select( r => r.ErrorMessage ).JoinStrings( ", " );
+
+                        return BadRequest( errorMessage );
+                    }
+
+                    /*
+                        12/09/26 - JMH
+
+                        A new record starts unapproved unless the caller may approve it. This check
+                        runs after authorization so a caller who may not edit the record gets 401
+                        rather than the approval check's answer.
+
+                        Reason: Authorize before checking approval values on a new record.
+                    */
+                    if ( !IsSecurityIgnored )
+                    {
+                        var approvalError = ApprovalFieldGuard.ApplyToNew( entity, _controller.RockRequestContext.CurrentPerson );
+                        if ( approvalError != null )
+                        {
+                            return BadRequest( approvalError );
+                        }
                     }
 
                     // Run the service's own add rules (such as the StepService
@@ -397,6 +425,13 @@ namespace Rock.Rest
                         Reason: Clients must not choose where a stored file lives.
                     */
                     NotClientWritableAttribute.RestoreOriginalValues( rockContext, targetEntity, typeof( TEntity ) );
+
+                    // Keep the stored approval values unless the caller may approve the record. We restore
+                    // instead of rejecting so clients that echo the whole record keep working.
+                    if ( !IsSecurityIgnored )
+                    {
+                        ApprovalFieldGuard.ApplyToUpdate( rockContext, targetEntity, _controller.RockRequestContext.CurrentPerson, true );
+                    }
 
                     // The check above authorized the record as it is stored. Authorize it again with the
                     // posted values applied, since they may change who is allowed to edit it.
@@ -608,6 +643,15 @@ namespace Rock.Rest
                         }
                     }
 
+                    if ( !IsSecurityIgnored )
+                    {
+                        var changedApprovalProperty = ApprovalFieldGuard.ApplyToUpdate( rockContext, entity, _controller.RockRequestContext.CurrentPerson, false );
+                        if ( changedApprovalProperty != null )
+                        {
+                            return BadRequest( $"Modifying property '{changedApprovalProperty}' is not permitted." );
+                        }
+                    }
+
                     // The check above authorized the record as it is stored. Authorize it again with the
                     // patched values applied, since they may change who is allowed to edit it.
                     if ( !CheckAuthorizedAfterUpdate( entity, out authorizationResult ) )
@@ -763,6 +807,8 @@ namespace Rock.Rest
 
                     attributedEntity.LoadAttributes( rockContext );
 
+                    var isAnyValueChanged = false;
+
                     // Loop over every key in the values dictionary and look
                     // for  matching attribute.
                     foreach ( var attrKey in values.Keys )
@@ -796,10 +842,22 @@ namespace Rock.Rest
                             }
                         }
 
-                        attributedEntity.SetAttributeValue( attrKey, values[attrKey] ?? string.Empty );
+                        var newValue = values[attrKey] ?? string.Empty;
+
+                        isAnyValueChanged = isAnyValueChanged || ( attributedEntity.GetAttributeValue( attrKey ) ?? string.Empty ) != newValue;
+
+                        attributedEntity.SetAttributeValue( attrKey, newValue );
                     }
 
                     attributedEntity.SaveAttributeValues( rockContext );
+
+                    // A changed value sends the record back for approval unless the caller may approve it.
+                    if ( isAnyValueChanged
+                        && !IsSecurityIgnored
+                        && ApprovalFieldGuard.ApplyToAttributeEdit( entity, _controller.RockRequestContext.CurrentPerson, rockContext ) )
+                    {
+                        rockContext.SaveChanges();
+                    }
 
                     return NoContent();
                 }

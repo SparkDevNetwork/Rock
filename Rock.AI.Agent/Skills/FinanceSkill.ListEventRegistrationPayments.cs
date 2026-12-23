@@ -64,11 +64,17 @@ internal sealed partial class FinanceSkill
             .Queryable()
             .Where( ft => ft.TransactionTypeValueId == contributionTransactionValueId );
 
+        var registrationEntityTypeId = EntityTypeCache.Get<Registration>( true, AgentRequestContext.RockContext ).Id;
+        var viewableRegistrationIds = GetViewableRegistrationIdQuery();
+
+        qry = qry.Where( ft => !ft.TransactionDetails.Any( ftd => ftd.EntityTypeId == registrationEntityTypeId
+            && ftd.EntityId.HasValue
+            && !viewableRegistrationIds.Contains( ftd.EntityId.Value ) ) );
+
         qry = helper.WhereOptionalIdKey( qry, ft => ft.AuthorizedPersonAlias.PersonId, personIdKey );
 
         var result = GetFinancialTransactionResult( helper, AgentRequestContext, qry, campusIdKey, accountIdKeys, paymentMethodTypeValueIdKey, startDate, endDate, pageNumber, items =>
         {
-            var registrationEntityTypeId = EntityTypeCache.Get<Registration>( true, AgentRequestContext.RockContext ).Id;
             var registrationIds = items
                 .SelectMany( t => t.Accounts.Where( a => a.EntityTypeId == registrationEntityTypeId ).Select( a => a.EntityId ) ).ToList();
 

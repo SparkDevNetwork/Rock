@@ -24,6 +24,7 @@
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { InteractiveMessageType } from "@Obsidian/Enums/Workflow/interactiveMessageType";
     import { InteractiveMessageBag } from "@Obsidian/ViewModels/Workflow/interactiveMessageBag";
+    import { isUrlSchemeSafe } from "@Obsidian/Utility/url";
     import { computed, PropType } from "vue";
 
     const props = defineProps({
@@ -61,7 +62,7 @@
     });
 
     // If the message is a redirect, then do so.
-    if (props.message.type === InteractiveMessageType.Redirect && props.message.content) {
+    if (props.message.type === InteractiveMessageType.Redirect && props.message.content && isUrlSchemeSafe(props.message.content)) {
         window.location.href = props.message.content;
     }
 </script>

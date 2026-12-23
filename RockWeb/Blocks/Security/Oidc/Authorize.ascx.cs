@@ -210,23 +210,44 @@ namespace RockWeb.Blocks.Security.Oidc
 
             lNickName.Text = CurrentPerson.NickName.EncodeHtml();
 
-            // Check if this client has already approved the scopes. We'll look for the cookie and check that the scopes have not changed.
+            // Check if the individual has already approved every scope this request would grant.
+            var requestedScopes = Context.GetOwinContext().GetOpenIdConnectRequest()?.GetScopes() ?? Array.Empty<string>();
+            List<string> clientAllowedScopes;
+            using ( var rockContext = new RockContext() )
+            {
+                clientAllowedScopes = RockIdentityHelper.NarrowRequestedScopesToApprovedScopes( rockContext, authClient, requestedScopes ).ToList();
+            }
+
             var scopesApprovalCookieValue = RockPage.GetCookie( AuthClientService.GetScopeCookieName( authClient, CurrentUser ) )?.Value;
-            var scopesPreviouslyApproved = AuthClientService.IsScopeCookieValueValid( scopesApprovalCookieValue, authClient, CurrentUser );
+            var scopesPreviouslyApproved = AuthClientService.IsScopeCookieValueValid( scopesApprovalCookieValue, authClient, CurrentUser, clientAllowedScopes );
 
             // We have to use querystring, because something in the .net postback chain writes to the Response object which breaks the auth call.
             var action = PageParameter( PageParamKey.Action );
             var token = PageParameter( "token" );
 
-            if ( ( action.IsNotNullOrWhiteSpace() && ValidateAntiForgeryToken( token ) ) || scopesPreviouslyApproved )
-            {
-                if ( action == "deny" )
-                {
-                    DenyAuthorization( "The+individual+declined+claim+permissions", LoginFailureReason.Other, authClient );
-                    base.OnLoad( e );
-                    return;
-                }
+            /*
+                12/10/26 - JMH
 
+                The Accept and Decline links append their action to the current address, so an address that already
+                carries an action value reaches this block as both values joined by a comma. Only an exact match counts
+                as a choice, and anything else shows the consent screen again. An earlier approval applies only when
+                the individual hasn't made a choice on this request.
+
+                Reason: Approve or decline only on an exact, unambiguous choice.
+            */
+            var hasAction = action.IsNotNullOrWhiteSpace();
+            var isChoiceVerified = hasAction && ValidateAntiForgeryToken( token );
+
+            if ( isChoiceVerified && action == "deny" )
+            {
+                DenyAuthorization( "The+individual+declined+claim+permissions", LoginFailureReason.Other, authClient );
+                base.OnLoad( e );
+                return;
+            }
+
+            var isApproved = ( isChoiceVerified && action == "approve" ) || ( !hasAction && scopesPreviouslyApproved );
+            if ( isApproved )
+            {
                 AcceptAuthorization();
                 base.OnLoad( e );
                 return;
@@ -420,6 +441,21 @@ namespace RockWeb.Blocks.Security.Oidc
                 }
             }
 
+            // A client with user API access can call any REST API as the
+            // individual, regardless of the scopes it requested. Make sure
+            // the individual knows that before they approve it.
+            if ( authClient.AllowUserApiAccess )
+            {
+                scopes.Add( "Full API Access (call any API and act as you)" );
+            }
+
+            // Approving mcp:invoke also grants a refresh token, so the individual stays connected.
+            var isOfflineAccessListed = requestedScopes.Contains( "offline_access" ) && parsedAllowedClientScopes.Contains( "offline_access" );
+            if ( requestedScopes.Contains( "mcp:invoke" ) && parsedAllowedClientScopes.Contains( "mcp:invoke" ) && !isOfflineAccessListed )
+            {
+                scopes.Add( "Stay connected without signing in again (offline access)" );
+            }
+
             return scopes;
         }
 
@@ -460,10 +496,12 @@ namespace RockWeb.Blocks.Security.Oidc
             IDictionary<string, string> clientAllowedClaims = null;
 
             List<string> clientAllowedScopes = null;
+            List<string> allClientAllowedScopes = null;
             using ( var rockContext = new RockContext() )
             {
                 clientAllowedScopes = RockIdentityHelper.NarrowRequestedScopesToApprovedScopes( rockContext, authClient, requestedScopes ).ToList();
                 clientAllowedClaims = RockIdentityHelper.GetAllowedClientClaims( rockContext, authClient, clientAllowedScopes );
+                allClientAllowedScopes = authClient != null ? RockIdentityHelper.GetAllowedClientScopes( rockContext, authClient ).ToList() : null;
             }
 
             if ( authClient == null || clientAllowedScopes == null || clientAllowedClaims == null )
@@ -482,6 +520,9 @@ namespace RockWeb.Blocks.Security.Oidc
             {
                 clientAllowedScopes.Add( "openid" );
             }
+
+            // The consent screen showed these scopes, so only they are remembered as approved, not the ones added below.
+            var approvedScopes = clientAllowedScopes.ToList();
 
             // This is a hack since we don't store the grant_types during DCR
             // to know if the client supports refresh tokens. So we'll just
@@ -505,9 +546,10 @@ namespace RockWeb.Blocks.Security.Oidc
             // Set the resource servers the access token should be issued for.
             ticket.SetResources( "resource_server" );
 
-            // Set cookie to remember the fact that this individual as approved the scopes.
-            var cookieValue = AuthClientService.GetScopeCookieValue( authClient, CurrentUser );
-            RockPage.AddOrUpdateCookie( AuthClientService.GetScopeCookieName( authClient, CurrentUser ), cookieValue, RockDateTime.Now.AddDays( authClient.ScopeApprovalExpiration ) );
+            // Remember the approved scopes along with earlier approvals, so a narrower request doesn't make the individual approve the wider set again.
+            var scopeCookieName = AuthClientService.GetScopeCookieName( authClient, CurrentUser );
+            var cookieValue = AuthClientService.GetScopeCookieValue( RockPage.GetCookie( scopeCookieName )?.Value, authClient, CurrentUser, approvedScopes, allClientAllowedScopes );
+            RockPage.AddOrUpdateCookie( scopeCookieName, cookieValue, RockDateTime.Now.AddDays( authClient.ScopeApprovalExpiration ) );
 
             // Returning a SignInResult will ask ASOS to serialize the specified identity
             // to build appropriate tokens. You should always make sure the identities

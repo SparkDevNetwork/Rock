@@ -121,8 +121,8 @@
             valueBuilder.addHtmlValue("Topics", props.modelValue.campusTopics
                 .map(s => `
             <div class="row">
-                <div class="col-md-3"> ${s.type?.text ?? ""} </div>
-                <div class="col-md-6"> ${s.email ?? ""} </div>
+                <div class="col-md-3"> ${escapeHtml(s.type?.text ?? "")} </div>
+                <div class="col-md-6"> ${escapeHtml(s.email ?? "")} </div>
                 <div class="col-md-3"> ${s.isPublic ? "Public" : "Internal"} </div>
             </div>`)
                 .join(""));

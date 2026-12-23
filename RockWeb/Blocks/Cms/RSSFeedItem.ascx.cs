@@ -223,9 +223,10 @@ namespace RockWeb.Blocks.Cms
 
                     if ( !String.IsNullOrWhiteSpace( GetAttributeValue( AttributeKey.RSSFeedUrl ) ) && GetAttributeValue( AttributeKey.IncludeRSSLink ).AsBoolean() )
                     {
+                        // The feed title comes from the external feed, so encode both header attribute values.
                         string rssLink = string.Format( "<link rel=\"alternate\" type=\"application/rss+xml\" title=\"{0}\" href=\"{1}\" />",
-                            feedDictionary.ContainsKey( "title" ) ? feedDictionary["title"].ToString() : "RSS",
-                            GetAttributeValue( AttributeKey.RSSFeedUrl ) );
+                            ( feedDictionary.ContainsKey( "title" ) ? feedDictionary["title"].ToString() : "RSS" ).EncodeHtml(),
+                            GetAttributeValue( AttributeKey.RSSFeedUrl ).EncodeHtml() );
 
                         Page.Header.Controls.Add( new LiteralControl( rssLink ) );
                     }

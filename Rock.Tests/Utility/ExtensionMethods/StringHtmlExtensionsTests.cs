@@ -417,6 +417,111 @@ namespace Rock.Tests.Utility.ExtensionMethods
             Assert.AreEqual( html, output );
         }
 
+        [TestMethod]
+        public void ServiceJobLastStatusMessageAsHtml_WithActiveContent_KeepsBasicMarkupAndRemovesActiveContent()
+        {
+            var job = new Rock.Model.ServiceJob
+            {
+                LastStatusMessage = "<i class=\"fa fa-circle text-success\"></i> Group A\r\n<img src=x onerror=y><a href=\"javascript:y\">b</a>"
+            };
+
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var output = job.LastStatusMessageAsHtml;
+
+                Assert.IsTrue( output.StartsWith( "<i class=\"fa fa-circle text-success\"></i> Group A<br>" ), output );
+                Assert.IsFalse( output.Contains( "onerror" ), output );
+                Assert.IsFalse( output.Contains( "javascript" ), output );
+            }
+        }
+
+        [TestMethod]
+        public void ServiceJobHistoryStatusMessageAsHtml_WithActiveContent_KeepsBasicMarkupAndRemovesActiveContent()
+        {
+            var history = new Rock.Model.ServiceJobHistory
+            {
+                StatusMessage = "<b>Group A</b>\r\n<img src=x onerror=y>"
+            };
+
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var output = history.StatusMessageAsHtml;
+
+                Assert.IsTrue( output.StartsWith( "<b>Group A</b><br>" ), output );
+                Assert.IsFalse( output.Contains( "onerror" ), output );
+            }
+        }
+
+        [TestMethod]
+        public void ServiceJobLastStatusMessageAsHtml_WithDataAttributesAndPositioning_RemovesThem()
+        {
+            var job = new Rock.Model.ServiceJob
+            {
+                LastStatusMessage = "<a data-toggle=\"modal\" data-target=\"#x\" style=\"position:absolute;z-index:999\">Group A</a>"
+            };
+
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var output = job.LastStatusMessageAsHtml;
+
+                Assert.IsTrue( output.Contains( "Group A" ), output );
+                Assert.IsFalse( output.Contains( "data-" ), output );
+                Assert.IsFalse( output.Contains( "position" ), output );
+                Assert.IsFalse( output.Contains( "z-index" ), output );
+            }
+        }
+
+        [TestMethod]
+        public void ServiceJobLastStatusMessageAsHtml_WithUnknownTagAndList_KeepsTextAndList()
+        {
+            var job = new Rock.Model.ServiceJob
+            {
+                LastStatusMessage = "Men <Tuesday> study\r\n<ul><li>Group A</li></ul>"
+            };
+
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var output = job.LastStatusMessageAsHtml;
+
+                Assert.IsTrue( output.Contains( "study" ), output );
+                Assert.IsTrue( output.Contains( "<ul><li>Group A</li></ul>" ), output );
+                Assert.IsFalse( output.Contains( "<tuesday" ), output );
+            }
+        }
+
+        [TestMethod]
+        public void ServiceJobLastStatusMessageAsHtml_WithLinkAndImageStyles_KeepsTextOnly()
+        {
+            var job = new Rock.Model.ServiceJob
+            {
+                LastStatusMessage = "<a href=\"https://example.com/\" style=\"display:block;width:2000px;background-image:url(https://example.com/x.png)\">Group A</a>"
+            };
+
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var output = job.LastStatusMessageAsHtml;
+
+                Assert.AreEqual( "Group A", output );
+            }
+        }
+
+        [TestMethod]
+        public void ServiceJobLastStatusMessageAsHtml_WithHiddenSpacerIcon_KeepsVisibilityStyle()
+        {
+            var job = new Rock.Model.ServiceJob
+            {
+                LastStatusMessage = "<span style='visibility:hidden'><i class='fa fa-circle'></i></span> Group A"
+            };
+
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var output = job.LastStatusMessageAsHtml;
+
+                Assert.IsTrue( output.Contains( "visibility" ), output );
+                Assert.IsTrue( output.Contains( "<i class=\"fa fa-circle\"></i>" ), output );
+            }
+        }
+
         #endregion
 
         #region SanitizeLava

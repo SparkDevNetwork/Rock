@@ -287,6 +287,14 @@ $(document).ready(function() {
                 return;
             }
 
+            // The copy opens unsaved in the editor, where the other filters can be changed around a
+            // selection the person may not edit, so it needs the same check as editing the original.
+            if ( !newItem.IsAuthorizedForAllDataViewComponents( Authorization.EDIT, CurrentPerson, ( RockContext ) dataViewService.Context, out var authorizationMessage ) )
+            {
+                nbEditModeMessage.Text = authorizationMessage;
+                return;
+            }
+
             newItem.Name += " (Copy)";
 
             // Reset the stored identifier for the active Data View.
@@ -324,12 +332,12 @@ $(document).ready(function() {
             */
             cvSecurityError.IsValid = true;
             var addAdminToCreator = GetAttributeValue( AttributeKey.AddAdministrateSecurityToItemCreator ).AsBoolean();
-            var dvCategory = CategoryCache.Get( cpCategory.SelectedValueAsInt( false ).Value );
+            var categoryErrorMessage = GetCategoryErrorMessage( cpCategory.SelectedValueAsInt() );
 
-            if ( !addAdminToCreator && !dvCategory.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+            if ( categoryErrorMessage.IsNotNullOrWhiteSpace() )
             {
                 cvSecurityError.IsValid = false;
-                cvSecurityError.ErrorMessage = string.Format( "You are not authorized to create or edit Data Views for the Category '{0}'.", dvCategory.Name );
+                cvSecurityError.ErrorMessage = categoryErrorMessage;
                 return;
             }
 
@@ -731,6 +739,38 @@ $(document).ready(function() {
         }
 
         /// <summary>
+        /// Gets the reason the current person may not save a data view in the category.
+        /// </summary>
+        /// <param name="categoryId">The category the data view would be saved in.</param>
+        /// <returns>The message to show, or <c>null</c> when the data view may be saved in the category.</returns>
+        private string GetCategoryErrorMessage( int? categoryId )
+        {
+            /*
+                12/17/26 - JMH
+
+                A data view takes its security from its category, so it may only be saved in a data view category.
+                The type is checked even when the block adds Administrate security for the creator,
+                which only waives the Edit check.
+
+                Reason: Only a data view category may hold a data view.
+            */
+            var category = categoryId.HasValue ? CategoryCache.Get( categoryId.Value ) : null;
+            var isDataViewCategory = category != null && category.EntityTypeId == EntityTypeCache.GetId<DataView>();
+            if ( !isDataViewCategory )
+            {
+                return "You must select a valid category.";
+            }
+
+            var addAdminToCreator = GetAttributeValue( AttributeKey.AddAdministrateSecurityToItemCreator ).AsBoolean();
+            if ( !addAdminToCreator && !category.IsAuthorized( Authorization.EDIT, CurrentPerson ) )
+            {
+                return string.Format( "You are not authorized to create or edit Data Views for the Category '{0}'.", category.Name );
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Loads the drop downs.
         /// </summary>
         private void LoadDropDowns( DataView dataView )
@@ -803,6 +843,13 @@ $(document).ready(function() {
 
             if ( dataView == null )
             {
+                // Don't open the add form under a category the new data view could not be saved in.
+                var isParentCategoryAllowed = !parentCategoryId.HasValue || GetCategoryErrorMessage( parentCategoryId ).IsNullOrWhiteSpace();
+                if ( !isParentCategoryAllowed )
+                {
+                    return;
+                }
+
                 dataView = new DataView { Id = 0, IsSystem = false, CategoryId = parentCategoryId };
                 dataView.Name = string.Empty;
 
@@ -967,7 +1014,7 @@ $(document).ready(function() {
             hlblEditDataViewId.Visible = false;
             lbCreateReport.Visible = false;
 
-            lActionTitle.Text = dataView.Name;
+            lActionTitle.Text = dataView.Name.FormatAsHtmlTitle();
 
             var rockContext = new RockContext();
             BindDataTransformations( rockContext );
@@ -992,7 +1039,7 @@ $(document).ready(function() {
                 lbViewCreateReport.Visible = false;
             }
 
-            lDescription.Text = dataView.Description.ConvertMarkdownToHtml();
+            lDescription.Text = dataView.Description.ConvertMarkdownToSanitizedHtml();
 
             DescriptionList descriptionListMain = new DescriptionList();
 
@@ -1003,7 +1050,7 @@ $(document).ready(function() {
 
             if ( dataView.Category != null )
             {
-                descriptionListMain.Add( "Category", dataView.Category.Name );
+                descriptionListMain.Add( "Category", dataView.Category.Name.EncodeHtml() );
             }
 
             if ( dataView.TransformEntityType != null )
@@ -1032,7 +1079,8 @@ $(document).ready(function() {
                     var entityTypeType = entityTypeCache.GetEntityType();
                     if ( entityTypeType != null )
                     {
-                        descriptionListFilters.Add( "Filter", dataView.DataViewFilter.ToString( entityTypeType ) );
+                        // The filter description is plain text that can include saved filter values and entity names.
+                        descriptionListFilters.Add( "Filter", dataView.DataViewFilter.ToString( entityTypeType ).EncodeHtml() );
                     }
                 }
             }
@@ -1085,7 +1133,7 @@ $(document).ready(function() {
                          && f.EntityTypeId == otherDataViewFilterComponentEntityId ) ).ToList();
 
             relatedDataViews.AddRange( otherDataViewsLegacy );
-            relatedDataViews = relatedDataViews.DistinctBy( r => r.Id ).OrderBy( a => a.Name ).ToList();
+            relatedDataViews = relatedDataViews.DistinctBy( r => r.Id ).Where( r => r.IsAuthorized( Authorization.VIEW, CurrentPerson ) ).OrderBy( a => a.Name ).ToList();
 
             StringBuilder sbDataViews = new StringBuilder();
             var dataViewDetailPage = GetAttributeValue( AttributeKey.DataViewDetailPage );
@@ -1104,11 +1152,11 @@ $(document).ready(function() {
                     sbDataViews.AppendFormat(
                         "<a href=\"{0}\">{1}</a><br>",
                         dataViewDetailPageUrl,
-                        relatedDataView.Name );
+                        relatedDataView.Name.EncodeHtml() );
                 }
                 else
                 {
-                    sbDataViews.Append( relatedDataView.Name + "<br>" );
+                    sbDataViews.Append( relatedDataView.Name.EncodeHtml() + "<br>" );
                 }
             }
 
@@ -1136,11 +1184,11 @@ $(document).ready(function() {
                     sbReports.AppendFormat(
                         "<a href=\"{0}\">{1}</a><br>",
                         reportDetailPageUrl,
-                        report.Name );
+                        report.Name.EncodeHtml() );
                 }
                 else
                 {
-                    sbReports.Append( report.Name + "<br>" );
+                    sbReports.Append( report.Name.EncodeHtml() + "<br>" );
                 }
             }
 
@@ -1155,6 +1203,8 @@ $(document).ready(function() {
             var groupSyncs = groupSyncService
                 .Queryable()
                 .Where( a => a.SyncDataViewId == dataView.Id )
+                .ToList()
+                .Where( a => a.Group == null || a.Group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 .ToList();
 
             var groupDetailPage = GetAttributeValue( AttributeKey.GroupDetailPage );
@@ -1165,8 +1215,8 @@ $(document).ready(function() {
                 {
                     string groupAndRole = string.Format(
                         "{0} - {1}",
-                        groupSync.Group != null ? groupSync.Group.Name : "(Id: " + groupSync.GroupId.ToStringSafe() + ")",
-                        groupSync.GroupTypeRole.Name );
+                        groupSync.Group != null ? groupSync.Group.Name.EncodeHtml() : "(Id: " + groupSync.GroupId.ToStringSafe() + ")",
+                        groupSync.GroupTypeRole.Name.EncodeHtml() );
 
                     if ( !string.IsNullOrWhiteSpace( groupDetailPage ) )
                     {
@@ -1325,6 +1375,21 @@ $(document).ready(function() {
             DataView dataView = new DataView();
             var rockContext = new RockContext();
 
+            // The message box keeps its text across postbacks, so clear one left by an earlier preview.
+            nbPreviewError.Text = string.Empty;
+            nbPreviewError.Details = string.Empty;
+
+            // The preview shows rows, so it needs the same category check as the save.
+            var categoryErrorMessage = GetCategoryErrorMessage( cpCategory.SelectedValueAsInt() );
+            if ( categoryErrorMessage.IsNotNullOrWhiteSpace() )
+            {
+                nbPreviewError.NotificationBoxType = NotificationBoxType.Warning;
+                nbPreviewError.Text = categoryErrorMessage;
+                nbPreviewError.Visible = true;
+                modalPreview.Show();
+                return;
+            }
+
             dataView.TransformEntityTypeId = ddlTransform.SelectedValueAsInt();
             if ( dataView.TransformEntityTypeId.HasValue )
             {
@@ -1464,7 +1529,7 @@ $(document).ready(function() {
 
         protected void tbName_TextChanged( object sender, EventArgs e )
         {
-            lActionTitle.Text = tbName.Text;
+            lActionTitle.Text = tbName.Text.FormatAsHtmlTitle();
         }
 
         #endregion

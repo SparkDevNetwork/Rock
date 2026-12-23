@@ -18,6 +18,7 @@ import { Component } from "vue";
 import { defineAsyncComponent } from "@Obsidian/Utility/component";
 import { FieldTypeBase } from "./fieldType";
 import { escapeHtml } from "@Obsidian/Utility/stringUtils";
+import { HtmlSanitizeOptions, HtmlTagRemovalMode, sanitizeHtml } from "@Obsidian/Core/Utilities/htmlSanitization";
 
 export const enum ConfigurationKey {
     Toolbar = "toolbar",
@@ -41,6 +42,15 @@ const configurationComponent = defineAsyncComponent(async () => {
 });
 
 /**
+ * The sanitize options for displaying a value:
+ * the Rich preset without data attributes, with every other element unwrapped so its text is kept.
+ */
+const displaySanitizeOptions = new HtmlSanitizeOptions(HtmlSanitizeOptions.rich)
+    .disallowDataAttributes()
+    .setDefaultRemovalMode(HtmlTagRemovalMode.Unwrap)
+    .makeReadOnly();
+
+/**
  * The field type handler for the HTML field.
  */
 export class HtmlFieldType extends FieldTypeBase {
@@ -49,12 +59,12 @@ export class HtmlFieldType extends FieldTypeBase {
     }
 
     public override getHtmlValue(value: string, configurationValues: Record<string, string>, isEscaped?: boolean): string {
-        return isEscaped ? this.getTextValue(value, configurationValues) : value;
+        return isEscaped ? this.getTextValue(value, configurationValues) : sanitizeHtml(value, displaySanitizeOptions) ?? "";
     }
 
     public override getCondensedHtmlValue(value: string, configurationValues: Record<string, string>, isEscaped?: boolean): string {
         const html = configurationValues?.[ConfigurationKey.CondensedHtml] ?? value ?? "";
-        return isEscaped ? escapeHtml(html) : html;
+        return isEscaped ? escapeHtml(html) : sanitizeHtml(html, displaySanitizeOptions) ?? "";
     }
 
     public override getEditComponent(): Component {

@@ -2125,6 +2125,9 @@ namespace Rock.Web.UI.Controls
                     qualifiers = this.AttributeQualifiers;
                 }
 
+                // These haven't been saved yet, so they haven't been checked.
+                qualifiers = Rock.Field.Helper.RemoveDynamicListSources( qualifiers, ( this.Page as RockPage )?.CurrentPerson );
+
                 // Set a configuration flag to indicate that the control is accepting a default value.
                 // Some controls apply different validation rules to default values, such as allowing partial input.
                 qualifiers?.TryAdd( "DataEntryMode", new ConfigurationValue { Name = "DataEntryMode", Value = "DefaultValue" } );

@@ -559,6 +559,11 @@ namespace RockWeb.Blocks.Connection
                 pnlEntry.Visible = false;
                 ShowNotification( NotificationBoxType.Warning,  "There is no reference to a valid Connection.  Please set this page up under the 'Bulk Update Requests' block settings of the Connection Request Board block, and select the connection requests you would like to edit." );
             }
+            else if ( !HasConnectionRequests( entitySetId, rockContext ) )
+            {
+                pnlEntry.Visible = false;
+                ShowNotification( NotificationBoxType.Warning, "The selected connection requests could not be found." );
+            }
             else
             {
                 pnlEntry.Visible = true;
@@ -594,13 +599,69 @@ namespace RockWeb.Blocks.Connection
             ddlOpportunity_SelectedIndexChanged( null, null );
         }
 
+        /// <summary>
+        /// Determines whether the entity set holds at least one existing connection request the current person may update.
+        /// </summary>
+        /// <param name="entitySetId">The entity set identifier.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the set was created by the current person and still holds a connection request; otherwise <c>false</c>.</returns>
+        private bool HasConnectionRequests( int entitySetId, RockContext rockContext )
+        {
+            var requestIds = GetConnectionRequestIds( entitySetId, rockContext );
+
+            return requestIds.Any()
+                && new ConnectionRequestService( rockContext ).Queryable().Any( cr => requestIds.Contains( cr.Id ) );
+        }
+
+        /// <summary>
+        /// Gets the connection request identifiers in the entity set when the current person created it.
+        /// </summary>
+        /// <param name="entitySetId">The entity set identifier.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The connection request identifiers, or an empty list when the set is missing, holds another entity type or was created by another person.</returns>
         private List<int> GetConnectionRequestIds( int entitySetId, RockContext rockContext )
         {
             var entitySet = new EntitySetService( rockContext ).Queryable().AsNoTracking()
                 .Include( m => m.Items )
                 .FirstOrDefault( e => e.Id == entitySetId );
 
+            if ( entitySet == null
+                || entitySet.EntityTypeId != EntityTypeCache.GetId<ConnectionRequest>()
+                || !IsEntitySetOwnedByCurrentPerson( entitySet, rockContext ) )
+            {
+                return RequestIdsState = new List<int>();
+            }
+
             return RequestIdsState = entitySet.Items.Select( m => m.EntityId ).ToList();
+        }
+
+        /// <summary>
+        /// Determines whether the entity set was created by the current person.
+        /// </summary>
+        /// <param name="entitySet">The entity set.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the entity set was created by the current person; otherwise <c>false</c>.</returns>
+        private bool IsEntitySetOwnedByCurrentPerson( EntitySet entitySet, RockContext rockContext )
+        {
+            /*
+                12/02/26 - JMH
+
+                The Connection Request Board creates the entity set while the person
+                is signed in, so the creator is the person who should be able to
+                update the requests in it. The person Id is compared instead of the
+                alias Id so a merged person still matches. Sets with no creator are
+                rejected.
+
+                Reason: Only update entity sets created by the current person.
+            */
+            if ( !CurrentPersonId.HasValue || !entitySet.CreatedByPersonAliasId.HasValue )
+            {
+                return false;
+            }
+
+            var ownerPersonId = new PersonAliasService( rockContext ).GetPersonId( entitySet.CreatedByPersonAliasId.Value );
+
+            return ownerPersonId.HasValue && ownerPersonId.Value == CurrentPersonId.Value;
         }
 
         /// <summary>

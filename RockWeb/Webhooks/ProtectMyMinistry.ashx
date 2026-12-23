@@ -57,7 +57,7 @@ namespace RockWeb.Webhooks
                     XDocument xResult = null;
                     string orderId = string.Empty;
 
-                    xResult = XDocument.Parse( HttpUtility.UrlDecode( request.Form["REQUEST"] ) );
+                    xResult = WebhookXmlBodyHelper.ParseXDocument( HttpUtility.UrlDecode( request.Form["REQUEST"] ) );
 
                     // Get the orderid from the XML
                     orderId = ( from o in xResult.Descendants( "OrderDetail" ) select (string)o.Attribute( "OrderId" ) ).FirstOrDefault() ?? "OrderIdUnknown";

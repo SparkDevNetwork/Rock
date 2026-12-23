@@ -29,6 +29,7 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Security;
 using Rock.Utility;
+using Rock.Utility.HtmlSanitization;
 using Rock.ViewModels.Controls;
 using Rock.ViewModels.Reporting;
 using Rock.ViewModels.Rest.Controls;
@@ -231,7 +232,7 @@ namespace Rock.Workflow.Action
 
             // If this is a link from an e-mail then we need to auto-submit
             // the form if we are able to.
-            if ( actionId == action.Id && command.IsNotNullOrWhiteSpace() )
+            if ( actionId == action.Id && command.IsNotNullOrWhiteSpace() && IsOfferedFormAction( action, command ) )
             {
                 var actionData = CompleteEntryFormAction( action, command, rockContext, requestContext );
 
@@ -269,6 +270,12 @@ namespace Rock.Workflow.Action
                 throw new Exception( "Invalid action state, could not find workflow or form details." );
             }
 
+            // Refuse the button before any person or field value is written.
+            if ( !IsOfferedFormAction( action, button ) )
+            {
+                throw new Exception( "The selected form action is not valid." );
+            }
+
             if ( form.GetAllowPersonEntry( formBuilderTemplate ) )
             {
                 // The person entry processor requires its own RockContext.
@@ -279,7 +286,7 @@ namespace Rock.Workflow.Action
                 }
             }
 
-            SetFormFieldValues( action, fieldValues, rockContext );
+            SetFormFieldValues( action, fieldValues, rockContext, requestContext.CurrentPerson );
 
             var actionData = CompleteEntryFormAction( action, button, rockContext, requestContext );
 
@@ -371,6 +378,34 @@ namespace Rock.Workflow.Action
         }
 
         /// <summary>
+        /// Gets the campuses the person entry section offers to the person filling out the form.
+        /// </summary>
+        /// <param name="settings">The effective person entry settings of the form.</param>
+        /// <param name="rockContext">The context to use if access to the database is required.</param>
+        /// <returns>The offered campuses, or an empty list when the campus picker is not shown.</returns>
+        internal static List<CampusCache> GetOfferedCampuses( FormPersonEntrySettings settings, RockContext rockContext )
+        {
+            if ( settings == null || !settings.ShowCampus )
+            {
+                return new List<CampusCache>();
+            }
+
+            var campuses = CampusCache.All( rockContext )
+                .Where( c => !settings.CampusStatusValueId.HasValue || c.CampusStatusValueId == settings.CampusStatusValueId.Value )
+                .Where( c => !settings.CampusTypeValueId.HasValue || c.CampusTypeValueId == settings.CampusTypeValueId.Value )
+                .Where( c => settings.IncludeInactiveCampus || c.IsActive == true )
+                .ToList();
+
+            // If we have a single campus, only show it if there were any filters.
+            if ( campuses.Count == 1 && !settings.CampusStatusValueId.HasValue && !settings.CampusTypeValueId.HasValue )
+            {
+                return new List<CampusCache>();
+            }
+
+            return campuses;
+        }
+
+        /// <summary>
         /// Gets the person entry details to be sent to the shell.
         /// </summary>
         /// <param name="action">The action currently being processed.</param>
@@ -404,29 +439,10 @@ namespace Rock.Workflow.Action
                 return null;
             }
 
-            var showCampus = formPersonEntrySettings.ShowCampus;
-            List<ListItemBag> campusBags = null;
+            var offeredCampuses = GetOfferedCampuses( formPersonEntrySettings, rockContext );
+            var showCampus = offeredCampuses.Count > 0;
+            List<ListItemBag> campusBags = formPersonEntrySettings.ShowCampus ? offeredCampuses.ToListItemBagList() : null;
             string sectionCssClass = null;
-
-            if ( showCampus )
-            {
-                campusBags = CampusCache.All( rockContext )
-                    .Where( c => !formPersonEntrySettings.CampusStatusValueId.HasValue || c.CampusStatusValueId == formPersonEntrySettings.CampusStatusValueId.Value )
-                    .Where( c => !formPersonEntrySettings.CampusTypeValueId.HasValue || c.CampusTypeValueId == formPersonEntrySettings.CampusTypeValueId.Value )
-                    .Where( c => formPersonEntrySettings.IncludeInactiveCampus || c.IsActive == true )
-                    .ToListItemBagList();
-
-                if ( campusBags.Count == 0 )
-                {
-                    showCampus = false;
-                }
-                else if ( campusBags.Count == 1 )
-                {
-                    // If we have a single campus, only show if there were any filters.
-                    showCampus = formPersonEntrySettings.CampusStatusValueId.HasValue
-                        || formPersonEntrySettings.CampusTypeValueId.HasValue;
-                }
-            }
 
             if ( form.PersonEntrySectionTypeValueId.HasValue )
             {
@@ -793,7 +809,7 @@ namespace Rock.Workflow.Action
                 // the client displays it as raw HTML.
                 if ( formAttribute.IsReadOnly )
                 {
-                    var htmlValue = field.GetCondensedHtmlValue( value, attribute.ConfigurationValues );
+                    var htmlValue = GetReadOnlyHtmlValue( field, value, attribute.ConfigurationValues );
 
                     // If the field is a linkable field then we need to wrap the
                     // HTML value in the link to the URL. This is only done if
@@ -820,12 +836,47 @@ namespace Rock.Workflow.Action
         }
 
         /// <summary>
+        /// The sanitize options for a read only Html field: the Simple preset,
+        /// with every other element unwrapped so its text is kept. Headings,
+        /// lists and tables show as plain text, while elements that must never
+        /// pass, such as script, style, iframe and form, are still dropped with
+        /// their content.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions ReadOnlyHtmlSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Simple )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
+
+        /// <summary>
+        /// Gets the HTML to display for a read only field. The Html field type
+        /// and a Memo that allows HTML return the stored markup as-is, so it is
+        /// sanitized before the client displays it as raw HTML.
+        /// </summary>
+        /// <param name="field">The field logic for the attribute.</param>
+        /// <param name="value">The stored value of the attribute.</param>
+        /// <param name="configurationValues">The configuration values of the attribute.</param>
+        /// <returns>The HTML that is safe to display.</returns>
+        private static string GetReadOnlyHtmlValue( IFieldType field, string value, Dictionary<string, string> configurationValues )
+        {
+            var htmlValue = field.GetCondensedHtmlValue( value, configurationValues );
+            var isStoredMarkup = field is Rock.Field.Types.HtmlFieldType
+                || ( field is Rock.Field.Types.MemoFieldType && configurationValues?.TryGetValue( "allowhtml", out var allowHtml ) == true && allowHtml.AsBoolean() );
+
+            if ( isStoredMarkup )
+            {
+                htmlValue = htmlValue.SanitizeHtml( ReadOnlyHtmlSanitizeOptions );
+            }
+
+            return htmlValue;
+        }
+
+        /// <summary>
         /// Sets the form values.
         /// </summary>
         /// <param name="action">The action that is processing the updates.</param>
         /// <param name="values">The form fields holding the data from the client..</param>
         /// <param name="rockContext">The context to use if access to the database is required.</param>
-        internal static void SetFormFieldValues( WorkflowAction action, Dictionary<Guid, string> values, RockContext rockContext )
+        /// <param name="currentPerson">The person submitting the form, used to verify uploaded files.</param>
+        internal static void SetFormFieldValues( WorkflowAction action, Dictionary<Guid, string> values, RockContext rockContext, Person currentPerson )
         {
             var activity = action.Activity;
             var workflow = activity.Workflow;
@@ -852,13 +903,42 @@ namespace Rock.Workflow.Action
                         item = activity;
                     }
 
+                    var previousValue = item?.GetAttributeValue( attribute.Key );
+
                     item?.SetPublicAttributeValue( attribute.Key, formFieldValue, null, false );
+
+                    /*
+                        12/03/2026 - MSE
+
+                        SetPublicAttributeValue only refuses files that are not
+                        temporary, so a temporary file uploaded by somebody else
+                        would still be accepted. Workflow actions such as Entity
+                        Document Add and Send Email use the file in this attribute.
+                        The field types and value parsing match
+                        PublicAttributeHelper.IsPostedBinaryFileAllowed. The base
+                        Binary File field type is left out on purpose, since its
+                        picker lists existing permanent files of the configured
+                        type, so picking one is expected.
+
+                        Reason: Only the stored file or the person's own new upload may be used.
+                    */
+                    var field = attribute.FieldType.Field;
+                    var isBinaryFileAttribute = field is Rock.Field.Types.FileFieldType
+                        || field is Rock.Field.Types.ImageFieldType
+                        || field is Rock.Field.Types.BackgroundCheckFieldType;
+
+                    if ( item != null
+                        && isBinaryFileAttribute
+                        && !new BinaryFileService( rockContext ).IsUploadedBinaryFileAllowedForPerson( PublicAttributeHelper.ParseBinaryFileGuid( item.GetAttributeValue( attribute.Key ) ), PublicAttributeHelper.ParseBinaryFileGuid( previousValue ), currentPerson ) )
+                    {
+                        item.SetAttributeValue( attribute.Key, previousValue );
+                        continue;
+                    }
 
                     var value = item?.GetAttributeValue( attribute.Key );
 
                     if ( value.IsNotNullOrWhiteSpace() )
                     {
-                        var field = attribute.FieldType.Field;
                         var rules = field.GetValidationRules( attribute.ConfigurationValues );
 
                         try
@@ -952,6 +1032,34 @@ namespace Rock.Workflow.Action
         }
 
         /// <summary>
+        /// Determines whether the form offers a button with the given form action name.
+        /// </summary>
+        /// <param name="action">The action that represents the form.</param>
+        /// <param name="formAction">The form action name sent by the client.</param>
+        /// <returns><c>true</c> if the form has a button with this exact name; otherwise <c>false</c>.</returns>
+        internal static bool IsOfferedFormAction( WorkflowAction action, string formAction )
+        {
+            var actions = action?.ActionTypeCache?.WorkflowForm?.Actions;
+
+            if ( formAction.IsNullOrWhiteSpace() || actions.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            foreach ( var act in actions.Split( new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries ) )
+            {
+                var actionDetails = act.Split( new char[] { '^' } );
+
+                if ( actionDetails.Length > 0 && actionDetails[0] == formAction )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Completes the form action based on the action selected by the user.
         /// </summary>
         /// <param name="action">The specific action to be completed by the form action.</param>
@@ -961,6 +1069,11 @@ namespace Rock.Workflow.Action
         /// <returns>A response message.</returns>
         internal static InteractiveActionDataBag CompleteEntryFormAction( WorkflowAction action, string formAction, RockContext rockContext, RockRequestContext requestContext )
         {
+            if ( !IsOfferedFormAction( action, formAction ) )
+            {
+                throw new Exception( "The selected form action is not valid." );
+            }
+
             var activity = action.Activity;
             var workflow = activity.Workflow;
             var mergeFields = requestContext.GetCommonMergeFields()

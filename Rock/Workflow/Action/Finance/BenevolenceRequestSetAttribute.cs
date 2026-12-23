@@ -76,7 +76,7 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
-            var attributeValue = GetAttributeValue( action, "Value", true ).ResolveMergeFields( mergeFields );
+            var attributeValue = GetTextOrAttributeValue( action, "Value", mergeFields );
             bool useBlankValues = GetActionAttributeValue( action, "UseBlankValue" ).AsBoolean();
 
             if ( !string.IsNullOrWhiteSpace( attributeValue ) ||  useBlankValues)
@@ -84,8 +84,8 @@ namespace Rock.Workflow.Action
                 benevolenceRequest.LoadAttributes();
 
                 SetWorkflowAttributeValue( action, attribute.Guid, attributeValue );
-                Rock.Attribute.Helper.SaveAttributeValue( benevolenceRequest, attribute, attributeValue, rockContext );
-                action.AddLogEntry( $"Updated benevolence attribute '{attribute.Name}' to '{attributeValue}'." );
+                Rock.Attribute.Helper.SaveAttributeValue( benevolenceRequest, attribute, GetStoredAttributeValue( attribute, attributeValue ), rockContext );
+                action.AddLogEntry( $"Updated benevolence attribute '{attribute.Name}' to '{GetLoggableAttributeValue( attribute, attributeValue )}'." );
             }
 
             return true;

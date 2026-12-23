@@ -19,6 +19,10 @@ using System.Collections.Generic;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Moq;
+
+using Rock.Model;
+using Rock.Net;
 using Rock.Reporting;
 
 namespace Rock.Tests.Reporting
@@ -166,6 +170,101 @@ namespace Rock.Tests.Reporting
             result["GroupId"] = "99";
 
             Assert.AreEqual( "12", source["GroupId"] );
+        }
+
+        #endregion
+
+        #region TryGetReportViewer
+
+        [TestMethod]
+        public void TryGetReportViewer_WithNoViewerAndNoRequest_ReturnsFalse()
+        {
+            new RockRequestContextAccessor().RockRequestContext = null;
+
+            var isViewerKnown = ReportingHelper.TryGetReportViewer( out var viewer );
+
+            Assert.IsFalse( isViewerKnown );
+            Assert.IsNull( viewer );
+        }
+
+        [TestMethod]
+        public void TryGetReportViewer_WithRequest_ReturnsRequestPerson()
+        {
+            var requestPerson = new Person { Id = 1001 };
+            SetRequestPerson( requestPerson );
+
+            var isViewerKnown = ReportingHelper.TryGetReportViewer( out var viewer );
+
+            Assert.IsTrue( isViewerKnown );
+            Assert.AreSame( requestPerson, viewer );
+        }
+
+        [TestMethod]
+        public void TryGetReportViewer_WithPassedViewer_ReturnsPassedViewerOverRequestPerson()
+        {
+            var passedViewer = new Person { Id = 1002 };
+            SetRequestPerson( new Person { Id = 1001 } );
+
+            using ( ReportingHelper.UseReportViewer( passedViewer ) )
+            {
+                var isViewerKnown = ReportingHelper.TryGetReportViewer( out var viewer );
+
+                Assert.IsTrue( isViewerKnown );
+                Assert.AreSame( passedViewer, viewer );
+            }
+        }
+
+        [TestMethod]
+        public void TryGetReportViewer_WithPassedAnonymousViewer_ReturnsTrueWithNullViewer()
+        {
+            new RockRequestContextAccessor().RockRequestContext = null;
+
+            using ( ReportingHelper.UseReportViewer( null ) )
+            {
+                var isViewerKnown = ReportingHelper.TryGetReportViewer( out var viewer );
+
+                Assert.IsTrue( isViewerKnown );
+                Assert.IsNull( viewer );
+            }
+        }
+
+        [TestMethod]
+        public void UseReportViewer_WhenDisposed_RestoresPreviousViewer()
+        {
+            new RockRequestContextAccessor().RockRequestContext = null;
+            var outerViewer = new Person { Id = 1001 };
+
+            using ( ReportingHelper.UseReportViewer( outerViewer ) )
+            {
+                using ( ReportingHelper.UseReportViewer( new Person { Id = 1002 } ) )
+                {
+                }
+
+                ReportingHelper.TryGetReportViewer( out var viewer );
+
+                Assert.AreSame( outerViewer, viewer );
+            }
+
+            Assert.IsFalse( ReportingHelper.TryGetReportViewer( out _ ) );
+        }
+
+        [TestCleanup]
+        public void TestCleanup()
+        {
+            new RockRequestContextAccessor().RockRequestContext = null;
+        }
+
+        /// <summary>
+        /// Sets the ambient request context to one whose current person is the given person.
+        /// </summary>
+        /// <param name="person">The person making the request.</param>
+        private static void SetRequestPerson( Person person )
+        {
+            var requestContext = new Mock<RockRequestContext>();
+
+            requestContext.SetupGet( c => c.CurrentPerson ).Returns( person );
+
+            new RockRequestContextAccessor().RockRequestContext = requestContext.Object;
         }
 
         #endregion

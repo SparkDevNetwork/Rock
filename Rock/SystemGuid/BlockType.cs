@@ -43,6 +43,11 @@ namespace Rock.SystemGuid
         /// </summary>
         public const string PAGE_MENU = "CACB9D1A-A820-4587-986A-D66A69EE9948";
 
+        /// <summary>
+        /// File Asset Manager Block Type Guid
+        /// </summary>
+        public const string FILE_ASSET_MANAGER = "535500A7-967F-4DA3-8FCA-CB844203CB3D";
+
         #region Communication Block Types
 
         /// <summary>

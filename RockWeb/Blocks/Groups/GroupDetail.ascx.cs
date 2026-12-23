@@ -496,7 +496,7 @@ namespace RockWeb.Blocks.Groups
             int? groupId = 0;
             if ( !string.IsNullOrWhiteSpace( PageParameter( PageParameterKey.GroupId ) ) )
             {
-                groupId = PageParameter( PageParameterKey.GroupId ).AsIntegerOrNull();
+                groupId = GetIdFromPageParameterValue( PageParameter( PageParameterKey.GroupId ) );
             }
 
             if ( !Page.IsPostBack )
@@ -604,17 +604,17 @@ namespace RockWeb.Blocks.Groups
         {
             var breadCrumbs = new List<BreadCrumb>();
 
-            int? groupId = PageParameter( pageReference, PageParameterKey.GroupId ).AsIntegerOrNull();
+            int? groupId = GetIdFromPageParameterValue( PageParameter( pageReference, PageParameterKey.GroupId ) );
             if ( groupId != null )
             {
                 Group group = new GroupService( new RockContext() ).Get( groupId.Value );
-                if ( group != null )
-                {
-                    breadCrumbs.Add( new BreadCrumb( group.Name, pageReference ) );
-                }
-                else
+                if ( group == null )
                 {
                     breadCrumbs.Add( new BreadCrumb( "New Group", pageReference ) );
+                }
+                else if ( IsUserAuthorized( Authorization.EDIT ) || group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                {
+                    breadCrumbs.Add( new BreadCrumb( group.Name.EncodeHtml(), pageReference ) );
                 }
             }
             else
@@ -791,6 +791,7 @@ namespace RockWeb.Blocks.Groups
             bool wasSecurityRole = false;
             bool triggersUpdated = false;
             bool checkinDataUpdated = false;
+            int? originalParentGroupId = null;
 
             var rockContext = new RockContext();
 
@@ -835,6 +836,7 @@ namespace RockWeb.Blocks.Groups
                     return;
                 }
 
+                originalParentGroupId = group.ParentGroupId;
                 wasSecurityRole = group.IsActive && ( group.IsSecurityRole || group.GroupTypeId == roleGroupTypeId );
 
                 // Remove any locations that removed in the UI
@@ -1356,6 +1358,46 @@ namespace RockWeb.Blocks.Groups
                 return;
             }
 
+            /*
+                11/25/2026 - MSE
+
+                When an existing group is moved, the person must be able to edit the new
+                parent group. The EDIT check above is on the moved group, which a group
+                leader keeps through their role no matter which parent is picked.
+
+                Reason: Moving a group changes the tree of the new parent group.
+            */
+            if ( group.Id != 0
+                && group.ParentGroupId.HasValue
+                && group.ParentGroupId != originalParentGroupId
+                && ( group.ParentGroup == null || !group.ParentGroup.IsAuthorized( Authorization.EDIT, CurrentPerson ) ) )
+            {
+                gpParentGroup.ShowErrorMessage( "You are not authorized to move this group under the selected parent group." );
+                return;
+            }
+
+            /*
+                11/25/2026 - MSE
+
+                Check EDIT on every active descendant before saving anything, so the
+                parent's changes are not saved when the child group check fails.
+
+                Reason: Edit rights on a parent group do not grant edit rights on its child groups.
+            */
+            List<Group> childGroupsToInactivate = null;
+            if ( group.Id != 0 && group.IsActive == false && cbInactivateChildGroups.Checked )
+            {
+                childGroupsToInactivate = groupService.GetAllDescendentGroups( group.Id, false );
+
+                var unauthorizedCount = childGroupsToInactivate.Count( g => !g.IsAuthorized( Authorization.EDIT, CurrentPerson ) );
+                if ( unauthorizedCount > 0 )
+                {
+                    cvGroup.IsValid = false;
+                    cvGroup.ErrorMessage = string.Format( "You are not authorized to inactivate {0} of {1} child groups. No groups were changed.", unauthorizedCount, childGroupsToInactivate.Count );
+                    return;
+                }
+            }
+
             // use WrapTransaction since SaveAttributeValues does its own RockContext.SaveChanges()
             rockContext.WrapTransaction( () =>
             {
@@ -1409,11 +1451,9 @@ namespace RockWeb.Blocks.Groups
 
                 rockContext.SaveChanges();
 
-                if ( group.IsActive == false && cbInactivateChildGroups.Checked )
+                if ( childGroupsToInactivate != null )
                 {
-                    var allActiveChildGroupsId = groupService.GetAllDescendentGroupIds( group.Id, false );
-                    var allActiveChildGroups = groupService.GetByIds( allActiveChildGroupsId );
-                    foreach ( var childGroup in allActiveChildGroups )
+                    foreach ( var childGroup in childGroupsToInactivate )
                     {
                         if ( childGroup.IsActive )
                         {
@@ -1717,7 +1757,7 @@ namespace RockWeb.Blocks.Groups
                 string groupId = PageParameter( PageParameterKey.GroupId );
                 if ( !string.IsNullOrWhiteSpace( groupId ) )
                 {
-                    ShowDetail( groupId.AsInteger(), PageParameter( PageParameterKey.ParentGroupId ).AsIntegerOrNull() );
+                    ShowDetail( GetIdFromPageParameterValue( groupId ) ?? 0, PageParameter( PageParameterKey.ParentGroupId ).AsIntegerOrNull() );
                 }
                 else
                 {
@@ -1788,6 +1828,24 @@ namespace RockWeb.Blocks.Groups
         #region Internal Methods
 
         /// <summary>
+        /// Gets the entity identifier from a page parameter value that contains either an integer Id or an IdKey.
+        /// </summary>
+        /// <param name="pageParameterValue">The page parameter value.</param>
+        /// <returns>The entity identifier, or <c>null</c> if the value is not a valid Id or IdKey.</returns>
+        private int? GetIdFromPageParameterValue( string pageParameterValue )
+        {
+            var id = pageParameterValue.AsIntegerOrNull();
+
+            // See if it's an IdKey...
+            if ( id == null )
+            {
+                id = Rock.Utility.IdHasher.Instance.GetId( pageParameterValue );
+            }
+
+            return id;
+        }
+
+        /// <summary>
         /// Shows the detail.
         /// </summary>
         /// <param name="groupId">The group identifier.</param>
@@ -1819,7 +1877,7 @@ namespace RockWeb.Blocks.Groups
                     nbNotFoundOrArchived.Visible = true;
                     return;
                 }
-                else
+                else if ( editAllowed || group.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
                 {
                     string lava = "{{ Group.Name | AddQuickReturn:'Groups', 20 }}";
                     var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( this.RockPage, this.CurrentPerson, new Rock.Lava.CommonMergeFieldsOptions() );
@@ -3541,6 +3599,23 @@ namespace RockWeb.Blocks.Groups
                 parentGroupId = group.ParentGroupId;
 
                 var childGroups = groupService.GetAllDescendentGroups( group.Id, true );
+
+                /*
+                    11/25/2026 - MSE
+
+                    Check EDIT on every descendant before archiving anything, so we honor
+                    each child group's own security and not just the parent's.
+
+                    Reason: Edit rights on a parent group do not grant edit rights on its child groups.
+                */
+                var unauthorizedCount = childGroups.Count( g => !g.IsAuthorized( Authorization.EDIT, this.CurrentPerson ) );
+                if ( unauthorizedCount > 0 )
+                {
+                    mdArchive.Hide();
+                    mdDeleteWarning.Show( string.Format( "You are not authorized to archive {0} of {1} child groups. No groups were archived.", unauthorizedCount, childGroups.Count ), ModalAlertType.Information );
+                    return;
+                }
+
                 foreach ( var childGroup in childGroups )
                 {
                     groupService.Archive( childGroup, this.CurrentPersonAliasId, true );
@@ -5191,7 +5266,7 @@ namespace RockWeb.Blocks.Groups
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void cbIsSecurityRole_CheckedChanged( object sender, EventArgs e )
         {
-            var groupId = PageParameter( PageParameterKey.GroupId ).AsIntegerOrNull();
+            var groupId = GetIdFromPageParameterValue( PageParameter( PageParameterKey.GroupId ) );
             if ( !groupId.HasValue )
             {
                 return;

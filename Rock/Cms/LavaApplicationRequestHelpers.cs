@@ -34,6 +34,13 @@ namespace Rock.Cms
     internal static class LavaApplicationRequestHelpers
     {
         /// <summary>
+        /// The maximum element nesting depth allowed in an XML request body. Deeper bodies
+        /// never produced a Body value (the JSON conversion stops at 64 levels) and can
+        /// overflow the stack while being converted.
+        /// </summary>
+        private static readonly int MaxXmlBodyDepth = 64;
+
+        /// <summary>
         /// Convert the request into a generic JSON object that can provide information
         /// to the lava application.
         /// </summary>
@@ -114,10 +121,54 @@ namespace Rock.Cms
                 {
                     try
                     {
-                        XmlDocument doc = new XmlDocument();
-                        doc.LoadXml( ( string ) dictionary["RawBody"] );
-                        string jsonText = JsonConvert.SerializeXmlNode( doc );
-                        dictionary.Add( "Body", JsonConvert.DeserializeObject( ( jsonText ) ) );
+                        /*
+                            12/1/26 - MSE
+
+                            The body comes from the caller, so any DTD in it is skipped instead of
+                            processed and external resources are never resolved. Processing an
+                            attacker's DTD lets a small body expand into a huge document (entities
+                            or attribute defaults) and tie up the server. Standard entities and
+                            character references still work; custom entities and DTD attribute
+                            defaults are not applied (RawBody still has the original text).
+                            CheckCharacters is off so character references that LoadXml accepted
+                            still parse.
+
+                            The body is read once first to check element nesting. Converting a
+                            deeply nested document to JSON recurses once per level and can overflow
+                            the stack, which cannot be caught and stops the process. Bodies deeper
+                            than MaxXmlBodyDepth never produced a Body value, so they are refused
+                            before the document is built.
+
+                            Reason: Prevent DTD expansion and deep nesting abuse in request bodies.
+                        */
+                        var settings = new XmlReaderSettings
+                        {
+                            DtdProcessing = DtdProcessing.Ignore,
+                            XmlResolver = null,
+                            CheckCharacters = false
+                        };
+
+                        using ( var stringReader = new StringReader( ( string ) dictionary["RawBody"] ) )
+                        using ( var xmlReader = XmlReader.Create( stringReader, settings ) )
+                        {
+                            while ( xmlReader.Read() )
+                            {
+                                if ( xmlReader.NodeType == XmlNodeType.Element && xmlReader.Depth >= MaxXmlBodyDepth )
+                                {
+                                    throw new XmlException( "The XML body is nested too deeply." );
+                                }
+                            }
+                        }
+
+                        using ( var stringReader = new StringReader( ( string ) dictionary["RawBody"] ) )
+                        using ( var xmlReader = XmlReader.Create( stringReader, settings ) )
+                        {
+                            var doc = new XmlDocument { XmlResolver = null };
+                            doc.Load( xmlReader );
+
+                            string jsonText = JsonConvert.SerializeXmlNode( doc );
+                            dictionary.Add( "Body", JsonConvert.DeserializeObject( jsonText ) );
+                        }
                     }
                     catch { }
                 }

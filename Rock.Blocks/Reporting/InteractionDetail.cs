@@ -176,12 +176,17 @@ namespace Rock.Blocks.Reporting
                 !PageCache.Layout.Site.DisablePredictableIds
             );
 
-            if ( interaction != null )
+            if ( interaction != null && interaction.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
             {
                 IEntity interactionEntity = null;
                 if ( interaction.EntityId.HasValue )
                 {
                     interactionEntity = GetInteractionEntity( interaction );
+
+                    if ( interactionEntity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+                    {
+                        interactionEntity = null;
+                    }
                 }
 
                 var mergeFields = RequestContext.GetCommonMergeFields( GetCurrentPerson() );

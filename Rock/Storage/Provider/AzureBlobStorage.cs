@@ -39,10 +39,11 @@ namespace Rock.Storage.Provider
         IsRequired = true,
         Order = 1 )]
 
-    [TextField("Account Key",
+    [EncryptedTextField( "Account Key",
         Description = "The Azure account key.",
         Key = AttributeKey.AccountKey,
         IsRequired = true,
+        IsPassword = true,
         Order = 2 )]
 
     [UrlLinkField( "Custom Domain",
@@ -202,7 +203,10 @@ namespace Rock.Storage.Provider
             string blobName = string.IsNullOrWhiteSpace( settings.Folder ) ? fileName : $"{settings.Folder}/{fileName}";
 
             var accountName = GetAttributeValue( AttributeKey.AccountName );
-            var accountKey = GetAttributeValue( AttributeKey.AccountKey );
+
+            // A plain text value is still stored until start-up encrypts it.
+            var storedAccountKey = GetAttributeValue( AttributeKey.AccountKey );
+            var accountKey = Rock.Security.Encryption.DecryptString( storedAccountKey ) ?? storedAccountKey;
             var customDomain = GetAttributeValue( AttributeKey.CustomDomain );
             var containerName = settings.ContainerName.IsNotNullOrWhiteSpace() ? settings.ContainerName : GetAttributeValue( AttributeKey.DefaultContainerName );
 

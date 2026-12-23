@@ -103,7 +103,7 @@ namespace RockWeb.Blocks.Checkin
                     var campus = CampusCache.Get( preferences.GetValue( "Campus" ).AsInteger() );
                     if ( campus != null )
                     {
-                        bddlCampus.Title = campus.Name;
+                        bddlCampus.Title = campus.Name.EncodeHtml();
                         bddlCampus.SetValue( campus.Id );
                     }
                 }
@@ -143,7 +143,7 @@ namespace RockWeb.Blocks.Checkin
             preferences.Save();
 
             var campus = CampusCache.Get( bddlCampus.SelectedValueAsInt() ?? 0 );
-            bddlCampus.Title = campus != null ? campus.Name : "All Campuses";
+            bddlCampus.Title = campus != null ? campus.Name.EncodeHtml() : "All Campuses";
 
             ShowContent();
         }
@@ -272,7 +272,7 @@ namespace RockWeb.Blocks.Checkin
                             {
                                 _addedGroupIds.Add( group.Id );
 
-                                var groupName = group.IsActive ? group.Name : group.Name + " (Inactive)";
+                                var groupName = ( group.IsActive ? group.Name : group.Name + " (Inactive)" ).EncodeHtml();
 
                                 if ( !string.IsNullOrWhiteSpace( GetAttributeValue( "GroupDetailPage" ) ) )
                                 {
@@ -294,7 +294,7 @@ namespace RockWeb.Blocks.Checkin
                         if ( !string.IsNullOrWhiteSpace(groupTypeContent) || groupContent.Length > 0 )
                         {
                             content.Append( "<ul>" );
-                            content.Append( string.Format( "<li><strong>{0}</strong></li>", groupType.Name ) );
+                            content.Append( string.Format( "<li><strong>{0}</strong></li>", groupType.Name.EncodeHtml() ) );
                             content.Append( groupTypeContent );
 
                             if ( groupContent.Length > 0 )

@@ -1262,6 +1262,42 @@ namespace RockWeb.Blocks.Groups
         }
 
         /// <summary>
+        /// Loads the attributes of the groups and removes the ones the current person is not authorized to view.
+        /// </summary>
+        /// <param name="groups">The groups.</param>
+        /// <param name="rockContext">The rock context.</param>
+        private void RemoveUnauthorizedAttributes( List<Group> groups, RockContext rockContext )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The map info window, Lava output and grid attribute columns all read
+                attribute values from these group instances, so any attribute the person
+                may not view is removed first. The attributes are loaded before this runs
+                so a later lazy load cannot bring them back.
+
+                Only rules on the attribute itself are checked. IsAuthorized would
+                fall through to the entity type's defaults (for example Group View
+                is denied to All Users), which would hide every attribute.
+
+                Reason: Attribute view security must apply to the Lava output.
+            */
+            groups.LoadAttributes( rockContext );
+
+            foreach ( var group in groups )
+            {
+                foreach ( var attribute in group.Attributes.Values.ToList() )
+                {
+                    if ( !( Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, CurrentPerson ) ?? true ) )
+                    {
+                        group.Attributes.Remove( attribute.Key );
+                        group.AttributeValues.Remove( attribute.Key );
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Binds the grid.
         /// </summary>
         private void ShowResults()
@@ -1578,6 +1614,8 @@ namespace RockWeb.Blocks.Groups
                     groups = groups.Take( pageSize.Value ).ToList();
                 }
 
+                RemoveUnauthorizedAttributes( groups, rockContext );
+
                 // If a map is to be shown
                 if ( showMap && groups.Any() )
                 {
@@ -1677,6 +1715,8 @@ namespace RockWeb.Blocks.Groups
             }
             else
             {
+                RemoveUnauthorizedAttributes( groups, rockContext );
+
                 pnlMap.Visible = false;
             }
 
@@ -1688,6 +1728,9 @@ namespace RockWeb.Blocks.Groups
                 var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( this.RockPage, CurrentPerson );
                 if ( fences != null )
                 {
+                    // The fence groups go to the Lava output too, so prune them the same way.
+                    RemoveUnauthorizedAttributes( fences.Select( f => f.Group ).Distinct().ToList(), rockContext );
+
                     mergeFields.Add( "Fences", fences.Select( f => f.Group ).ToList() );
                 }
                 else

@@ -468,6 +468,33 @@ Example: Let's say you have a DataView called 'Small Group Attendance for Last W
                 return;
             }
 
+            /*
+                12/17/26 - JMH
+
+                A metric takes its security from its categories, so it may only be saved in metric categories.
+                A new metric also needs Edit on one of its categories unless the person can edit this block,
+                the same access that makes the metric editable once it is saved.
+
+                Reason: Only metric categories may hold a metric.
+            */
+            var metricCategoryEntityTypeId = EntityTypeCache.GetId<MetricCategory>();
+            var selectedCategories = cpMetricCategories.SelectedValuesAsInt()
+                .Select( id => CategoryCache.Get( id ) )
+                .ToList();
+            var areAllMetricCategories = selectedCategories.All( c => c != null && c.EntityTypeId == metricCategoryEntityTypeId );
+            if ( !areAllMetricCategories )
+            {
+                cpMetricCategories.ShowErrorMessage( "You must select a valid category." );
+                return;
+            }
+
+            var canAddMetric = UserCanEdit || selectedCategories.Any( c => c.IsAuthorized( Authorization.EDIT, CurrentPerson ) );
+            if ( metric.Id == 0 && !canAddMetric )
+            {
+                cpMetricCategories.ShowErrorMessage( "You are not authorized to add a metric to the selected categories." );
+                return;
+            }
+
             var measurementClassificationId = dvpMeasurementClassification.SelectedValueAsId();
 
             if ( measurementClassificationId.HasValue )
@@ -908,7 +935,13 @@ Example: Let's say you have a DataView called 'Small Group Attendance for Last W
                 {
                     var metricCategory = new MetricCategory { CategoryId = parentCategoryId.Value };
                     metricCategory.Category = metricCategory.Category ?? new CategoryService( rockContext ).Get( metricCategory.CategoryId );
-                    metric.MetricCategories.Add( metricCategory );
+
+                    // A new metric takes its access from this category, so only a metric category may be used.
+                    var isMetricCategory = metricCategory.Category != null && metricCategory.Category.EntityTypeId == EntityTypeCache.GetId<MetricCategory>();
+                    if ( isMetricCategory )
+                    {
+                        metric.MetricCategories.Add( metricCategory );
+                    }
                 }
 
                 metric.MetricPartitions = new List<MetricPartition>();
@@ -1328,12 +1361,12 @@ The Lava can include Lava merge fields:";
 
             DescriptionList descriptionListMain = new DescriptionList();
 
-            descriptionListMain.Add( "Subtitle", metric.Subtitle );
-            descriptionListMain.Add( "Description", metric.Description );
+            descriptionListMain.Add( "Subtitle", metric.Subtitle.EncodeHtml() );
+            descriptionListMain.Add( "Description", metric.Description.EncodeHtml() );
 
             if ( metric.MetricCategories != null && metric.MetricCategories.Any() )
             {
-                descriptionListMain.Add( "Categories", metric.MetricCategories.Select( s => s.Category.ToString() ).OrderBy( o => o ).ToList().AsDelimited( "," ) );
+                descriptionListMain.Add( "Categories", metric.MetricCategories.Select( s => s.Category.ToString() ).OrderBy( o => o ).ToList().AsDelimited( "," ).EncodeHtml() );
             }
 
             if ( metric.MetricPartitions.Count() == 1 )
@@ -1344,7 +1377,7 @@ The Lava can include Lava merge fields:";
                     var entityTypeCache = EntityTypeCache.Get( singlePartition.EntityTypeId.Value );
                     if ( entityTypeCache != null )
                     {
-                        descriptionListMain.Add( "Partitioned by ", singlePartition.Label ?? entityTypeCache.FriendlyName );
+                        descriptionListMain.Add( "Partitioned by ", ( singlePartition.Label ?? entityTypeCache.FriendlyName ).EncodeHtml() );
                     }
                 }
             }
@@ -1360,7 +1393,7 @@ The Lava can include Lava merge fields:";
                     };
                 } );
 
-                descriptionListMain.Add( "Partitioned by ", partitionNameList.Where( a => a != null ).Select( a => a.Label ?? a.EntityTypeFriendlyName ).ToList().AsDelimited( ", ", " and " ) );
+                descriptionListMain.Add( "Partitioned by ", partitionNameList.Where( a => a != null ).Select( a => ( a.Label ?? a.EntityTypeFriendlyName ).EncodeHtml() ).ToList().AsDelimited( ", ", " and " ) );
             }
 
             // only show LastRun and Schedule label if SourceValueType is not Manual
@@ -1417,7 +1450,7 @@ The Lava can include Lava merge fields:";
 
                 var queryParams = new Dictionary<string, string>();
                 queryParams.Add( "DataViewId", metric.DataViewId.ToString() );
-                hlDataView.Text = $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>Data View: {metric.DataView.Name.Truncate( 30, true )}</a>";
+                hlDataView.Text = $"<a href='{LinkedPageUrl( AttributeKey.DataViewPage, queryParams )}'>Data View: {metric.DataView.Name.Truncate( 30, true ).EncodeHtml()}</a>";
                 hlDataView.ToolTip = ( metric.DataView.Name.Length > 30 ) ? metric.DataView.Name : null;
             }
             else

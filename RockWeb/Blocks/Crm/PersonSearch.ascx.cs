@@ -516,7 +516,9 @@ namespace RockWeb.Blocks.Crm
                 var personGivingEnvelopeAttribute = AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() );
                 if ( personGivingEnvelopeAttribute != null )
                 {
-                    envelopeNumberField.Visible = GlobalAttributesCache.Get().EnableGivingEnvelopeNumber && this.GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean();
+                    envelopeNumberField.Visible = GlobalAttributesCache.Get().EnableGivingEnvelopeNumber
+                        && this.GetAttributeValue( AttributeKey.ShowEnvelopeNumber ).AsBoolean()
+                        && personGivingEnvelopeAttribute.IsAuthorized( Rock.Security.Authorization.VIEW, CurrentPerson );
                 }
                 else
                 {
@@ -572,7 +574,7 @@ namespace RockWeb.Blocks.Crm
                         .Where( gl => gl.GroupLocationTypeValueId == homeAddressTypeId )
                         .Select( gl => gl.Location ),
                     PhoneNumbers = p.PhoneNumbers
-                        .Where( n => n.NumberTypeValueId.HasValue )
+                        .Where( n => n.NumberTypeValueId.HasValue && !n.IsUnlisted )
                         .Select( n => new PersonSearchResultPhone
                         {
                             NumberTypeValueId = n.NumberTypeValueId.Value,

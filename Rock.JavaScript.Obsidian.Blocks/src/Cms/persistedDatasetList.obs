@@ -72,14 +72,16 @@
                        itemClass="justify-content-center text-center"
                        width="2%" />
 
-        <ButtonColumn name="refresh"
+        <ButtonColumn v-if="config.isAddEnabled"
+                      name="refresh"
                       tooltip="Refresh"
                       iconClass="ti ti-refresh"
                       :excludeFromExport="true"
                       :disabled="row => !row.allowManualRefresh"
                       @click="onRefreshClick" />
 
-        <ButtonColumn name="preview"
+        <ButtonColumn v-if="config.isAddEnabled"
+                      name="preview"
                       tooltip="Preview (does not save results)"
                       iconClass="ti ti-search"
                       :excludeFromExport="true"
@@ -98,7 +100,7 @@
         <NotificationBox v-if="refreshMaxLengthWarning" alertType="info">
             {{ refreshMaxLengthWarning }}
         </NotificationBox>
-        <div v-html="refreshErrorMessage"></div>
+        <pre>{{ refreshErrorMessage }}</pre>
     </Modal>
 </template>
 

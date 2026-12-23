@@ -129,7 +129,9 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
                     category = CategoryCache.Get( wt.CategoryId.Value );
                 }
 
-                if ( category == null )
+                // The list only shows forms under a category the person can open, so
+                // a form in a category they can't view would only expose that category.
+                if ( category == null || !category.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
                 {
                     continue;
                 }
@@ -216,6 +218,8 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
             var templates = templateService.Queryable()
                 .AsNoTracking()
                 .Where( t => t.IsActive )
+                .ToList()
+                .Where( t => t.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
                 .ToListItemBagList();
 
             return ActionOk( templates );
@@ -412,7 +416,7 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
             var categoryService = new CategoryService( RockContext );
             var category = categoryService.Get( categoryGuid );
 
-            if ( category == null )
+            if ( category == null || !IsWorkflowTypeCategory( category ) )
             {
                 return ActionBadRequest( "Invalid category." );
             }
@@ -452,7 +456,7 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
             if ( categoryGuid.HasValue )
             {
                 var category = CategoryCache.Get( categoryGuid.Value );
-                if ( category != null )
+                if ( category != null && category.EntityTypeId == EntityTypeCache.GetId<WorkflowType>() )
                 {
                     canEdit = category.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
                     canDelete = category.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
@@ -622,7 +626,7 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
             var workflowTypeService = new WorkflowTypeService( RockContext );
             var workflowType = workflowTypeService.Get( workflowTypeGuid );
 
-            if ( workflowType == null )
+            if ( workflowType == null || !workflowType.IsFormBuilder || !workflowType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
             {
                 return ActionBadRequest( "Invalid form." );
             }
@@ -723,199 +727,217 @@ namespace Rock.Blocks.WorkFlow.FormBuilder
             var existingWorkflowTypeAttributes = LoadWorkflowTypeAttributeForCopy( workflowType, RockContext );
             var existingWorkflowTypeActivityAttributes = LoadWorkflowTypeActivityAttributeForCopy( existingActivityTypes, RockContext );
 
-            // Clone the workflow type
-            var newWorkflowType = workflowType.CloneWithoutIdentity();
-            newWorkflowType.IsSystem = false;
-            newWorkflowType.Name = workflowType.Name + " - Copy";
+            var attributeService = new AttributeService( RockContext );
 
-            workflowTypeService.Add( newWorkflowType );
-            RockContext.SaveChanges();
-
-            // Create temporary state objects for the new workflow type
-            var newAttributesState = new List<Rock.Model.Attribute>();
-
-            // Dictionary to keep the attributes and activity types linked between the source and the target based on their guids
-            var guidXref = new Dictionary<Guid, Guid>();
-
-            // Clone the workflow attributes
-            foreach ( var attribute in existingWorkflowTypeAttributes )
+            try
             {
-                var newAttribute = attribute.Clone( false );
-                newAttribute.Id = 0;
-                newAttribute.Guid = Guid.NewGuid();
-                newAttribute.IsSystem = false;
-                newAttributesState.Add( newAttribute );
-
-                guidXref.Add( attribute.Guid, newAttribute.Guid );
-
-                foreach ( var qualifier in attribute.AttributeQualifiers )
+                // If any part of the copy can't be saved then don't leave a
+                // partial form behind.
+                RockContext.WrapTransaction( () =>
                 {
-                    var newQualifier = qualifier.Clone( false );
-                    newQualifier.Id = 0;
-                    newQualifier.Guid = Guid.NewGuid();
-                    newQualifier.IsSystem = false;
-                    newAttribute.AttributeQualifiers.Add( newQualifier );
+                    // Clone the workflow type
+                    var newWorkflowType = workflowType.CloneWithoutIdentity();
+                    newWorkflowType.IsSystem = false;
+                    newWorkflowType.Name = workflowType.Name + " - Copy";
 
-                    guidXref.Add( qualifier.Guid, newQualifier.Guid );
-                }
-            }
+                    workflowTypeService.Add( newWorkflowType );
+                    RockContext.SaveChanges();
 
-            // Save the workflow type attributes
-            SaveAttributes( new Rock.Model.Workflow().TypeId, "WorkflowTypeId", newWorkflowType.Id.ToString(), newAttributesState, RockContext );
+                    // Create temporary state objects for the new workflow type
+                    var newAttributesState = new List<Rock.Model.Attribute>();
 
-            // Create new guids for all the existing activity types
-            foreach ( var activityType in existingActivityTypes )
-            {
-                guidXref.Add( activityType.Guid, Guid.NewGuid() );
-            }
+                    // Dictionary to keep the attributes and activity types linked between the source and the target based on their guids
+                    var guidXref = new Dictionary<Guid, Guid>();
 
-            foreach ( var activityType in existingActivityTypes )
-            {
-                var newActivityType = activityType.Clone( false );
-                newActivityType.WorkflowTypeId = 0;
-                newActivityType.Id = 0;
-                newActivityType.Guid = guidXref[activityType.Guid];
-                newWorkflowType.ActivityTypes.Add( newActivityType );
-                RockContext.SaveChanges();
-
-                var newActivityAttributes = new List<Rock.Model.Attribute>();
-                foreach ( var attribute in existingWorkflowTypeActivityAttributes[activityType.Guid] )
-                {
-                    var newAttribute = attribute.Clone( false );
-                    newAttribute.Id = 0;
-                    newAttribute.Guid = Guid.NewGuid();
-                    newAttribute.IsSystem = false;
-                    newActivityAttributes.Add( newAttribute );
-
-                    guidXref.Add( attribute.Guid, newAttribute.Guid );
-
-                    foreach ( var qualifier in attribute.AttributeQualifiers )
+                    // Clone the workflow attributes
+                    foreach ( var attribute in existingWorkflowTypeAttributes )
                     {
-                        var newQualifier = qualifier.Clone( false );
-                        newQualifier.Id = 0;
-                        newQualifier.Guid = Guid.NewGuid();
-                        newQualifier.IsSystem = false;
-                        newAttribute.AttributeQualifiers.Add( newQualifier );
+                        var newAttribute = attribute.Clone( false );
+                        newAttribute.Id = 0;
+                        newAttribute.Guid = Guid.NewGuid();
+                        newAttribute.IsSystem = false;
+                        newAttributesState.Add( newAttribute );
 
-                        guidXref.Add( qualifier.Guid, newQualifier.Guid );
-                    }
-                }
+                        guidXref.Add( attribute.Guid, newAttribute.Guid );
 
-                // Save ActivityType Attributes
-                SaveAttributes( new WorkflowActivity().TypeId, "ActivityTypeId", newActivityType.Id.ToString(), newActivityAttributes, RockContext );
-
-                foreach ( var actionType in activityType.ActionTypes )
-                {
-                    var newActionType = actionType.Clone( false );
-                    newActionType.Id = 0;
-                    newActionType.ActivityTypeId = 0;
-                    newActionType.WorkflowFormId = null;
-                    newActionType.Guid = Guid.NewGuid();
-                    newActivityType.ActionTypes.Add( newActionType );
-
-                    if ( actionType.CriteriaAttributeGuid.HasValue &&
-                        guidXref.ContainsKey( actionType.CriteriaAttributeGuid.Value ) )
-                    {
-                        newActionType.CriteriaAttributeGuid = guidXref[actionType.CriteriaAttributeGuid.Value];
-                    }
-
-                    Guid criteriaAttributeGuid = actionType.CriteriaValue.AsGuid();
-                    if ( !criteriaAttributeGuid.IsEmpty() &&
-                        guidXref.ContainsKey( criteriaAttributeGuid ) )
-                    {
-                        newActionType.CriteriaValue = guidXref[criteriaAttributeGuid].ToString();
-                    }
-
-                    if ( actionType.WorkflowForm != null )
-                    {
-                        newActionType.WorkflowForm = actionType.WorkflowForm.Clone( false );
-                        newActionType.WorkflowForm.Id = 0;
-                        newActionType.WorkflowForm.Guid = Guid.NewGuid();
-                        WorkflowFormEditor.CopyEditableProperties( actionType.WorkflowForm, newActionType.WorkflowForm );
-
-                        foreach ( var section in actionType.WorkflowForm.FormSections )
+                        foreach ( var qualifier in attribute.AttributeQualifiers )
                         {
-                            var newSection = section.Clone( false );
-                            newSection.Id = 0;
-                            newSection.Guid = Guid.NewGuid();
-                            newActionType.WorkflowForm.FormSections.Add( newSection );
-                            guidXref.Add( section.Guid, newSection.Guid );
-                        }
+                            var newQualifier = qualifier.Clone( false );
+                            newQualifier.Id = 0;
+                            newQualifier.Guid = Guid.NewGuid();
+                            newQualifier.IsSystem = false;
+                            newAttribute.AttributeQualifiers.Add( newQualifier );
+                            RockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
 
+                            guidXref.Add( qualifier.Guid, newQualifier.Guid );
+                        }
+                    }
+
+                    // Save the workflow type attributes
+                    SaveAttributes( new Rock.Model.Workflow().TypeId, "WorkflowTypeId", newWorkflowType.Id.ToString(), newAttributesState, RockContext );
+
+                    // Create new guids for all the existing activity types
+                    foreach ( var activityType in existingActivityTypes )
+                    {
+                        guidXref.Add( activityType.Guid, Guid.NewGuid() );
+                    }
+
+                    foreach ( var activityType in existingActivityTypes )
+                    {
+                        var newActivityType = activityType.Clone( false );
+                        newActivityType.WorkflowTypeId = 0;
+                        newActivityType.Id = 0;
+                        newActivityType.Guid = guidXref[activityType.Guid];
+                        newWorkflowType.ActivityTypes.Add( newActivityType );
                         RockContext.SaveChanges();
 
-                        foreach ( var formAttribute in actionType.WorkflowForm.FormAttributes )
+                        var newActivityAttributes = new List<Rock.Model.Attribute>();
+                        foreach ( var attribute in existingWorkflowTypeActivityAttributes[activityType.Guid] )
                         {
-                            if ( formAttribute.Attribute == null || !guidXref.ContainsKey( formAttribute.Attribute.Guid ) )
+                            var newAttribute = attribute.Clone( false );
+                            newAttribute.Id = 0;
+                            newAttribute.Guid = Guid.NewGuid();
+                            newAttribute.IsSystem = false;
+                            newActivityAttributes.Add( newAttribute );
+
+                            guidXref.Add( attribute.Guid, newAttribute.Guid );
+
+                            foreach ( var qualifier in attribute.AttributeQualifiers )
                             {
-                                continue;
+                                var newQualifier = qualifier.Clone( false );
+                                newQualifier.Id = 0;
+                                newQualifier.Guid = Guid.NewGuid();
+                                newQualifier.IsSystem = false;
+                                newAttribute.AttributeQualifiers.Add( newQualifier );
+                                RockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
+
+                                guidXref.Add( qualifier.Guid, newQualifier.Guid );
+                            }
+                        }
+
+                        // Save ActivityType Attributes
+                        SaveAttributes( new WorkflowActivity().TypeId, "ActivityTypeId", newActivityType.Id.ToString(), newActivityAttributes, RockContext );
+
+                        foreach ( var actionType in activityType.ActionTypes )
+                        {
+                            var newActionType = actionType.Clone( false );
+                            newActionType.Id = 0;
+                            newActionType.ActivityTypeId = 0;
+                            newActionType.WorkflowFormId = null;
+                            newActionType.Guid = Guid.NewGuid();
+                            newActivityType.ActionTypes.Add( newActionType );
+
+                            if ( actionType.CriteriaAttributeGuid.HasValue &&
+                                guidXref.ContainsKey( actionType.CriteriaAttributeGuid.Value ) )
+                            {
+                                newActionType.CriteriaAttributeGuid = guidXref[actionType.CriteriaAttributeGuid.Value];
                             }
 
-                            var attribute = AttributeCache.Get( guidXref[formAttribute.Attribute.Guid], RockContext );
-                            if ( attribute == null )
+                            Guid criteriaAttributeGuid = actionType.CriteriaValue.AsGuid();
+                            if ( !criteriaAttributeGuid.IsEmpty() &&
+                                guidXref.ContainsKey( criteriaAttributeGuid ) )
                             {
-                                continue;
+                                newActionType.CriteriaValue = guidXref[criteriaAttributeGuid].ToString();
                             }
 
-                            WorkflowActionFormSection section = null;
-                            if ( formAttribute.ActionFormSection != null && guidXref.ContainsKey( formAttribute.ActionFormSection.Guid ) )
+                            if ( actionType.WorkflowForm != null )
                             {
-                                section = newActionType.WorkflowForm.FormSections.FirstOrDefault( a => a.Guid == guidXref[formAttribute.ActionFormSection.Guid] );
-                            }
+                                newActionType.WorkflowForm = actionType.WorkflowForm.Clone( false );
+                                newActionType.WorkflowForm.Id = 0;
+                                newActionType.WorkflowForm.Guid = Guid.NewGuid();
+                                WorkflowFormEditor.CopyEditableProperties( actionType.WorkflowForm, newActionType.WorkflowForm );
 
-                            if ( section == null )
-                            {
-                                continue;
-                            }
-
-                            var newFormAttribute = formAttribute.Clone( false );
-                            newFormAttribute.WorkflowActionFormId = 0;
-                            newFormAttribute.Id = 0;
-                            newFormAttribute.Guid = Guid.NewGuid();
-                            newFormAttribute.AttributeId = attribute.Id;
-                            newFormAttribute.ActionFormSectionId = section.Id;
-
-                            if ( newFormAttribute.FieldVisibilityRules != null )
-                            {
-                                var visibilityRules = newFormAttribute.FieldVisibilityRules.Clone();
-
-                                foreach ( var rule in visibilityRules.RuleList )
+                                foreach ( var section in actionType.WorkflowForm.FormSections )
                                 {
-                                    if ( rule.ComparedToFormFieldGuid != null && guidXref.ContainsKey( rule.ComparedToFormFieldGuid.Value ) )
+                                    var newSection = section.Clone( false );
+                                    newSection.Id = 0;
+                                    newSection.Guid = Guid.NewGuid();
+                                    newActionType.WorkflowForm.FormSections.Add( newSection );
+                                    guidXref.Add( section.Guid, newSection.Guid );
+                                }
+
+                                RockContext.SaveChanges();
+
+                                foreach ( var formAttribute in actionType.WorkflowForm.FormAttributes )
+                                {
+                                    if ( formAttribute.Attribute == null || !guidXref.ContainsKey( formAttribute.Attribute.Guid ) )
                                     {
-                                        rule.ComparedToFormFieldGuid = guidXref[rule.ComparedToFormFieldGuid.Value];
+                                        continue;
+                                    }
+
+                                    // Don't use the cache for this. The new attribute would stay
+                                    // in the cache if the transaction is rolled back.
+                                    var newAttributeId = attributeService.GetId( guidXref[formAttribute.Attribute.Guid] );
+                                    if ( !newAttributeId.HasValue )
+                                    {
+                                        continue;
+                                    }
+
+                                    WorkflowActionFormSection section = null;
+                                    if ( formAttribute.ActionFormSection != null && guidXref.ContainsKey( formAttribute.ActionFormSection.Guid ) )
+                                    {
+                                        section = newActionType.WorkflowForm.FormSections.FirstOrDefault( a => a.Guid == guidXref[formAttribute.ActionFormSection.Guid] );
+                                    }
+
+                                    if ( section == null )
+                                    {
+                                        continue;
+                                    }
+
+                                    var newFormAttribute = formAttribute.Clone( false );
+                                    newFormAttribute.WorkflowActionFormId = 0;
+                                    newFormAttribute.Id = 0;
+                                    newFormAttribute.Guid = Guid.NewGuid();
+                                    newFormAttribute.AttributeId = newAttributeId.Value;
+                                    newFormAttribute.ActionFormSectionId = section.Id;
+
+                                    if ( newFormAttribute.FieldVisibilityRules != null )
+                                    {
+                                        var visibilityRules = newFormAttribute.FieldVisibilityRules.Clone();
+
+                                        foreach ( var rule in visibilityRules.RuleList )
+                                        {
+                                            if ( rule.ComparedToFormFieldGuid != null && guidXref.ContainsKey( rule.ComparedToFormFieldGuid.Value ) )
+                                            {
+                                                rule.ComparedToFormFieldGuid = guidXref[rule.ComparedToFormFieldGuid.Value];
+                                            }
+                                        }
+
+                                        newFormAttribute.FieldVisibilityRules = visibilityRules;
+                                    }
+
+                                    newActionType.WorkflowForm.FormAttributes.Add( newFormAttribute );
+                                }
+                            }
+
+                            RockContext.SaveChanges();
+
+                            newActionType.LoadAttributes( RockContext );
+                            if ( actionType.Attributes != null && actionType.Attributes.Any() )
+                            {
+                                foreach ( var attributeKey in actionType.Attributes.Select( a => a.Key ) )
+                                {
+                                    string value = actionType.GetAttributeValue( attributeKey );
+                                    Guid guidValue = value.AsGuid();
+                                    if ( !guidValue.IsEmpty() && guidXref.ContainsKey( guidValue ) )
+                                    {
+                                        newActionType.SetAttributeValue( attributeKey, guidXref[guidValue].ToString() );
+                                    }
+                                    else
+                                    {
+                                        newActionType.SetAttributeValue( attributeKey, value );
                                     }
                                 }
 
-                                newFormAttribute.FieldVisibilityRules = visibilityRules;
-                            }
-
-                            newActionType.WorkflowForm.FormAttributes.Add( newFormAttribute );
-                        }
-                    }
-
-                    RockContext.SaveChanges();
-
-                    newActionType.LoadAttributes( RockContext );
-                    if ( actionType.Attributes != null && actionType.Attributes.Any() )
-                    {
-                        foreach ( var attributeKey in actionType.Attributes.Select( a => a.Key ) )
-                        {
-                            string value = actionType.GetAttributeValue( attributeKey );
-                            Guid guidValue = value.AsGuid();
-                            if ( !guidValue.IsEmpty() && guidXref.ContainsKey( guidValue ) )
-                            {
-                                newActionType.SetAttributeValue( attributeKey, guidXref[guidValue].ToString() );
-                            }
-                            else
-                            {
-                                newActionType.SetAttributeValue( attributeKey, value );
+                                newActionType.SaveAttributeValues( RockContext );
                             }
                         }
-
-                        newActionType.SaveAttributeValues( RockContext );
                     }
-                }
+                } );
+            }
+            catch ( PropertyValidationException ex )
+            {
+                return ActionBadRequest( ex.Message );
             }
 
             return ActionOk();

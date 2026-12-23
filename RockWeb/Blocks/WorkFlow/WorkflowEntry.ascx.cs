@@ -32,6 +32,7 @@ using Rock.Model;
 using Rock.Pdf;
 using Rock.Security;
 using Rock.Transactions;
+using Rock.Utility.HtmlSanitization;
 using Rock.Web;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -212,6 +213,17 @@ namespace RockWeb.Blocks.WorkFlow
 
         private WorkflowActionTypeCache _actionType = null;
 
+        /// <summary>
+        /// The sanitize options for a read only Html field: the Simple preset,
+        /// with every other element unwrapped so its text is kept. Headings,
+        /// lists and tables show as plain text, while elements that must never
+        /// pass, such as script, style, iframe and form, are still dropped with
+        /// their content.
+        /// </summary>
+        private static readonly HtmlSanitizeOptions _readOnlyHtmlSanitizeOptions = new HtmlSanitizeOptions( HtmlSanitizeOptions.Simple )
+            .SetDefaultRemovalMode( HtmlTagRemovalMode.Unwrap )
+            .MakeReadOnly();
+
         #endregion Fields
 
         #region Properties
@@ -370,7 +382,7 @@ namespace RockWeb.Blocks.WorkFlow
         {
             var breadCrumbs = new List<BreadCrumb>();
 
-            var workflowType = GetWorkflowType();
+            var workflowType = GetViewableWorkflowType();
 
             if ( workflowType != null && !WorkflowTypeDeterminedByBlockAttribute )
             {
@@ -431,7 +443,12 @@ namespace RockWeb.Blocks.WorkFlow
             var formUserActions = WorkflowActionFormUserAction.FromUriEncodedString( _actionType.WorkflowForm.Actions );
             var formUserAction = formUserActions.FirstOrDefault( x => x.ActionName == eventArgument );
 
-            if ( formUserAction != null && formUserAction.CausesValidation )
+            if ( formUserAction == null )
+            {
+                return;
+            }
+
+            if ( formUserAction.CausesValidation )
             {
                 using ( var personEntryRockContext = new RockContext() )
                 {
@@ -637,6 +654,21 @@ namespace RockWeb.Blocks.WorkFlow
 
                         if ( param.Value != null && param.Value.ToString().IsNotNullOrWhiteSpace() )
                         {
+                            /*
+                                12/03/2026 - MSE
+
+                                Workflow actions such as Entity Document Add and Send Email use
+                                the file in this attribute. Without this check a visitor could
+                                pass any existing file and have the workflow attach or move a
+                                file they are not allowed to see.
+
+                                Reason: Only the stored file or the person's own new upload may be used.
+                            */
+                            if ( !IsBinaryFileValueAllowed( attribute, value, _workflow.GetAttributeValue( param.Key ) ) )
+                            {
+                                continue;
+                            }
+
                             try
                             {
                                 StringValueValidator.Validate( value, rules, typeof( AttributeValue ), nameof( AttributeValue.Value ) );
@@ -994,6 +1026,22 @@ namespace RockWeb.Blocks.WorkFlow
         }
 
         /// <summary>
+        /// Gets the workflow type when the current person may view it, for use in the page title, breadcrumb and block title.
+        /// </summary>
+        /// <returns>The workflow type, or <c>null</c> when there is none or the current person may not view it.</returns>
+        private WorkflowTypeCache GetViewableWorkflowType()
+        {
+            var workflowType = GetWorkflowType();
+
+            if ( workflowType == null || !workflowType.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+            {
+                return null;
+            }
+
+            return workflowType;
+        }
+
+        /// <summary>
         /// Processes the action request.
         /// </summary>
         private void ProcessActionRequest()
@@ -1241,6 +1289,13 @@ namespace RockWeb.Blocks.WorkFlow
                     else
                     {
                         formattedValue = field.FormatValueAsHtml( fieldVisibilityWrapper, attribute.EntityTypeId, _activity.Id, value, attribute.QualifierValues );
+                    }
+
+                    // The Html field returns the stored markup as-is, so clean it
+                    // before it is written into the page.
+                    if ( field is Rock.Field.Types.HtmlFieldType )
+                    {
+                        formattedValue = formattedValue.SanitizeHtml( _readOnlyHtmlSanitizeOptions );
                     }
 
                     if ( formAttribute.HideLabel )
@@ -2160,6 +2215,12 @@ namespace RockWeb.Blocks.WorkFlow
                         var rules = field.GetValidationRules( attribute.ConfigurationValues );
                         var value = field.GetEditValue( attribute.GetControl( control ), attribute.QualifierValues );
 
+                        // See the note in HydrateObjects: only the stored file or the person's own new upload may be used.
+                        if ( !IsBinaryFileValueAllowed( attribute, value, item.GetAttributeValue( attribute.Key ) ) )
+                        {
+                            continue;
+                        }
+
                         try
                         {
                             StringValueValidator.Validate( value, rules, typeof( AttributeValue ), nameof( AttributeValue.Value ) );
@@ -2186,6 +2247,45 @@ namespace RockWeb.Blocks.WorkFlow
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Determines whether a value sent by the client may be stored in a
+        /// workflow attribute. Values for file attributes are only allowed when
+        /// they are the file already stored or a file this person just uploaded.
+        /// </summary>
+        /// <param name="attribute">The attribute that will hold the value.</param>
+        /// <param name="value">The value sent by the client.</param>
+        /// <param name="currentValue">The value currently stored in the attribute.</param>
+        /// <returns><c>true</c> if the value may be stored; otherwise <c>false</c>.</returns>
+        private bool IsBinaryFileValueAllowed( AttributeCache attribute, string value, string currentValue )
+        {
+            // Same field types as PublicAttributeHelper.IsPostedBinaryFileAllowed. The base
+            // Binary File field type is left out on purpose, since its picker lists existing
+            // permanent files of the configured type, so picking one is expected.
+            var fieldType = attribute.FieldType.Field;
+
+            if ( !( fieldType is Rock.Field.Types.FileFieldType || fieldType is Rock.Field.Types.ImageFieldType || fieldType is Rock.Field.Types.BackgroundCheckFieldType ) )
+            {
+                return true;
+            }
+
+            return new BinaryFileService( _workflowRockContext ).IsUploadedBinaryFileAllowedForPerson( ParseBinaryFileGuid( value ), ParseBinaryFileGuid( currentValue ), CurrentPerson );
+        }
+
+        /// <summary>
+        /// Parses the binary file unique identifier out of a file attribute value.
+        /// The value is either a Guid or, for a Background Check, the provider
+        /// entity type id and the binary file Guid separated by a comma. Same as
+        /// the internal PublicAttributeHelper.ParseBinaryFileGuid.
+        /// </summary>
+        /// <param name="value">The attribute value.</param>
+        /// <returns>The binary file unique identifier or <c>null</c>.</returns>
+        private static Guid? ParseBinaryFileGuid( string value )
+        {
+            var parts = ( value ?? string.Empty ).Split( ',' );
+
+            return value.AsGuidOrNull() ?? ( parts.Length > 1 ? parts[1].AsGuidOrNull() : null );
         }
 
         /// <summary>
@@ -2254,6 +2354,11 @@ namespace RockWeb.Blocks.WorkFlow
             var buttons = WorkflowActionFormUserAction.FromUriEncodedString( _actionType.WorkflowForm.Actions );
 
             var button = buttons.FirstOrDefault( x => x.ActionName == formAction );
+
+            if ( button == null )
+            {
+                return;
+            }
 
             if ( button != null )
             {
@@ -2786,7 +2891,7 @@ namespace RockWeb.Blocks.WorkFlow
         {
             // If the block title is specified by a configuration setting, use it.
             var blockTitle = GetAttributeValue( AttributeKey.BlockTitleTemplate );
-            var workflowType = GetWorkflowType();
+            var workflowType = GetViewableWorkflowType();
 
             if ( !string.IsNullOrWhiteSpace( blockTitle ) )
             {
@@ -3097,7 +3202,7 @@ namespace RockWeb.Blocks.WorkFlow
             catch ( PdfGeneratorException pdfGeneratorException )
             {
                 LogException( pdfGeneratorException );
-                ShowMessage( NotificationBoxType.Danger, "Document Error", pdfGeneratorException.Message );
+                ShowMessage( NotificationBoxType.Danger, "Document Error", "Unable to generate the signed document. Please try again later." );
                 return;
             }
 

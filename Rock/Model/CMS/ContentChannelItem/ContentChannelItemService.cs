@@ -17,8 +17,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net;
-using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.Logging;
 
@@ -253,40 +251,33 @@ namespace Rock.Model
                     {
                         try
                         {
-                            // Download the image from the content library item URL.
-                            var imageRequest = WebRequest.Create( contentLibraryItem.ImageDownloadUrl );
-                            var imageResponse = ( HttpWebResponse ) imageRequest.GetResponse();
-                            using ( var stream = imageResponse.GetResponseStream() )
+                            // The URL comes from the Content Library server, so it may only reach public addresses.
+                            if ( !Rock.Net.RemoteImageDownloader.TryDownloadPublicBytes( contentLibraryItem.ImageDownloadUrl, out var imageBytes, out var mimeType ) )
                             {
-                                var binaryFileGuid = Guid.NewGuid();
-                                var fileNameMatch = Regex.Match( imageResponse.GetResponseHeader( "content-disposition" ), ".*filename=\"?(.+)\"?.*" );
-
-                                // Do not use a using block for the memory stream since it needs to remain open until the BinaryFile is saved.
-                                var memoryStream = new System.IO.MemoryStream();
-                                stream.CopyTo( memoryStream );
-                                memoryStream.Position = 0;
-
-                                // Remote servers often send images as binary/octet-stream, which
-                                // GetImage.ashx refuses to serve. Use the type from the image's
-                                // contents when we can, otherwise keep what the server sent.
-                                var mimeType = FileUtilities.GetImageMimeType( memoryStream ) ?? imageResponse.ContentType;
-
-                                var binaryFile = new BinaryFile
-                                {
-                                    IsTemporary = false,
-                                    BinaryFileTypeId = BinaryFileTypeCache.GetId( SystemGuid.BinaryFiletype.CONTENT_CHANNEL_ITEM_IMAGE.AsGuid() ),
-                                    MimeType = mimeType,
-                                    // Use the BinaryFile guid as the filename if the filename isn't in the response headers.
-                                    FileName = fileNameMatch.Success && fileNameMatch.Groups.Count > 1 && fileNameMatch.Groups[1].Value.IsNotNullOrWhiteSpace() ? fileNameMatch.Groups[1].Value : binaryFileGuid.ToString(),
-                                    FileSize = imageResponse.ContentLength,
-                                    ContentStream = memoryStream,
-                                    Guid = binaryFileGuid
-                                };
-
-                                var binaryFileService = new BinaryFileService( rockContext );
-                                binaryFileService.Add( binaryFile );
-                                contentChannelItem.SetAttributeValue( imageAttribute.Key, binaryFileGuid );
+                                throw new Exception( "The image could not be downloaded from a public https address." );
                             }
+
+                            var binaryFileGuid = Guid.NewGuid();
+                            var fileExtension = FileUtilities.GetFileExtensionFromContentType( mimeType );
+
+                            // Do not use a using block for the memory stream since it needs to remain open until the BinaryFile is saved.
+                            var memoryStream = new System.IO.MemoryStream( imageBytes );
+
+                            var binaryFile = new BinaryFile
+                            {
+                                IsTemporary = false,
+                                BinaryFileTypeId = BinaryFileTypeCache.GetId( SystemGuid.BinaryFiletype.CONTENT_CHANNEL_ITEM_IMAGE.AsGuid() ),
+                                MimeType = mimeType,
+                                // The name is chosen here, never taken from the response, since file system storage builds its path from it.
+                                FileName = fileExtension.IsNotNullOrWhiteSpace() ? $"{binaryFileGuid}.{fileExtension}" : binaryFileGuid.ToString(),
+                                FileSize = imageBytes.Length,
+                                ContentStream = memoryStream,
+                                Guid = binaryFileGuid
+                            };
+
+                            var binaryFileService = new BinaryFileService( rockContext );
+                            binaryFileService.Add( binaryFile );
+                            contentChannelItem.SetAttributeValue( imageAttribute.Key, binaryFileGuid );
                         }
                         catch ( Exception ex )
                         {

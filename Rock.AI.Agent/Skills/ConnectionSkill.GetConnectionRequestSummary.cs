@@ -55,6 +55,9 @@ internal sealed partial class ConnectionSkill
             .Queryable()
             .Where( cr => !cr.ConnectedDateTime.HasValue );
 
+        var viewableOpportunityIds = GetViewableConnectionOpportunityIds();
+        query = query.Where( cr => viewableOpportunityIds.Contains( cr.ConnectionOpportunityId ) );
+
         query = helper.WhereOptionalIdKey( query, cr => cr.ConnectionTypeId, connectionTypeIdKey );
         query = helper.WhereOptionalIdKey( query, cr => cr.ConnectionOpportunityId, connectionOpportunityIdKey );
         query = helper.WhereOptionalIdKey( query, cr => cr.CampusId, campusIdKey );

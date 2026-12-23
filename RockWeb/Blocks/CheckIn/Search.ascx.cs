@@ -208,10 +208,9 @@ namespace RockWeb.Blocks.CheckIn
         /// </summary>
         private void SearchByPhone()
         {
-            // TODO: Validate text entered
             int minLength = CurrentCheckInType != null ? CurrentCheckInType.MinimumPhoneSearchLength : 4;
             int maxLength = CurrentCheckInType != null ? CurrentCheckInType.MaximumPhoneSearchLength : 10;
-            if ( tbPhone.Text.Length >= minLength && tbPhone.Text.Length <= maxLength )
+            if ( tbPhone.Text.AsNumeric().Length >= minLength && tbPhone.Text.Length <= maxLength )
             {
                 string searchInput = tbPhone.Text;
 

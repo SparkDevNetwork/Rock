@@ -218,6 +218,11 @@ namespace Rock.Blocks.Communication
         [BlockAction]
         public BlockActionResult ReorderItem( string key, string beforeKey )
         {
+            if ( !IsBlockEditAuthorized() )
+            {
+                return ActionBadRequest( $"Not authorized to reorder {SystemPhoneNumber.FriendlyTypeName}." );
+            }
+
             var qry = GetListQueryable( RockContext );
             qry = GetOrderedListQueryable( qry, RockContext );
             var items = GetListItems( qry, RockContext );

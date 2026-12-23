@@ -177,7 +177,7 @@ namespace RockWeb.Blocks.Event
         {
             var breadCrumbs = new List<BreadCrumb>();
 
-            int? registrationInstanceId = this.PageParameter( PageParameterKey.RegistrationInstanceId ).AsIntegerOrNull();
+            int? registrationInstanceId = GetIdFromPageParameter( PageParameterKey.RegistrationInstanceId );
 
             if ( registrationInstanceId.HasValue )
             {
@@ -329,7 +329,7 @@ namespace RockWeb.Blocks.Event
         protected void btnSendPaymentReminder_Click( object sender, EventArgs e )
         {
             Dictionary<string, string> queryParms = new Dictionary<string, string>();
-            queryParms.Add( PageParameterKey.RegistrationInstanceId, PageParameter( PageParameterKey.RegistrationInstanceId ) );
+            queryParms.Add( PageParameterKey.RegistrationInstanceId, GetIdFromPageParameter( PageParameterKey.RegistrationInstanceId ).ToString() );
             NavigateToLinkedPage( AttributeKey.PaymentReminderPage, queryParms );
         }
 
@@ -487,7 +487,7 @@ namespace RockWeb.Blocks.Event
         {
             // The instance id comes from a hidden field, so it must match the instance on the page.
             var registrationInstanceId = hfRegistrationInstanceId.Value.AsIntegerOrNull();
-            if ( !registrationInstanceId.HasValue || registrationInstanceId != PageParameter( PageParameterKey.RegistrationInstanceId ).AsIntegerOrNull() )
+            if ( !registrationInstanceId.HasValue || registrationInstanceId != GetIdFromPageParameter( PageParameterKey.RegistrationInstanceId ) )
             {
                 return;
             }
@@ -577,7 +577,7 @@ namespace RockWeb.Blocks.Event
         /// </summary>
         private void ShowDetail()
         {
-            int? registrationInstanceId = PageParameter( PageParameterKey.RegistrationInstanceId ).AsIntegerOrNull();
+            int? registrationInstanceId = GetIdFromPageParameter( PageParameterKey.RegistrationInstanceId );
             int? parentTemplateId = PageParameter( PageParameterKey.RegistrationTemplateId ).AsIntegerOrNull();
 
             if ( !registrationInstanceId.HasValue )
@@ -726,11 +726,29 @@ namespace RockWeb.Blocks.Event
         }
 
         /// <summary>
+        /// Gets the entity identifier from a page parameter that contains either an integer Id or an IdKey.
+        /// </summary>
+        /// <param name="pageParameterKey">The page parameter key.</param>
+        /// <returns>The entity identifier, or <c>null</c> if the page parameter is not a valid Id or IdKey.</returns>
+        private int? GetIdFromPageParameter( string pageParameterKey )
+        {
+            var id = PageParameter( pageParameterKey ).AsIntegerOrNull();
+
+            // See if it's an IdKey...
+            if ( id == null )
+            {
+                id = Rock.Utility.IdHasher.Instance.GetId( PageParameter( pageParameterKey ) );
+            }
+
+            return id;
+        }
+
+        /// <summary>
         /// Sets the following on postback.
         /// </summary>
         private void SetFollowingOnPostback()
         {
-            int? registrationInstanceId = PageParameter( PageParameterKey.RegistrationInstanceId ).AsIntegerOrNull();
+            int? registrationInstanceId = GetIdFromPageParameter( PageParameterKey.RegistrationInstanceId );
             if ( registrationInstanceId.HasValue )
             {
                 using ( var rockContext = new RockContext() )

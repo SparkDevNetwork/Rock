@@ -202,7 +202,7 @@ namespace Rock.Blocks.Core
                 HistoryCount = entity.HistoryCount,
                 IsActive = isNew ? true : entity.IsActive,
                 IsSystem = entity.IsSystem,
-                LastStatusMessage = entity.LastStatusMessage.ConvertCrLfToHtmlBr(),
+                LastStatusMessage = entity.LastStatusMessageAsHtml,
                 Name = entity.Name,
                 NotificationEmails = entity.NotificationEmails,
                 NotificationStatus = isNew ? JobNotificationStatus.All.ToString() : entity.NotificationStatus.ToString(),

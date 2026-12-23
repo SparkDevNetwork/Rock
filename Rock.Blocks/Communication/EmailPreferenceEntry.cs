@@ -897,6 +897,11 @@ namespace Rock.Blocks.Communication
                 return ActionBadRequest( $"{errorMessagePrefix}, as we're not sure who you are." );
             }
 
+            if ( !IsSignedInAs( person ) )
+            {
+                return ActionBadRequest( $"{errorMessagePrefix}. Please sign in and try again." );
+            }
+
             var trackedPerson = new PersonService( RockContext ).Get( person.Id );
             if ( trackedPerson == null )
             {
@@ -1372,6 +1377,19 @@ namespace Rock.Blocks.Communication
         #endregion Block Actions
 
         #region Private Methods
+
+        /// <summary>
+        /// Determines whether the current request is signed in as the specified person. A link from an email identifies
+        /// the person but does not sign them in, so it is not enough to change their email address.
+        /// </summary>
+        /// <param name="person">The <see cref="Person"/> whose preferences are being managed.</param>
+        /// <returns><see langword="true"/> if the signed-in person is <paramref name="person"/>; otherwise, <see langword="false"/>.</returns>
+        private bool IsSignedInAs( Person person )
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return person != null && currentPerson != null && currentPerson.Id == person.Id;
+        }
 
         /// <summary>
         /// Gets the <see cref="Person"/> whose preferences should be updated.
@@ -2345,7 +2363,7 @@ namespace Rock.Blocks.Communication
                 var availableOptions = GetAttributeValue( AttributeKey.CommunicationConfigurationOptions )
                     .SplitDelimitedValues( whitespace: false );
 
-                box.IsUpdateContactInfoEnabled = availableOptions.Contains( AvailableOption.UpdateContactInfo );
+                box.IsUpdateContactInfoEnabled = availableOptions.Contains( AvailableOption.UpdateContactInfo ) && IsSignedInAs( person );
                 box.IsRemoveInvolvementEnabled = IsUnsubscribeMode && availableOptions.Contains( AvailableOption.RemoveInvolvement );
                 box.IsCurrentCommunicationChannelsSectionEnabled = availableOptions.Contains( AvailableOption.ManageChannelSubscriptions );
                 box.IsAvailableCommunicationChannelsSectionEnabled = availableOptions.Contains( AvailableOption.ManageChannelSubscriptions );

@@ -42,6 +42,7 @@ namespace Rock.UniversalSearch.Crawler
         private List<string> _previouslyCrawledPages = new List<string>();
         private Site _site = null;
         private string _baseUrl = string.Empty;
+        private Uri _baseUri = null;
         private Robots _robotHelper = null;
         private string _startUrl = string.Empty;
         private CookieContainer _cookieContainer = null;
@@ -94,6 +95,7 @@ namespace Rock.UniversalSearch.Crawler
 
             _baseUrl = startingUri.Scheme + "://" + startingUri.Authority;
             var baseUri = new Uri( _baseUrl );
+            _baseUri = baseUri;
 
             // get the robot helper class up and running
             var robotsUri = new Uri( baseUri, "robots.txt" );
@@ -149,7 +151,9 @@ namespace Rock.UniversalSearch.Crawler
                 {
                     _previouslyCrawledPages.Add( url );
 
-                    if ( url.StartsWith( _baseUrl ) && _robotHelper.IsPathAllowed( _userAgent, url.Replace( _baseUrl, "" ) ) )
+                    var isOnSite = Uri.TryCreate( url, UriKind.Absolute, out var pageUri ) && IsSameOrigin( pageUri );
+
+                    if ( isOnSite && _robotHelper.IsPathAllowed( _userAgent, url.Replace( _baseUrl, "" ) ) )
                     {
                         string rawPage = GetWebText( url );
 
@@ -446,11 +450,17 @@ namespace Rock.UniversalSearch.Crawler
         /// Gets the response text for a given uri.
         /// </summary>
         /// <param name="requestURL">The request URL.</param>
+        /// <param name="redirectDepth">The number of redirects already followed to reach this URL.</param>
         /// <returns>
         /// The text of the response.
         /// </returns>
-        private string GetWebText( Uri requestURL )
+        private string GetWebText( Uri requestURL, int redirectDepth = 0 )
         {
+            if ( redirectDepth >= 5 )
+            {
+                return string.Empty;
+            }
+
             try
             {
                 if ( requestURL.Scheme == Uri.UriSchemeHttp || requestURL.Scheme == Uri.UriSchemeHttps )
@@ -478,9 +488,9 @@ namespace Rock.UniversalSearch.Crawler
                                     redirectUri = new Uri( new Uri( _baseUrl ), redirectUri );
                                 }
 
-                                if ( requestURL.Host == redirectUri.Host )
+                                if ( IsSameOrigin( redirectUri ) )
                                 {
-                                    return GetWebText( redirectUri );
+                                    return GetWebText( redirectUri, redirectDepth + 1 );
                                 }
                                 else
                                 {
@@ -510,6 +520,21 @@ namespace Rock.UniversalSearch.Crawler
             catch { }
 
             return string.Empty;
+        }
+
+        /// <summary>
+        /// Determines whether the URI has the same scheme, host and port as the site's index starting location.
+        /// </summary>
+        /// <param name="uri">The URI to check.</param>
+        /// <returns><c>true</c> if the URI is on the site being crawled; otherwise <c>false</c>.</returns>
+        private bool IsSameOrigin( Uri uri )
+        {
+            return uri != null
+                && uri.IsAbsoluteUri
+                && string.IsNullOrEmpty( uri.UserInfo )
+                && uri.Scheme == _baseUri.Scheme
+                && string.Equals( uri.Host, _baseUri.Host, StringComparison.OrdinalIgnoreCase )
+                && uri.Port == _baseUri.Port;
         }
 
         /// <summary>

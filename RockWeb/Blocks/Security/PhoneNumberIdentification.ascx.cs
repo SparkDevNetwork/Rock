@@ -490,6 +490,16 @@ namespace RockWeb.Blocks.Security
 
         private void AuthenticatePerson( int personId )
         {
+            using ( var consumeContext = new RockContext() )
+            {
+                if ( !new IdentityVerificationService( consumeContext ).TryConsumeIdentityVerification( IdentityVerificationId ) )
+                {
+                    ShowWarningMessage( "The verification code information entered is either incorrect or expired." );
+                    ShowVerificationPage();
+                    return;
+                }
+            }
+
             var authenticationLevel = GetAttributeValue( AttributeKey.AuthenticationLevel ).AsInteger();
             var person = new PersonService( new RockContext() ).Get( personId );
             var user = person.Users

@@ -53,6 +53,7 @@ namespace Rock.Model
         /// A <see cref="System.Int32"/> representing BinaryFileId of the image's <see cref="Rock.Model.BinaryFile"/>
         /// </value>
         [DataMember]
+        [UploadedBinaryFileOnly( AllowNewCheckImage = true )]
         public int BinaryFileId { get; set; }
 
         /// <summary>

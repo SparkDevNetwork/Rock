@@ -111,6 +111,118 @@ namespace Rock.Security.Authentication
             throw new NotImplementedException();
         }
 
+        /*
+            12/10/2026 - JPH
+
+            Wrong codes are counted per code request. An attempt is counted
+            before the code is compared, in the same step as the limit check,
+            so a burst of parallel guesses cannot go over the limit. A correct
+            code gives its attempt back. Counts are kept in memory on each web
+            node, so the code request is also ended in the database once the
+            limit is reached, which makes every node refuse it. Until then each
+            node counts on its own, and a count lost to a restart or cache
+            clear starts over, so this is not a hard limit across a web farm.
+
+            Reason: Prevent passwordless sign-in codes from being guessed by brute force.
+        */
+        /// <summary>
+        /// Limits the number of wrong codes that can be entered for a single
+        /// passwordless code request, or for a single confirmation code emailed
+        /// by the Account Entry block to an existing person.
+        /// </summary>
+        internal static class AttemptLimiter
+        {
+            /// <summary>
+            /// The rate limiter key shared by every passwordless code request.
+            /// </summary>
+            private const string Key = "passwordless-code-failures";
+
+            /// <summary>
+            /// The maximum number of wrong codes allowed for a single code request.
+            /// </summary>
+            internal const int MaxFailuresPerChallenge = 5;
+
+            /// <summary>
+            /// Checks whether another code attempt is allowed for the code request
+            /// and, if it is, counts it as a wrong code in the same step. Call this
+            /// before comparing the code.
+            /// </summary>
+            /// <param name="challengeKey">The key from <see cref="GetChallengeKey(PasswordlessAuthenticationState)"/> or <see cref="GetConfirmationChallengeKey(PasswordlessAuthenticationState)"/>.</param>
+            /// <param name="codeLifetime">How long the code is valid, which is how long its count is kept.</param>
+            /// <returns><c>true</c> if the attempt is allowed; <c>false</c> if too many wrong codes have been entered.</returns>
+            internal static bool TryReserveAttempt( string challengeKey, TimeSpan codeLifetime )
+            {
+                return RateLimiterCache.TryRecordAction( Key, challengeKey, codeLifetime, MaxFailuresPerChallenge );
+            }
+
+            /// <summary>
+            /// Gives back an attempt counted by <see cref="TryReserveAttempt(string, TimeSpan)"/>
+            /// for a code that was correct.
+            /// </summary>
+            /// <param name="challengeKey">The key the attempt was counted under.</param>
+            internal static void ReleaseAttempt( string challengeKey )
+            {
+                RateLimiterCache.ReleaseAction( Key, challengeKey );
+            }
+
+            /// <summary>
+            /// Determines whether the code request has used up all of its allowed wrong codes.
+            /// </summary>
+            /// <param name="challengeKey">The key the attempts were counted under.</param>
+            /// <returns><c>true</c> if no more code attempts are allowed; otherwise <c>false</c>.</returns>
+            internal static bool IsLimitReached( string challengeKey )
+            {
+                return RateLimiterCache.IsActionLimitReached( Key, challengeKey );
+            }
+
+            /// <summary>
+            /// Clears the wrong codes counted for the code request. Call this after
+            /// a successful sign in.
+            /// </summary>
+            /// <param name="challengeKey">The key the attempts were counted under.</param>
+            internal static void Reset( string challengeKey )
+            {
+                RateLimiterCache.ResetAction( Key, challengeKey );
+            }
+
+            /// <summary>
+            /// Gets the key that identifies the passwordless code request. It is a
+            /// hash, so the email address or phone number is never used as a cache key.
+            /// </summary>
+            /// <param name="state">The passwordless authentication state.</param>
+            /// <returns>The key to count attempts under.</returns>
+            internal static string GetChallengeKey( PasswordlessAuthenticationState state )
+            {
+                return GetHash( $"{state.UniqueIdentifier}|{state.CodeIssueDate.Ticks}" );
+            }
+
+            /// <summary>
+            /// Gets the key that identifies the confirmation code emailed to an
+            /// existing person by the Account Entry block.
+            /// </summary>
+            /// <param name="state">The passwordless authentication state that holds the confirmation code.</param>
+            /// <returns>The key to count attempts under.</returns>
+            internal static string GetConfirmationChallengeKey( PasswordlessAuthenticationState state )
+            {
+                return GetHash( $"confirmation|{state.ConfirmationPersonId}|{state.ConfirmationCodeIssueDate?.Ticks}" );
+            }
+
+            /// <summary>
+            /// Gets the SHA-256 hash of the value as a hexadecimal string.
+            /// </summary>
+            /// <param name="value">The value to hash.</param>
+            /// <returns>The hash.</returns>
+            private static string GetHash( string value )
+            {
+                using ( var sha256 = System.Security.Cryptography.SHA256.Create() )
+                {
+                    var bytes = sha256.ComputeHash( System.Text.Encoding.UTF8.GetBytes( value ) );
+
+                    return BitConverter.ToString( bytes ).Replace( "-", string.Empty );
+                }
+            }
+        }
+
         /// <summary>
         /// Gets the decrypted passwordless authentication state from <paramref name="state"/>.
         /// </summary>
@@ -172,8 +284,40 @@ namespace Rock.Security.Authentication
         /// <inheritdoc/>
         public OneTimePasscodeAuthenticationResult Authenticate( OneTimePasscodeAuthenticationOptions options )
         {
-            if ( !IsRequestValid( options, out var state ) )
+            var state = options?.State.IsNullOrWhiteSpace() == false ? GetDecryptedAuthenticationState( options.State ) : null;
+
+            if ( state == null )
             {
+                return new OneTimePasscodeAuthenticationResult
+                {
+                    ErrorMessage = "Code invalid or expired",
+                    State = options?.State
+                };
+            }
+
+            var challengeKey = AttemptLimiter.GetChallengeKey( state );
+
+            if ( !AttemptLimiter.TryReserveAttempt( challengeKey, state.CodeLifetime ) )
+            {
+                // Ends it again in case ending it on the last allowed wrong code failed.
+                EndRemoteAuthenticationSession( state );
+
+                return new OneTimePasscodeAuthenticationResult
+                {
+                    ErrorMessage = "Too many incorrect codes. Please request a new code.",
+                    State = options.State,
+                    UniqueIdentifier = state.UniqueIdentifier
+                };
+            }
+
+            if ( !IsRequestValid( options, out _ ) )
+            {
+                // The last allowed wrong code ends the code request, so every web node refuses it from now on.
+                if ( AttemptLimiter.IsLimitReached( challengeKey ) )
+                {
+                    EndRemoteAuthenticationSession( state );
+                }
+
                 return new OneTimePasscodeAuthenticationResult
                 {
                     ErrorMessage = "Code invalid or expired",
@@ -194,6 +338,9 @@ namespace Rock.Security.Authentication
                     };
                 }
 
+                // A correct code is not a wrong guess, so it gives its attempt back.
+                AttemptLimiter.ReleaseAttempt( challengeKey );
+
                 var user = GetExistingPasswordlessUser( rockContext, state.UniqueIdentifier );
 
                 OneTimePasscodeAuthenticationResult result;
@@ -205,6 +352,11 @@ namespace Rock.Security.Authentication
                 else
                 {
                     result = AuthenticateNewPasswordlessUser( rockContext, options, state, remoteAuthenticationSession );
+                }
+
+                if ( result.IsAuthenticated )
+                {
+                    AttemptLimiter.Reset( challengeKey );
                 }
 
                 // Append the attempted unique identifier to all results so failures properly identify the individual.
@@ -630,6 +782,28 @@ namespace Rock.Security.Authentication
         }
 
         /// <summary>
+        /// Ends the active remote authentication session for the state, if there
+        /// is one, so its code is refused on every web node from now on.
+        /// </summary>
+        /// <param name="state">The passwordless authentication state.</param>
+        private static void EndRemoteAuthenticationSession( PasswordlessAuthenticationState state )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var remoteAuthenticationSessionService = new RemoteAuthenticationSessionService( rockContext );
+                var remoteAuthenticationSession = remoteAuthenticationSessionService.VerifyRemoteAuthenticationSession( state.UniqueIdentifier, state.Code, state.CodeIssueDate, state.CodeLifetime );
+
+                if ( remoteAuthenticationSession == null )
+                {
+                    return;
+                }
+
+                remoteAuthenticationSessionService.EndRemoteAuthenticationSession( remoteAuthenticationSession );
+                rockContext.SaveChanges();
+            }
+        }
+
+        /// <summary>
         /// Gets the decrypted passwordless matching person state from <paramref name="state"/>.
         /// </summary>
         /// <param name="state">The state to decrypt.</param>
@@ -712,7 +886,7 @@ namespace Rock.Security.Authentication
                     peopleQuery = personService.Queryable().AsNoTracking();
                 }
 
-                var personIdsByPhoneNumber = phoneNumberService.GetPersonIdsByNumber( phoneNumber );
+                var personIdsByPhoneNumber = phoneNumberService.GetPersonIdsByExactDigits( phoneNumber );
 
                 peopleQuery = peopleQuery.Where( p => personIdsByPhoneNumber.Contains( p.Id ) );
             }

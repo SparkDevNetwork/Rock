@@ -73,7 +73,7 @@ public class PowerBiAuth : IHttpHandler, IReadOnlySessionState
                         .Select( a => a.Value )
                         .FirstOrDefault();
 
-                    Helper.SaveAttributeValue( biAccountValue, clientSecretAttribute, clientSecret, rockContext );
+                    Helper.SaveAttributeValue( biAccountValue, clientSecretAttribute, Rock.Security.Encryption.EncryptString( clientSecret ), rockContext );
 
                     var redirectUrlAttribute = biAccountValue.Attributes
                         .Where( a => a.Value.Key == "RedirectUrl" )
@@ -90,6 +90,9 @@ public class PowerBiAuth : IHttpHandler, IReadOnlySessionState
 
                     clientId = biAccountValue.AttributeValues.Where( v => v.Key == "ClientId" ).Select( v => v.Value.Value ).FirstOrDefault();
                     clientSecret = biAccountValue.AttributeValues.Where( v => v.Key == "ClientSecret" ).Select( v => v.Value.Value ).FirstOrDefault();
+
+                    // A plain text value is still stored until start-up encrypts it.
+                    clientSecret = Rock.Security.Encryption.DecryptString( clientSecret ) ?? clientSecret;
                 }
             }
             else
@@ -117,7 +120,7 @@ public class PowerBiAuth : IHttpHandler, IReadOnlySessionState
                     .Select( a => a.Value )
                     .FirstOrDefault();
 
-                Helper.SaveAttributeValue( biAccountValue, accessTokenAttribute, AR.AccessToken, rockContext );
+                Helper.SaveAttributeValue( biAccountValue, accessTokenAttribute, Rock.Security.Encryption.EncryptString( AR.AccessToken ), rockContext );
 
                 // save the refresh token
                 var refreshTokenAttribute = biAccountValue.Attributes
@@ -125,7 +128,7 @@ public class PowerBiAuth : IHttpHandler, IReadOnlySessionState
                     .Select( a => a.Value )
                     .FirstOrDefault();
 
-                Helper.SaveAttributeValue( biAccountValue, refreshTokenAttribute, AR.RefreshToken, rockContext );
+                Helper.SaveAttributeValue( biAccountValue, refreshTokenAttribute, Rock.Security.Encryption.EncryptString( AR.RefreshToken ), rockContext );
 
                 context.Response.Redirect( returnUrl + "?Authenticated=True" );
             }

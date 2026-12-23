@@ -116,6 +116,17 @@ namespace Rock.Web.Cache
         /// </value>
         public List<NamedLocationCache> ChildLocations => ChildLocationIds.Select( Get ).Where( l => l != null ).ToList();
 
+        /// <inheritdoc cref="Rock.Model.Location.ParentAuthority" />
+        public override Rock.Security.ISecured ParentAuthority
+        {
+            get
+            {
+                var isNamedLocation = !Name.IsNullOrWhiteSpace();
+
+                return isNamedLocation ? ( ParentLocation ?? base.ParentAuthority ) : base.ParentAuthority;
+            }
+        }
+
         #endregion Properties
 
         #region Public Methods

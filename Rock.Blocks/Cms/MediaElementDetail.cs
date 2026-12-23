@@ -250,7 +250,7 @@ namespace Rock.Blocks.Cms
                 entity.LoadAttributes( RockContext );
             }
 
-            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false );
+            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeViewable );
 
             return bag;
         }
@@ -270,7 +270,7 @@ namespace Rock.Blocks.Cms
                 entity.LoadAttributes( RockContext );
             }
 
-            bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false );
+            bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditable );
 
             return bag;
         }
@@ -312,7 +312,7 @@ namespace Rock.Blocks.Cms
                 {
                     entity.LoadAttributes( RockContext );
 
-                    entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false );
+                    entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditable );
                 });
 
             return true;
@@ -511,6 +511,53 @@ namespace Rock.Blocks.Cms
             {
                 return value.ToString("n0");
             }
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            This block is secured by block security, not entity security, so the
+            attribute helpers are called with enforceSecurity: false. Turning it on
+            would fall back to entity and Global Default security when an attribute
+            has no rule of its own, which would hide attributes from people the
+            block already allows. Instead these filters apply only the rules set
+            explicitly on the attribute itself (AuthorizedForEntity without the
+            parent authority walk). When the attribute has no rule for the action
+            the block security that was already checked decides. Attributes that
+            are viewable but not editable are left out of the edit form, and their
+            stored values are kept on save.
+
+            Reason: Honor attribute-level View and Edit security.
+        */
+
+        /// <summary>
+        /// Determines if the current person is allowed to view the attribute
+        /// on this block. Only security rules defined directly on the attribute
+        /// are considered; otherwise the block security applies.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be viewed; otherwise <c>false</c>.</returns>
+        private bool IsAttributeViewable( AttributeCache attribute )
+        {
+            return Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, RequestContext.CurrentPerson ) ?? true;
+        }
+
+        /// <summary>
+        /// Determines if the current person is allowed to edit the attribute
+        /// on this block. The attribute must also be viewable. Only security
+        /// rules defined directly on the attribute are considered; otherwise
+        /// the block security applies.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be edited; otherwise <c>false</c>.</returns>
+        private bool IsAttributeEditable( AttributeCache attribute )
+        {
+            if ( !IsAttributeViewable( attribute ) )
+            {
+                return false;
+            }
+
+            return Authorization.AuthorizedForEntity( attribute, Authorization.EDIT, RequestContext.CurrentPerson ) ?? true;
         }
 
         #endregion
@@ -744,6 +791,33 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
+        /// Gets the identifier of the media element the page is open for, but only when the key sent by the
+        /// client refers to that same media element. Both keys honor the site's Disable Predictable Ids setting.
+        /// </summary>
+        /// <param name="postedKey">The media element key sent by the client.</param>
+        /// <param name="rockContext">The database context.</param>
+        /// <param name="mediaElementId">The identifier of the page's media element.</param>
+        /// <returns><c>true</c> if the posted key matches the page's media element; otherwise <c>false</c>.</returns>
+        private bool TryGetPageMediaElementId( string postedKey, RockContext rockContext, out int mediaElementId )
+        {
+            mediaElementId = 0;
+
+            if ( postedKey.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var allowIntegerIds = !PageCache.Layout.Site.DisablePredictableIds;
+            var service = new MediaElementService( rockContext );
+            var pageElement = service.GetNoTracking( PageParameter( PageParameterKey.MediaElementId ), allowIntegerIds );
+            var postedElement = service.GetNoTracking( postedKey, allowIntegerIds );
+
+            mediaElementId = pageElement?.Id ?? 0;
+
+            return pageElement != null && postedElement != null && pageElement.Id == postedElement.Id;
+        }
+
+        /// <summary>
         /// Loads individual play data for a media element with pagination support
         /// </summary>
         /// <param name="mediaElementId">The ID of the media element</param>
@@ -762,19 +836,9 @@ namespace Rock.Blocks.Cms
                 context = jsonContext.FromJsonOrNull<PageContext>();
             }
 
-            // Try to get the media element ID from the provided string ID
-            int mediaElementIdValue;
-            if ( !int.TryParse( mediaElementId, out mediaElementIdValue ) )
+            if ( !TryGetPageMediaElementId( mediaElementId, rockContext, out var mediaElementIdValue ) )
             {
-                var guidValue = mediaElementId.AsGuidOrNull();
-                if ( guidValue.HasValue )
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( guidValue.Value )?.Id ?? 0;
-                }
-                else
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( mediaElementId, !PageCache.Layout.Site.DisablePredictableIds )?.Id ?? 0;
-                }
+                return ActionBadRequest( "Media element not found." );
             }
 
             // Get all the interactions for this media element and then pull
@@ -868,19 +932,9 @@ namespace Rock.Blocks.Cms
         {
             var rockContext = new RockContext();
 
-            // Try to get the media element ID from the provided string ID
-            int mediaElementIdValue;
-            if ( !int.TryParse( mediaElementId, out mediaElementIdValue ) )
+            if ( !TryGetPageMediaElementId( mediaElementId, rockContext, out var mediaElementIdValue ) )
             {
-                var guidValue = mediaElementId.AsGuidOrNull();
-                if ( guidValue.HasValue )
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( guidValue.Value )?.Id ?? 0;
-                }
-                else
-                {
-                    mediaElementIdValue = new MediaElementService( rockContext ).Get( mediaElementId, !PageCache.Layout.Site.DisablePredictableIds )?.Id ?? 0;
-                }
+                return ActionBadRequest( "Media element not found." );
             }
 
             // Get the media element

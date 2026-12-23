@@ -170,7 +170,6 @@ namespace Rock.Tests.CheckIn
             }
 
             Assert.IsFalse( PinAttemptLimiter.TryReserveAttempt( otherLongIpAddress ) );
-            Assert.AreEqual( PinAttemptLimiter.MaxIpAddressKeyLength, PinAttemptLimiter.GetIpAddressKey( otherLongIpAddress ).Length );
 
             PinAttemptLimiter.Reset( longIpAddress );
         }

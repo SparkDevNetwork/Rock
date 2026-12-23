@@ -220,7 +220,7 @@ namespace Rock.Field.Types
             }
             else
             {
-                return $"<a href='{filePath}?EntityTypeId={internalValue.ProviderEntityTypeId}&RecordKey={internalValue.RecordKey}' title='Report' class='btn btn-xs btn-default'>View</a>";
+                return $"<a href='{filePath}?EntityTypeId={internalValue.ProviderEntityTypeId}&RecordKey={Uri.EscapeDataString( internalValue.RecordKey ).EncodeHtml()}' title='Report' class='btn btn-xs btn-default'>View</a>";
             }
         }
 

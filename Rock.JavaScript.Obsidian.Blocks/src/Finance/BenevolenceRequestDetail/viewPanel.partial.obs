@@ -242,11 +242,11 @@
             }
 
             if (!isNullOrEmpty(entity.requester!.location!.addressFields.street1 ?? "")) {
-                addressLines.push(entity.requester!.location!.addressFields.street1!);
+                addressLines.push(escapeHtml(entity.requester!.location!.addressFields.street1!));
             }
 
             if (!isNullOrEmpty(entity.requester!.location!.addressFields.street2 ?? "")) {
-                addressLines.push(entity.requester!.location!.addressFields.street2!);
+                addressLines.push(escapeHtml(entity.requester!.location!.addressFields.street2!));
             }
 
             const cityStateZip = [
@@ -256,7 +256,7 @@
             ].filter(part => !isNullOrEmpty(part ?? "")).join(", ");
 
             if (cityStateZip !== "") {
-                addressLines.push(cityStateZip);
+                addressLines.push(escapeHtml(cityStateZip));
             }
 
             valueBuilder.addHtmlValue("Address", addressLines.join("<br>"));
@@ -306,7 +306,7 @@
         if (entity.requestDocuments && entity.requestDocuments.length > 0) {
             const documentLinks = entity.requestDocuments
                 .filter(doc => !doc.isMarkedForDeletion)
-                .map(doc => `<a href="/GetFile.ashx?guid=${doc.guid}" target="_blank">${doc.fileName || "Unnamed Document"}</a>`)
+                .map(doc => `<a href="/GetFile.ashx?guid=${doc.guid}" target="_blank">${escapeHtml(doc.fileName || "Unnamed Document")}</a>`)
                 .join("<br>");
 
             if (documentLinks) {
@@ -410,9 +410,9 @@
         `${entity.requester?.firstName} ${entity.requester?.lastName}`;
 
     /** The display name of the case worker using nickname if available. */
-    const caseWorkerDisplayName = entity.caseWorker?.nickName ?
+    const caseWorkerDisplayName = escapeHtml(entity.caseWorker?.nickName ?
         `${entity.caseWorker?.nickName} ${entity.caseWorker?.lastName}` :
-        `${entity.caseWorker?.firstName} ${entity.caseWorker?.lastName}`;
+        `${entity.caseWorker?.firstName} ${entity.caseWorker?.lastName}`);
 
     const requesterConnectionStatus = entity.requester?.connectionStatus?.connectionStatusName ?? "Unknown";
 

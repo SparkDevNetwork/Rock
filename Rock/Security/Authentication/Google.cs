@@ -350,8 +350,18 @@ namespace Rock.Security.ExternalAuthentication
 
                     Person person = null;
 
+                    /*
+                        12/02/2026 - CH
+
+                        Only look for an existing person when Google reports verified_email as true.
+                        A false or missing value counts as not verified, and a new pending person is
+                        created below.
+
+                        Reason: Link a first sign-in to an existing person only by a verified email.
+                    */
+
                     // If person had an email, get the first person with the same name and email address.
-                    if ( email.IsNotNullOrWhiteSpace() )
+                    if ( email.IsNotNullOrWhiteSpace() && googleUser.verified_email )
                     {
                         var personService = new PersonService( rockContext );
                         person = personService.FindPerson( firstName, lastName, email, true );
@@ -422,12 +432,18 @@ namespace Rock.Security.ExternalAuthentication
         {
             var result = new ExternalRedirectAuthenticationResult
             {
-                UserName = string.Empty,
-                ReturnUrl = options.Parameters.GetValueOrNull( "State" )
+                UserName = string.Empty
             };
 
             try
             {
+                if ( !ExternalRedirectStateCookie.TryValidate( "Google", options.Parameters.GetValueOrNull( "state" ), out var returnUrl, out _ ) )
+                {
+                    return result;
+                }
+
+                result.ReturnUrl = returnUrl;
+
                 // Get a new OAuth Access Token for the 'code' that was returned from the Google user consent redirect
                 var restClient = new RestClient( "https://www.googleapis.com/oauth2/v4/token" );
                 var restRequest = new RestRequest( Method.POST );
@@ -446,7 +462,7 @@ namespace Rock.Security.ExternalAuthentication
                     // Get information about the person who logged in using Google
                     restRequest = new RestRequest( Method.GET );
                     restRequest.AddParameter( "access_token", accessToken );
-                    restRequest.AddParameter( "fields", "id,hd,email,family_name,gender,given_name" );
+                    restRequest.AddParameter( "fields", "id,hd,email,verified_email,family_name,gender,given_name" );
                     restClient = new RestClient( "https://www.googleapis.com/oauth2/v2/userinfo" );
                     restResponse = restClient.Execute( restRequest );
 
@@ -473,7 +489,7 @@ namespace Rock.Security.ExternalAuthentication
                 "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id={0}&redirect_uri={1}&state={2}&scope=https://www.googleapis.com/auth/userinfo.email+https://www.googleapis.com/auth/userinfo.profile",
                 GetAttributeValue( "ClientID" ),
                 HttpUtility.UrlEncode( externalProviderReturnUrl ),
-                HttpUtility.UrlEncode( successfulAuthenticationRedirectUrl ?? FormsAuthentication.DefaultUrl ) ) );
+                HttpUtility.UrlEncode( ExternalRedirectStateCookie.Start( "Google", successfulAuthenticationRedirectUrl ?? FormsAuthentication.DefaultUrl ) ) ) );
         }
 
         /// <inheritdoc/>

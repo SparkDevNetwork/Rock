@@ -242,8 +242,8 @@ namespace Rock.Blocks.Group
         {% assign activeGroupMembershipCount = GroupMembers | Where:'GroupMemberStatus','Active' | Size %}
         {% if activeGroupMembershipCount == 0 %}<span class=""label label-info align-self-end"">{{ GroupMembers | Select:'GroupMemberStatus' | Distinct | Join:', ' }}</span>{% endif %}
         <div>
-        <strong>{{ Person.LastName }}, {{ Person.NickName }}</strong>
-        {% if Roles %}<div class=""text-sm text-muted"">{{ Roles }}</div>{% endif %}
+        <strong>{{ Person.LastName | Escape }}, {{ Person.NickName | Escape }}</strong>
+        {% if Roles %}<div class=""text-sm text-muted"">{{ Roles | Escape }}</div>{% endif %}
         </div>
         {% if activeGroupMembershipCount == 0 %}<span class=""label label-info invisible"">&nbsp;</span>{% endif %}
     </div>
@@ -579,7 +579,16 @@ namespace Rock.Blocks.Group
 
                 var group = new GroupService( rockContext ).Get( attendanceInfo.GroupId.Value );
 
-                if ( !group.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+                /*
+                    11/25/2026 - MSE
+
+                    Attendee details are only for people who can take attendance for
+                    the group, which is the same right the block itself requires.
+                    Group View alone is not enough.
+
+                    Reason: Prevent reading attendee details of any group.
+                */
+                if ( group == null || !IsAuthorizedToTakeAttendance( group ) )
                 {
                     return ActionStatusCode( System.Net.HttpStatusCode.Forbidden );
                 }
@@ -762,6 +771,11 @@ namespace Rock.Blocks.Group
                     return ActionBadRequest( "Unable to add person when the meeting did not occur." );
                 }
 
+                if ( !CanAddNewAttendee( occurrenceData.Group ) )
+                {
+                    return ActionBadRequest( "Adding people is not allowed." );
+                }
+
                 if ( string.Equals( this.AddPersonAs, "Group Member", StringComparison.OrdinalIgnoreCase ) )
                 {
                     groupMember = clientService.AddPersonAsGroupMember( occurrenceData, bag );
@@ -931,7 +945,9 @@ namespace Rock.Blocks.Group
                     return ActionNotFound( "Group not found." );
                 }
 
-                if ( !group.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+                // Only people who can take attendance for the group may
+                // receive its attendance updates.
+                if ( !IsAuthorizedToTakeAttendance( group ) )
                 {
                     return ActionStatusCode( System.Net.HttpStatusCode.Forbidden );
                 }
@@ -967,6 +983,20 @@ namespace Rock.Blocks.Group
 
                 if ( attendance == null )
                 {
+                    /*
+                        11/25/2026 - MSE
+
+                        Only people the page lists may get a new attendance record here. People
+                        who are not on the list are added through AddPerson, which checks the
+                        block's adding-people settings.
+
+                        Reason: Do not let a posted person alias bypass the add-person rules.
+                    */
+                    if ( !clientService.ArePersonAliasesOnRoster( occurrenceData, new[] { bag.PersonAliasId } ) )
+                    {
+                        return ActionBadRequest( "Person is not on this attendance list." );
+                    }
+
                     var personAliasId = bag.PersonAliasId;
 
                     DateTime startDateTime;
@@ -1135,6 +1165,11 @@ namespace Rock.Blocks.Group
             }
             using ( var rockContext = new RockContext() )
             {
+                if ( !IsPostedGroupAuthorized( rockContext, bag.GroupGuid ) )
+                {
+                    return ActionStatusCode( System.Net.HttpStatusCode.Forbidden );
+                }
+
                 var list = GetGroupLocations( rockContext, bag.GroupGuid.Value );
 
                 return ActionOk( list );
@@ -1151,6 +1186,11 @@ namespace Rock.Blocks.Group
         {
             using ( var rockContext = new RockContext() )
             {
+                if ( !IsPostedGroupAuthorized( rockContext, bag.GroupGuid ) )
+                {
+                    return ActionStatusCode( System.Net.HttpStatusCode.Forbidden );
+                }
+
                 var schedules = GetGroupLocationSchedules( rockContext, bag.GroupGuid, bag.LocationGuid, bag.Date );
 
                 if ( !schedules.Any() )
@@ -1177,6 +1217,18 @@ namespace Rock.Blocks.Group
 
             using ( var rockContext = new RockContext() )
             {
+                if ( !IsPostedGroupAuthorized( rockContext, bag.GroupGuid ) )
+                {
+                    return ActionStatusCode( System.Net.HttpStatusCode.Forbidden );
+                }
+
+                // Never expand schedules over more days than the block allows,
+                // including when the request leaves the day count out.
+                if ( !bag.OccurrenceDate.HasValue )
+                {
+                    bag.NumberOfPreviousDaysToShow = Math.Max( 0, Math.Min( bag.NumberOfPreviousDaysToShow ?? this.NumberOfPreviousDaysToShow, this.NumberOfPreviousDaysToShow ) );
+                }
+
                 var list = GetGroupLocationScheduleDateBags( rockContext, bag );
 
                 if ( !list.Any() )
@@ -1191,6 +1243,49 @@ namespace Rock.Blocks.Group
         #endregion
 
         #region Private Methods
+
+        /// <summary>
+        /// Determines whether the posted group is the page group and the current
+        /// person is authorized to take attendance for it.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="groupGuid">The posted group unique identifier.</param>
+        /// <returns><c>true</c> if the posted group is the authorized page group; otherwise, <c>false</c>.</returns>
+        private bool IsPostedGroupAuthorized( RockContext rockContext, Guid? groupGuid )
+        {
+            /*
+                11/25/2026 - MSE
+
+                The picker actions take a group from the request. Only answer for
+                the page group, and only when the person may use this block for it
+                (the same check every other action uses).
+
+                Reason: Prevent reading locations and schedules of any group.
+            */
+            if ( !groupGuid.HasValue )
+            {
+                return false;
+            }
+
+            var group = GetOccurrenceDataClientService( rockContext ).GetGroupIfAuthorized();
+
+            return group != null && group.Guid == groupGuid.Value;
+        }
+
+        /// <summary>
+        /// Determines whether the current person can take attendance for the group,
+        /// which is any of Manage Members, Edit or Take Attendance.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <returns><c>true</c> if the current person can take attendance for the group; otherwise, <c>false</c>.</returns>
+        private bool IsAuthorizedToTakeAttendance( Model.Group group )
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return group.IsAuthorized( Authorization.MANAGE_MEMBERS, currentPerson )
+                || group.IsAuthorized( Authorization.EDIT, currentPerson )
+                || group.IsAuthorized( Authorization.TAKE_ATTENDANCE, currentPerson );
+        }
 
         /// <summary>
         /// Gets the group locations.
@@ -1484,7 +1579,7 @@ namespace Rock.Blocks.Group
                 {
                     box.ScheduleGuid = occurrence.Schedule.Guid;
                     box.ScheduleSelectionMode = GroupAttendanceDetailScheduleSelectionMode.Readonly;
-                    box.ScheduleLabel = occurrence.Schedule.ToString();
+                    box.ScheduleLabel = GetScheduleLabelHtml( occurrence.Schedule );
                 }
                 else
                 {
@@ -1566,7 +1661,7 @@ namespace Rock.Blocks.Group
                 if ( occurrence.Schedule != null )
                 {
                     box.ScheduleGuid = occurrence.Schedule.Guid;
-                    box.ScheduleLabel = occurrence.Schedule.ToString();
+                    box.ScheduleLabel = GetScheduleLabelHtml( occurrence.Schedule );
 
                     // If the occurrence has a schedule and there are no schedules to choose from, then fallback to a readonly schedule.
                     if ( !groupLocationSchedules.Value.Any() )
@@ -1596,16 +1691,7 @@ namespace Rock.Blocks.Group
                 }
             }
 
-            var allowAddPerson = this.IsNewAttendeeAdditionAllowed;
-
-            if ( this.AddGroupMemberPage.IsNotNullOrWhiteSpace() )
-            {
-                box.IsNewAttendeeAdditionAllowed = allowAddPerson && box.AddPersonAs == "Attendee";
-            }
-            else
-            {
-                box.IsNewAttendeeAdditionAllowed = allowAddPerson;
-            }
+            box.IsNewAttendeeAdditionAllowed = CanAddNewAttendee( group );
 
             box.IsAttendanceOccurrenceTypesSectionShown = allowedAttendanceTypeValues.Count > 1;
             box.AttendanceOccurrenceTypesSectionLabel = this.AttendanceOccurrenceTypesLabel;
@@ -1636,6 +1722,46 @@ namespace Rock.Blocks.Group
             box.Attendances = GetAttendanceBags( rockContext, occurrenceData );
 
             return box;
+        }
+
+        /// <summary>
+        /// Determines whether the current person may add a person who is not
+        /// on the attendance list, as an attendee or as a group member
+        /// depending on the block settings.
+        /// </summary>
+        /// <param name="group">The group the attendance is for.</param>
+        /// <returns><c>true</c> if the current person may add a new attendee; otherwise, <c>false</c>.</returns>
+        private bool CanAddNewAttendee( Model.Group group )
+        {
+            if ( group == null || !this.IsNewAttendeeAdditionAllowed )
+            {
+                return false;
+            }
+
+            if ( !string.Equals( this.AddPersonAs, "Group Member", StringComparison.OrdinalIgnoreCase ) )
+            {
+                return true;
+            }
+
+            // When a group member add page is configured, new group members
+            // are added on that page, not by this block.
+            if ( this.AddGroupMemberPage.IsNotNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            /*
+                11/25/2026 - MSE
+
+                This block can be used by people who may only take attendance. Adding a
+                group member needs the same rights the group member blocks require.
+
+                Reason: Take Attendance alone must not allow adding group members.
+            */
+            var currentPerson = GetCurrentPerson();
+
+            return group.IsAuthorized( Authorization.MANAGE_MEMBERS, currentPerson )
+                || group.IsAuthorized( Authorization.EDIT, currentPerson );
         }
 
         /// <summary>
@@ -1764,23 +1890,11 @@ namespace Rock.Blocks.Group
             }
 
             IQueryable<PersonAliasAttendanceBagDto> prospectiveAttendeesQuery = null;
-            var entitySetId = this.EntitySetIdPageParameter.AsIntegerOrNull();
-            var entitySetGuid = this.EntitySetIdPageParameter.AsGuidOrNull();
-            if ( entitySetId.HasValue || entitySetGuid.HasValue )
+            var personEntitySetQuery = GetOwnedPersonEntitySetQuery( rockContext );
+            if ( personEntitySetQuery != null )
             {
                 // Get the prospective attendees from a Person EntitySet.
                 // These may or may not be group members.
-                var entitySetService = new EntitySetService( rockContext );
-                IQueryable<Person> personEntitySetQuery;
-
-                if ( entitySetId.HasValue )
-                {
-                    personEntitySetQuery = entitySetService.GetEntityQuery<Person>( entitySetId.Value );
-                }
-                else
-                {
-                    personEntitySetQuery = entitySetService.GetEntityQuery<Person>( entitySetGuid.Value );
-                }
 
                 prospectiveAttendeesQuery = personEntitySetQuery
                     .AsNoTracking()
@@ -1904,6 +2018,90 @@ namespace Rock.Blocks.Group
         private int? GetAttendanceCampusId( int? occurrenceLocationCampusId, int? groupLocationCampusId )
         {
             return occurrenceLocationCampusId ?? groupLocationCampusId;
+        }
+
+        /// <summary>
+        /// Gets the HTML label for the schedule, which the client renders as HTML.
+        /// </summary>
+        /// <param name="schedule">The schedule.</param>
+        /// <returns>The encoded schedule name, or the friendly schedule text if the schedule has no name.</returns>
+        private static string GetScheduleLabelHtml( Schedule schedule )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The client renders this label with v-html because the friendly schedule
+                text can contain list markup (an unnamed schedule with specific dates).
+                The schedule name is user-entered text, so it is encoded here. This
+                matches Schedule.ToString(): the name when set, else the friendly text.
+
+                Reason: Prevent script injection through the schedule name.
+            */
+            if ( schedule.Name.IsNotNullOrWhiteSpace() )
+            {
+                return schedule.Name.EncodeHtml();
+            }
+
+            return schedule.ToFriendlyScheduleText();
+        }
+
+        /// <summary>
+        /// Gets the people in the person entity set named by the page parameter when the current person created it.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns>The query of people in the entity set, or <c>null</c> when there is no set, it holds another entity type or another person created it.</returns>
+        private IQueryable<Person> GetOwnedPersonEntitySetQuery( RockContext rockContext )
+        {
+            /*
+                12/02/26 - JMH
+
+                Grids create the entity set while the person is signed in, so the
+                creator is the person who should be able to take attendance for the
+                people in it. The person Id is compared instead of the alias Id so a
+                merged person still matches. Sets with no creator are rejected.
+
+                Reason: Only open entity sets created by the current person.
+            */
+            var entitySetId = EntitySetIdPageParameter.AsIntegerOrNull();
+            var entitySetGuid = EntitySetIdPageParameter.AsGuidOrNull();
+            var currentPerson = GetCurrentPerson();
+
+            if ( ( !entitySetId.HasValue && !entitySetGuid.HasValue ) || currentPerson == null )
+            {
+                return null;
+            }
+
+            var entitySetService = new EntitySetService( rockContext );
+            var entitySetQuery = entitySetService.Queryable().AsNoTracking();
+
+            entitySetQuery = entitySetId.HasValue
+                ? entitySetQuery.Where( es => es.Id == entitySetId.Value )
+                : entitySetQuery.Where( es => es.Guid == entitySetGuid.Value );
+
+            var entitySet = entitySetQuery
+                .Select( es => new
+                {
+                    es.Id,
+                    es.EntityTypeId,
+                    es.CreatedByPersonAliasId
+                } )
+                .FirstOrDefault();
+
+            if ( entitySet == null
+                || entitySet.EntityTypeId != EntityTypeCache.GetId<Person>()
+                || !entitySet.CreatedByPersonAliasId.HasValue )
+            {
+                return null;
+            }
+
+            var creatorPersonId = new PersonAliasService( rockContext ).GetPersonId( entitySet.CreatedByPersonAliasId.Value );
+
+            if ( !creatorPersonId.HasValue || creatorPersonId.Value != currentPerson.Id )
+            {
+                return null;
+            }
+
+            return entitySetService.GetEntityQuery<Person>( entitySet.Id );
         }
 
         #endregion
@@ -2051,6 +2249,70 @@ namespace Rock.Blocks.Group
                 return true;
             }
 
+            /// <summary>
+            /// Determines whether every person alias belongs to a person on the
+            /// attendance list: a member of the group, or a person in the
+            /// entity set given to the page.
+            /// </summary>
+            /// <param name="occurrenceData">The occurrence data.</param>
+            /// <param name="personAliasIds">The person alias identifiers to check.</param>
+            /// <returns><c>true</c> if every person is on the attendance list; otherwise, <c>false</c>.</returns>
+            internal bool ArePersonAliasesOnRoster( OccurrenceData occurrenceData, IEnumerable<int> personAliasIds )
+            {
+                var personAliasIdList = personAliasIds.Distinct().ToList();
+
+                if ( !personAliasIdList.Any() )
+                {
+                    return true;
+                }
+
+                if ( occurrenceData.Group == null )
+                {
+                    return false;
+                }
+
+                var personIdByAliasId = _personAliasService
+                    .Queryable()
+                    .Where( a => personAliasIdList.Contains( a.Id ) )
+                    .Select( a => new { a.Id, a.PersonId } )
+                    .ToList();
+
+                if ( personIdByAliasId.Count != personAliasIdList.Count )
+                {
+                    return false;
+                }
+
+                var personIds = personIdByAliasId.Select( a => a.PersonId ).Distinct().ToList();
+                var groupId = occurrenceData.Group.Id;
+
+                var rosterPersonIds = new HashSet<int>( _groupMemberService
+                    .Queryable()
+                    .Where( m => m.GroupId == groupId && personIds.Contains( m.PersonId ) )
+                    .Select( m => m.PersonId ) );
+
+                var notOnRosterPersonIds = personIds.Where( id => !rosterPersonIds.Contains( id ) ).ToList();
+
+                if ( !notOnRosterPersonIds.Any() )
+                {
+                    return true;
+                }
+
+                var entitySetPersonQuery = _block.GetOwnedPersonEntitySetQuery( _rockContext );
+
+                if ( entitySetPersonQuery == null )
+                {
+                    return false;
+                }
+
+                var entitySetPersonCount = entitySetPersonQuery
+                    .Where( p => notOnRosterPersonIds.Contains( p.Id ) )
+                    .Select( p => p.Id )
+                    .Distinct()
+                    .Count();
+
+                return entitySetPersonCount == notOnRosterPersonIds.Count;
+            }
+
             internal OccurrenceData GetOccurrenceData( AttendanceOccurrenceSearchParameters searchParameters, bool withTracking = false )
             {
                 var occurrenceData = new OccurrenceData()
@@ -2164,8 +2426,16 @@ namespace Rock.Blocks.Group
                 }
 
                 // Add new attendee/group member.
+                int? addedPersonAliasId = null;
+
                 if ( bag.AddedPersonAliasGuid.HasValue )
                 {
+                    if ( !_block.CanAddNewAttendee( occurrenceData.Group ) )
+                    {
+                        occurrenceData.ErrorMessage = "Adding people is not allowed.";
+                        return false;
+                    }
+
                     GroupMember groupMember = null;
                     if ( this.ShouldAddPersonAsGroupMember )
                     {
@@ -2182,6 +2452,7 @@ namespace Rock.Blocks.Group
 
                     // Update if an attendance record already exists.
                     var personAliasId = _personAliasService.GetId( bag.AddedPersonAliasGuid.Value );
+                    addedPersonAliasId = personAliasId;
                     var existingAttendance = bag.UpdatedAttendances.FirstOrDefault( a => a.PersonAliasId == personAliasId );
 
                     if ( existingAttendance != null )
@@ -2200,6 +2471,33 @@ namespace Rock.Blocks.Group
 
                 // Update the attendees.
                 var existingAttendees = occurrenceData.AttendanceOccurrence.Attendees.ToList();
+
+                /*
+                    11/25/2026 - MSE
+
+                    Only people the page lists, existing attendees and the person just added
+                    (checked above) may get a new attendance record.
+
+                    Reason: Do not let a posted person alias bypass the add-person rules.
+                */
+                if ( bag.UpdatedAttendances?.Any() == true )
+                {
+                    var existingAttendeePersonAliasIds = existingAttendees
+                        .Where( a => a.PersonAliasId.HasValue )
+                        .Select( a => a.PersonAliasId.Value )
+                        .ToList();
+
+                    var newPersonAliasIds = bag.UpdatedAttendances
+                        .Select( a => a.PersonAliasId )
+                        .Where( id => id != addedPersonAliasId && !existingAttendeePersonAliasIds.Contains( id ) )
+                        .ToList();
+
+                    if ( !ArePersonAliasesOnRoster( occurrenceData, newPersonAliasIds ) )
+                    {
+                        occurrenceData.ErrorMessage = "Person is not on this attendance list.";
+                        return false;
+                    }
+                }
 
                 var campusId = new Lazy<int?>( () =>
                 {

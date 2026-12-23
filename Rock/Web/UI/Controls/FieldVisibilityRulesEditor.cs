@@ -363,7 +363,7 @@ namespace Rock.Web.UI.Controls
                     {
                         var selectedAttribute = selectedField.Attribute;
                         var fieldType = FieldTypeCache.Get( selectedAttribute.FieldTypeId );
-                        var qualifiers = selectedAttribute.AttributeQualifiers.ToDictionary( k => k.Key, v => new ConfigurationValue( v.Value ) );
+                        var qualifiers = GetUsableQualifiers( selectedAttribute );
                         var filterValues = fieldType.Field.GetFilterValues( filterControl, qualifiers, Reporting.FilterMode.AdvancedFilter );
 
                         // NOTE: If filterValues.Count >= 2, then filterValues[0] is ComparisonType, and filterValues[1] is a CompareToValue. Otherwise, filterValues[0] is a CompareToValue (for example, a SingleSelect attribute)
@@ -541,7 +541,7 @@ namespace Rock.Web.UI.Controls
                     var fieldType = FieldTypeCache.Get( attribute.FieldTypeId );
                     if ( fieldType.Field.HasFilterControl() )
                     {
-                        var qualifiers = attribute.AttributeQualifiers.ToDictionary( k => k.Key, v => new ConfigurationValue( v.Value ) );
+                        var qualifiers = GetUsableQualifiers( attribute );
 
                         // get the editControl to see if the FieldType supports a ChangeHandler for it (but don't actually use the control)
                         var editControl = fieldType.Field.EditControl( qualifiers, $"temp_editcontrol_attribute_{attribute.Guid}" );
@@ -559,6 +559,20 @@ namespace Rock.Web.UI.Controls
             }
 
             return supportedComparableFields;
+        }
+
+        /// <summary>
+        /// Gets the qualifiers of the attribute that can be used to create a
+        /// control. The attribute may have edits that haven't been saved yet, so
+        /// they haven't been checked.
+        /// </summary>
+        /// <param name="attribute">The attribute.</param>
+        /// <returns>The qualifiers that can be used.</returns>
+        private Dictionary<string, ConfigurationValue> GetUsableQualifiers( Rock.Model.Attribute attribute )
+        {
+            var qualifiers = attribute.AttributeQualifiers.ToDictionary( k => k.Key, v => new ConfigurationValue( v.Value ) );
+
+            return Rock.Field.Helper.RemoveDynamicListSources( qualifiers, ( this.Page as RockPage )?.CurrentPerson );
         }
 
         /// <summary>
@@ -619,7 +633,7 @@ namespace Rock.Web.UI.Controls
             if ( selectedAttribute != null )
             {
                 var fieldType = FieldTypeCache.Get( selectedAttribute.FieldTypeId );
-                var qualifiers = selectedAttribute.AttributeQualifiers.ToDictionary( k => k.Key, v => new ConfigurationValue( v.Value ) );
+                var qualifiers = GetUsableQualifiers( selectedAttribute );
                 var filterControl = fieldType.Field.FilterControl( qualifiers, $"_filterControl_{fieldVisibilityRule.Guid.ToString( "N" )}", true, Rock.Reporting.FilterMode.AdvancedFilter );
                 if ( filterControl != null )
                 {

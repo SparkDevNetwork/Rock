@@ -185,21 +185,22 @@ namespace Rock.Blocks.Finance
         /// <inheritdoc/>
         protected override BenevolenceTypeBag GetEntityBagForView( BenevolenceType entity )
         {
-            return GetEntityBag( entity );
+            return GetEntityBag( entity, false );
         }
 
         /// <inheritdoc/>
         protected override BenevolenceTypeBag GetEntityBagForEdit( BenevolenceType entity )
         {
-            return GetEntityBag( entity );
+            return GetEntityBag( entity, true );
         }
 
         /// <summary>
         /// Gets the bag for editing the specified entity.
         /// </summary>
         /// <param name="entity">The entity to be represented for edit purposes.</param>
+        /// <param name="isEdit"><c>true</c> to load attribute values for editing, <c>false</c> for viewing.</param>
         /// <returns>A <see cref="BenevolenceTypeBag"/> that represents the entity.</returns>
-        private BenevolenceTypeBag GetEntityBag( BenevolenceType entity )
+        private BenevolenceTypeBag GetEntityBag( BenevolenceType entity, bool isEdit )
         {
             if ( entity == null )
             {
@@ -225,7 +226,14 @@ namespace Rock.Blocks.Finance
 
             if ( attributeGuidList.Any() )
             {
-                bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => attributeGuidList.Any( ag => a.Guid == ag ) && IsAttributeEditable( a ) );
+                if ( isEdit )
+                {
+                    bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => attributeGuidList.Any( ag => a.Guid == ag ) && IsAttributeEditable( a ) );
+                }
+                else
+                {
+                    bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => attributeGuidList.Any( ag => a.Guid == ag ) && IsAttributeEditable( a ) );
+                }
             }
 
             return bag;

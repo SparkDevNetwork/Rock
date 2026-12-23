@@ -409,11 +409,11 @@ namespace Rock.Blocks.Communication
                 if ( newCategoryGuid.HasValue )
                 {
                     // The template inherits its security from its category, so only
-                    // accept a category the picker would have offered.
+                    // accept a communication template category the person can EDIT.
                     var newCategory = new CategoryService( this.RockContext ).Get( newCategoryGuid.Value );
                     var isCategoryAllowed = newCategory != null
                         && newCategory.EntityTypeId == EntityTypeCache.GetId<CommunicationTemplate>()
-                        && newCategory.IsAuthorized( Authorization.VIEW, currentPerson );
+                        && newCategory.IsAuthorized( Authorization.EDIT, currentPerson );
 
                     if ( !isCategoryAllowed )
                     {
@@ -623,7 +623,20 @@ namespace Rock.Blocks.Communication
         public BlockActionResult GetPreviewMessage( CommunicationTemplateDetailGetPreviewMessageRequestBag bag )
         {
             var mergeFields = this.RequestContext.GetCommonMergeFields();
-            var resolvedPreviewHtml = bag.Message.ResolveMergeFields( mergeFields );
+
+            /*
+                12/10/26 - JMH
+
+                The message comes from the request,
+                so it renders with no Lava commands and with person tokens turned off.
+
+                Reason: The caller controls the message.
+            */
+            string resolvedPreviewHtml;
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                resolvedPreviewHtml = bag.Message.ResolveMergeFields( mergeFields, new List<string>() );
+            }
 
             if ( bag.IsCssInlined )
             {
