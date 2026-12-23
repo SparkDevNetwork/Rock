@@ -32,7 +32,7 @@
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen.
 import { onBeforeUnmount, reactive, Ref, watch } from "vue";
-import { AttachmentItem, ChatError, ChatPerson, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
+import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
 import { closedGateOf, failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError, readOnlySentence } from "../errors.partial";
@@ -330,20 +330,24 @@ export function isComposerOpen(serviceState: string): boolean {
     return serviceState !== "read_only" && serviceState !== "maintenance";
 }
 
+/** What stands in the box's place where nobody in a direct message can be written to. It never says why. */
+const unavailableSentence = "You can't send messages here.";
+
 /**
- * Why the person cannot post in a room, in the server's words, which locks its composer; null
- * where they can. Refreshed service settings can close every composer before its sidebar row
- * catches up. The join bar and maintenance keep their own sentences.
+ * Why the person cannot post in a room, which locks its composer; null where they can. In the
+ * server's words, but for a direct message whose people cannot be written to. Refreshed service
+ * settings can close every composer before its sidebar row catches up. The join bar and
+ * maintenance keep their own sentences.
  *
  * @param row The room's sidebar row, or null with no room.
  * @param service The latest service state and its banner, including for a new conversation.
  *
  * @returns The sentence, or null.
  */
-export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason" | "dm_people"> & { people?: ChatPerson[] } | null, service?: ChatSettings["service"]): string | null {
+export function lockedReason(row: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason"> | null, service?: ChatSettings["service"]): string | null {
     const code = row?.can_post_code ?? null;
-    if (code === "authz.dm_unavailable" && (row?.dm_people ?? row?.people)?.[0]?.is_inactive) {
-        return "This person is no longer active here.";
+    if (code === "authz.dm_unavailable") {
+        return unavailableSentence;
     }
 
     if (row?.can_post === false && code !== "authz.join_required" && code !== "rpc.maintenance") {

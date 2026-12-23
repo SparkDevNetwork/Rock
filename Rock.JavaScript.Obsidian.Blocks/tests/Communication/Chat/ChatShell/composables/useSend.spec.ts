@@ -797,12 +797,18 @@ describe("the composer and the service state", () => {
 describe("the composer's locked reason", () => {
     const row = (code: string | null, reason: string | null, canPost = false): SidebarRow => ({ can_post: canPost, can_post_code: code, can_post_reason: reason } as SidebarRow);
 
-    test("only an inactive peer gets the historical conversation explanation", () => {
-        const unavailable = row("authz.dm_unavailable", "Unavailable");
-        const peer = { person_alias_guid: "a", nick_name: "Anna", last_name: "Kim", avatar_url: null, is_inactive: true };
-        expect(lockedReason({ ...unavailable, dm_people: [peer] })).toBe("This person is no longer active here.");
-        expect(lockedReason({ ...unavailable, people: [peer] })).toBe("This person is no longer active here.");
-        expect(lockedReason(unavailable)).toBe("Unavailable");
+    test("is one neutral line where nobody in a direct message can be written to, whatever the cause", () => {
+        const unavailable = row("authz.dm_unavailable", "This person isn't available in chat.");
+        const peer = { person_alias_guid: "a", nick_name: "Anna", last_name: "Kim", avatar_url: null };
+        for (const is_inactive of [true, false]) {
+            const room: SidebarRow = { ...unavailable, dm_people: [{ ...peer, is_inactive }] };
+            expect(lockedReason(room)).toBe("You can't send messages here.");
+        }
+    });
+
+    test("still tells a person that they blocked the other themselves", () => {
+        const own = "You blocked this person. Unblock them in settings to message them.";
+        expect(lockedReason(row("authz.dm_blocked", own))).toBe(own);
     });
 
     test("is the row's sentence where the person cannot post, else a plain one", () => {

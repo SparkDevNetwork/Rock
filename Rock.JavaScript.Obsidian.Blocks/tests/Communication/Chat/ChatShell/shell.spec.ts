@@ -10157,7 +10157,7 @@ describe("a send refused in a conversation", () => {
         await settle();
 
         expect(rowOf(h)).toMatchObject({ can_post: false, can_post_code: "authz.dm_unavailable", can_post_reason: "This person can't be messaged." });
-        expect(lockedReason(rowOf(h))).toBe("This person can't be messaged.");
+        expect(lockedReason(rowOf(h))).toBe("You can't send messages here.");
         expect(h.shell.sender.pending(channelA)[0]).toMatchObject({ status: "failed", refusal: { code: "authz.dm_unavailable" } });
     });
 

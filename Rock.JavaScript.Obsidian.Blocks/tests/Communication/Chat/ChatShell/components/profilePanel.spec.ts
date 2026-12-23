@@ -144,9 +144,8 @@ describe("the panel", () => {
                 mayViewProfile: true,
                 rock: answered({ personProfileUrl: "/person/123", lavaHtml: "<b>Private</b>" })
             });
-            expect(w.get("[data-testid='profile-line']").text()).toBe("No longer active here");
             expect(badgesIn(w.get("[data-testid='profile-identity']").element)).toEqual([]);
-            for (const part of ["details", "message", "view", "cannot-message", "note", "status"]) {
+            for (const part of ["line", "details", "message", "view", "cannot-message", "note", "status"]) {
                 expect(w.find(`[data-testid='profile-${part}']`).exists()).toBe(false);
             }
         }
