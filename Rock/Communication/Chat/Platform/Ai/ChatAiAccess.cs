@@ -25,7 +25,6 @@ using Rock.AI.Agent;
 using Rock.AI.Agent.Mcp;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
-using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Enums.Security;
@@ -247,7 +246,7 @@ namespace Rock.Communication.Chat.Platform.Ai
                 return Refuse( "ai.church_off", "Your church does not let AI use chat." );
             }
 
-            if ( !MayViewChat( person, configuration, rockContext ) )
+            if ( !ChatSessionHelper.MayOpenChatPage( person, configuration, rockContext ) )
             {
                 return RefuseSession();
             }
@@ -274,7 +273,7 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <returns>One of the three states.</returns>
         internal static string ReadPersonState( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
-            if ( person == null || configuration?.IsAiConnectionAllowed != true || !MayViewChat( person, configuration, rockContext ) )
+            if ( person == null || configuration?.IsAiConnectionAllowed != true || !ChatSessionHelper.MayOpenChatPage( person, configuration, rockContext ) )
             {
                 return HiddenState;
             }
@@ -339,17 +338,6 @@ namespace Rock.Communication.Chat.Platform.Ai
             var isOpen = agent?.IsAuthorized( Authorization.VIEW, person ) == true && page?.IsAuthorized( Authorization.VIEW, person ) == true;
 
             return isOpen ? new PageReference( page.Id ).BuildUrl() : null;
-        }
-
-        /// <summary>
-        /// Whether the page that holds chat lets the person in, which is how a church opens chat to
-        /// some of its people only. A church whose chat has no page in Rock limits nobody by it.
-        /// </summary>
-        private static bool MayViewChat( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
-        {
-            var page = ChatAddress.Page( configuration, rockContext, out _ );
-
-            return page == null || page.IsAuthorized( Authorization.VIEW, person );
         }
 
         /// <summary>

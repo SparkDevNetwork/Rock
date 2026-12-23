@@ -154,6 +154,11 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal bool IsSettingLeftToFullSync { get; set; }
 
             /// <summary>
+            /// Whether the save may have changed whom the minimum age keeps out.
+            /// </summary>
+            internal bool IsKeptOutChanged { get; set; }
+
+            /// <summary>
             /// The push the context's last committed save began, which a block action may wait on.
             /// </summary>
             internal Task<(PushOutcome Outcome, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> LastPush { get; set; }
@@ -530,12 +535,19 @@ namespace Rock.Communication.Chat.Platform.Sync
         #region Methods
 
         /// <summary>
-        /// Records a person's save when it changed something chat shows. Called at the end of the
-        /// person save hook's pre-save, on every person save in Rock.
+        /// Records a person's save when it changed something chat shows, or their birthdate. Called
+        /// at the end of the person save hook's pre-save, on every person save in Rock.
         /// </summary>
         /// <param name="entry">The save entry.</param>
         internal static void RecordPersonSave( IEntitySaveEntry entry )
         {
+            // From a job or an import as well: unlike a name, a wrong list lets a child in, or keeps
+            // out somebody who may come in.
+            if ( IsBirthDateChanged( entry ) )
+            {
+                RecordKeptOutChange( entry.DataContext as RockContext );
+            }
+
             var isRecorded = IsPersonChangeInScope( entry ) && RockRequestContextAccessor.Current != null;
             if ( !isRecorded )
             {
@@ -859,6 +871,42 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Whether a save changed the birthdate of somebody Rock already held, read from the entry
+        /// alone so an ordinary save reads and allocates nothing. A new person is in no chat yet.
+        /// </summary>
+        /// <param name="entry">The save entry.</param>
+        /// <returns>True where their age may be another now.</returns>
+        private static bool IsBirthDateChanged( IEntitySaveEntry entry )
+        {
+            var person = entry?.Entity as Person;
+            if ( person == null || entry.State != EntityContextState.Modified )
+            {
+                return false;
+            }
+
+            var original = entry.OriginalValues;
+
+            return !IsUnchanged( original, nameof( Person.BirthYear ), person.BirthYear )
+                || !IsUnchanged( original, nameof( Person.BirthMonth ), person.BirthMonth )
+                || !IsUnchanged( original, nameof( Person.BirthDay ), person.BirthDay );
+        }
+
+        /// <summary>
+        /// Records that the list of people the minimum age keeps out may be another once the context
+        /// commits. Where no minimum age is set there is no list to change.
+        /// </summary>
+        /// <param name="rockContext">The context the save is made in.</param>
+        private static void RecordKeptOutChange( RockContext rockContext )
+        {
+            var changes = ChangesFor( rockContext );
+
+            if ( changes?.Configuration.MinimumAge > 0 )
+            {
+                changes.IsKeptOutChanged = true;
+            }
+        }
+
+        /// <summary>
         /// Whether a group's save could have changed who is in its channel, read from the entry
         /// alone so it reads and allocates nothing.
         /// </summary>
@@ -930,6 +978,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         public static void RecordPersonMerge( RockContext rockContext, int personId )
         {
             RecordPersonChange( rockContext, personId );
+
+            // The record that is gone may have been on the list, and the one kept takes its rooms.
+            RecordKeptOutChange( rockContext );
             rockContext.SaveChanges();
         }
 
@@ -1130,15 +1181,34 @@ namespace Rock.Communication.Chat.Platform.Sync
                 changes.IsSettingLeftToFullSync = false;
             }
 
+            var isKeptOutChanged = changes.IsKeptOutChanged;
+            changes.IsKeptOutChanged = false;
+
             if ( changes.IsEmpty )
             {
+                if ( isKeptOutChanged )
+                {
+                    SendKeptOutInBackground();
+                }
+
                 return;
             }
 
             var keys = changes.TakeKeys();
             var configuration = changes.Configuration;
 
-            var push = Task.Run( () => PushChangesAsync( configuration, keys ) );
+            var push = Task.Run( async () =>
+            {
+                var sent = await PushChangesAsync( configuration, keys ).ConfigureAwait( false );
+
+                // After the push, since the platform keeps out only people it holds.
+                if ( isKeptOutChanged )
+                {
+                    SendKeptOutInBackground();
+                }
+
+                return sent;
+            } );
             changes.LastPush = push;
 
             Volatile.Read( ref _override )?.Began( push );
@@ -1280,6 +1350,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     if ( outcome == PushOutcome.Applied )
                     {
                         taken?.Add( push );
+                        SendKeptOutIfAnyIn( configuration, push );
                     }
 
                     return outcome;
@@ -1661,27 +1732,36 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         internal static void SendKeptOutInBackground()
         {
-            var handler = Volatile.Read( ref _override )?.Handler;
+            Volatile.Read( ref _keptOutList ).Ask();
+        }
 
-            Task.Run( () =>
+        /// <summary>
+        /// Sends the list where a push the platform took holds somebody the minimum age keeps out, as
+        /// when a child is added to a room: until then the platform has no reason to keep them out.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="push">The push.</param>
+        private static void SendKeptOutIfAnyIn( ChatPlatformConfiguration configuration, PushBody push )
+        {
+            if ( !( configuration.MinimumAge > 0 ) )
+            {
+                return;
+            }
+
+            // Apart from the push, which somebody may be waiting for.
+            var looking = Task.Run( () =>
             {
                 try
                 {
-                    var configuration = ChatPlatformConfigurationService.Read();
-                    if ( !configuration.IsSyncKept )
-                    {
-                        return;
-                    }
+                    var aliasGuids = SectionRows( push.Body, JObject.Parse( ChatWireContract.Json ), "aliases", "chat_aliases", out var column )
+                        .Select( row => GuidAt( row, column["person_alias_guid"] ) )
+                        .ToList();
 
                     using ( var rockContext = new RockContext() )
-                    using ( var client = new PlatformClient( configuration, handler ) )
                     {
-                        // Read before the list is, which is what makes the list one read after it.
-                        var applied = ChatPlatformConfigurationService.ReadSaved( rockContext ).AppliedSyncCopy;
-                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext, applied?.SubmissionId ).Problem : failure;
-                        if ( problem != null )
+                        if ( ChatSessionHelper.IsAnyKeptOutByAge( aliasGuids, configuration.MinimumAge, rockContext ) )
                         {
-                            ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );
+                            SendKeptOutInBackground();
                         }
                     }
                 }
@@ -1690,6 +1770,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                     ExceptionLogService.LogException( exception );
                 }
             } );
+
+            Volatile.Read( ref _override )?.Began( looking );
         }
 
         /// <summary>

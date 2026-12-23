@@ -689,6 +689,59 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [DataRow( 12, DisplayName = "under the minimum age" )]
+        [DataRow( null, DisplayName = "no birthdate" )]
+        public void NobodyStartsAConversationWithSomebodyTheMinimumAgeKeepsOut( int? age )
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var kept = scene.AddChatPerson( "Kept", isOpenDmAllowed: true );
+                scene.SetAge( ada, 40 );
+                scene.SetAge( bo, 40 );
+
+                if ( age.HasValue )
+                {
+                    scene.SetAge( kept, age.Value );
+                }
+
+                // Neither their own setting nor a private room the two share opens a way to them.
+                var room = scene.AddPrivateRoom( "Small group" );
+                scene.Fixture.AddMember( room, ada );
+                scene.Fixture.AddMember( room, kept );
+
+                foreach ( var others in new[] { new[] { scene.Alias( kept ) }, new[] { scene.Alias( bo ), scene.Alias( kept ) } } )
+                {
+                    var result = scene.Start( ada, others );
+
+                    Assert.AreEqual( "door.target_not_eligible", result.Code, others.Length + " others" );
+                    Assert.AreEqual( scene.Alias( kept ), result.PersonAliasGuid, "the answer names who cannot be messaged" );
+                }
+
+                Assert.AreEqual( 0, scene.DirectMessagesWithExactly( ada, kept ).Count + scene.DirectMessagesWithExactly( ada, bo, kept ).Count, "and nothing was made" );
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+            }
+        }
+
+        [TestMethod]
+        public void AConversationHeldBeforeSomebodyWasKeptOutIsStillReached()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                scene.SetAge( ada, 40 );
+                scene.SetAge( bo, 40 );
+                var held = scene.Start( ada, scene.Alias( bo ) ).ChannelGuid;
+
+                scene.SetAge( bo, 12 );
+
+                Assert.AreEqual( held, scene.Start( ada, scene.Alias( bo ) ).ChannelGuid, "what was said in it stays theirs to read" );
+            }
+        }
+
+        [TestMethod]
         public void AConversationWhereSomeoneIsBannedIsNotReopenedOrStartedAgain()
         {
             using ( var scene = new ChatDoorScene() )

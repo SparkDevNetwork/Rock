@@ -35,6 +35,7 @@ using Rock.Blocks.Communication.Chat;
 using Rock.Communication;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -255,6 +256,51 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 scene.Rows( scene.CreateList( moderator ).GetGridData() );
                 Assert.AreEqual( HttpStatusCode.OK, scene.CreateDetail( moderator ).GetCase( 1 ).StatusCode, "the Chat Administrator signed in" );
+            }
+        }
+
+        /// <summary>
+        /// Nobody known to be under the minimum age reads reports, a Chat Administrator or a Rock
+        /// administrator included, and no alert reaches them. Somebody whose birthdate Rock does not
+        /// hold is let in, since most staff records have none.
+        /// </summary>
+        [TestMethod]
+        public void NobodyKnownToBeUnderTheMinimumAgeReadsReports()
+        {
+            using ( var scene = new ReportsScene( minimumAge: 13 ) )
+            {
+                var young = scene.AddChatAdministrator( "Young" );
+                var unknown = scene.AddChatAdministrator( "Unknown" );
+                var adult = scene.AddChatAdministrator( "Adult" );
+                var youngRockAdministrator = scene.Fixture.AddPerson( "YoungRockAdministrator" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid(), youngRockAdministrator );
+                scene.SetAge( young, 12 );
+                scene.SetAge( youngRockAdministrator, 12 );
+                scene.SetAge( adult, 40 );
+                Authorization.Clear();
+
+                foreach ( var personId in new[] { young, youngRockAdministrator } )
+                {
+                    Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateList( personId ).GetGridData().StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( personId ).GetCase( 1 ).StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( personId ).Act( 1, "dismiss" ).StatusCode );
+                }
+
+                Assert.AreEqual( 0, scene.Platform.Calls, "the platform is never asked" );
+
+                foreach ( var personId in new[] { unknown, adult } )
+                {
+                    scene.Rows( scene.CreateList( personId ).GetGridData() );
+                }
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() );
+                    bool MayRead( int personId ) => ChatSessionHelper.MayOpenStaffPage( page, new PersonService( rockContext ).Get( personId ), rockContext );
+
+                    Assert.IsFalse( MayRead( young ), "the alert's own question" );
+                    Assert.IsTrue( MayRead( unknown ) );
+                }
             }
         }
 
@@ -683,7 +729,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             private readonly List<int> _grantedAliasIds = new List<int>();
 
-            public ReportsScene()
+            public ReportsScene( int? minimumAge = null )
             {
                 ListBlock = BlockOf<ChatReports>( Rock.SystemGuid.Page.CHAT_REPORTS );
                 DetailBlock = BlockOf<ChatReportDetail>( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL );
@@ -700,6 +746,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     IsDoorOpen = true,
                     ProjectUrl = "https://example.supabase.co",
                     PublishableKey = "sb_publishable_test",
+                    MinimumAge = minimumAge,
                     Kid = kid,
                     PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk
                 } );
@@ -749,6 +796,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Authorization.Clear();
 
                 return personId;
+            }
+
+            public void SetAge( int personId, int years )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    new PersonService( rockContext ).Get( personId ).SetBirthDate( RockDateTime.Today.AddYears( -years ) );
+                    rockContext.SaveChanges();
+                }
             }
 
             public void SetEmail( int personId, string email )

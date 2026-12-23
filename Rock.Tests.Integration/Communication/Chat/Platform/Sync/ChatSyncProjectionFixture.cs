@@ -514,6 +514,39 @@ DROP TABLE #Seeded;",
         }
 
         /// <summary>
+        /// Takes the View right on chat's page from one person, as a church does on the page's own
+        /// security screen. Given back when disposed.
+        /// </summary>
+        /// <param name="personId">The person.</param>
+        public void BarFromChatPage( int personId )
+        {
+            var page = PageCache.Get( Rock.Communication.Chat.Platform.Shipped.ChatAddress.ChatPageGuid.AsGuid() );
+
+            using ( var rockContext = new RockContext() )
+            {
+                var rule = new Auth
+                {
+                    EntityTypeId = page.TypeId,
+                    EntityId = page.Id,
+                    Order = -1,
+                    Action = Rock.Security.Authorization.VIEW,
+                    AllowOrDeny = "D",
+                    PersonAliasId = new PersonService( rockContext ).Get( personId ).PrimaryAliasId
+                };
+                new AuthService( rockContext ).Add( rule );
+                rockContext.SaveChanges();
+
+                _restores.Add( context =>
+                {
+                    context.Database.ExecuteSqlCommand( "DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] = @p1; DELETE FROM [Auth] WHERE [Id] = @p0", rule.Id, rule.PersonAliasId );
+                    Rock.Security.Authorization.Clear();
+                } );
+            }
+
+            Rock.Security.Authorization.Clear();
+        }
+
+        /// <summary>
         /// Puts the addresses this process answers to back as they were when disposed. Enabling chat
         /// registers every page's, for the whole test run, and they name the pages of one database.
         /// </summary>

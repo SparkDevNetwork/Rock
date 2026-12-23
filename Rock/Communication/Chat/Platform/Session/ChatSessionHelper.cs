@@ -149,6 +149,12 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.Banned );
             }
 
+            // Before the age, so nobody is asked for a birthdate by a chat that is closed to them.
+            if ( !MayOpenChatPage( person, configuration, rockContext ) )
+            {
+                return Fail( ChatMintGate.NoPageAccess );
+            }
+
             var ageGate = EvaluateAge( person, configuration.MinimumAge );
             if ( ageGate != ChatMintGate.Ok )
             {
@@ -522,9 +528,6 @@ namespace Rock.Communication.Chat.Platform.Session
 
             person.SetBirthDate( birthDate.Value );
             rockContext.SaveChanges();
-
-            // Chat may hold them as kept out for want of this date.
-            Sync.ChatPlatformSyncHelper.SendKeptOutInBackground();
 
             return new ChatBirthdateResultBag
             {
@@ -1175,6 +1178,25 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Whether the age gate refuses any of these people now.
+        /// </summary>
+        /// <param name="personAliasGuids">The people, by primary alias.</param>
+        /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>True where it refuses one of them or more.</returns>
+        internal static bool IsAnyKeptOutByAge( List<Guid> personAliasGuids, int? minimumAge, RockContext rockContext )
+        {
+            // An empty question is not asked of the database.
+            return personAliasGuids.Any()
+                && new PersonService( rockContext ).Queryable( true, true )
+                    .Where( p => p.PrimaryAliasGuid.HasValue && personAliasGuids.Contains( p.PrimaryAliasGuid.Value ) )
+                    .Select( p => p.Age )
+                    .Distinct()
+                    .ToList()
+                    .Any( age => EvaluateAge( age, minimumAge ) != ChatMintGate.Ok );
+        }
+
+        /// <summary>
         /// Checks a loaded record using the same context as the other session gates.
         /// </summary>
         internal static ChatMintGate EvaluateRecord( Person person, RockContext rockContext )
@@ -1224,6 +1246,22 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Whether the page that holds chat lets the person in, which is how an organization opens
+        /// chat to some of its people only. It holds wherever chat is used, though the mobile app and
+        /// a person's AI never show the page. Where chat has no page in Rock, nobody is limited by it.
+        /// </summary>
+        /// <param name="person">The person.</param>
+        /// <param name="configuration">The organization's chat settings, which may name the page.</param>
+        /// <param name="rockContext">The context the page is read in.</param>
+        /// <returns>Whether they may use chat, as far as its page says.</returns>
+        internal static bool MayOpenChatPage( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var page = Shipped.ChatAddress.Page( configuration, rockContext, out _ );
+
+            return page == null || page.IsAuthorized( Rock.Security.Authorization.VIEW, person );
+        }
+
+        /// <summary>
         /// Whether a request may open Chat Reports through its page or block: its person must
         /// have signed in themselves, as for chat itself, and may open the page.
         /// </summary>
@@ -1238,7 +1276,9 @@ namespace Rock.Communication.Chat.Platform.Session
 
         /// <summary>
         /// Whether the person may open Chat Reports through its page or block. They need View
-        /// and a confirmed absence from the Chat Ban List. This is the whole question only where
+        /// and a confirmed absence from the Chat Ban List, and may not be known to be under the
+        /// minimum age, whatever their role. Somebody whose birthdate Rock does not hold may, since
+        /// most staff records have none. This is the whole question only where
         /// there is no request, as for report alerts: a page asks by its request, since whoever
         /// opened it may not be the person.
         /// </summary>
@@ -1251,6 +1291,7 @@ namespace Rock.Communication.Chat.Platform.Session
             return person != null
                 && entry != null
                 && entry.IsAuthorized( Rock.Security.Authorization.VIEW, person )
+                && EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ) != ChatMintGate.AgeRestricted
                 && IsOnBanList( person, rockContext ) == false;
         }
 
@@ -1530,6 +1571,11 @@ namespace Rock.Communication.Chat.Platform.Session
         Banned,
         AgeVerificationRequired,
         AgeRestricted,
+
+        /// <summary>
+        /// The page that holds chat does not let the person view it.
+        /// </summary>
+        NoPageAccess,
         NoPrimaryAlias,
         InvalidKey,
         GateUnavailable,

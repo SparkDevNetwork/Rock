@@ -19,6 +19,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -72,6 +73,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static RequiredSync _requiredSync = new RequiredSync();
 
         private static OwedChanges _owed = new OwedChanges();
+
+        private static KeptOutList _keptOutList = new KeptOutList();
 
         #endregion Owed Fields
 
@@ -328,6 +331,102 @@ namespace Rock.Communication.Chat.Platform.Sync
                 pack.ForEach( joined.Add );
 
                 return joined;
+            }
+        }
+
+        /// <summary>
+        /// Sends the list of people the minimum age keeps out, one at a time: asked for again and
+        /// again meanwhile, as by an import of birthdates, it is read and sent once more.
+        /// </summary>
+        private sealed class KeptOutList
+        {
+            private readonly object _asking = new object();
+
+            private bool _isAsked;
+
+            private bool _isSending;
+
+            private volatile bool _isForgotten;
+
+            /// <summary>
+            /// Has the list read after this moment and sent, in the background.
+            /// </summary>
+            public void Ask()
+            {
+                lock ( _asking )
+                {
+                    _isAsked = true;
+
+                    if ( _isSending )
+                    {
+                        return;
+                    }
+
+                    _isSending = true;
+                }
+
+                var replacement = Volatile.Read( ref _override );
+                replacement?.Began( Task.Run( () => SendWhileAsked( replacement.Handler ) ) );
+
+                if ( replacement == null )
+                {
+                    Task.Run( () => SendWhileAsked( null ) );
+                }
+            }
+
+            /// <summary>
+            /// Stops sending.
+            /// </summary>
+            public void Forget()
+            {
+                _isForgotten = true;
+            }
+
+            private void SendWhileAsked( HttpMessageHandler handler )
+            {
+                while ( true )
+                {
+                    lock ( _asking )
+                    {
+                        if ( !_isAsked || _isForgotten )
+                        {
+                            _isSending = false;
+                            return;
+                        }
+
+                        _isAsked = false;
+                    }
+
+                    SendOnce( handler );
+                }
+            }
+
+            private static void SendOnce( HttpMessageHandler handler )
+            {
+                try
+                {
+                    var configuration = ChatPlatformConfigurationService.Read();
+                    if ( !configuration.IsSyncKept )
+                    {
+                        return;
+                    }
+
+                    using ( var rockContext = new RockContext() )
+                    using ( var client = new PlatformClient( configuration, handler ) )
+                    {
+                        // Read before the list is, which is what makes the list one read after it.
+                        var applied = ChatPlatformConfigurationService.ReadSaved( rockContext ).AppliedSyncCopy;
+                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext, applied?.SubmissionId ).Problem : failure;
+                        if ( problem != null )
+                        {
+                            ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );
+                        }
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    ExceptionLogService.LogException( exception );
+                }
             }
         }
 
@@ -732,6 +831,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             Interlocked.Exchange( ref _owed, new OwedChanges() ).Forget();
             Interlocked.Exchange( ref _requiredSync, new RequiredSync() ).Forget();
+            Interlocked.Exchange( ref _keptOutList, new KeptOutList() ).Forget();
         }
 
         /// <summary>

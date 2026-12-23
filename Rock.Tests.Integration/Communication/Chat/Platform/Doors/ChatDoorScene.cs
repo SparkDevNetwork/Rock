@@ -457,6 +457,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// A channel only its members can see, which gives them reach to each other.
+        /// </summary>
+        public Guid AddPrivateRoom( string name )
+        {
+            return Fixture.AddChannel( Fixture.SharedGroupTypeId, name, g =>
+            {
+                g.IsChatChannelPublicOverride = false;
+                g.CanViewMembersOverride = true;
+            } );
+        }
+
+        /// <summary>
+        /// Waits until chat has been sent a list of the people kept out, after the first so many,
+        /// that holds the person or leaves them out.
+        /// </summary>
+        public void WaitForKeptOut( int after, int personId, bool isKeptOut, string because )
+        {
+            var alias = Alias( personId );
+
+            Assert.IsTrue( SpinWait.SpinUntil( () => Platform.KeptOut.Skip( after ).Any() && Platform.KeptOut.Last().Contains( alias ) == isKeptOut, TimeSpan.FromSeconds( 20 ) ), because );
+        }
+
         public List<RecordedPush> WaitForPushes()
         {
             Assert.IsTrue( Override.WaitForPushes( ChatDoorScene.PushWait ), "a push was still running when its wait ran out" );

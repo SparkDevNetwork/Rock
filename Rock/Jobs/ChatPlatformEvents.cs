@@ -20,6 +20,7 @@ using System.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Web.Cache;
@@ -81,6 +82,7 @@ namespace Rock.Jobs
                     {
                         LastResentPointsAttributeGuid = configuration.LastResentPointsAttributeGuid,
                         MinimumAge = configuration.MinimumAge,
+                        MayOpenChatPage = ( person, context ) => ChatSessionHelper.MayOpenChatPage( person, configuration, context ),
                         OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
                         SafeSenderDomains = SafeSenderDomains()
                     } );

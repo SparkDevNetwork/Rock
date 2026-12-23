@@ -188,6 +188,12 @@ namespace Rock.Communication.Chat.Platform.Events
             public int? MinimumAge { get; set; }
 
             /// <summary>
+            /// Whether a person may see the page that holds chat. A person barred from it is not
+            /// emailed a link to it.
+            /// </summary>
+            public Func<Person, RockContext, bool> MayOpenChatPage { get; set; } = ( person, rockContext ) => true;
+
+            /// <summary>
             /// The organization's email address, whose domain a no-reply sender is made at where the
             /// template names no sender.
             /// </summary>
@@ -1213,7 +1219,8 @@ namespace Rock.Communication.Chat.Platform.Events
             var recipient = ReadPeople( rockContext, new[] { payload.Person } ).TryGetValue( payload.Person, out var person ) ? person : null;
 
             var refusal = WhyNotSent( rockContext, recipient )
-                ?? ( ChatSessionHelper.EvaluateAge( recipient, options.MinimumAge ) == ChatMintGate.Ok ? null : "chat is not open to someone of the person's age" );
+                ?? ( ChatSessionHelper.EvaluateAge( recipient, options.MinimumAge ) == ChatMintGate.Ok ? null : "chat is not open to someone of the person's age" )
+                ?? ( options.MayOpenChatPage( recipient, rockContext ) ? null : "the person may not view the page that holds chat" );
             if ( refusal != null )
             {
                 options.Logger.LogInformation( "A missed chat email was not sent: {Reason}. {EventId}", refusal, platformEvent.EventId );

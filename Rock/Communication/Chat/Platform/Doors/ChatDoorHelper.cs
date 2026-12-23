@@ -225,6 +225,17 @@ namespace Rock.Communication.Chat.Platform.Doors
                     return NotEligible( banned?.Guid, banned?.NickName, banned?.LastName );
                 }
 
+                // Nobody chat keeps out would see a new conversation, so none is started with them,
+                // whatever their own setting or a room they share says. Deceased people are read too,
+                // so the session gates refuse them rather than the read missing them.
+                var people = new PersonService( rockContext ).Queryable( true ).Where( p => otherPersonIds.Contains( p.Id ) ).ToList();
+                var gateContext = new ChatSessionContext { Configuration = context.Configuration };
+                var keptOut = others.FirstOrDefault( o => !ChatSessionHelper.Evaluate( people.First( p => p.Id == o.PersonId ), gateContext, rockContext ).Success );
+                if ( keptOut != null )
+                {
+                    return NotEligible( keptOut.Guid, keptOut.NickName, keptOut.LastName );
+                }
+
                 // A new conversation needs each person's Open DM, or a private room they share.
                 var unreachable = others.FirstOrDefault( o => !read.People[o.PersonId].IsOpenDmAllowed && !read.SharedPersonIds.Contains( o.PersonId ) );
                 if ( unreachable != null )

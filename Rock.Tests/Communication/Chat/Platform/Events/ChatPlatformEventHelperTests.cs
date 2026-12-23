@@ -367,6 +367,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( emails, world.Sent.Count );
         }
 
+        /// <summary>
+        /// Whoever may not see chat's page is not emailed a link to it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false, 0 )]
+        [DataRow( true, 1 )]
+        public void Run_EmailsOnlySomeoneWhoMaySeeChatsPage( bool isAllowed, int emails )
+        {
+            var world = new World { MayOpenChatPage = ( person, rockContext ) => isAllowed };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( emails, world.Sent.Count );
+        }
+
         [TestMethod]
         [DataRow( true )]
         [DataRow( false )]
@@ -1621,6 +1637,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             /// </summary>
             public Func<Person, RockContext, bool> MayReadCases { get; set; } = ( person, rockContext ) => true;
 
+            /// <summary>
+            /// Whether a person may see the page that holds chat; everyone unless a test says otherwise.
+            /// </summary>
+            public Func<Person, RockContext, bool> MayOpenChatPage { get; set; } = ( person, rockContext ) => true;
+
             private int _nextMemberId = 500;
 
             /// <summary>
@@ -1725,6 +1746,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                         ReadChatPageUrl = ReadChatPageUrl,
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
                         MayReadCases = MayReadCases,
+                        MayOpenChatPage = MayOpenChatPage,
                         TimeZone = Phoenix,
                         MinimumAge = MinimumAge,
                         OrganizationEmail = OrganizationEmail,
