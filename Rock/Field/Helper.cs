@@ -402,7 +402,7 @@ namespace Rock.Field
         /// </summary>
         /// <param name="person">The person to check, or <c>null</c> if there isn't one.</param>
         /// <returns><c>true</c> if the person is allowed; otherwise <c>false</c>.</returns>
-        internal static bool CanEditDynamicListSources( Person person )
+        public static bool CanEditDynamicListSources( Person person )
         {
             return ErrorDetailsAccess.IsActiveAdministrator( person?.Guid );
         }
@@ -413,7 +413,7 @@ namespace Rock.Field
         /// </summary>
         /// <param name="fieldType">The field type.</param>
         /// <returns><c>true</c> if the field type uses a list source; otherwise <c>false</c>.</returns>
-        internal static bool IsListSourceFieldType( IFieldType fieldType )
+        public static bool IsListSourceFieldType( IFieldType fieldType )
         {
             // The Key Value List field type inherits from the Value List one.
             return fieldType is SelectSingleFieldType
@@ -428,7 +428,7 @@ namespace Rock.Field
         /// </summary>
         /// <param name="key">The configuration key.</param>
         /// <returns><c>true</c> if the key holds a list source; otherwise <c>false</c>.</returns>
-        internal static bool IsListSourceKey( string key )
+        public static bool IsListSourceKey( string key )
         {
             return string.Equals( key, "values", StringComparison.OrdinalIgnoreCase )
                 || string.Equals( key, "customvalues", StringComparison.OrdinalIgnoreCase );
@@ -440,7 +440,7 @@ namespace Rock.Field
         /// </summary>
         /// <param name="listSource">The list source to check.</param>
         /// <returns><c>true</c> if the list source contains SQL or Lava; otherwise <c>false</c>.</returns>
-        internal static bool IsDynamicListSource( string listSource )
+        public static bool IsDynamicListSource( string listSource )
         {
             if ( listSource.IsNullOrWhiteSpace() )
             {
@@ -479,7 +479,7 @@ namespace Rock.Field
         /// <param name="configurationValues">The private configuration values to check.</param>
         /// <param name="person">The person making the request.</param>
         /// <returns>The configuration values that can be used.</returns>
-        internal static Dictionary<string, string> RemoveDynamicListSources( Dictionary<string, string> configurationValues, Person person )
+        public static Dictionary<string, string> RemoveDynamicListSources( Dictionary<string, string> configurationValues, Person person )
         {
             if ( configurationValues == null || CanEditDynamicListSources( person ) )
             {
@@ -506,7 +506,7 @@ namespace Rock.Field
         }
 
         /// <inheritdoc cref="RemoveDynamicListSources(Dictionary{string, string}, Person)"/>
-        internal static Dictionary<string, ConfigurationValue> RemoveDynamicListSources( Dictionary<string, ConfigurationValue> configurationValues, Person person )
+        public static Dictionary<string, ConfigurationValue> RemoveDynamicListSources( Dictionary<string, ConfigurationValue> configurationValues, Person person )
         {
             if ( configurationValues == null || CanEditDynamicListSources( person ) )
             {

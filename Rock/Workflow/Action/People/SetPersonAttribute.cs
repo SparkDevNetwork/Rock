@@ -125,7 +125,9 @@ namespace Rock.Workflow.Action
                                             string originalValue = person.GetAttributeValue( attribute.Key );
 
                                             SetWorkflowAttributeValue( action, attribute.Guid, updateValue );
-                                            Rock.Attribute.Helper.SaveAttributeValue( person, attribute, GetStoredAttributeValue( attribute, updateValue, valueIsEncrypted ), rockContext );
+                                            // A value copied from an encrypted workflow attribute is already encrypted.
+                                            var storedValue = valueIsEncrypted ? updateValue : GetStoredAttributeValue( attribute, updateValue );
+                                            Rock.Attribute.Helper.SaveAttributeValue( person, attribute, storedValue, rockContext );
 
                                             action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, updateValue ) ) );
                                             return true;

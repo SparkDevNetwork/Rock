@@ -237,7 +237,11 @@ namespace Rock.Workflow
         /// rendered as Lava once. A value read from the selected attribute is data and is
         /// returned without rendering.
         /// </summary>
-        internal string GetTextOrAttributeValue( WorkflowAction action, string key, Dictionary<string, object> mergeFields )
+        /// <param name="action">The action.</param>
+        /// <param name="key">The key of the setting.</param>
+        /// <param name="mergeFields">The merge fields used to render text typed into the setting.</param>
+        /// <returns>The value of the setting.</returns>
+        protected internal string GetTextOrAttributeValue( WorkflowAction action, string key, Dictionary<string, object> mergeFields )
         {
             if ( IsAttributeSourcedSetting( action, key ) )
             {
@@ -255,7 +259,7 @@ namespace Rock.Workflow
         /// <param name="recipientTypePrefix">The recipient type prefix used in log entries, for example "CC ".</param>
         /// <param name="action">The action.</param>
         /// <returns>The valid email addresses.</returns>
-        internal static List<string> GetValidEmailAddresses( string delimitedEmails, string recipientTypePrefix, WorkflowAction action )
+        protected internal static List<string> GetValidEmailAddresses( string delimitedEmails, string recipientTypePrefix, WorkflowAction action )
         {
             var validEmails = Rock.Communication.EmailAddressFieldValidator.GetValidEmailAddresses( delimitedEmails, out var hasLavaAddress, out var hasInvalidAddress );
 
@@ -281,7 +285,7 @@ namespace Rock.Workflow
         /// <param name="fieldName">The name of the field used in the log entry.</param>
         /// <param name="action">The action.</param>
         /// <returns>The value, or an empty string.</returns>
-        internal static string GetValueWithoutLava( string value, string fieldName, WorkflowAction action )
+        protected internal static string GetValueWithoutLava( string value, string fieldName, WorkflowAction action )
         {
             if ( Rock.Communication.EmailAddressFieldValidator.ContainsLavaBrace( value ) )
             {
@@ -453,12 +457,11 @@ namespace Rock.Workflow
         /// Gets the value to store in the target attribute, encrypted when the attribute stores its values encrypted.
         /// </summary>
         /// <param name="targetAttribute">The attribute the value will be saved to.</param>
-        /// <param name="value">The value to store.</param>
-        /// <param name="valueIsAlreadyEncrypted"><c>true</c> if <paramref name="value"/> was copied from an Encrypted Text or SSN workflow attribute and is already encrypted.</param>
+        /// <param name="value">The plain text value to store. Don't pass a value that is already encrypted, such as one read from an Encrypted Text or SSN attribute with <see cref="WorkflowAction.GetWorkflowAttributeValue(Guid, bool, bool)"/>, because it would be encrypted twice.</param>
         /// <returns>The value to save to <paramref name="targetAttribute"/>.</returns>
-        internal static string GetStoredAttributeValue( AttributeCache targetAttribute, string value, bool valueIsAlreadyEncrypted = false )
+        protected internal static string GetStoredAttributeValue( AttributeCache targetAttribute, string value )
         {
-            if ( valueIsAlreadyEncrypted || value.IsNullOrWhiteSpace() || !IsEncryptedStorageField( targetAttribute ) )
+            if ( value.IsNullOrWhiteSpace() || !IsEncryptedStorageField( targetAttribute ) )
             {
                 return value;
             }
@@ -472,7 +475,7 @@ namespace Rock.Workflow
         /// <param name="attribute">The attribute the value belongs to.</param>
         /// <param name="value">The value.</param>
         /// <returns>The text "(hidden)" when the attribute's field type is sensitive; otherwise <paramref name="value"/>.</returns>
-        internal static string GetLoggableAttributeValue( AttributeCache attribute, string value )
+        protected internal static string GetLoggableAttributeValue( AttributeCache attribute, string value )
         {
             if ( attribute?.FieldType?.Field?.IsSensitive() == true )
             {

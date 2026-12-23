@@ -128,7 +128,7 @@ namespace Rock.Web.Cache
         /// <param name="period">The period.</param>
         /// <param name="maxActionsInPeriod">The maximum actions in period.</param>
         /// <returns><c>true</c> if the action was allowed and counted; <c>false</c> if the limit has been reached.</returns>
-        internal static bool TryRecordAction( string key, string clientIpAddress, TimeSpan period, int maxActionsInPeriod )
+        public static bool TryRecordAction( string key, string clientIpAddress, TimeSpan period, int maxActionsInPeriod )
         {
             /*
                 10/15/2026 - MSE
@@ -162,7 +162,7 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="key">The key that identifies the object to be rate limited.</param>
         /// <param name="clientIpAddress">The client ip address.</param>
-        internal static void ReleaseAction( string key, string clientIpAddress )
+        public static void ReleaseAction( string key, string clientIpAddress )
         {
             lock ( _actionLock )
             {
@@ -180,7 +180,7 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="key">The key that identifies the object to be rate limited.</param>
         /// <param name="clientIpAddress">The client ip address.</param>
-        internal static void ResetAction( string key, string clientIpAddress )
+        public static void ResetAction( string key, string clientIpAddress )
         {
             lock ( _actionLock )
             {
@@ -202,7 +202,7 @@ namespace Rock.Web.Cache
         /// <param name="key">The key that identifies the object to be rate limited.</param>
         /// <param name="clientIpAddress">The client ip address.</param>
         /// <returns><c>true</c> if no more actions are allowed in the current period; otherwise <c>false</c>.</returns>
-        internal static bool IsActionLimitReached( string key, string clientIpAddress )
+        public static bool IsActionLimitReached( string key, string clientIpAddress )
         {
             lock ( _actionLock )
             {
