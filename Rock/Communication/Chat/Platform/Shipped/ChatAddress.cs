@@ -123,7 +123,10 @@ namespace Rock.Communication.Chat.Platform.Shipped
             }
         }
 
-        private static ListItemBag HolderOf( string route, RockContext context )
+        /// <inheritdoc cref="HolderOf(string)"/>
+        /// <param name="route">The address, such as "chat/login".</param>
+        /// <param name="context">The context to read with.</param>
+        internal static ListItemBag HolderOf( string route, RockContext context )
         {
             var address = route.Trim( '/', ' ' );
             var first = address.Split( '/' )[0];

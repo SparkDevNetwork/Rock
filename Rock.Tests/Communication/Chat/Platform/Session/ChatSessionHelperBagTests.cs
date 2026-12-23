@@ -19,13 +19,17 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 using System.Web;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Moq;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
@@ -768,10 +772,26 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         {
             // The web resolves Rock's relative photo address against its own page; the app has no
             // page to resolve it against.
-            Assert.AreEqual( "https://church.example/GetImage.ashx?id=42", ChatSessionHelper.ToPublicUrl( "https://church.example/", "/GetImage.ashx?id=42" ) );
-            Assert.AreEqual( "https://church.example/GetImage.ashx?id=42", ChatSessionHelper.ToPublicUrl( "https://church.example", "GetImage.ashx?id=42" ) );
-            Assert.AreEqual( "https://cdn.example/p.jpg", ChatSessionHelper.ToPublicUrl( "https://church.example/", "https://cdn.example/p.jpg" ) );
-            Assert.IsNull( ChatSessionHelper.ToPublicUrl( "https://church.example/", null ) );
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                Assert.AreEqual( "https://church.example/GetImage.ashx?id=42", ChatSessionHelper.ToPublicUrl( "https://church.example/", "/GetImage.ashx?id=42" ) );
+                Assert.AreEqual( "https://church.example/GetImage.ashx?id=42", ChatSessionHelper.ToPublicUrl( "https://church.example", "GetImage.ashx?id=42" ) );
+                Assert.AreEqual( "https://cdn.example/p.jpg", ChatSessionHelper.ToPublicUrl( "https://church.example/", "https://cdn.example/p.jpg" ) );
+                Assert.IsNull( ChatSessionHelper.ToPublicUrl( "https://church.example/", null ) );
+            }
+        }
+
+        [TestMethod]
+        public void ToPublicUrl_WhereRockIsInAFolderOfItsSite_NamesTheFolderOnce()
+        {
+            var hosting = new Mock<IHostingSettings>();
+            hosting.Setup( h => h.VirtualRootPath ).Returns( "/rock/" );
+
+            using ( TestHelper.CreateScopedRockApp( services => services.AddSingleton( hosting.Object ) ) )
+            {
+                Assert.AreEqual( "https://church.example/rock/chat", ChatSessionHelper.ToPublicUrl( "https://church.example/rock/", "/rock/chat" ) );
+                Assert.AreEqual( "https://church.example/rock/rocket", ChatSessionHelper.ToPublicUrl( "https://church.example/rock", "/rocket" ) );
+            }
         }
 
         [TestMethod]

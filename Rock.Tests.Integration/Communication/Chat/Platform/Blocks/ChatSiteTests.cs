@@ -257,6 +257,57 @@ UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never} WHERE [G
         Assert.AreEqual( "{ not json", scene.Stored() );
     }
 
+    /// <summary>
+    /// The update makes, asleep, whatever an earlier preview had not made yet. Those are the rows as
+    /// this database has them, and only what was there before is given its earlier shape.
+    /// </summary>
+    [TestMethod]
+    [DataRow( 1, DisplayName = "only the sync" )]
+    [DataRow( 2, DisplayName = "no reports or bots" )]
+    [DataRow( 3, DisplayName = "no bots" )]
+    public void WhatAnEarlierPreviewHadNotMadeYetIsLeftToBeWoken( int made )
+    {
+        var inOrder = new[] { SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, SystemGuid.Page.CHAT_REPORTS, SystemGuid.Page.CHAT_BOTS };
+        using var scene = new Scene();
+        scene.WakeJobsAndMenus( inOrder.Take( made ).ToArray() );
+        scene.Store( $@"{{""TenantId"":""{TenantId}""}}" );
+
+        scene.Correct();
+
+        CollectionAssert.AreEquivalent( inOrder.Take( made ).Select( g => new Guid( g ) ).ToList(), scene.Stored().FromJsonOrThrow<ChatPlatformConfiguration>().WokenObjectGuids );
+    }
+
+    [TestMethod]
+    public void AJobStaffStoppedBeforeThereWereReportsIsNotLeftToBeWoken()
+    {
+        using var scene = new Scene();
+        scene.WakeJobsAndMenus( SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB );
+        scene.Migration.Sql( $"UPDATE [ServiceJob] SET [IsActive] = 0 WHERE [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB}';" );
+        scene.Store( $@"{{""TenantId"":""{TenantId}""}}" );
+
+        scene.Correct();
+
+        CollectionAssert.AreEquivalent( new[] { SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB }
+            .Select( g => new Guid( g ) ).ToList(), scene.Stored().FromJsonOrThrow<ChatPlatformConfiguration>().WokenObjectGuids );
+    }
+
+    [TestMethod]
+    public void WhatStaffStoppedOrHidBeforeChatHadASiteIsNotLeftToBeWoken()
+    {
+        using var scene = new Scene();
+        scene.WakeJobsAndMenus( SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, SystemGuid.Page.CHAT_REPORTS );
+        scene.Migration.Sql( $@"
+UPDATE [ServiceJob] SET [IsActive] = 0 WHERE [Guid] = '{SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB}';
+UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never}, [ModifiedDateTime] = GETDATE() WHERE [Guid] = '{SystemGuid.Page.CHAT_REPORTS}';
+UPDATE [AIAgent] SET [Instructions] = 'Ours', [ModifiedDateTime] = GETDATE() WHERE [Guid] = '{AgentGuid}';" );
+        scene.Store( $@"{{""TenantId"":""{TenantId}""}}" );
+
+        scene.Correct();
+
+        CollectionAssert.AreEquivalent( new[] { SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, SystemGuid.Page.CHAT_REPORTS, AgentGuid }
+            .Select( g => new Guid( g ) ).ToList(), scene.Stored().FromJsonOrThrow<ChatPlatformConfiguration>().WokenObjectGuids );
+    }
+
     #endregion Where chat runs
 
     #region Where an earlier preview left it awake
@@ -374,12 +425,17 @@ FROM [Page] p WHERE p.[Guid] = '{OwnPageGuid}'" );
             Assert.AreEqual( 1, Count( $"[Auth] a JOIN [AIAgent] g ON g.[Id] = a.[EntityId] AND a.[EntityTypeId] = (SELECT [Id] FROM [EntityType] WHERE [Name] = 'Rock.Model.AIAgent') WHERE g.[Guid] = '{AgentGuid}' AND a.[AllowOrDeny] = 'D'" ) );
         }
 
-        public void WakeJobsAndMenus()
+        /// <summary>
+        /// Gives the jobs and menu pages the shape the earlier previews made them in, or only those named.
+        /// </summary>
+        public void WakeJobsAndMenus( params string[] guids )
         {
+            var only = guids.Any() ? "'" + string.Join( "', '", guids ) + "'" : $"{Jobs}, {MenuPages}";
+
             Migration.Sql( $@"
-UPDATE [ServiceJob] SET [IsActive] = 1, [Description] = REPLACE( [Description], 'this organization', 'this church' ) WHERE [Guid] IN ({Jobs});
-UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.WhenAllowed} WHERE [Guid] IN ({MenuPages});
-UPDATE [Page] SET [Description] = REPLACE( [Description], 'The organization''s', 'The church''s' ) WHERE [Guid] = '{SystemGuid.Page.CHAT_BOTS}';" );
+UPDATE [ServiceJob] SET [IsActive] = 1, [Description] = REPLACE( [Description], 'this organization', 'this church' ) WHERE [Guid] IN ({Jobs}) AND [Guid] IN ({only});
+UPDATE [Page] SET [DisplayInNavWhen] = {( int ) DisplayInNavWhen.WhenAllowed} WHERE [Guid] IN ({MenuPages}) AND [Guid] IN ({only});
+UPDATE [Page] SET [Description] = REPLACE( [Description], 'The organization''s', 'The church''s' ) WHERE [Guid] = '{SystemGuid.Page.CHAT_BOTS}' AND [Guid] IN ({only});" );
         }
 
         /// <summary>

@@ -21,9 +21,11 @@ using System.Linq;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Security;
+using Rock.SystemKey;
 using Rock.Web.Cache;
 
 namespace Rock.Communication.Chat.Platform.Shipped
@@ -219,17 +221,24 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// <param name="context">The context to work in.</param>
         internal static void Reconcile( RockContext context )
         {
-            var configuration = ChatPlatformConfigurationService.ReadSaved( context );
+            context.WrapTransaction( () =>
+            {
+                // Held until this is done, so that chat turned off meanwhile on another server is not
+                // woken again, and two servers starting at once do this one after the other.
+                context.LockSystemSetting( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
 
-            if ( configuration.State == ChatState.On || configuration.State == ChatState.Opening )
-            {
-                Wake( context );
-                ReportMissing( context );
-            }
-            else if ( configuration.State == ChatState.NotSetUp )
-            {
-                PlaceConfigurationPage( context, configuration );
-            }
+                var configuration = ChatPlatformConfigurationService.ReadSaved( context );
+
+                if ( configuration.State == ChatState.On || configuration.State == ChatState.Opening )
+                {
+                    Wake( context );
+                    ReportMissing( context );
+                }
+                else if ( configuration.State == ChatState.NotSetUp )
+                {
+                    PlaceConfigurationPage( context, configuration );
+                }
+            } );
         }
 
         /// <summary>
@@ -465,7 +474,7 @@ namespace Rock.Communication.Chat.Platform.Shipped
             }
 
             // Stream's settings are on the same block.
-            using ( var context = Rock.Configuration.RockApp.Current.CreateRockContext() )
+            using ( var context = RockApp.Current.CreateRockContext() )
             {
                 return ChatHelper.HasStoredKeys( context );
             }

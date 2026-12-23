@@ -61,6 +61,42 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             _database.Dispose();
         }
 
+        #region Settings from before it was kept whether chat is wanted
+
+        [TestMethod]
+        [DataRow( "{\"TenantId\":\"11111111-1111-4111-8111-111111111111\"}", true, DisplayName = "set up, and nothing said" )]
+        [DataRow( "{\"TenantId\":\"11111111-1111-4111-8111-111111111111\",\"IsWanted\":false,\"IsDoorOpen\":false}", false, DisplayName = "turned off" )]
+        [DataRow( "{\"MinimumAge\":13}", false, DisplayName = "never set up" )]
+        public void SettingsThatSayNothingOfBeingWanted_AreOnOnlyWhereChatWasSetUp( string stored, bool isOn )
+        {
+            var settings = stored.FromJsonOrThrow<ChatPlatformConfiguration>();
+
+            Assert.AreEqual( isOn, settings.IsWanted );
+            Assert.AreEqual( isOn, settings.IsDoorOpen );
+            Assert.AreEqual( isOn, settings.IsAwake );
+
+            var again = settings.ToJson().FromJsonOrThrow<ChatPlatformConfiguration>();
+            Assert.AreEqual( isOn, again.IsWanted, "and saving something else keeps it" );
+        }
+
+        [TestMethod]
+        public void WhatChatShipsIsOfferedThroughAPauseAndNoLongerOnceTheServiceHasEnded()
+        {
+            ChatPlatformConfiguration Settings() => new ChatPlatformConfiguration { TenantId = Guid.NewGuid(), ProjectUrl = "https://example.supabase.co", PublishableKey = "sb_publishable_test", PrivateKey = "made-up" };
+
+            var paused = Settings();
+            paused.IsPausedAfterRestore = true;
+            Assert.AreEqual( ChatState.Paused, paused.State );
+            Assert.IsTrue( paused.IsAwake );
+
+            var ended = Settings();
+            ended.ServiceEndsAt = DateTimeOffset.UtcNow.AddMinutes( -1 );
+            Assert.AreEqual( ChatState.Ended, ended.State );
+            Assert.IsFalse( ended.IsAwake );
+        }
+
+        #endregion Settings from before it was kept whether chat is wanted
+
         #region Round trip
 
         [TestMethod]

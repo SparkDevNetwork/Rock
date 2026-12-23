@@ -20,6 +20,7 @@ using System.Threading;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 
 namespace Rock.Tests.Communication.Chat.Platform.Doors
@@ -44,6 +45,26 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             Assert.AreEqual( english[1], spanish[1], "the conversation's size refusal" );
             StringAssert.StartsWith( spanish[0], "Choose between one and " );
             StringAssert.StartsWith( spanish[1], "A conversation holds at most " );
+        }
+
+        [TestMethod]
+        public void AWorkflowThatPostsWhileChatIsClosedIsToldWhy()
+        {
+            ChatPlatformConfiguration Settings() => new ChatPlatformConfiguration { TenantId = Guid.NewGuid(), ProjectUrl = "https://example.supabase.co", PublishableKey = "sb_publishable_test", PrivateKey = "made-up" };
+            string Answer( ChatPlatformConfiguration settings ) => ChatDoorHelper.SendWorkflowChannelMessage( Guid.NewGuid(), null, "Hello", settings ).Message;
+
+            var off = Settings();
+            off.IsWanted = false;
+            off.IsDoorOpen = false;
+            var opening = Settings();
+            opening.IsDoorOpen = false;
+            var paused = Settings();
+            paused.IsPausedAfterRestore = true;
+
+            Assert.AreEqual( "Chat is not set up for this organization.", Answer( new ChatPlatformConfiguration() ) );
+            Assert.AreEqual( "Chat is turned off.", Answer( off ) );
+            Assert.AreEqual( "Chat is not open right now.", Answer( opening ) );
+            Assert.AreEqual( paused.PausedSentence, Answer( paused ) );
         }
 
         /// <summary>

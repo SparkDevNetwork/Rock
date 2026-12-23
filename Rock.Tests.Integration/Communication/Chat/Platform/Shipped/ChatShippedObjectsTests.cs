@@ -17,22 +17,42 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
+using System.Threading.Tasks;
 using System.Web.Routing;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.AI.Agent;
+using Rock.Blocks;
+using Rock.Blocks.AI;
+using Rock.Blocks.Core;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Shipped;
+using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Cms;
+using Rock.Extension;
 using Rock.Jobs;
 using Rock.Model;
+using Rock.Rest.Controllers;
+using Rock.Rest.v2;
 using Rock.Security;
 using Rock.SystemKey;
+using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.ViewModels.Blocks;
+using Rock.ViewModels.Blocks.AI.AIAgentDetail;
+using Rock.ViewModels.Blocks.Core.McpServerList;
+using Rock.ViewModels.Core.Grid;
+using Rock.ViewModels.Rest.Controls;
+using Rock.ViewModels.Utility;
 using Rock.Web;
 using Rock.Web.Cache;
+using Rock.Workflow;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
 {
@@ -51,16 +71,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
         private static readonly Guid Reports = SystemGuid.Page.CHAT_REPORTS.AsGuid();
         private static readonly Guid Bots = SystemGuid.Page.CHAT_BOTS.AsGuid();
         private static readonly Guid ConfigurationPage = ConfigurationPageGuid.AsGuid();
-
-        /// <summary>
-        /// What staff choose in a list: Chat's four block types, two workflow actions, the assistant and its skill.
-        /// </summary>
-        private static readonly Guid[] Choices = new[]
-        {
-            "079E31A8-F2EF-4A1B-A0F7-23AA0E28CF90", "17958D8F-340F-4C60-9B34-A87CE33CE6A6", "9C2742D3-6C2C-4F29-9253-8DB9F17A6A74", "9BC2C1FC-2CF0-49F3-ADB7-348ACD528A71",
-            "776E2094-DC16-4F93-94BE-572FF12260D8", "DFFDB2B7-FF3C-487B-9CAF-7D57E7FADC44",
-            ChatAiAccess.AppAgentGuid, "9F4B6927-F441-416C-974A-DD5B490EEC19"
-        }.Select( g => new Guid( g ) ).ToArray();
 
         #region Every shipped object
 
@@ -131,6 +141,53 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
         }
 
         [TestMethod]
+        [DataRow( true, DisplayName = "closed to everybody while chat was on" )]
+        [DataRow( false, DisplayName = "opened to staff before chat was first turned on" )]
+        public void WhoStaffLetIntoTheAssistantIsLeftToThem( bool isClosed )
+        {
+            InATransaction( scene =>
+            {
+                if ( isClosed )
+                {
+                    scene.TurnOn();
+                    scene.Context.Database.ExecuteSqlCommand( "DELETE a FROM [Auth] a JOIN [AIAgent] g ON g.[Id] = a.[EntityId] AND a.[EntityTypeId] = @p0 WHERE g.[Guid] = @p1 AND a.[AllowOrDeny] = 'A'", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid );
+                    ChatShippedObjects.Reconcile( scene.Context );
+                }
+                else
+                {
+                    scene.Context.Database.ExecuteSqlCommand( @"INSERT INTO [Auth] ( [EntityTypeId], [EntityId], [Order], [Action], [AllowOrDeny], [SpecialRole], [GroupId], [Guid] )
+SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group] g WHERE a.[Guid] = @p1 AND g.[Guid] = @p2", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid, SystemGuid.Group.GROUP_STAFF_MEMBERS );
+                    scene.TurnOn();
+                }
+
+                Assert.IsFalse( scene.MayOpenTheAssistant(), "not everybody signed in" );
+            } );
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void ChatTurnedOffWhileAnotherServerStartsIsNotWokenAgain()
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( var context = new RockContext() )
+            {
+                var scene = new Scene( context );
+                scene.TurnOn();
+
+                Task start = null;
+                context.WrapTransaction( () =>
+                {
+                    scene.TurnOff();
+                    start = Task.Run( () => ChatShippedObjects.Reconcile() );
+                    Assert.IsFalse( start.Wait( TimeSpan.FromSeconds( 2 ) ), "the starting server did not wait" );
+                } );
+
+                Assert.IsTrue( start.Wait( TimeSpan.FromSeconds( 30 ) ), "the starting server never got its turn" );
+                new Scene( new RockContext() ).AssertAsleep( areAddressesKept: true );
+            }
+        }
+
+        [TestMethod]
         public void AnAddressStaffTookAwayOrRenamedIsNotGivenAgain()
         {
             InATransaction( scene =>
@@ -181,6 +238,126 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
 
         #endregion Every shipped object
 
+        #region Rock's lists
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void StaffFindWhatChatShipsInRocksListsOnlyWhileChatIsAwake()
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            {
+                var chats = new[]
+                {
+                    "Block: Communication > Chat > Chat", "Block: Communication > Chat > Chat Bots",
+                    "Block: Communication > Chat > Chat Report Detail", "Block: Communication > Chat > Chat Reports",
+                    "Action: Chat Platform Channel Message Send", "Action: Chat Platform Direct Message Send",
+                    "Older action list: Chat Platform Channel Message Send", "Older action list: Chat Platform Direct Message Send",
+                    "Agent: Rock Chat Assistant", "App agent: Rock Chat Assistant",
+                    "Skill: Rock Chat Skill", "Skill for an agent: Rock Chat Skill"
+                };
+                var settings = "Block: Communication > Chat > Chat Configuration";
+
+                var asleep = Offered();
+                AssertSame( new string[0], chats.Append( settings ).Intersect( asleep ), "chat was never set up" );
+
+                SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, "{\"ApiKey\":\"key\"}" );
+                AssertSame( new[] { settings }, Offered().Except( asleep ), "Stream's settings are on the same block" );
+                SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, string.Empty );
+
+                using ( var context = new RockContext() )
+                {
+                    var scene = new Scene( context );
+
+                    scene.TurnOn();
+                    AssertSame( chats.Append( settings ), Offered().Except( asleep ), "chat is on, and nothing else changed" );
+
+                    scene.TurnOff();
+                    AssertSame( asleep, Offered(), "chat was turned off" );
+                }
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void ChatsSkillIsGivenToNoAgentWhileChatIsAsleep()
+        {
+            using ( var context = new RockContext() )
+            {
+                var other = new AIAgent { Name = "Other", Description = "Another agent." };
+                new AIAgentService( context ).Add( other );
+                context.SaveChanges();
+
+                var result = CreateBlock<AIAgentDetail>( context ).SaveSkill( other.IdKey, new AgentSkillBag { Guid = Guid.NewGuid(), SkillGuid = ChatShippedObjects.SkillGuid } );
+
+                Assert.AreEqual( System.Net.HttpStatusCode.BadRequest, result.StatusCode );
+                Assert.AreEqual( 0, new AIAgentSkillService( context ).Queryable().Count( s => s.AIAgentId == other.Id ) );
+            }
+        }
+
+        private static void AssertSame( IEnumerable<string> expected, IEnumerable<string> found, string when )
+        {
+            var missing = string.Join( ", ", expected.Except( found ) );
+            var extra = string.Join( ", ", found.Except( expected ) );
+
+            Assert.IsTrue( missing.Length == 0 && extra.Length == 0, $"{when}. Missing: {missing}. Not expected: {extra}." );
+        }
+
+        /// <summary>
+        /// The name of everything Rock's lists offer staff, each with the list it is in.
+        /// </summary>
+        private static List<string> Offered()
+        {
+            using ( var context = new RockContext() )
+            {
+                var category = ActionContainer.Instance.Categories.Single( c => c.Value == "Communications" ).Key;
+                dynamic picker = new ControlsController().WorkflowActionTypePickerGetChildren( new WorkflowActionTypePickerGetChildrenOptionsBag { ParentId = category } );
+                var actions = ( List<TreeItemBag> ) picker.Content;
+                var skills = ( AIAgentDetailOptionsBag ) ( ( DetailBlockBox<AIAgentBag, AIAgentDetailOptionsBag> ) CreateBlock<AIAgentDetail>( context ).GetObsidianBlockInitialization() ).Options;
+                var servers = ( ( InitializationBox ) CreateBlock<McpServerList>( context ).GetObsidianBlockInitialization() ).Items;
+
+                return BlockTypeService.BlockTypesToDisplay( SiteType.Web, true ).Select( b => $"Block: {b.Category} > {b.Name}" )
+                    .Concat( actions.Select( a => "Action: " + a.Text ) )
+                    .Concat( new WorkflowActionTypesController().GetChildren( category.ToString() ).ToList().Select( a => "Older action list: " + a.Name ) )
+                    .Concat( Rows( CreateBlock<AIAgentList>( context ).GetGridData() ).Select( n => "Agent: " + n ) )
+                    .Concat( servers.Select( s => "App agent: " + s.Name ) )
+                    .Concat( Rows( CreateBlock<AISkillList>( context ).GetGridData() ).Select( n => "Skill: " + n ) )
+                    .Concat( skills.AvailableSkills.Select( s => "Skill for an agent: " + s.Text ) )
+                    .ToList();
+            }
+        }
+
+        private static IEnumerable<string> Rows( BlockActionResult result )
+        {
+            return ( ( GridDataBag ) result.Content ).Rows.Select( r => r["name"].ToString() );
+        }
+
+        /// <summary>
+        /// Builds a block as a page request does, for a Rock administrator.
+        /// </summary>
+        private static TBlock CreateBlock<TBlock>( RockContext context )
+            where TBlock : RockBlockType
+        {
+            var services = new ServiceCollection()
+                .AddSingleton( RockApp.Current.GetRequiredService<IRockContextFactory>() )
+                .AddSingleton( typeof( LightComponentLoader<> ), typeof( LightComponentLoader<> ) )
+                .AddScoped<AgentSkillContainer>()
+                .BuildServiceProvider();
+            var blockTypeGuid = typeof( TBlock ).GetCustomAttribute<SystemGuid.BlockTypeGuidAttribute>().Guid;
+            var administratorsGuid = SystemGuid.Group.GROUP_ADMINISTRATORS.AsGuid();
+            var block = BlockCache.Get( new BlockService( context ).Queryable().Where( b => b.PageId.HasValue ).OrderByDescending( b => b.BlockType.Guid == blockTypeGuid ).ThenBy( b => b.Id ).Select( b => b.Id ).First() );
+            var administrator = new GroupMemberService( context ).Queryable().Where( m => m.Group.Guid == administratorsGuid ).OrderBy( m => m.Id ).Select( m => m.Person ).First();
+
+            var built = ActivatorUtilities.CreateInstance<TBlock>( services );
+            built.RockContext = context;
+            built.RequestContext = ChatSyncProjectionFixture.RequestFor( administrator );
+            built.BlockCache = block;
+            built.PageCache = block.Page;
+
+            return built;
+        }
+
+        #endregion Rock's lists
+
         #region Without Rock Chat
 
         [TestMethod]
@@ -195,7 +372,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
                 Assert.AreEqual( DisplayInNavWhen.Never, scene.Page( ConfigurationPage ).DisplayInNavWhen, "no chat" );
                 Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.ReadSaved( scene.Context ).State );
 
-                scene.StoreStreamsKeys( "key" );
+                scene.Store( SystemSetting.CHAT_CONFIGURATION, "{\"ApiKey\":\"key\"}" );
                 ChatShippedObjects.Reconcile( scene.Context );
                 Assert.AreEqual( shown, scene.Page( ConfigurationPage ).DisplayInNavWhen, "Stream" );
                 scene.AssertAsleep( isConfigurationShown: true );
@@ -222,12 +399,32 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
             InATransaction( scene =>
             {
                 scene.TurnOn();
-                scene.Context.Database.ExecuteSqlCommand( "UPDATE [Attribute] SET [DefaultValue] = '{ not json' WHERE [EntityTypeId] IS NULL AND [Key] = @p0", SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+                scene.Store( SystemSetting.CHAT_PLATFORM_CONFIGURATION, "{ not json" );
                 var before = scene.Everything();
 
                 Assert.ThrowsExactly<InvalidOperationException>( () => ChatShippedObjects.Reconcile( scene.Context ) );
 
                 Assert.AreEqual( before, scene.Everything() );
+            } );
+        }
+
+        [TestMethod]
+        public void SettingsRepairedAfterTheUpdateHaveChatOnAndEverythingAwake()
+        {
+            InATransaction( scene =>
+            {
+                scene.Store( SystemSetting.CHAT_PLATFORM_CONFIGURATION, new
+                {
+                    TenantId = Guid.NewGuid(),
+                    ProjectUrl = "https://example.supabase.co",
+                    PublishableKey = "sb_publishable_test",
+                    PrivateKey = Encryption.EncryptString( "made-up" ),
+                    DatabaseIdentity = "LIVE-SQL/Rock"
+                }.ToJson() );
+
+                Assert.AreEqual( ChatState.On, ChatPlatformConfigurationService.ReadSaved( scene.Context ).State );
+                ChatShippedObjects.Reconcile( scene.Context );
+                scene.AssertAwake( "chat", "chat/login" );
             } );
         }
 
@@ -316,6 +513,38 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
 
                 ChatAddress.Page( new ChatPlatformConfiguration { ChatPageGuid = Guid.NewGuid() }, out isGone );
                 Assert.IsTrue( isGone, "a chosen page that was deleted is told apart" );
+
+                var email = ChatPlatformEventHelper.ReadMissedEmailSwitch( new ChatPlatformConfiguration { IsMissedEmailEnabled = true } );
+                Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.On, email.State );
+                StringAssert.EndsWith( email.ChatPageUrl, "/chat", "an email leads to the page chat ships" );
+            }
+        }
+
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void EnablingWhoseWakingFailsStoresNothing()
+        {
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            using ( var context = new RockContext() )
+            {
+                context.Database.ExecuteSqlCommand( "CREATE TRIGGER [NoAddress] ON [PageRoute] AFTER INSERT AS THROW 50000, 'No address today.', 1;" );
+
+                try
+                {
+                    ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                    {
+                        TenantId = Guid.NewGuid(),
+                        ProjectUrl = "https://example.supabase.co",
+                        PublishableKey = "sb_publishable_test",
+                        PrivateKey = "made-up"
+                    } );
+                    Assert.Fail( "enabling said nothing of the failure" );
+                }
+                catch ( Exception exception ) when ( !( exception is AssertFailedException ) )
+                {
+                    Assert.AreEqual( ChatState.NotSetUp, ChatPlatformConfigurationService.ReadSaved( context ).State );
+                    new Scene( context ).AssertAsleep();
+                }
             }
         }
 
@@ -524,7 +753,7 @@ JOIN [PageRoute] l ON l.[Id] = s.[LoginPageRouteId] AND l.[PageId] = s.[LoginPag
             /// <summary>
             /// The first rule that speaks of everybody signed in decides.
             /// </summary>
-            private bool MayOpenTheAssistant()
+            public bool MayOpenTheAssistant()
             {
                 return Text( @"SELECT TOP 1 a.[AllowOrDeny] FROM [Auth] a JOIN [AIAgent] g ON g.[Id] = a.[EntityId] AND a.[EntityTypeId] = @p0
 WHERE g.[Guid] = @p1 AND a.[Action] = 'View' AND a.[SpecialRole] IN ( 1, 2 ) ORDER BY a.[Order]", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid ) == "A";
@@ -536,9 +765,9 @@ WHERE g.[Guid] = @p1 AND a.[Action] = 'View' AND a.[SpecialRole] IN ( 1, 2 ) ORD
 FROM [Auth] a JOIN [AIAgent] g ON g.[Id] = a.[EntityId] AND a.[EntityTypeId] = @p0 WHERE g.[Guid] = @p1 AND a.[AllowOrDeny] = 'A'", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid, SystemGuid.Group.GROUP_STAFF_MEMBERS );
             }
 
-            public void StoreStreamsKeys( string key )
+            public void Store( string setting, string value )
             {
-                SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, $"{{\"ApiKey\":\"{key}\"}}", Guid.NewGuid(), Context, Context.LockSystemSetting( SystemSetting.CHAT_CONFIGURATION ) );
+                SystemSettings.SetValue( setting, value, Guid.NewGuid(), Context, Context.LockSystemSetting( setting ) );
                 Context.SaveChanges();
             }
 

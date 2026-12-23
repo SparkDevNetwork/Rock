@@ -196,7 +196,7 @@ WHERE [EntityTypeId] IS NULL AND [EntityTypeQualifierColumn] = '{Rock.Model.Attr
         var hasEvents = hasReports || IsJobOlder( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB );
         var hasSync = hasEvents || IsJobOlder( SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB );
         var hasAgent = SqlScalar( $"SELECT 1 FROM [Auth] WHERE [Guid] = '{AgentAllowGuid}'" ) != null
-            || SqlScalar( $"SELECT 1 FROM [AIAgent] WHERE [Guid] = '{AgentGuid}' AND [Instructions] LIKE '%at their church.%'" ) != null;
+            || SqlScalar( $"SELECT 1 FROM [AIAgent] WHERE [Guid] = '{AgentGuid}' AND ( [ModifiedDateTime] IS NOT NULL OR [Instructions] LIKE '%at their church.%' )" ) != null;
 
         var shown = new List<string>();
 
