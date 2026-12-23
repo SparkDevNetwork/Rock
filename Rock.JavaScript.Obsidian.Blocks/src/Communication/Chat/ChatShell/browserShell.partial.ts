@@ -54,6 +54,18 @@ const pushCookieName = "rock_chat_push";
 /** Rock writes the owner and lifetime at sign-in and removes them at sign-out. */
 export const signInMarkCookieName = "rock_chat_signed_in";
 
+/** The push worker's own folder as its scope, so it never takes the site root from a worker a church's theme registers there. */
+const pushWorkerScope = "/Scripts/Rock/Chat/";
+
+/** Where the desktop app's page keeps the installation it registers. */
+export const desktopDeviceKey = "rock-chat:desktop-device";
+
+/** The browser's one turn at its push address, which every tab and chatPushDismiss.js take by this name. */
+export const pushTurnName = "rock-chat:push";
+
+/** Rock's sign-out leaves this until a page has ended the push address of the person who left. */
+export const signOutMarkerPair = "rock_chat_dismiss=1";
+
 /** How long a throwaway worker is given to run, an estimate well past a worker's start on a slow phone. */
 const workerProbeMs = 2_000;
 
@@ -169,6 +181,18 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         return firebaseAppInstance as ReturnType<typeof firebase.initializeApp>;
     }
 
+    /** The last turn taken in this page, for a browser without Web Locks. */
+    let lastTurn: Promise<unknown> = Promise.resolve();
+
+    /**
+     * Runs work alone at the browser's push address, in every tab. A browser without Web Locks takes
+     * turns within the page only: two tabs at the same instant can then cost the later one its
+     * notifications until it loads again, and never send it somebody else's.
+     */
+    const inTurn = (work: () => Promise<void>): Promise<unknown> => navigator.locks
+        ? navigator.locks.request(pushTurnName, work)
+        : lastTurn = lastTurn.catch(() => undefined).then(work);
+
     /** This browser's web push, or undefined where it has none. */
     function browserPush(personAliasGuid: string): ShellOptions["push"] {
         const desktop = window.rockChatDesktop;
@@ -183,10 +207,10 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
                 const mark = browserSignInMark();
                 return mark?.kept === true && mark.owner === personAliasGuid;
             },
+            isAnotherSignedIn: () => (browserSignInMark()?.owner ?? personAliasGuid) !== personAliasGuid,
             desktopDevice: desktop ? async () => {
-                const key = "rock-chat:desktop-device";
-                const token = localStorage.getItem(key) ?? crypto.randomUUID();
-                localStorage.setItem(key, token);
+                const token = localStorage.getItem(desktopDeviceKey) ?? crypto.randomUUID();
+                localStorage.setItem(desktopDeviceKey, token);
                 const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
                 const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
                 return { token, id };
@@ -194,16 +218,39 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             pagePath: window.location.pathname,
             permission: () => Notification.permission,
             requestPermission: () => Notification.requestPermission(),
-            // Its own folder as its scope, so it never takes the site root from a worker a
-            // church's theme registers there.
             registerWorker: pagePath => navigator.serviceWorker.register(
-                `/Scripts/Rock/Chat/chatPushWorker.js?page=${encodeURIComponent(pagePath)}`,
-                { scope: "/Scripts/Rock/Chat/" }),
+                `${pushWorkerScope}chatPushWorker.js?page=${encodeURIComponent(pagePath)}`,
+                { scope: pushWorkerScope }),
             getToken: async (web, vapidKey, registration) => {
                 const firebase = await import("@Obsidian/Libs/firebase");
                 return firebase.getToken(firebase.getMessaging(firebaseApp(firebase, web)), {
                     vapidKey,
                     serviceWorkerRegistration: registration as ServiceWorkerRegistration
+                });
+            },
+            endAddress: async isDue => {
+                // Found before the turn, so a slow browser holds up no other tab. A failure counts
+                // only where there is something to end.
+                const finding = desktop ? Promise.resolve(null) : navigator.serviceWorker.getRegistration(pushWorkerScope);
+                await finding.catch(() => null);
+                await inTurn(async () => {
+                    const isSignOutLeft = document.cookie.split("; ").includes(signOutMarkerPair);
+                    if (!isDue() && !isSignOutLeft) {
+                        return;
+                    }
+
+                    // The browser answers a site-wide worker where chat has none, whose address is not chat's to end.
+                    const found = await finding;
+                    if (found?.scope === window.location.origin + pushWorkerScope) {
+                        await (await found.pushManager.getSubscription())?.unsubscribe();
+                        if (isSignOutLeft) {
+                            found.active?.postMessage({ type: "chat.push.dismiss" });
+                        }
+                    }
+                    localStorage.removeItem(desktopDeviceKey);
+                    if (isSignOutLeft) {
+                        document.cookie = `${signOutMarkerPair}; path=/; max-age=0; SameSite=Lax`;
+                    }
                 });
             },
             readCookie: () => {

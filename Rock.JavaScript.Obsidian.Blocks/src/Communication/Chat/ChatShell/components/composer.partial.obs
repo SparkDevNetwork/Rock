@@ -27,7 +27,7 @@
 
         <slot name="strip" />
 
-        <div v-if="isLeadersOnly && isClosed && text.trim()" class="chat-composer-draft" data-testid="composer-draft">
+        <div v-if="(isLeadersOnly || isThreadClosed) && isClosed && text.trim()" class="chat-composer-draft" data-testid="composer-draft">
             <Icon name="pencil" size="sm" class="chat-composer-draft-mark" />
             <div class="chat-composer-draft-words">
                 <b>Unsent draft</b>
@@ -37,13 +37,7 @@
             <Button kind="line" size="sm" icon="copy" @click="copyDraft">Copy</Button>
         </div>
 
-        <!-- A paused service, or a room the person cannot post in, in the server's own words. -->
-        <div v-if="isClosed" ref="lockedElement" class="chat-composer-locked" tabindex="-1" data-testid="composer-locked" data-focus-stop="composer-locked">
-            <span class="chat-composer-locked-mark"><Icon name="lock" /></span>
-            <span>{{ lockedReason || "Sending is paused for maintenance." }}</span>
-        </div>
-
-        <template v-else>
+        <template v-if="!isClosed">
             <!--
                 While the other person of a direct message is Busy, the chat's one soft inline
                 notice above the box says what sending does. Keyed by her, so a switch to another
@@ -76,37 +70,45 @@
                     <Button v-else-if="later.at" kind="ghost" size="sm" :disabled="isDisabled" data-testid="composer-later-clear" @click="onLaterAt(null)">Clear</Button>
                 </template>
             </InlineNotice>
+        </template>
 
-            <!-- The files waiting to go with the next send, each uploading as it was picked. -->
-            <Attachments v-if="tray" :tray="tray" />
+        <!-- The files waiting to go with the next send, each uploading as it was picked. They stand over a locked box too, to be taken out. -->
+        <Attachments v-if="tray" :tray="tray" :isLocked="isClosed" />
 
-            <!-- The GIF waiting to go, in the files' place, playing as it will in the conversation. -->
-            <span v-if="tray?.gif"
-                  class="chat-composer-gif"
-                  data-testid="composer-gif"
-                  :style="{ aspectRatio: `${tray.gif.width} / ${tray.gif.height}` }">
-                <img v-if="isMotionReduced"
-                     :src="tray.gif.still"
-                     :alt="tray.gif.title || 'GIF'"
-                     referrerpolicy="no-referrer" />
-                <video v-else
-                       :src="tray.gif.url"
-                       :poster="tray.gif.still"
-                       :aria-label="tray.gif.title || 'GIF'"
-                       autoplay
-                       muted
-                       loop
-                       playsinline></video>
-                <Badge class="chat-composer-gif-badge" label="GIF" tone="media" data-testid="composer-gif-badge" />
-                <IconButton icon="x"
-                            size="sm"
-                            tone="media"
-                            class="chat-composer-gif-remove"
-                            label="Remove GIF"
-                            data-testid="composer-gif-remove"
-                            @click="onRemoveGif" />
-            </span>
+        <!-- The GIF waiting to go, in the files' place, playing as it will in the conversation. -->
+        <span v-if="tray?.gif"
+              class="chat-composer-gif"
+              data-testid="composer-gif"
+              :style="{ aspectRatio: `${tray.gif.width} / ${tray.gif.height}` }">
+            <img v-if="isMotionReduced"
+                 :src="tray.gif.still"
+                 :alt="tray.gif.title || 'GIF'"
+                 referrerpolicy="no-referrer" />
+            <video v-else
+                   :src="tray.gif.url"
+                   :poster="tray.gif.still"
+                   :aria-label="tray.gif.title || 'GIF'"
+                   autoplay
+                   muted
+                   loop
+                   playsinline></video>
+            <Badge class="chat-composer-gif-badge" label="GIF" tone="media" data-testid="composer-gif-badge" />
+            <IconButton icon="x"
+                        size="sm"
+                        tone="media"
+                        class="chat-composer-gif-remove"
+                        label="Remove GIF"
+                        data-testid="composer-gif-remove"
+                        @click="onRemoveGif" />
+        </span>
 
+        <!-- A paused service, or a room the person cannot post in, in the server's own words. -->
+        <div v-if="isClosed" ref="lockedElement" class="chat-composer-locked" tabindex="-1" data-testid="composer-locked" data-focus-stop="composer-locked">
+            <span class="chat-composer-locked-mark"><Icon name="lock" /></span>
+            <span>{{ lockedReason || "Sending is paused for maintenance." }}</span>
+        </div>
+
+        <template v-else>
             <div v-if="quote" class="chat-composer-quote" data-testid="composer-quote">
                 <span class="chat-composer-quote-mark"><Icon name="reply" size="sm" /></span>
                 <span class="chat-composer-quote-main">
@@ -669,6 +671,9 @@
 
     const props = defineProps({
         isLeadersOnly: Boolean,
+
+        /** Whether its thread takes no more replies, so words typed before are drawn over the locked bar to copy, as under a leaders' lock. */
+        isThreadClosed: Boolean,
 
         /** Whether its words are a draft, which a reload brings back. */
         isDraftKept: {

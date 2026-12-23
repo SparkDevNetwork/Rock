@@ -14,29 +14,51 @@
 // limitations under the License.
 // </copyright>
 //
-// A redirect cannot run script. Only the first Rock page that actually renders
-// with the sign-out marker should ask the chat worker to clear its alerts.
+// A redirect cannot run script. The first Rock page that actually renders with the
+// sign-out marker clears the alerts of the person who left and ends this browser's
+// push address, so nothing sent to them from now on can reach the next person here,
+// even when Rock could not reach the platform to say that they signed out. Chat does
+// the same before it asks for an address of its own, so a marker still here means that
+// nobody has one since; both take their turn at the address under one name.
 (async function () {
     "use strict";
 
+    var scope = "/Scripts/Rock/Chat/";
+    var isMarked = function () {
+        return /(?:^|;\s*)rock_chat_dismiss=1(?:;|$)/.test(document.cookie);
+    };
+
+    // Without a turn, since a sign-out during the wait leaves a marker whose address nobody looked up.
+    if (!isMarked()) {
+        return;
+    }
+
     try {
-        if (!/(?:^|;\s*)rock_chat_dismiss=1(?:;|$)/.test(document.cookie)) {
-            return;
-        }
+        var found = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(scope);
+        var finish = async function () {
+            if (!isMarked()) {
+                return;
+            }
 
-        document.cookie = "rock_chat_dismiss=; Max-Age=0; Path=/; SameSite=Lax";
+            // getRegistration can fall back to a site-wide worker when chat is absent.
+            if (found && found.scope === location.origin + scope) {
+                if (found.active && new URL(found.active.scriptURL).pathname === scope + "chatPushWorker.js") {
+                    found.active.postMessage({ type: "chat.push.dismiss" });
+                }
 
-        if (!navigator.serviceWorker) {
-            return;
-        }
+                var address = await found.pushManager.getSubscription();
+                if (address) {
+                    await address.unsubscribe();
+                }
+            }
 
-        // getRegistration can fall back to a site-wide worker when chat is absent.
-        var scope = "/Scripts/Rock/Chat/";
-        var registration = await navigator.serviceWorker.getRegistration(scope);
-        if (registration && registration.scope === location.origin + scope && registration.active
-            && new URL(registration.active.scriptURL).pathname === scope + "chatPushWorker.js") {
-            registration.active.postMessage({ type: "chat.push.dismiss" });
-        }
+            // The desktop app's page registers under this instead of an address.
+            localStorage.removeItem("rock-chat:desktop-device");
+
+            // Last, so a page closed or refused halfway leaves the work to the next one.
+            document.cookie = "rock_chat_dismiss=; Max-Age=0; Path=/; SameSite=Lax";
+        };
+        await (navigator.locks ? navigator.locks.request("rock-chat:push", finish) : finish());
     }
     catch {
         // Storage or workers can be blocked. Sign-out is already complete.

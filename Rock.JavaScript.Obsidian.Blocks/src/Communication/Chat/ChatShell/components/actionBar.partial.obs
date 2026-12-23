@@ -50,12 +50,12 @@
                                     @click="onOpenPicker" />
                     </div>
                     <span v-if="form === 'full'" class="chat-tools-sep" aria-hidden="true" data-testid="action-bar-separator"></span>
-                    <IconButton v-if="!isInThread && !menu.isPostingLocked"
+                    <IconButton v-if="!isInThread && !menu.isClosedToAnswers"
                                 icon="thread"
                                 label="Reply in thread"
                                 :tabindex="tabIndexOf('reply')"
                                 @click="onReplyInThread" />
-                    <IconButton v-if="!menu.isPostingLocked"
+                    <IconButton v-if="!menu.isClosedToAnswers"
                                 icon="quote"
                                 label="Quote"
                                 :disabled="!isInThread && session.isScheduling?.value"
@@ -441,8 +441,8 @@ img.chat-tool-glyph {
     const tools = computed((): Tool[] => [
         ...quickReactions.value.map((favorite): Tool => `react ${favorite.code}`),
         "add",
-        ...(props.isInThread || props.menu.isPostingLocked ? [] : ["reply" as const]),
-        ...(props.menu.isPostingLocked ? [] : ["quote" as const]),
+        ...(props.isInThread || props.menu.isClosedToAnswers ? [] : ["reply" as const]),
+        ...(props.menu.isClosedToAnswers ? [] : ["quote" as const]),
         "more"
     ]);
 

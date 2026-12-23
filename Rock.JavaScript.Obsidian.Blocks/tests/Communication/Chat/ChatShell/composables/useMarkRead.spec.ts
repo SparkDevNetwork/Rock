@@ -322,6 +322,32 @@ describe("holding a position marked unread", () => {
         expect(saves).toEqual([`${channel}:14`]);
     });
 
+    test("waits for every save of the room still in flight, not only the newest, whichever answers first", async () => {
+        const answers: Array<(answer: MarkReadResult | null) => void> = [];
+        const t = createReadTracker({
+            save: () => new Promise<MarkReadResult | null>(resolve => answers.push(resolve)),
+            onSaved: () => undefined
+        });
+        t.open(channel, 10);
+        t.seen(11);
+        void t.flush();
+        t.seen(12);
+        void t.flush();
+        expect(answers).toHaveLength(2);
+
+        let isSettled = false;
+        const holding = t.hold(channel, 10).then(() => {
+            isSettled = true;
+        });
+        answers[1]({ read_cursor: 12, last_message_id: 12 });
+        await settle();
+        expect(isSettled).toBe(false);
+
+        answers[0]({ read_cursor: 12, last_message_id: 12 });
+        await holding;
+        expect(isSettled).toBe(true);
+    });
+
     test("with nothing in flight it settles at once", async () => {
         const { tracker: t, saves } = tracker();
         t.open(channel, 10);

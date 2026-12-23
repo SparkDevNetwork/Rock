@@ -9,7 +9,7 @@
     import { PropType, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { isHeldByConnection } from "../connection.partial";
-    import { errorKey, messageForError } from "../errors.partial";
+    import { errorKey, messageForError, wordsOnceBack } from "../errors.partial";
     import { ChatError } from "../types.partial";
     import Notice from "../ui/notice.partial.obs";
     import { NoticeAction, NoticeItem, NoticeTone, useNotices } from "../ui/notices.partial";
@@ -28,8 +28,11 @@
         action?: NoticeAction;
         tone?: NoticeTone;
 
-        /** The failure a notice tells, where it tells one, which the whole chat's connection state may explain instead. */
+        /** The failure a notice tells, where it tells one, which waits while the whole chat's connection state explains it. */
         error?: ChatError;
+
+        /** Whether something else tells its news by now, so it is not drawn beside that. */
+        isOver?: () => boolean;
     };
 
     // #endregion Types
@@ -61,8 +64,11 @@
 
     const { connection } = useChatSession();
 
-    /** The keys this part raised, so it takes back only its own when the shell lets one go. */
-    let raised: string[] = [];
+    /** What this part has drawn, so it takes back only its own when the shell lets one go. */
+    let raised: NoticeItem[] = [];
+
+    /** The notices that waited while the connection state showed, whose words are the ones true after it. */
+    const waited = new WeakSet<ToastNotice>();
 
     /**
      * A notice offering another try waits for the person rather than passing, so it can also be
@@ -78,7 +84,9 @@
             action: {
                 label: action.label,
                 onPress: () => {
-                    emit("dismissNotice", notice);
+                    if (!action.isNoticeKept) {
+                        emit("dismissNotice", notice);
+                    }
                     action.onPress();
                 }
             },
@@ -92,23 +100,27 @@
     // shell grows and shrinks its lists in place, so the watch reads into them.
     //
     // A failure the whole chat's connection state explains is never drawn beside the strip, which
-    // says why and holds the one Try again: one raised before the strip showed is let go as it
-    // shows, so it is not drawn again when the strip closes.
+    // says why and holds the one Try again. One said before the strip showed is let go as it shows,
+    // so it is not said twice. A notice raised while the strip stands tells something the person
+    // asked that did not happen, which nothing else says: it waits in its owner's list and is drawn
+    // as chat comes back, in words true by then, the newest alone of those in the same words. The shell's own failures are
+    // its reads, asked again as chat comes back, so those are let go.
     watch(() => [props.errors, props.notices, connection?.value] as const, ([errors, notices, state]) => {
         errors.filter(e => isHeldByConnection(e, state)).forEach(e => emit("dismiss", e));
-        notices.filter(n => isHeldByConnection(n.error, state)).forEach(n => emit("dismissNotice", n));
+        const held = notices.filter(n => isHeldByConnection(n.error, state));
+        held.forEach(n => waited.add(n));
+        held.filter((n, at) => raised.some(item => item.raisedBy === n) || held.slice(at + 1).some(later => later.text === n.text))
+            .forEach(n => emit("dismissNotice", n));
         const items: NoticeItem[] = [
             ...errors
                 .filter(e => e.severity !== "degraded" && !isHeldByConnection(e, state))
                 .map((e): NoticeItem => ({ key: `error ${errorKey(e)}`, code: e.code, text: messageForError(e), tone: "failure", raisedBy: e, isOwned: true, onDismiss: () => emit("dismiss", e) })),
             ...notices
                 .filter(n => !isHeldByConnection(n.error, state))
-                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: n.text, icon: n.icon, tone: n.tone, raisedBy: n, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
+                .map((n): NoticeItem => ({ key: `notice ${n.code}`, code: n.code, text: waited.has(n) ? wordsOnceBack(n.text) : n.text, icon: n.icon, tone: n.tone, raisedBy: n, isOwned: true, onDismiss: () => emit("dismissNotice", n), ...offered(n) }))
         ];
-        const keys = items.map(item => item.key);
-
-        raised.filter(key => !keys.includes(key)).forEach(key => shown.withdraw(key));
+        raised.filter(was => !items.some(item => item.key === was.key)).forEach(was => shown.withdraw(was.key));
         items.forEach(item => shown.show(item));
-        raised = keys;
+        raised = items;
     }, { immediate: true, deep: true });
 </script>

@@ -116,6 +116,12 @@ export function createPins(dependencies: PinsDependencies): Pins {
                 drop(id);
             }
         }
+    },
+    (channelId, isRefused) => {
+        if (isRefused && state.channelId === channelId) {
+            readTurn++;
+            state.rows = [];
+        }
     });
 
     let isStopped = false;

@@ -469,7 +469,7 @@ img.chat-sheet-glyph {
     import { attachmentViewsKey } from "../composables/useAttachments.partial";
     import { ListItemAttrs, useRowKeys } from "../composables/useListKeys.partial";
     import { useLongPress } from "../composables/useLongPress.partial";
-    import { canPinIn, canRemoveIn, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, MessageMenuKey, messageRowRequests } from "../composables/useMessageActions.partial";
+    import { canPinIn, canRemoveIn, editTextsKey, isGroupStart, MessageActionRequest, messageMenu, MessageMenuContext, MessageMenuKey, messageRowRequests } from "../composables/useMessageActions.partial";
     import { ThreadPlace, threadPlaceOf } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { blockedRunText, FeedLayout, RowPosition } from "../feedLayout.partial";
@@ -673,6 +673,7 @@ img.chat-sheet-glyph {
 
     /** The session's links to the message's files, which Save photo asks for a fresh one; null where none are provided. */
     const attachmentViews = inject(attachmentViewsKey, null);
+    const editTexts = inject(editTextsKey, null);
 
     /** Where the column's one bar is drawn while it is on this message. */
     const barDock = ref<HTMLElement>();
@@ -711,7 +712,7 @@ img.chat-sheet-glyph {
 
     /** What the message shows, worked out once and lent to the look it draws in. */
     const facts = useMessageRowView(props);
-    const { state, text, pieces, isJumbo, hasThread, isHead, displayName, authorGuid, time, readerMention, isReactable } = facts;
+    const { state, isTomb, text, pieces, isJumbo, hasThread, isHead, displayName, authorGuid, time, readerMention, isReactable } = facts;
 
     /**
      * A mention of the reader heard arriving live greets them with the jump's ring, once, as the row
@@ -779,6 +780,7 @@ img.chat-sheet-glyph {
         isInThread: props.isInThread,
         isJoined: true,
         isPostingLocked: session.isPostingLocked?.(props.isInThread),
+        isClosedToAnswers: session.isPostingLocked?.(props.isInThread) || (props.isInThread && session.isThreadClosed?.value),
         canPin: canPin.value,
         isModerator: isModerator.value,
         canDirectMessage: session.canDirectMessage?.value ?? false,
@@ -836,8 +838,11 @@ img.chat-sheet-glyph {
     /** Whether a long press opens the sheet now: as the bar would show, never on a previewed room or an open editor. */
     const isSheetOffered = computed((): boolean => isSheetSurface.value && canAct.value);
 
-    /** The editor takes the text's place while the message is live; a delete that lands meanwhile shows its tombstone. */
-    const isEditorShown = computed((): boolean => props.isEditing && !!props.message && !props.pending && isActionable.value);
+    /** A message gone while an edit of it had changed says so with the words, until the person closes them. */
+    const editGone = computed((): string => props.message && isTomb.value && typeof editTexts?.keptEditText(props.message.id) === "string" ? `${text.value} Your edit can't be saved.` : "");
+
+    /** The editor takes the text's place while the message is live, or holds changed words of one that is gone. */
+    const isEditorShown = computed((): boolean => !!props.message && !props.pending && (props.isEditing && isActionable.value || editGone.value !== ""));
 
     /** The first six favorites, the quick reactions a phone's sheet has room for. */
     const quickReactions = computed((): ReactionFavorite[] => (props.reactionHost?.favorites ?? []).slice(0, 6));
@@ -863,7 +868,7 @@ img.chat-sheet-glyph {
             list.push({ key: "savePhoto", label: "Save photo", icon: "download" });
         }
 
-        if (!menuContext.value.isPostingLocked) {
+        if (!menuContext.value.isClosedToAnswers) {
             if (!props.isInThread) {
                 list.push({ key: "reply", label: "Reply in thread", icon: "thread" });
             }
@@ -964,6 +969,7 @@ img.chat-sheet-glyph {
         isEditorShown,
         isDockLent: canAct,
         editError: toRef(props, "editError"),
+        editGone,
         isEditSaving: toRef(props, "isEditSaving"),
         reactionsProps,
         isCrossfading,

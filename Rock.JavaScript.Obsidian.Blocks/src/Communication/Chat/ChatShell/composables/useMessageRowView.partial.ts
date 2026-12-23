@@ -92,6 +92,9 @@ export type MessageRowSurface = {
     /** The refusal the editor's last save met. */
     editError: Readonly<Ref<ChatError | null>>;
 
+    /** Why a changed edit still open on a message now gone can't be saved, or blank. */
+    editGone: Readonly<Ref<string>>;
+
     /** The editor's save is out, so Save is held. */
     isEditSaving: Readonly<Ref<boolean>>;
 

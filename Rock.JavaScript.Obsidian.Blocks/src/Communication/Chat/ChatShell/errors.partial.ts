@@ -464,6 +464,19 @@ export function placeSentence(error: ChatError, failed: string): string {
 }
 
 /**
+ * What a failure held back while chat could not be reached says once it can: words that name what
+ * failed stay, and those that only say chat has trouble, which it no longer has, give way to one
+ * sentence that is true by then.
+ *
+ * @param words What the failure would have said as it happened.
+ *
+ * @returns The sentence.
+ */
+export function wordsOnceBack(words: string): string {
+    return words === failedWords(troubleSentence).alone ? "Something you did while chat was offline wasn't saved. Try it again." : words;
+}
+
+/**
  * Which failure this is to the person: its code and the sentence they are shown. Two failures
  * under one code that read differently, as two refused messages or a lost read from a channel and
  * one from a conversation, are each told and each closed on their own; the same one twice is one.
@@ -479,16 +492,17 @@ export function errorKey(error: ChatError): string {
 /**
  * Takes back what was said of a lost read once its room can be read again.
  *
- * @param errors The failures being told, changed in place.
+ * @param state The failures being told and the rooms lost, both changed in place.
  * @param isReadable Whether a room is one the person can read now.
  */
-export function endLostReads(errors: ChatError[], isReadable: (channelId: string) => boolean): void {
+export function endLostReads({ errors, lostRooms }: { errors: ChatError[], lostRooms: string[] }, isReadable: (channelId: string) => boolean): void {
     for (let index = errors.length - 1; index >= 0; index--) {
         const { code, channelId } = errors[index];
         if (code === "rt.read_revoked" && channelId && isReadable(channelId)) {
             errors.splice(index, 1);
         }
     }
+    lostRooms.splice(0, lostRooms.length, ...lostRooms.filter(channelId => !isReadable(channelId)));
 }
 
 /**

@@ -24,7 +24,7 @@
 // Each step marks the page's performance timeline (chat:mint, chat:exchange, chat:history,
 // chat:join, chat:sidebar, chat:first-message), so the time from opening the page to the first
 // message on screen can be split into the steps that make it up.
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import { classifyPlatformError, errorKey, isConnectionCause, isReportedRefusal, messageForError } from "./errors.partial";
 import { Connection, ConnectionState, createConnection, probeRock } from "./connection.partial";
 import type { CallKind, CallResult } from "./platformCall.partial";
@@ -40,10 +40,10 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, JoinResult, mediaArgs, newLocalId, noKeySentence, ReplyTarget, Sender } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, OwnWords, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
-import { createDrafts, DraftStorage, Drafts, DraftsDependencies } from "./composables/useDrafts.partial";
+import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords } from "./composables/useDrafts.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
@@ -60,6 +60,8 @@ import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
 import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { aiSendArgs, aiSendCall } from "./aiCalls.partial";
+import { revOf } from "./revisions.partial";
 import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
 import type { Politeness } from "./ui/announcer.partial";
 import { createShellLive } from "./shellLive.partial";
@@ -200,6 +202,9 @@ export type ShellState = {
      * the phase.
      */
     startWait: "connecting" | null;
+
+    /** The rooms lost to the person while chat runs, where none of their own words has a place any more. */
+    lostRooms: string[];
 
     /**
      * Whether the page load is still choosing the first conversation, which it does after the
@@ -349,14 +354,16 @@ export type ChatShell = {
     /**
      * Reply in direct message: opens the reader's direct message with a channel message's author,
      * started if there is none, with the message quoted in its box, its room named while public.
+     * Reaching it can take a while, so nothing opens for a reader no longer here. Answers whether
+     * it is opening.
      */
-    replyInDm: (channelId: string, message: TimelineMessage) => Promise<void>;
+    replyInDm: (channelId: string, message: TimelineMessage, isHere: () => boolean) => Promise<boolean>;
 
     /**
      * Whether a reload would lose, or leave waiting, something the person has not sent, in any
      * conversation or thread, on screen or not: a draft, a file, the message their AI prepared once
-     * it is in the box, an edit, or a send on its way or failed. Words in a box on screen are
-     * counted by the box.
+     * it is in the box, or their changes to one that has ended, an edit, or a send on its way or
+     * failed. Words in a box on screen are counted by the box.
      */
     readonly hasUnsent: boolean;
 
@@ -474,6 +481,18 @@ export type ChatShell = {
     /** Lets go of a sign-out that was refused. */
     dismissAppSignOut: () => void;
 
+    /** The person's own words from rooms lost to them: what became of them, and the words to copy or let go. */
+    wordsBack: {
+        readonly sentence: string | null;
+
+        /** Whether there are words to copy, which files alone have none of. */
+        readonly hasText: boolean;
+
+        /** Copies all of them, and lets them go once the clipboard holds them. */
+        copy: () => Promise<void>;
+        drop: () => void;
+    };
+
     /** A pointer or key press anywhere in the page, the first of which lets it play sounds. */
     notePress: () => void;
 
@@ -539,6 +558,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         connection: { cause: "ok", isFirstLoad: false, isTrying: false },
         errors: [],
         activeChannelId: null,
+        lostRooms: [],
         conversationChoice: null,
         banner: null,
         service: { state: "normal", banner: null },
@@ -795,8 +815,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }),
         // counted, and sent as the page is hidden or left with how many since the last send
         onGap: () => problems.tally("live", "gap"),
-        // the open thread of a room being repaired reads its newest page again; made below
-        onRepair: channelId => threads.repair(channelId),
+        // the open thread may miss what the room missed; made below
+        onCaughtUp: (...args) => void threads.repair(...args),
         ...heldTogether,
         // A reaction moves the conversation's copy of its message when the timeline lets it
         // through, held like any other change until the channel's first page is in; the open
@@ -866,8 +886,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onSaved: (channelId, result) => {
             const sentAt = savesSentAt.get(result);
-            applySave(channelId, result, sentAt);
+            // noted first, so a sidebar the answer asks for is not then told the answer again
             live.noteSave(channelId, result, sentAt);
+            applySave(channelId, result, sentAt);
         },
         // The newest message on the person's screen, told once a turn: the one word that a message
         // was read here. The other tabs take it, and so does this tab's sidebar, by the same route
@@ -895,10 +916,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         max: () => session.settings().limits.mark_all_max,
         call,
         saved: (saves, sentAt) => {
-            applySaves(saves, sentAt);
             for (const save of saves) {
                 live.noteSave(save.channelId, save.result, sentAt);
             }
+            applySaves(saves, sentAt);
         },
         reload: () => live.reloadSidebar(),
         release: () => tracker.release(),
@@ -941,10 +962,21 @@ export function createChatShell(options: ShellOptions): ChatShell {
         });
     }
 
-    function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
-        // An answer can outlive its login. A stale page must not redisplay words even in memory.
+    /** An answer can outlive its login. A stale page must not redisplay words even in memory. */
+    function isLoginOver(): boolean {
         const owner = options.signInMark?.()?.owner;
-        if (owner !== login?.owner || (owner && owner !== personAliasGuid.toLowerCase())) {
+        return owner !== login?.owner || !!owner && owner !== personAliasGuid.toLowerCase();
+    }
+
+    /** Says of a message or an edit of a lost room that it was placed after all, each under its own code, so none takes another's place. */
+    function tellPlaced(what: OwnWords, id: number | string, channelId: string, body: string, pieces?: DisplayPiece[] | null): void {
+        if (state.lostRooms.includes(channelId) && !isLoginOver()) {
+            options.notify?.({ code: `${what}-placed-${id}`, text: placedSentence(what, draftWords(body, pieces ?? [])), icon: "check" });
+        }
+    }
+
+    function returnWords(place: string, body: string, notice: string, pieces?: DisplayPiece[]): boolean {
+        if (isLoginOver()) {
             drafts.checkOwner();
             return false;
         }
@@ -962,10 +994,15 @@ export function createChatShell(options: ShellOptions): ChatShell {
             returnWords(place, body, messageForError(error), pieces);
             refusePosting(channelId, error);
         },
+        isLoginOver,
+        isRoomLost: channelId => state.lostRooms.includes(channelId),
+        onEditSaved: edit => tellPlaced("edit", edit.messageId, edit.channelId, edit.text, edit.pieces),
         call,
         timelines,
         threads,
         pins,
+        isSending: (channelId, rootId) => sender.pending(channelId).some(row => row.status === "sending"
+            && (rootId === null ? isInConversation(row) : row.parentId === rootId)),
         personAliasGuid,
         roomKind: roomKindOf,
         notify: notice => options.notify?.(notice),
@@ -980,15 +1017,18 @@ export function createChatShell(options: ShellOptions): ChatShell {
             mark: async (channelId, message) => {
                 const undoLine = timelines.markUnread(channelId, message.id, message.id - 1);
                 const undoHold = await tracker.hold(channelId, message.id - 1);
-                return () => {
-                    undoHold();
-                    undoLine();
+                return {
+                    undo: () => {
+                        undoHold();
+                        undoLine();
+                    },
+                    sentAt: channels.saveSent()
                 };
             },
             // The answer is a save's, laid on the row as one; the open room's strip takes its count.
-            answered: (channelId, answer) => {
-                applySave(channelId, answer, undefined);
-                live.noteSave(channelId, answer, undefined);
+            answered: (channelId, answer, sentAt) => {
+                live.noteSave(channelId, answer, sentAt);
+                applySave(channelId, answer, sentAt);
                 if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
                     timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count, answer.last_message_id);
                 }
@@ -1139,6 +1179,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reloadSidebar: () => live.reloadSidebar(),
         limits: () => session.settings().limits,
         activeChannelId: () => state.activeChannelId,
+        isReadInDoubt: channelId => live.isReadInDoubt(channelId),
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
@@ -1248,9 +1289,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isEnabled: () => session.settings().flags.gifs
     });
 
-    /** The quote each place's latest send used up, which a hand-back puts back. */
-    const takenQuotes = new Map<string, TimelineMessage>();
-
     const drafts = createDrafts({
         storage: options.storage,
         tenantId,
@@ -1258,6 +1296,26 @@ export function createChatShell(options: ShellOptions): ChatShell {
         signInMark: options.signInMark ?? null,
         window: options.pageTargets.window
     });
+
+    /** A send's answer as the sender takes it, its post noted where the room's feed shows it. */
+    function posted(result: CallResult, channelId: string, isInChannel: boolean): SendResult {
+        if (!result.ok) {
+            return { ok: false, error: result.error };
+        }
+        const sent = (result.data ?? {}) as Partial<SendAnswer>;
+        if (typeof sent.id === "number" && sent.created_at && isInChannel && roomKindOf(channelId) === "channel") {
+            live.notePost(channelId, { id: sent.id, at: sent.created_at, isOwn: true });
+        }
+        return {
+            ok: true,
+            id: sent.id as number,
+            createdAt: sent.created_at ?? new Date().toISOString(),
+            notice: sent.notice ?? null,
+            pieces: sent.pieces ?? null,
+            blocks: sent.blocks ?? null,
+            attachments: sent.attachments ?? null
+        };
+    }
 
     const sender = createSender({
         drafts,
@@ -1276,29 +1334,15 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 ...mediaArgs(files),
                 ...(client !== null ? { p_client: client } : {})
             });
-            if (!result.ok) {
-                return { ok: false, error: result.error };
-            }
             // stored with the message now, so never uploaded again
-            if (files?.length) {
+            if (result.ok && files?.length) {
                 attachments.release(files);
             }
-            const sent = (result.data ?? {}) as Partial<SendAnswer>;
-            if (typeof sent.id === "number" && sent.created_at && (!reply || reply.isShownInChannel) && roomKindOf(channelId) === "channel") {
-                live.notePost(channelId, { id: sent.id, at: sent.created_at, isOwn: true });
-            }
-            return {
-                ok: true,
-                id: sent.id as number,
-                createdAt: sent.created_at ?? new Date().toISOString(),
-                notice: sent.notice ?? null,
-                pieces: sent.pieces ?? null,
-                blocks: sent.blocks ?? null,
-                attachments: sent.attachments ?? null
-            };
+            return posted(result, channelId, !reply || reply.isShownInChannel);
         },
         reupload: (channelId, files) => attachments.reupload(channelId, files),
         timelines,
+        mask: message => blocks.mask(message),
         threadCopy: (channelId, id) => {
             const thread = threads.state.thread;
             return thread?.channelId !== channelId ? undefined : thread.root?.id === id ? thread.root : thread.replies.find(reply => reply.id === id);
@@ -1328,6 +1372,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
         roomKind: roomKindOf,
         onRoomRefused: refusePosting,
         onGifsOff: () => gifs.turnOff(),
+        onStored: row => {
+            if (row.quoteKind !== "forward") {
+                tellPlaced("message", row.localId, row.channelId, row.body, row.mentions);
+            }
+        },
         onHandBack: (row, notice) => {
             const place = quoteKey(row.channelId, row.parentId);
             if (!returnWords(place, row.body, notice, row.mentions)) {
@@ -1338,9 +1387,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 attachments.restore(place, row.attachments);
             }
             drafts.setAlsoSent(place, row.isShownInChannel === true);
-            const quote = takenQuotes.get(place);
-            if (quote && quote.id === row.quotedMessageId) {
-                messageActions.startQuote(place, quote, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
+            // a quote chosen since stays, as a GIF does
+            if (row.quotedMessage && !messageActions.state.quotes[place]) {
+                messageActions.startQuote(place, row.quotedMessage, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
             }
             if (row.errorCode !== "authz.leaders_only") {
                 attachments.trayFor(place, row.channelId).notice = notice;
@@ -1348,6 +1397,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             sender.discard(row.localId);
         }
     });
+
+    // Worked out from what the sender and the actions hold, so a room given back takes its words back.
+    // Nothing of them is drawn once chat has ended for the person.
+    const unplaced = computed(() => {
+        // asked first, so an ordinary send reads nothing of the sign-in here
+        const isShown = state.lostRooms.length > 0 && state.phase === "ready" && !isLoginOver();
+        const lost = new Set(isShown ? state.lostRooms : []);
+        const rows = sender.failedIn(channelId => lost.has(channelId));
+        const edits = messageActions.editsIn(lost);
+        return { rows, edits, back: wordsBack(rows, edits) };
+    });
+
+    function dropWords({ rows, edits } = unplaced.value): void {
+        rows.forEach(row => sender.discard(row.localId));
+        edits.forEach(edit => messageActions.cancelEdit(edit.messageId));
+    }
 
     /**
      * Whether a send can be keyed, saying why not when it cannot. The sender makes no row without
@@ -1380,13 +1445,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 }
                 drafts.setAlsoSent(place, false);
                 messageActions.cancelQuote(place);
-                // Keep the original for a refusal that returns the message to the box.
-                if (quote) {
-                    takenQuotes.set(place, quote);
-                }
-                else {
-                    takenQuotes.delete(place);
-                }
             });
         }
         finally {
@@ -1419,11 +1477,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         // New message shows the conversation found as a read-only look at its newest messages.
         recentMessages: async channelId => {
+            const asked = timelines.revisions.sequence;
             const result = await call("chat_get_history", { p_channel_id: channelId, p_limit: foundHistoryLimit, p_before_id: null, p_after_id: null });
             if (!result.ok) {
                 throw thrown(result);
             }
-            return [...((result.data as Partial<HistoryPage> | null)?.messages ?? [])].sort((a, b) => a.id - b.id);
+            const messages = (result.data as Partial<HistoryPage> | null)?.messages ?? [];
+            return messages.map(message => timelines.revisions.read(channelId, message, revOf(result.data), asked)).sort((a, b) => a.id - b.id);
         },
         startConversation: async personAliasGuids => startDirectMessage
             ? startDirectMessage(personAliasGuids)
@@ -1458,7 +1518,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         limits: () => session.settings().limits,
         report,
         holdText: (channelId, text) => drafts.append(quoteKey(channelId), text),
-        mask: message => blocks.mask(message)
+        mask: message => blocks.mask(message),
+        revisions: timelines.revisions
     });
 
     // From the shell's creation, which is the block's mount: the skeleton is drawn and the ceiling runs
@@ -1548,6 +1609,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         recheck,
         mendMs: () => session.settings().limits.list_mend_ms,
+        backoff: session.backoff,
         personAliasGuid,
         closeActive: () => opener.closeActive(),
         listed: () => opener.listed(),
@@ -1631,6 +1693,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         discard: key => sender.discard(key),
         notify: notice => options.notify?.(notice),
+        mask: message => blocks.mask(message),
+        revisions: timelines.revisions,
         noteLimit: () => session.settings().limits.body_max_length,
         isConnectionDown: () => state.connection.cause !== "ok"
     });
@@ -1649,6 +1713,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 tracker.release();
             }
         },
+        post: async ({ id, rootId }, channelId, body) => posted(
+            await call(aiSendCall, aiSendArgs(id, channelId, body, rootId, presence.status.clientId())), channelId, rootId === null),
         sent: () => shellPush.noteSend(),
         announce: text => options.announce?.(text, "assertive")
     });
@@ -1657,10 +1723,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         state,
         get hasUnsent() {
             return sender.hasPending || drafts.hasWords || attachments.hasFiles
-                || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && !ai.message.state.isGone;
+                || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && (!ai.message.state.ended || ai.message.isChanged);
         },
         reloadLoses: () => {
-            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value
+            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value || ai.message.isChanged
                 || Object.keys(messageActions.state.quotes).length > 0;
             if (!drafts.isKept) {
                 return hasExtras || sender.hasPending || drafts.hasWords ? "all" : null;
@@ -1855,7 +1921,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
 
-        replyInDm: async (channelId: string, message: TimelineMessage): Promise<void> => {
+        replyInDm: async (channelId: string, message: TimelineMessage, isHere: () => boolean): Promise<boolean> => {
             const author: PersonRow = {
                 person_alias_guid: message.person_alias_guid ?? "",
                 nick_name: message.sender_nick_name ?? null,
@@ -1864,18 +1930,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             } as PersonRow;
             const reached = await directMessages.reach(author);
             if (isStopped) {
-                return;
+                return false;
             }
             if (!reached.ok) {
                 // its failure goes with it, so one the whole chat's connection state explains is left to the state
                 options.notify?.({ code: "reply-in-dm-refused", text: reached.text, icon: "alert", tone: "failure", error: reached.error });
-                return;
+                return false;
+            }
+            if (!isHere()) {
+                return false;
             }
 
             // The quote waits in the direct message's box before it opens, so the box opens with it.
             messageActions.startQuote(quoteKey(reached.channelId), message, crossingOf("reply", channels.rows, channelId, message));
             rooms.conversationStarted(reached.channelId, [author]);
-            await opener.open(reached.channelId);
+            void opener.open(reached.channelId);
+            return true;
         },
 
         listenForAlerts: shellPush.listen,
@@ -1910,6 +1980,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             state.appSignOut = "none";
             drafts.flush();
             session.signedOut();
+        },
+
+        wordsBack: {
+            get sentence() {
+                return unplaced.value.back?.sentence ?? null;
+            },
+            get hasText() {
+                return !!unplaced.value.back?.words;
+            },
+            copy: async (): Promise<void> => {
+                const given = unplaced.value;
+                if (messageActions.endIfLoginOver() || given.back && await messageActions.copyWords(given.back.words)) {
+                    dropWords(given);
+                }
+            },
+            drop: () => dropWords()
         },
 
         dismissAppSignOut: (): void => {

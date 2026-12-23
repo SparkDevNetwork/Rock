@@ -107,7 +107,9 @@ namespace Rock.Tests.Security
             Assert.AreEqual( "/", marker.Path );
             Assert.IsNull( marker.Domain );
             Assert.IsFalse( marker.HttpOnly );
-            Assert.IsTrue( marker.Expires.ToUniversalTime() > DateTime.UtcNow && marker.Expires.ToUniversalTime() <= DateTime.UtcNow.AddMinutes( 5 ) );
+
+            // The next page can be days away, and until it runs this browser still has the last person's push address.
+            Assert.IsTrue( marker.Expires.ToUniversalTime() > DateTime.UtcNow.AddDays( 364 ), "The marker must wait for the next page, however late it comes." );
 
             var landing = new HttpContext( new CookieRequest( $"{marker.Name}={marker.Value}" ) );
             Assert.AreEqual( "1", Rock.Utility.WebRequestHelper.GetCookieFromContext( landing, marker.Name )?.Value );

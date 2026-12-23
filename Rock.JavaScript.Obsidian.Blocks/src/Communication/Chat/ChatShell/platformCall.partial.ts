@@ -62,7 +62,7 @@ export type CallKind = "database" | "function";
  */
 export const callTimeoutMs = 10_000;
 
-/** The send and the platform's own functions, which do more in one call than a read. */
+/** The sends and the platform's own functions, which do more in one call than a read. */
 export const slowCallTimeoutMs = 15_000;
 
 /** The call path a shell holds. */
@@ -92,6 +92,9 @@ export type PlatformCall = {
 const routedFunctions: Record<string, { setting: "send", gatePath: string }> = {
     chat_send_message: { setting: "send", gatePath: "/functions/v1/chat-send" }
 };
+
+/** The calls that post a message, which are given the longer limit whichever way they go. */
+const sendCalls = ["chat_send_message", "chat_ai_send_message"];
 
 /**
  * Reads a Retry-After header: a number of seconds, or an HTTP date.
@@ -259,7 +262,7 @@ export function createPlatformCall(options: PlatformCallOptions): PlatformCall {
                 ? `${projectUrl}${routed.gatePath}`
                 : `${projectUrl}/rest/v1/rpc/${name}`;
 
-            const timeoutMs = routed ? slowCallTimeoutMs : callTimeoutMs;
+            const timeoutMs = sendCalls.includes(name) ? slowCallTimeoutMs : callTimeoutMs;
             return post(url, args, { keepalive: callOptions?.keepalive === true, ...(callOptions?.signal ? { signal: callOptions.signal } : {}) }, { timeoutMs, kind: "database" });
         },
 

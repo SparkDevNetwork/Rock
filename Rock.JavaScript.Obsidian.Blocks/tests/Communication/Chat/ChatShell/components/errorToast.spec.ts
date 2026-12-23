@@ -69,6 +69,17 @@ describe("the error toast", () => {
     });
 });
 
+test("a notice whose button asks it to stay is let go by its owner, never by the press", async () => {
+    const onPress = jest.fn();
+    const notice: ToastNotice = { code: "words-back", text: "Your message wasn't sent.", icon: "alert", tone: "failure", action: { label: "Copy text", onPress, isNoticeKept: true } };
+    const wrapper = mount(ErrorToast, { props: { errors: [], notices: [notice] } });
+
+    await wrapper.findAll("button").find(button => button.text() === "Copy text")!.trigger("click");
+
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(wrapper.emitted("dismissNotice")).toBeUndefined();
+});
+
 describe("the toast's pill", () => {
     afterEach(() => {
         jest.useRealTimers();
@@ -204,9 +215,95 @@ describe("the toast's pill", () => {
 });
 
 // A failure the whole chat's connection state explains is never a toast beside the strip: one
-// raised in the check's window, before the strip showed, is let go as it shows, failures and an
-// action's notice alike; one answered with a code of ours stays.
+// raised in the check's window, before the strip showed, was said then and is let go as it shows,
+// failures and an action's notice alike; one answered with a code of ours stays. What the person
+// asked while the strip stands and did not get waits, and is said once chat is back.
 describe("the error toast while chat cannot reach its server", () => {
+    const trouble = "Chat is having trouble right now. Try again in a moment.";
+    const unsaved = "Something you did while chat was offline wasn't saved. Try it again.";
+    const notice = (code: string, text: string = trouble): ToastNotice => ({ code, text, icon: "alert", tone: "failure", error: { code: code === "mark-all-failed" ? "rpc.transport" : code, severity: "failed" } });
+
+    /** The toast over a list of notices kept as the frame keeps its own, with the connection state in hand. */
+    function mountHeld(): { wrapper: ReturnType<typeof mount>, notices: ToastNotice[], errors: ChatError[], connect: (cause: string) => Promise<void> } {
+        const provide = providedSession({ connection: "ok" });
+        const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];
+        const notices = reactive<ToastNotice[]>([]);
+        const errors = reactive<ChatError[]>([]);
+        const wrapper = mount(ErrorToast, {
+            props: {
+                errors,
+                notices,
+                onDismiss: (error: ChatError) => void errors.splice(errors.findIndex(one => one.code === error.code), 1),
+                onDismissNotice: (gone: ToastNotice) => void notices.splice(notices.findIndex(one => one.code === gone.code), 1)
+            },
+            global: { provide }
+        });
+        const connect = async (cause: string): Promise<void> => {
+            (session.connection as unknown as { value: unknown }).value = { cause, isFirstLoad: false, isTrying: false };
+            await nextTick();
+            await nextTick();
+        };
+        return { wrapper, notices, errors, connect };
+    }
+
+    const drawn = (wrapper: ReturnType<typeof mount>): string[] => wrapper.findAll(".chat-notice").map(pill => pill.text());
+
+    // Chat has no trouble any more, so the words that say it has would be untrue beside "Chat is
+    // back online."; a notice that names what failed keeps its own.
+    test("says once chat is back that something wasn't saved, once however many failed, and what a notice names in its own words", async () => {
+        const { wrapper, notices, connect } = mountHeld();
+        await connect("offline");
+
+        notices.push(notice("rpc.transport"));
+        await nextTick();
+        notices.push(notice("rpc.timeout"));
+        notices.push(notice("mark-all-failed", "Couldn't mark them as read."));
+        await nextTick();
+        await nextTick();
+        expect(drawn(wrapper)).toEqual([]);
+
+        // our side in place of offline is the same strip, so they go on waiting
+        await connect("ourSide");
+        expect(drawn(wrapper)).toEqual([]);
+
+        await connect("ok");
+        expect(drawn(wrapper)).toEqual([unsaved, "Couldn't mark them as read."]);
+
+        // one that fails now is the trouble there is now
+        notices.push(notice("rpc.unavailable"));
+        await nextTick();
+        expect(drawn(wrapper)).toEqual([unsaved, "Couldn't mark them as read.", trouble]);
+        notices.pop();
+        await nextTick();
+
+        await wrapper.get(".chat-notice button[aria-label='Dismiss']").trigger("click");
+        expect(drawn(wrapper)).toEqual(["Couldn't mark them as read."]);
+    });
+
+    test("does not say again a failure already said before the strip showed", async () => {
+        const { wrapper, notices, connect } = mountHeld();
+        notices.push(notice("rpc.transport"));
+        await nextTick();
+        expect(drawn(wrapper)).toEqual([trouble]);
+
+        await connect("offline");
+        await connect("ok");
+
+        expect(drawn(wrapper)).toEqual([]);
+    });
+
+    // The shell's own failures are its reads, which are asked again as chat comes back.
+    test("lets a read's failure go, which chat reads again by itself", async () => {
+        const { wrapper, errors, connect } = mountHeld();
+        await connect("offline");
+        errors.push({ code: "rpc.transport", severity: "failed" });
+        await nextTick();
+
+        await connect("ok");
+
+        expect(drawn(wrapper)).toEqual([]);
+    });
+
     test("lets go a failure and a notice the connection state explains, keeping the place's own", async () => {
         const provide = providedSession({ connection: "ok" });
         const session = provide[Object.getOwnPropertySymbols(provide)[0] as unknown as keyof typeof provide];

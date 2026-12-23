@@ -28,6 +28,8 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { computed, reactive, shallowReactive, shallowRef, watch } from "vue";
 import { isConnectionCause, messageForError } from "../errors.partial";
+import { MessageMask } from "../heldMessage.partial";
+import { MessageRevisions } from "../revisions.partial";
 import { ChatError, ChatPerson, PersonRow, QuoteKind, RoomKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
 import { rowPeople } from "../ui/face.partial";
 import { Reached } from "./useDirectMessage.partial";
@@ -103,6 +105,10 @@ export type ForwardDependencies = {
     discard: (key: string) => void;
 
     notify: (notice: ActionNotice) => void;
+
+    /** What the reader may see of a message, and what became of it while the dialog is open. */
+    mask: MessageMask;
+    revisions: MessageRevisions;
 
     /** The longest note, the platform's limit on a message. */
     noteLimit: () => number;
@@ -456,6 +462,13 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         Object.assign(state, { message: null, sourceChannelId: null, sentNames: [], chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
     }
 
+    dependencies.revisions.register(dependencies.mask, (channelId, id, update) => {
+        if (state.sourceChannelId === channelId && state.message?.id === id) {
+            update(state.message);
+        }
+    },
+    (channelId, isRefused) => isRefused && state.sourceChannelId === channelId && clear());
+
     /** What the dialog says of the last forward goes as its choices change or Forward is pressed again. */
     function clearFailure(): void {
         stoppedKey = undefined;
@@ -612,9 +625,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             dependencies.notify({ code: "forward-refused", text: refusalOf(refused), icon: "alert", tone: "failure", error: refused[0].error });
         }
         // A send already out when Cancel closed the dialog, which the connection failed: no dialog
-        // holds it, so it is told carrying its failure, and the one connection hold lets it go while
-        // the connection's state shows. Its row waits in its room with Try again.
-        if (unsent.length > 0) {
+        // holds it, so it is told. Its row waits in its room with Not sent and Try again, so while
+        // the connection's state shows, which says why, no notice is kept to say it again after.
+        if (unsent.length > 0 && !dependencies.isConnectionDown()) {
             dependencies.notify({ code: "forward-unsent", text: refusalOf(unsent), icon: "alert", tone: "failure", error: unsent[0].error });
         }
         if (isStillAsked()) {

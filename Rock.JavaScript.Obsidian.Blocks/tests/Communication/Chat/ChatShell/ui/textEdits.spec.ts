@@ -43,6 +43,14 @@ describe("formatting the selection", () => {
         expect(wrapped(text, 0, text.length, ["*"])?.text).toBe("- *one*\n> *two*\n3. *three*");
     });
 
+    test("a block of code among the selected lines keeps its own words", () => {
+        const text = "before\n```\nrun()\n```\nnext";
+        const bold = wrapped(text, 0, text.length, ["*"]);
+        expect(bold).toEqual({ text: "*before*\n```\nrun()\n```\n*next*", start: 1, end: 28 });
+        expect(wrapped(bold!.text, 0, bold!.text.length, ["*"])).toEqual({ text, start: 0, end: text.length });
+        expect(wrapped(text, 11, 16, ["*"])).toBeNull();
+    });
+
     test.each([
         ["bullet", "- one\n- two"],
         ["numbered", "1. one\n2. two"],
@@ -184,6 +192,36 @@ describe("deleting and cutting", () => {
         ["word|", "forward", "word|"]
     ] as const)("%s with %s", (before, kind, after) => {
         expect(deleted(edit(before), kind)).toEqual(edit(after));
+    });
+
+    // Words joined to a fence would make it plain letters, so its line breaks go only with the words beside them.
+    test.each([
+        ["```\nx\n```\n|next", "backward", "```\nx|\n```\nnext"],
+        ["```\nx\n```\n|next", "wordBackward", "```\nx|\n```\nnext"],
+        ["```\nx\n```\n|next", "lineBackward", "```\nx|\n```\nnext"],
+        ["```\nx|\n```\nnext", "forward", "```\nx\n```\n|next"],
+        ["```\nx\n```|\nnext", "lineForward", "```\nx\n```\n|next"],
+        ["say\n```\n|x\n```", "backward", "say|\n```\nx\n```"],
+        ["say|\n```\nx\n```", "forward", "say\n```\n|x\n```"],
+        ["```\na\n```\n```\n|b\n```", "backward", "```\na|\n```\n```\nb\n```"],
+        ["```\na|\n```\n```\nb\n```", "forward", "```\na\n```\n```\n|b\n```"],
+        ["```\nx\n```|\nne|xt", "backward", "```\nx\n```\n|xt"],
+        ["sa|y\n|```\nx\n```", "backward", "sa|\n```\nx\n```"],
+        ["```\nx\n```\n|", "backward", "```\nx\n```|"],
+        ["```\nx\n```|\nnext|", "backward", "```\nx\n```|"],
+        ["```\nx\n```\n|\nnext", "backward", "```\nx\n```|\nnext"],
+        ["\n```\n|x\n```", "backward", "|```\nx\n```"],
+        ["say *hi*\n```\n|x\n```", "backward", "say *hi*|\n```\nx\n```"]
+    ] as const)("the block beside the caret stays whole: %j with %s", (before, erase, after) => {
+        const start = edit(before);
+        expect(editAtCaret(start, { erase }, parseFormat(start.text), null).edit).toEqual(edit(after));
+    });
+
+    test("words typed or cut over the break beside a block leave the block whole", () => {
+        const start = edit("```\nx\n```|\nne|xt");
+        const doc = parseFormat(start.text);
+        expect(editAtCaret(start, { insert: "te" }, doc, null).edit).toEqual(edit("```\nx\n```\nte|xt"));
+        expect(deleted(start, "forward")).toEqual(edit("```\nx\n```\n|xt"));
     });
 
     // Each press starts from what the last one left, the run held open included.

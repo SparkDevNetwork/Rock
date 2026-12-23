@@ -40,6 +40,7 @@
              :data-panel-over="isPanelOver ? 'true' : undefined"
              @focusin="onFrameFocusIn"
              @focusout="onFrameFocusOut"
+             @input="wentOn"
              @click="onFrameClick">
             <div ref="sidebarElement"
                  class="chat-frame-side"
@@ -82,7 +83,7 @@
                                 @markAllConfirm="shell.markAll.confirm"
                                 @markAllCancel="shell.markAll.cancel">
                     <template #waiting>
-                        <AiWaiting v-if="aiLine" :message="aiLine" :now="aiNow" @open="onAiLine" />
+                        <AiWaiting v-if="aiLine" :message="aiLine" :title="aiLineTitle" :now="aiNow" @open="onAiLine" />
                     </template>
                     <template #veil>
                         <PageVeil region="sidebar"
@@ -217,8 +218,8 @@
                     -->
                     <div ref="roomNoticePlace" class="chat-notice-place"></div>
 
-                    <!-- A channel the person is previewing has the join bar in the composer's place. -->
-                    <JoinBar v-if="roomBar" ref="joinBar" v-bind="roomBar" />
+                    <!-- A channel the person is previewing has the join bar in the composer's place, once they closed a message kept over it. -->
+                    <JoinBar v-if="roomBar && !(aiBox?.ended && aiPlace === 'conversation')" ref="joinBar" v-bind="roomBar" />
 
                     <AiBox v-else-if="aiBox && aiPlace === 'conversation'" v-bind="aiBox" :key="aiKey" :isLocked="composerAccess.isLocked" :lockedReason="composerAccess.lockedReason" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
 
@@ -557,6 +558,7 @@
                                       :isLoading="drawnThread.isLoading"
                                       :error="drawnThread.error"
                                       :olderError="drawnThread.olderError"
+                                      :refreshError="drawnThread.refreshError"
                                       :loadOlder="shell.threads.loadOlderReplies"
                                       :landOnId="landingReplyId"
                                       :isPersonLeader="threadRow?.is_leader ?? false"
@@ -571,6 +573,7 @@
                                       @close="closeThreadDrawer"
                                       @back="onThreadBack"
                                       @follow="onFollowThread"
+                                      @refresh="shell.threads.refreshThread"
                                       @seen="shell.threads.seen"
                                       @retry="onRetry"
                                       @discard="onDiscardRow($event, 'panel')"
@@ -578,15 +581,16 @@
                                       @messageAction="onMessageAction($event, drawnThread.rootId)">
                             <template #composer>
                                 <div ref="threadNoticePlace" class="chat-notice-place"></div>
-                                <JoinBar v-if="roomBar" ref="threadJoinBar" v-bind="roomBar" />
+                                <JoinBar v-if="roomBar && !(aiBox?.ended && aiPlace === 'thread')" ref="threadJoinBar" v-bind="roomBar" />
                                 <AiBox v-else-if="aiBox && aiPlace === 'thread'" v-bind="aiBox" :key="aiKey" class="is-thread" :isLocked="composerAccess.isLocked" :lockedReason="composerAccess.lockedReason" :emojiSource="emojiSource" @overLimit="onOverLimit" @emojiPickerOpen="onEmojiPickerOpen" @emojiChosen="onEmojiChosen" />
                                 <Composer v-else
                                           isTextKeptOnSend
                                           isThread
                                           :title="roomTitles[drawnThread.channelId] ?? ''"
                                           :isChannel="threadKind === 'channel'"
-                                          v-bind="composerAccess"
+                                          v-bind="threadAccess"
                                           :isLeadersOnly="threadRow?.is_read_only || isPostingLocked(true)"
+                                          :isThreadClosed="isThreadClosed"
                                           :maxLength="threadRow?.max_length ?? 0"
                                           :text="threadDraft?.text ?? ''"
                                           :mentions="threadDraft?.mentions ?? []"
@@ -1265,10 +1269,10 @@
     import { usePushPage } from "./composables/usePushPage.partial";
     import { useOverlaysView } from "./composables/useOverlaysView.partial";
     import type { ThreadPlace } from "./composables/useThreads.partial";
-    import { lockedReason } from "./composables/useSend.partial";
+    import { closedThreadSentence, lockedReason } from "./composables/useSend.partial";
     import { refusalMessage, startWaitMessage } from "./shellSession.partial";
     import { blockSentence } from "./composables/useBlocks.partial";
-    import { appSignOutFailed, placeSentence } from "./errors.partial";
+    import { appSignOutFailed, messageForError, placeSentence } from "./errors.partial";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { applyChatTheme } from "./ui/brand.partial";
     import { provideChatSession } from "./chatSession.partial";
@@ -1276,6 +1280,7 @@
     import { useDesktopApp } from "./composables/useDesktopApp.partial";
     import { useMotionAttribute } from "./ui/viewport.partial";
     import { createBackStack } from "./composables/useBackStack.partial";
+    import { isHeldByConnection } from "./connection.partial";
     import { unlinkedAddressOf } from "./messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
     import Dialog from "./ui/dialog.partial.obs";
@@ -1386,6 +1391,20 @@
     const signOutCode = "app-sign-out";
     const signOutNotice: ToastNotice = { code: signOutCode, text: appSignOutFailed, icon: "alert", tone: "failure", action: { label: "Try again", onPress: onSignOutAgain } };
 
+    /** One notice for as long as there are words to give back, so it is said again only in other words. */
+    const wordsBackCode = "words-back";
+    const wordsBackNotice: ToastNotice = {
+        code: wordsBackCode,
+        icon: "alert",
+        tone: "failure",
+        get text() {
+            return shell.value.wordsBack.sentence ?? "";
+        },
+        get action() {
+            return shell.value.wordsBack.hasText ? { label: "Copy text", onPress: () => void shell.value.wordsBack.copy(), isNoticeKept: true } : undefined;
+        }
+    };
+
     const rootElement = ref<HTMLElement>();
 
     // The block's own width, not the window's or a container query's, since the oldest Safari Rock
@@ -1426,14 +1445,13 @@
 
     /**
      * The notices as they stand, with a refused sign-out of the desktop apps among them while
-     * Settings, which says it itself, is closed.
+     * Settings, which says it itself, is closed, and the person's words from a lost conversation.
      */
-    const shownNotices = computed((): ToastNotice[] => {
-        if (shell.value.state.appSignOut !== "failed" || isSettingsOpen.value) {
-            return notices.value;
-        }
-        return [...notices.value, signOutNotice];
-    });
+    const shownNotices = computed((): ToastNotice[] => [
+        ...notices.value.filter(notice => !notice.isOver?.()),
+        ...(shell.value.wordsBack.sentence ? [wordsBackNotice] : []),
+        ...(shell.value.state.appSignOut === "failed" && !isSettingsOpen.value ? [signOutNotice] : [])
+    ]);
 
     const activeChannelId = computed((): string | null => shell.value.state.activeChannelId);
 
@@ -1485,7 +1503,7 @@
     });
 
     const {
-        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, isSidebarInert, isMainInert, isConversationHidden, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
+        isPhone, isCompact, paneOrder, paneMove, pane, stepBack, askFocus, returnFocus, askedHere, wentOn, isSidebarInert, isMainInert, isConversationHidden, isPanelHidden, isPanelInert, isSidebarGone, isConversationGone, isPanelGone, goneStyle, visits,
         panelKind, shownPanel, shownList, isActivitySearch, activityTab, sidebarFold, isPanelOver, threadMaxWidth, isShadeShown, onShade, isMembersOffered, panelElement, sidebarElement, mainElement, mainViewElement, drawnThread, threadOrigin, personOrigin,
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onPanelLeave, onSidebarOver, onSidebarAway, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
@@ -1497,7 +1515,7 @@
         onPinOpen, onPinUnpin
     } = frame;
 
-    const { line: aiLine, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine, refuseFiles: refuseAiFiles } = useAiView({ shell, activeChannelId, drawnThread, mainView, isConversationHidden, isPanelHidden, askFocus, openMainView, openPlace, onSelect, showNotice });
+    const { line: aiLine, lineTitle: aiLineTitle, place: aiPlace, box: aiBox, now: aiNow, onLine: onAiLine, refuseFiles: refuseAiFiles } = useAiView({ shell, activeChannelId, drawnThread, mainView, isConversationHidden, isPanelHidden, returnFocus, askedHere, openMainView, openPlace, onSelect, showNotice });
 
     /** One box for each message, so another one opened begins held, with its own words. */
     const aiKey = computed((): string => shell.value.ai.message.state.opened?.id ?? "");
@@ -1803,10 +1821,20 @@
         return (isInThread ? threadRow : activeRow).value?.can_post_code === "authz.leaders_only";
     }
 
+    /** The open thread's first message was deleted: its replies stay to read, and it takes no more. */
+    const isThreadClosed = computed((): boolean => !!drawnThread.value?.root?.deleted_at);
+
     // Either box can close independently while a storage write is still waiting.
-    watch([() => isPostingLocked(false), () => isPostingLocked(true)], ([channel, thread]) => {
-        if (channel || thread) {
+    watch([() => isPostingLocked(false), () => isPostingLocked(true), isThreadClosed], locks => {
+        if (locks.some(isLocked => isLocked)) {
             shell.value.drafts.flush();
+        }
+    });
+
+    // Deleted while the person types there, the box goes from under them: focus goes to what says why.
+    watch([isThreadClosed, () => drawnThread.value?.rootId], ([isClosed, rootId], [, was]) => {
+        if (isClosed && rootId === was && panelElement.value?.contains(document.activeElement)) {
+            void askFocus(["composer-locked", "composer", "panel-start"], { within: "panel", isOnlyLost: true });
         }
     });
 
@@ -1834,6 +1862,7 @@
         openQuestion: computed(() => drawnThread.value?.root ?? null),
         setHelped: (id, helped) => shell.value.threads.setHelped(id, helped),
         isPostingLocked,
+        isThreadClosed,
         isScheduling: computed(() => !!scheduleChoice.value.at),
         isPhone,
         // the header's fold into More, a tablet's width or narrower
@@ -2015,9 +2044,18 @@
         }
     });
 
-    /** Shows a toast, one per code, the newest kept, so a second copy or delete restarts its toast. */
+    /**
+     * Shows a toast, one per code, the newest kept, so a second copy or delete restarts its toast.
+     * A failure still waiting for chat to come back was never seen, so another under its code does
+     * not take its place in words of its own: the cause's words stand for both.
+     */
     function showNotice(notice: ToastNotice): void {
-        notices.value = [...notices.value.filter(n => n.code !== notice.code), notice];
+        const { connection } = shell.value.state;
+        const { error } = notice;
+        const waiting = notices.value.find(n => n.code === notice.code && isHeldByConnection(n.error, connection));
+        const isForBoth = !!error && !!waiting && waiting.text !== notice.text && isHeldByConnection(error, connection);
+        const shown = isForBoth ? { ...notice, text: messageForError({ code: error.code, severity: error.severity }), action: undefined } : notice;
+        notices.value = [...notices.value.filter(n => n.code !== notice.code), shown];
     }
 
     /** Try again on a refused sign-out of the desktop apps, as Settings has it. */
@@ -2028,6 +2066,10 @@
     function onDismissNotice(notice: ToastNotice): void {
         if (notice.code === signOutCode) {
             shell.value.dismissAppSignOut();
+            return;
+        }
+        if (notice.code === wordsBackCode) {
+            shell.value.wordsBack.drop();
             return;
         }
         notices.value = notices.value.filter(n => n.code !== notice.code);
@@ -2145,6 +2187,9 @@
         isLocked: !shell.value.state.isComposerOpen,
         lockedReason: lockedReason(posting.value, shell.value.state.service)
     }));
+
+    /** The open thread's box: closed for good with its first message, whatever its room allows. */
+    const threadAccess = computed(() => isThreadClosed.value ? { ...composerAccess.value, lockedReason: closedThreadSentence } : composerAccess.value);
     const roomBar = computed(() => isJoinBarShown.value && activeChannelId.value ? {
         name: activeTitle.value,
         state: shell.value.rooms.joinOf(activeChannelId.value),
@@ -2178,9 +2223,19 @@
     // Read before the screen changes, while what had focus is still there. A leave's own sync can
     // close the room before its door answers and opens the next, so focus that went with the
     // closing is owed to the next conversation that opens, unless the person has put it somewhere.
-    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now]) => {
+    // A conversation nobody chose, as the next one a leave's answer opens, finds the person perhaps
+    // in the middle of a sentence to the one before: it never has the caret, or the rest would go
+    // to these people. Its title has focus instead, and a full view in front keeps its own.
+    watch([activeChannelId, () => shell.value.state.conversationChoice], ([now, choice], [, previous]) => {
         const active = document.activeElement;
         const root = rootElement.value;
+        if (now && choice === previous && mainElement.value?.contains(active)) {
+            if (!mainView.value) {
+                void askFocus(["header"], { within: "main" });
+            }
+            return;
+        }
+
         const isFocusGoing = !!active && !!root?.contains(active) && isInViewOrDetails(active);
         if (!now) {
             isFocusOwed = isFocusOwed || isFocusGoing;

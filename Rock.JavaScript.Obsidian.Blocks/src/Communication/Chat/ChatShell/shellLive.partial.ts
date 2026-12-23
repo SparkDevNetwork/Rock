@@ -30,7 +30,7 @@ import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.parti
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
-import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
+import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
@@ -97,6 +97,9 @@ export type ShellLiveDependencies = {
     /** The longest the list goes unread, the platform's limit, read each time the mend clock is set. */
     mendMs: () => number;
 
+    /** The wait before asking again what failed this many times in a row. */
+    backoff: (attempt: number) => number;
+
     /** The person's alias, which tells their own messages from the rest. */
     personAliasGuid: string;
 
@@ -136,7 +139,10 @@ export type ShellLive = {
 
     readLost: (channelId: string) => void;
 
-    /** Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. */
+    /** Whether the room was closed because nobody could say it is still readable, and is being asked again. */
+    isReadInDoubt: (channelId: string) => boolean;
+
+    /** Reads the sidebar again, at once. */
     reloadSidebar: () => void;
 
     /**
@@ -151,7 +157,7 @@ export type ShellLive = {
     /** The server confirmed a post, possibly before the room's own copy arrived. */
     notePost: (channelId: string, last: ChannelLast) => void;
 
-    /** Keeps a save that landed while a sidebar read is out, to replay over its answer. */
+    /** Keeps a save that landed while a sidebar read is out, to replay over its answer, and tells the room on screen the newest message the save names. */
     noteSave: (channelId: string, result: MarkReadResult, sentAt: number | undefined) => void;
 
     /** The people blocked changed: what was released is let go and what is on screen read again. */
@@ -172,7 +178,7 @@ export type ShellLive = {
     /** The poll's read of the open room's newer messages, while the live connection is down. */
     pollRoom: () => void;
 
-    /** Cancels the recheck's and the rejoin's waits and the mend clock. */
+    /** Cancels the recheck's and the list's waits and the mend clock. */
     stop: () => void;
 };
 
@@ -227,9 +233,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** When a sidebar read last landed, for recovery to take it rather than read again. */
     let sidebarLandedAt = Number.NEGATIVE_INFINITY;
 
-    /** How many sidebar reads have been asked, for a rejoin to take one asked since rather than read again. */
-    let sidebarAsks = 0;
-
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
 
@@ -270,10 +273,25 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             && timelines.state(channelId).messages.some(message => message.id === id)) {
             noteTimeline(channelId, id);
         }
-    });
+    },
+    // the sidebar holds no words, and its own read is what tells it a room went
+    () => { });
 
-    /** The wait before a rejoin's sidebar read, pending; null when none is. */
+    /** The rooms closed until it is known whether the person may still read them. */
+    const inDoubt = new Set<string>();
+
+    /**
+     * The wait before a read every page would otherwise make in the same second. While it is pending
+     * the list and what the members hold are owed a read, which it makes, or any read asked sooner.
+     */
     let sidebarWait: ReturnType<typeof setTimeout> | null = null;
+
+    /** Tells the room on screen of its newest message as named outside its topic, so it can tell a lost copy. */
+    function noteNamed(channelId: unknown, messageId: unknown): void {
+        if (channelId === state.activeChannelId && typeof channelId === "string" && typeof messageId === "number") {
+            timelines.noteNamed(channelId, messageId);
+        }
+    }
 
     /**
      * Whether a sidebar read that asked for the two-person rows' online status has been applied.
@@ -360,7 +378,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * before its time against a wall clock set back, and the clock only ever ends in a read or a
      * new wait. Offline too, or with only Realtime down: Rock and the platform may still answer, a
      * read that cannot reach them fails at once, and the rejoin's read on return sets the clock
-     * again. Not while a rejoin's read waits, which sets the clock.
+     * again. Not while a read waits its turn, which sets the clock.
      */
     function mendIfDue(): void {
         if (isStopped() || sidebarWait !== null) {
@@ -374,19 +392,17 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         void loadSidebar().catch(() => undefined);
     }
 
-    /** Cancels a rejoin's wait still pending. */
-    function cancelSidebarWait(): void {
+    /**
+     * Fetches the sidebar and replaces the rows with it, or, while a read is out, has one more read
+     * follow it. A read a newer ask overtook answers with the newer one's sidebar. Either is asked
+     * for from now on, so it settles a read that was waiting, whose reason lies before.
+     */
+    function loadSidebar(): Promise<SidebarRow[]> {
         if (sidebarWait !== null) {
             clearTimeout(sidebarWait);
             sidebarWait = null;
+            members.rejoined();
         }
-    }
-
-    /**
-     * Fetches the sidebar and replaces the rows with it, or, while a read is out, has one more read
-     * follow it. A read a newer ask overtook answers with the newer one's sidebar.
-     */
-    function loadSidebar(): Promise<SidebarRow[]> {
         if (isSidebarQueued) {
             return sidebarAnswer;
         }
@@ -412,7 +428,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         // Set as the read is asked, not as it answers, so one that fails or hangs is asked again.
         mendAt = Date.now() + mendMs() * (mendWaitFloor + (1 - mendWaitFloor) * Math.random());
         armMendTimer(mendAt - Date.now());
-        sidebarAsks++;
         const read = readSidebar();
         sidebarRead = read;
         const settled = (): void => {
@@ -486,25 +501,28 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 .filter(([, status]) => typeof (status as { state?: unknown } | null)?.state === "string")
                 .map(([alias, status]) => ({ person_alias_guid: alias, status })));
         }
-        // A missing membership may just be hidden. Only the room's own read can revoke it.
+        // A missing membership may just be hidden, so only the room's own read can close it.
         const listed = new Set(rows.map(row => row.channel_id));
         // Back in the list after it was gone, a room can be read again. One the list never stopped
         // naming tells nothing of why it closed.
-        endLostReads(state.errors, channelId => listed.has(channelId) && !channels.rowOf(channelId));
-        for (const row of channels.rows) {
-            if (row.is_member && !row.hidden && !listed.has(row.channel_id)) {
-                void rooms.channelOpened(row.channel_id).then(error => {
-                    if (error?.code === "authz.not_readable") {
-                        readLost(row.channel_id);
-                    }
-                });
+        endLostReads(state, channelId => listed.has(channelId) && !channels.rowOf(channelId));
+        for (const { channel_id: channelId, is_member: isMember, hidden } of channels.rows) {
+            if (isMember && !hidden && !listed.has(channelId)) {
+                timelines.revisions.lose(channelId);
+                void askIfLost(channelId);
             }
         }
+        // A message the device kept over a reload may be for a room lost meanwhile. No list names it, so it is asked.
+        const isUnknown = (channelId: string): boolean => !listed.has(channelId) && channelId !== state.activeChannelId && !channels.rowOf(channelId)
+            && !rooms.factsOf(channelId) && !state.lostRooms.includes(channelId);
+        // a conversation just started may not be on the platform yet
+        new Set(sender.failedIn(isUnknown).filter(row => !row.isFirstMessage).map(row => row.channelId)).forEach(channelId => void askIfLost(channelId));
         channels.batchRows(() => {
             // through the settings, which keep any room setting whose save is still out
-            prefs.setRooms(rows, saved);
+            const unreadMentions = answer?.me?.unread_mentions ?? [];
+            prefs.setRooms(rows, saved, unreadMentions);
             // every load restates the unread mentions, so one read elsewhere stops lighting the dot
-            mentions.setUnread(answer?.me?.unread_mentions ?? []);
+            mentions.setUnread(unreadMentions);
             // the person's own switches, as another device may have changed them since
             prefs.setMe(answer?.me, saved);
             // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
@@ -520,7 +538,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // answer already counted is not counted again.
             for (const change of journal) {
                 if ("event" in change) {
-                    channels.applyPersonalEvent(change.event, change.payload, true, change.receivedAt);
+                    channels.applyPersonalEvent(change.event, change.payload, change.receivedAt);
                     mentions.applyPersonalEvent(change.event, change.payload);
                 }
                 else if ("last" in change) {
@@ -554,44 +572,40 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         return channels.rows;
     }
 
-    /**
-     * Reads the sidebar again, unless a rejoin's wait is pending, whose read this then is. A failed
-     * read is reported where it fails, so nothing is left to catch here.
-     */
+    /** Reads the sidebar again. A failed read is reported where it fails, so nothing is left to catch here. */
     function reloadSidebar(): void {
+        void loadSidebar().catch(() => undefined);
+    }
+
+    /**
+     * Reads the sidebar again after a random wait, for what reaches every page at once: a Realtime
+     * restart that rejoins them all, or a room lost with many others.
+     */
+    function reloadAfterWait(): void {
+        if (!isStopped()) {
+            sidebarWait ??= setTimeout(reloadSidebar, Math.random() * channelChangedWaitMs);
+        }
+    }
+
+    /** Reads the sidebar again after a loss, whose row may stay a moment: a wait pending is its read too. */
+    function reloadAfterLoss(): void {
         if (sidebarWait === null) {
-            void loadSidebar().catch(() => undefined);
+            reloadSidebar();
         }
     }
 
     /**
-     * Reads the sidebar again after the personal topic was joined again, after a random wait so a
-     * Realtime restart that rejoins every client at once does not read every sidebar in the same
-     * second. What the members hold of a room's rights may have missed a change too. A drop found
-     * as the page was shown again is this page's alone, so it reads at once. A read asked since
-     * the rejoin, as recovery's when chat is reached again in the same moment, already holds
-     * everything missed, so the rejoin takes it rather than reading twice.
+     * Reads the sidebar again after the personal topic was joined again, which may have missed a
+     * change to a room's rights too. A drop found as the page was shown again is this page's
+     * alone, so it reads at once.
      *
      * @param isShown Whether the drop was found as the page was shown again.
      */
     function reloadAfterRejoin(isShown = false): void {
-        if (isStopped() || (sidebarWait !== null && !isShown)) {
-            return;
+        reloadAfterWait();
+        if (isShown && !isStopped()) {
+            reloadSidebar();
         }
-        const asksAtRejoin = sidebarAsks;
-        const reload = (): void => {
-            sidebarWait = null;
-            members.rejoined();
-            if (sidebarAsks === asksAtRejoin) {
-                void loadSidebar().catch(() => undefined);
-            }
-        };
-        if (isShown) {
-            cancelSidebarWait();
-            reload();
-            return;
-        }
-        sidebarWait = setTimeout(reload, Math.random() * channelChangedWaitMs);
     }
 
     /**
@@ -611,7 +625,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             .catch(() => undefined)
             .then(() => {
                 if (channelId && !isUnopened && state.activeChannelId === channelId) {
-                    rooms.roomChanged(channelId);
+                    void rooms.roomChanged(channelId);
                 }
             });
         mentions.resync();
@@ -648,24 +662,56 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         search.remask();
         directMessages.remask();
         messageActions.remask();
+        sender.remask();
         pins.remask();
         presence.remask();
         // a face holding someone now blocked draws nothing from the block's decision time
         presence.status.blockChanged(added, asOf);
     }
 
-    function readLost(channelId: string): void {
-        if (state.activeChannelId === channelId) {
+    /**
+     * Asks a room the sidebar does not list whether the person may still read it. While it cannot say,
+     * nothing of it is held; one on screen is asked again, and returns if the person chose no other.
+     */
+    async function askIfLost(channelId: string, wasOpen = false, attempt = 0): Promise<void> {
+        const error = await rooms.channelOpened(channelId);
+        if (wasOpen) {
+            inDoubt.delete(channelId);
+        }
+        const isOpen = state.activeChannelId === channelId;
+        if (error?.code === "authz.not_readable") {
+            readLost(channelId, wasOpen);
+        }
+        else if (error) {
+            if (isOpen && !wasOpen) {
+                closeActive();
+            }
+            if (!wasOpen) {
+                timelines.forget(channelId);
+            }
+            if ((isOpen || wasOpen) && !isStopped()) {
+                inDoubt.add(channelId);
+                setTimeout(() => void askIfLost(channelId, true, attempt + 1), dependencies.backoff(attempt));
+            }
+        }
+        else if (wasOpen && state.activeChannelId === null && !isStopped()) {
+            dependencies.reopen(channelId);
+        }
+    }
+
+    function readLost(channelId: string, wasOpen = false): void {
+        const isOpen = state.activeChannelId === channelId;
+        if (isOpen || wasOpen) {
             const kind = roomKindOf(channelId);
-            closeActive();
+            if (isOpen) {
+                closeActive();
+            }
             rooms.readLost(channelId, () => report(inRoomKind({ code: "rt.read_revoked", severity: "permission", channelId }, kind)));
         }
-        const { revisions } = timelines;
-        const held = revisions.sequence;
-        revisions.lostAt.set(channelId, ++revisions.sequence);
-        mentions.state.inbox.rows = revisions.readable(mentions.state.inbox.rows, held);
-        threads.state.list.rows = revisions.readable(threads.state.list.rows, held);
-        timelines.forget(channelId);
+        if (!state.lostRooms.includes(channelId)) {
+            state.lostRooms.push(channelId);
+        }
+        timelines.revisions.lose(channelId, true);
         delete rooms.state.facts[channelId];
     }
 
@@ -777,35 +823,59 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "dm.preview" && preview !== null && typeof preview === "object" && "status" in preview) {
                 presence.status.carried(preview.sender?.person_alias_guid, preview.status);
             }
+            // A recheck names no room, so the one on screen is the one it may have changed.
+            const isRecheck = event === "session.recheck";
+            const changed = isRecheck ? state.activeChannelId : (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
+            // Told with many others at once that a room is lost: the read of the list waits its turn.
+            // The new token below does not, as the words stop with it. A room not listed is one gained.
+            const isLostWithMany = (payload as { many?: unknown } | null)?.many === true
+                && (isRecheck || (typeof changed === "string" && !!channels.rowOf(changed)));
             const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
-            channels.applyPersonalEvent(event, payload, false, receivedAt);
+            if (isLostWithMany) {
+                reloadAfterWait();
+            }
+            else {
+                channels.applyPersonalEvent(event, payload, receivedAt);
+            }
             mentions.applyPersonalEvent(event, payload);
             if (replayedEvents.has(event)) {
                 sidebarJournal?.push({ event, payload, receivedAt });
             }
 
-            const changed = (payload as Partial<Record<keyof ChannelUnreadEvent, unknown>> | null)?.channel_id;
+            if (event === "dm.preview" || event === "channel.unread") {
+                noteNamed(changed, (payload as Partial<ChannelUnreadEvent> | null)?.message_id);
+            }
+            else if (event === "room.rang") {
+                noteNamed(changed, (payload as Partial<RoomRangEvent> | null)?.newest_message_id);
+            }
 
             // A conversation Rock made before the platform had taken it may have arrived.
             if (event === "membership.changed") {
                 void directMessages.membershipChanged(typeof changed === "string" ? changed : null);
             }
             // A room's facts change with its members and with its own name, description or kind.
-            if (event === "membership.changed") {
-                rooms.roomChanged(typeof changed === "string" ? changed : null);
+            if ((event === "membership.changed" || isRecheck) && typeof changed === "string") {
+                // the sidebar tells of a loss only for a room it lists
+                const isUnlisted = (channels.rowOf(changed) ?? { hidden: true }).hidden === true;
+                if (isUnlisted) {
+                    timelines.revisions.lose(changed);
+                }
+                void (isUnlisted && timelines.state(changed).isLoaded ? askIfLost(changed)
+                    : rooms.roomChanged(changed).then(error => error?.code === "authz.not_readable" && readLost(changed)));
             }
             if (event === "channel.updated") {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);
             }
-            if (event === "membership.changed" || event === "channel.updated") {
+            if (event === "membership.changed" || event === "channel.updated" || isRecheck) {
                 members.roomChanged(typeof changed === "string" ? changed : null);
             }
             // Of the topics that carry a room, only the open one's can need a cut here: a bell the
             // person no longer may hear is left by the list read the membership change brings.
-            // Rock asks for a recheck when someone is banned, deactivated or merged. The
-            // good new token reads the list too, which shows what the person may still see.
-            if (event === "session.recheck") {
-                recheckThen(true);
+            // Rock asks for a recheck when someone is banned, deactivated or merged, or has lost
+            // several rooms. The good new token reads the list too, which shows what the person
+            // may still see.
+            if (isRecheck) {
+                recheckThen(!isLostWithMany);
             }
             else if (event === "membership.changed" && changed === state.activeChannelId) {
                 recheckThen(false);
@@ -813,7 +883,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         },
         onPersonalRejoined: isShown => reloadAfterRejoin(isShown),
         // A bell Realtime closed or revoked may mean the person left the room; the list says.
-        onBellLost: () => void loadSidebar().catch(() => undefined),
+        onBellLost: reloadAfterLoss,
         onJoined: (channelId, isRejoin) => {
             mark("chat:join");
             // a rejoin after a drop shows the room catching up until what was missed is in
@@ -848,7 +918,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // list is loaded again without it.
             if (error?.code === "rt.read_revoked" && state.activeChannelId) {
                 readLost(state.activeChannelId);
-                void loadSidebar().catch(() => undefined);
+                reloadAfterLoss();
                 return;
             }
             // The live connection says nothing of whether chat reaches its server: the connection
@@ -866,12 +936,14 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     return {
         loadSidebar,
         readLost,
+        isReadInDoubt: channelId => inDoubt.has(channelId),
         reloadSidebar,
         mendIfDue,
         notePost,
         noteTimeline,
         noteSave: (channelId, result, sentAt) => {
             sidebarJournal?.push({ channelId, result, sentAt });
+            noteNamed(channelId, result.last_message_id);
         },
         // A change named by a sidebar answer comes in the newest sidebar there is, so that read is
         // the resync's sidebar step rather than another.
@@ -900,7 +972,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         },
         stop: () => {
             cancelRecheck();
-            cancelSidebarWait();
+            if (sidebarWait !== null) {
+                clearTimeout(sidebarWait);
+                sidebarWait = null;
+            }
             if (mendTimer !== null) {
                 clearTimeout(mendTimer);
                 mendTimer = null;

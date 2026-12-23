@@ -23,7 +23,7 @@
 
 import { nextTick, Ref } from "vue";
 import { FocusStop } from "../types.partial";
-import { focusQuietly, isDrawn, isModalOpen } from "../ui/focusTrap.partial";
+import { focusQuietly, isDrawn, isModalOpen, openSurfaces } from "../ui/focusTrap.partial";
 import { isHoverless } from "../ui/viewport.partial";
 
 // #region Types
@@ -90,6 +90,13 @@ export type FrameFocusDependencies = {
 export type FrameFocus = {
     /** Asks for focus at the first drawn place of an order, put there by the one settle once the change is drawn. */
     askFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
+
+    /**
+     * Gives focus back after an answer from the server has closed what held it. A person who has
+     * put it somewhere meanwhile, as a reply they went on to write, keeps it there, and one with a
+     * dialog, sheet or menu open is left to it.
+     */
+    returnFocus: (order: FocusTarget[], options?: FocusStopOptions) => Promise<void>;
 
     /** A conversation chosen for itself, without a message or reply to land on. */
     focusConversation: (channelId: string, options?: FocusStopOptions) => Promise<void>;
@@ -241,6 +248,13 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         return scheduleSettle();
     }
 
+    async function returnFocus(order: FocusTarget[], options?: FocusStopOptions): Promise<void> {
+        await nextTick();
+        if (isFocusLost() && openSurfaces().length === 0) {
+            await askFocus(order, options);
+        }
+    }
+
     function focusConversation(channelId: string, options: FocusStopOptions = {}): Promise<void> {
         // A preview offers Join in place of the box. Keep a sliding pane from scrolling
         // the frame, and let the title introduce a conversation on touch screens.
@@ -255,6 +269,12 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
             settleFocus();
         });
         return settling;
+    }
+
+    /** Whether focus is nowhere: on the page itself, or in a part of the frame gone or out of reach. */
+    function isFocusLost(): boolean {
+        const active = document.activeElement;
+        return !(active instanceof HTMLElement) || active === document.body || (!!rootElement.value?.contains(active) && !isDrawn(active));
     }
 
     /**
@@ -275,7 +295,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
                 return;
             }
         }
-        const isLost = !(active instanceof HTMLElement) || active === document.body || (!!rootElement.value?.contains(active) && !isDrawn(active));
+        const isLost = isFocusLost();
         const asked = askedFocus;
         askedFocus = null;
         if (asked && (isLost || !asked.options.isOnlyLost) && focusStop(asked.order, asked.options)) {
@@ -292,7 +312,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         focusStop([...start, "header"], { preventScroll: true, isQuiet: true });
     }
 
-    return { askFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut };
+    return { askFocus, returnFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut };
 }
 
 /**

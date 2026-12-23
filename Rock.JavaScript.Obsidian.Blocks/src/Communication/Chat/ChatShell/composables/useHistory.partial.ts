@@ -36,6 +36,7 @@
 // page carries the revision it was read at. A revision skipped while connected is a change lost on
 // the way: once the hole has stayed open past a short reorder wait, the room is repaired after a
 // random wait, so a change every viewer missed is not repaired by every viewer in the same second.
+// The last message leaves no hole to find it by, so one named elsewhere and not held counts as one.
 // The same numbers order a page against a live change, per group of fields a change states in
 // full: a page loses to a change above its revision and wins over one at or below it.
 import { reactive, toRaw } from "vue";
@@ -228,8 +229,11 @@ export type TimelineDependencies = {
     /** Told of each gap, a revision skipped and not filled within the reorder wait. */
     onGap?: (channelId: string) => void;
 
-    /** Told as a room's repair starts, so the open thread of that room reads its newest page again. */
-    onRepair?: (channelId: string) => void;
+    /**
+     * Told the revision a room is at once a pass caught it up or a page replaced it, and whether it
+     * moved: its open thread may miss a reply, which moves the revision and is in none of the room's pages.
+     */
+    onCaughtUp?: (channelId: string, rev: number | null, isMoved: boolean) => void;
 };
 
 /** The timelines a shell holds. */
@@ -258,6 +262,9 @@ export type Timelines = {
     /** Lets the window go, so the live timeline is drawn again; a page on its way for it lands nothing. */
     closeWindow: (channelId: string) => void;
 
+    /** Ends an open of a window still on its way, leaving what is drawn as it is: whoever asked for it no longer wants it. */
+    stopOpening: (channelId: string) => void;
+
     /** The window held for a channel, or null. */
     windowOf: (channelId: string) => FeedWindow | null;
 
@@ -281,6 +288,13 @@ export type Timelines = {
 
     /** A live event on the channel's topic. */
     applyEvent: (channelId: string, event: string, payload: unknown) => void;
+
+    /**
+     * A message of the room on screen was named outside its topic, as the person's own signals and a
+     * save's answer name the newest. One the room does not hold within the reorder wait is a lost
+     * change, repaired as a skipped revision is, though no later event shows the hole.
+     */
+    noteNamed: (channelId: string, messageId: number) => void;
 
     /** The revision each room with a timeline has applied, read as a sidebar read is asked. */
     revsHeld: () => Map<string, number | null>;
@@ -308,6 +322,9 @@ export type Timelines = {
     recordReactions: (messageId: number, reactions: Reaction[]) => void;
     /** A local answer has no revision. The room event orders the same mark against pages and other events. */
     recordHelped: (messageId: number, helped: boolean, rev?: number) => boolean;
+
+    /** Puts the reader's own marks on a thread's root, on every copy here and over any page read before them. */
+    markThread: (channelId: string, rootId: number, marks: Pick<TimelineMessage, "thread_following" | "thread_unread">) => void;
 
     /** The root whose thread is open on screen, which every page shows read while it stays open; null once none is. */
     keepThreadRead: (rootId: number | null) => void;
@@ -438,6 +455,12 @@ type ChannelSync = {
     /** The highest revision the platform has named for the room, by an event or a sidebar row. */
     known: number | null;
 
+    /**
+     * The newest message of the room named outside its topic, and when on the counter pages are read
+     * by, until a pass asked after it is done; null for none.
+     */
+    named: { id: number, at: number } | null;
+
     /** When the room was last confirmed current: a page, or an event applied in order. */
     confirmedAt: number;
 
@@ -450,6 +473,12 @@ type ChannelSync = {
 
     /** Whether the next catch-up reads the held run again whatever the revision says: a repair or a reopen. */
     isRereadDue: boolean;
+
+    /**
+     * The rows the last reread left out, held further back than its bound: those up to this id not
+     * read since. The reread counts the room current for all it holds, so they are read again too.
+     */
+    unread: { through: number, before: number } | null;
 
     /** Whether the next newest page replaces what is held: the revision went backwards. */
     isReloadDue: boolean;
@@ -513,8 +542,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     let isStopped = false;
 
     // What no revision orders: a reaction and the reader's own thread marks, by arrival, so a page
-    // read before one that lands after it gets it laid over it rather than undoing it.
-    const liveChanges = new Map<number, { seq: number, fields: Partial<TimelineMessage> }>();
+    // read before one that lands after it gets it laid over it rather than undoing it. Each field
+    // has its own time, so a new reaction never makes an old mark look newer than a page.
+    const liveChanges = new Map<number, Map<string, { at: number, value: unknown }>>();
 
     // When the page that last set each message was read on the client's own clock: an older page
     // does not overwrite what no revision orders, and an unblock knows which rows predate it.
@@ -542,8 +572,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     /** Records a change no revision orders to a message, whether or not it is held yet. */
     function recordLive(id: number, fields: Partial<TimelineMessage>): void {
-        const previous = liveChanges.get(id);
-        liveChanges.set(id, { seq: ++revisions.sequence, fields: { ...previous?.fields, ...fields } });
+        const changes = liveChanges.get(id) ?? new Map<string, { at: number, value: unknown }>();
+        const at = ++revisions.sequence;
+        for (const [key, value] of Object.entries(fields)) {
+            changes.set(key, { at, value });
+        }
+        liveChanges.set(id, changes);
     }
 
     /** The timeline of a channel, created empty on first ask. */
@@ -565,7 +599,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         if (!channelSync) {
             channelSync = {
                 epoch: 0, runToken: 0, running: null, isRerunAsked: false, hasJoined: false, isLoading: false, isJoinPending: false, olderLoad: null,
-                above: new Map(), known: null, confirmedAt: 0, cancelReorder: null, reorderHole: null, cancelRepair: null, isRereadDue: false, isReloadDue: false, isNewestDue: false
+                above: new Map(), known: null, named: null, confirmedAt: 0, cancelReorder: null, reorderHole: null, cancelRepair: null, isRereadDue: false, unread: null, isReloadDue: false, isNewestDue: false
             };
             syncs.set(channelId, channelSync);
         }
@@ -642,13 +676,11 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             readAtOf.set(message.id, readAt);
 
             let incoming = revisions.read(channelId, message, rev, readAt);
-            const change = liveChanges.get(message.id);
-            if (change && change.seq > readAt) {
-                incoming = { ...incoming, ...change.fields };
+            const newer = [...liveChanges.get(message.id) ?? []].filter(([, change]) => change.at > readAt);
+            if (newer.length > 0) {
+                incoming = { ...incoming, ...Object.fromEntries(newer.map(([key, change]) => [key, change.value])) };
                 // each copy its own chips, so a later change to this one moves no record
-                if (change.fields.reactions) {
-                    incoming.reactions = change.fields.reactions.map(reaction => ({ ...reaction }));
-                }
+                incoming.reactions = incoming.reactions?.map(reaction => ({ ...reaction }));
             }
             if (incoming.id === openThreadRootId && incoming.thread_unread === true) {
                 incoming = { ...incoming, thread_unread: false };
@@ -694,9 +726,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     /**
      * Records a thread's live counts against its root, held or not, so a page read before them
-     * does not take them back. The threads have already moved a root held here and set its
-     * following and unread marks by rules only they know, so what those marks now say is recorded
-     * with the counts, and a page's older mark does not undo them either.
+     * does not take them back. The threads record the marks the counts decide, by rules only they know.
      */
     function applyThreadCounts(channelId: string, update: ThreadUpdatedEvent, rev: number | null): void {
         const fields = countsOf(update);
@@ -705,22 +735,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             return;
         }
 
-        const roots = copies(channelId, update.root_id);
-        for (const copy of roots) {
+        for (const copy of copies(channelId, update.root_id)) {
             Object.assign(copy, fields, newer);
             // the repliers are faces, so this write is masked as every other one is, whenever the event arrived
             maskHeld([copy], mask);
-        }
-        const root = roots[0];
-        if (root) {
-            const marks: Partial<TimelineMessage> = {};
-            if (root.thread_following !== undefined) {
-                marks.thread_following = root.thread_following;
-            }
-            if (root.thread_unread !== undefined) {
-                marks.thread_unread = root.thread_unread;
-            }
-            recordLive(update.root_id, marks);
         }
     }
 
@@ -786,7 +804,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         for (const message of copies(channelId, id)) {
             update(message, true);
         }
-    });
+    },
+    (channelId, isRefused) => isRefused && forget(channelId));
 
     /**
      * Takes a newest page read when the live counter stood at readAt. When it joins what is held
@@ -820,6 +839,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             channelSync.epoch++;
             timeline.verifiedThrough = null;
             countFrom(channelId, revOf(page), isReload ? readAt : null);
+            dependencies.onCaughtUp?.(channelId, timeline.rev, true);
         }
 
         timeline.verifiedThrough = Math.max(timeline.verifiedThrough ?? 0, range?.newest ?? 0);
@@ -887,7 +907,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
      * forward first and reads the held run again only when that page's revision says the room moved
      * meanwhile: a Realtime restart rejoins every viewer at once, and most rooms have not moved. Past
      * the bound, or when the revision went backwards, the channel is reloaded at its newest page and
-     * paging goes on from there. Once caught up it reads again the rows read before an unblock. A
+     * paging goes on from there. Once caught up it reads again the older rows that are out of date. A
      * failed page is tried again with growing, randomised waits while this run still owns the
      * channel; meanwhile the channel says it is behind. A failure that may be the connection while
      * the whole chat's state shows stops the pass behind instead, since the connection owner tries
@@ -920,6 +940,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         let attempt = 0;
         // the lowest revision a page of the reread was read at, which the whole reread holds
         let rereadRev: number | null = null;
+        const startedAt = ++revisions.sequence;
 
         while (isOwner()) {
             const isPastBound = fetched >= max || channelSync.isReloadDue || isNewestFirst;
@@ -1015,10 +1036,14 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
             if (!answer.page.has_more || !range) {
                 timeline.isBehind = false;
-                caughtUp(channelId, isReread ? rereadRev : null);
+                caughtUp(channelId, isReread ? rereadRev : null, startedAt);
+                dependencies.onCaughtUp?.(channelId, timeline.rev, isReread);
+                if (isReread && rereadRev !== null) {
+                    channelSync.unread = { through: rereadFrom, before: startedAt };
+                }
                 dependencies.onNewest?.(channelId);
                 // inside the pass, so the run owns it and a join confirmed meanwhile gets a pass after it
-                await rereadReleased(channelId, isOwner);
+                await rereadOlder(channelId, isOwner);
                 return;
             }
             afterId = range.newest;
@@ -1055,18 +1080,32 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
     /**
      * A catch-up pass reached the newest message. One that read the whole held run again holds every
-     * change up to the revision its pages were read at.
+     * change up to the revision its pages were read at. A message named before the pass was asked is
+     * held now or not on the timeline, so it is never asked for again.
      */
-    function caughtUp(channelId: string, rereadRev: number | null): void {
+    function caughtUp(channelId: string, rereadRev: number | null, startedAt: number): void {
         const timeline = state(channelId);
         const channelSync = sync(channelId);
         channelSync.confirmedAt = now();
+        if (channelSync.named && channelSync.named.at < startedAt) {
+            channelSync.named = null;
+        }
         if (rereadRev !== null) {
             timeline.rev = Math.max(timeline.rev ?? rereadRev, rereadRev);
         }
         if (timeline.rev !== null) {
             settleRevisions(channelId);
         }
+    }
+
+    /**
+     * Whether the room lacks something it was told of: a revision under one it has seen, or a newer
+     * message named outside its topic, whose own copy there was lost or is still on its way.
+     */
+    function isShort(channelId: string): boolean {
+        const { above, named } = sync(channelId);
+        const { messages } = state(channelId);
+        return above.size > 0 || (named !== null && named.id > (messages[messages.length - 1]?.id ?? 0));
     }
 
     /**
@@ -1090,7 +1129,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         timeline.rev = applied;
 
         // each hole gets the whole wait: one that opens as an earlier one fills starts it again
-        const hole = channelSync.above.size === 0 ? null : applied + 1;
+        const hole = isShort(channelId) ? applied + 1 : null;
         if (hole !== channelSync.reorderHole) {
             channelSync.cancelReorder?.();
             channelSync.cancelReorder = null;
@@ -1101,7 +1140,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             channelSync.cancelReorder = schedule(() => {
                 channelSync.cancelReorder = null;
                 channelSync.reorderHole = null;
-                if (channelSync.above.size > 0) {
+                if (isShort(channelId)) {
                     dependencies.onGap?.(channelId);
                     scheduleRepair(channelId);
                 }
@@ -1150,9 +1189,9 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * Repairs a room that missed a change: the open thread reads its newest page again, and the
-     * timeline reads its held run again by the catch-up it already has, a room far behind its newest
-     * page first. A catch-up already going is the room's read, so the repair waits for it and asks
+     * Repairs a room that missed a change: the timeline reads its held run again by the catch-up it
+     * already has, a room far behind its newest page first. A catch-up already going is the room's
+     * read, so the repair waits for it and asks
      * for one only if the room is still behind after it. A leave, a stop or a replace meanwhile ends
      * the repair, since the room it was for is gone and a hole still open is found again. A refusal
      * is not told: the join, the hub and the next open each tell the person of a room they lost.
@@ -1164,11 +1203,10 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         if (channelSync.running) {
             await channelSync.running.catch(() => undefined);
         }
-        const isCurrent = timeline.rev !== null && channelSync.above.size === 0 && (channelSync.known ?? 0) <= timeline.rev;
+        const isCurrent = timeline.rev !== null && !isShort(channelId) && (channelSync.known ?? 0) <= timeline.rev;
         if (isStopped || channelSync.epoch !== epoch || (isCurrent && !channelSync.isReloadDue)) {
             return;
         }
-        dependencies.onRepair?.(channelId);
         channelSync.isNewestDue = isFarBehind(channelId);
         channelSync.isRereadDue = true;
         // the one await is the run's own, which a leave or a stop ends; a refusal, as above, is not told
@@ -1220,8 +1258,12 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
     }
 
-    /** Whether a row is withheld for someone let go after it was read, so only a read now gives it back. */
-    function isReadBeforeRelease(message: TimelineMessage): boolean {
+    /** Whether only a read now puts a row right: a reread left it out, or it is withheld for someone let go after it was read. */
+    function isOutOfDate(channelId: string, message: TimelineMessage): boolean {
+        const { unread } = sync(channelId);
+        if (unread && message.id <= unread.through && (pageReadAt.get(message.id) ?? 0) < unread.before) {
+            return true;
+        }
         if (released.size === 0 || (!message.blocked && !message.quoted?.blocked)) {
             return false;
         }
@@ -1232,11 +1274,11 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             || (!!message.quoted?.blocked && releasedAt(message.quoted.person_alias_guid) > readAt);
     }
 
-    /** The newest held row older than this id that was read before an unblock, if any. */
+    /** The newest held row older than this id that is out of date, if any. */
     function newestStaleBefore(channelId: string, id: number): TimelineMessage | undefined {
         const messages = toRaw(state(channelId).messages);
         for (let i = positionOf(messages, id) - 1; i >= 0; i--) {
-            if (isReadBeforeRelease(messages[i])) {
+            if (isOutOfDate(channelId, messages[i])) {
                 return messages[i];
             }
         }
@@ -1244,17 +1286,17 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * The tail of a caught-up pass: reads again, newest first, the pages holding a row read before
-     * an unblock, skipping pages that hold none, up to a bound's worth of rows; past the bound what
-     * is older is let go and read by scrolling. A held row inside a page's span that the page does
-     * not carry is no longer on the timeline, so it is let go rather than asked for by every later
-     * pass. A failed read waits and tries again as the pass does, without saying the room is
-     * behind, since it is caught up on what is new; one that may be the connection while the whole
-     * chat's state shows stops it, its rows kept for recovery's pass; a refusal ends it as it ends
-     * the pass. A leave, a newer run, a replace or a stop ends it with the rows kept, still out of
-     * date, for the next pass.
+     * The tail of a caught-up pass: reads again, newest first, the pages holding a row out of date,
+     * skipping pages that hold none, up to a bound's worth of rows, so a reader scrolled back keeps
+     * their place; past the bound what is older is let go and read by scrolling. A held row inside a
+     * page's span that the page does not carry is no longer on the timeline, so it is let go rather
+     * than asked for by every later pass. A failed read waits and tries again as the pass does,
+     * without saying the room is behind, since it is caught up on what is new; one that may be the
+     * connection while the whole chat's state shows stops it, its rows kept for recovery's pass; a
+     * refusal ends it as it ends the pass. A leave, a newer run, a replace or a stop ends it with the
+     * rows kept, still out of date, for the next pass.
      */
-    async function rereadReleased(channelId: string, isOwner: () => boolean): Promise<void> {
+    async function rereadOlder(channelId: string, isOwner: () => boolean): Promise<void> {
         const { page: pageSize, max } = dependencies.catchUp?.() ?? defaultCatchUp;
         const timeline = state(channelId);
         let before = Number.MAX_SAFE_INTEGER;
@@ -1296,7 +1338,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             const carried = new Set(answer.page.messages.map(m => m.id));
             const messages = toRaw(timeline.messages);
             for (let i = positionOf(messages, next.id + 1) - 1; i >= 0 && messages[i].id >= oldest; i--) {
-                if (!carried.has(messages[i].id) && isReadBeforeRelease(messages[i])) {
+                if (!carried.has(messages[i].id) && isOutOfDate(channelId, messages[i])) {
                     timeline.messages.splice(i, 1);
                 }
             }
@@ -1530,6 +1572,13 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
     }
 
+    /** Lets go of a channel and of everything held of it. */
+    function forget(channelId: string): void {
+        leave(channelId);
+        // the sync stays, its epoch moved on, so a page asked before this never lands
+        states.delete(channelId);
+    }
+
     /** Lets go of a channel: any catch-up stops, and any answer still on its way is dropped. */
     function leave(channelId: string): void {
         // a window belongs to the visit that opened it
@@ -1548,6 +1597,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         channelSync.cancelReorder?.();
         channelSync.cancelReorder = null;
         channelSync.reorderHole = null;
+        channelSync.named = null;
         channelSync.cancelRepair?.();
         channelSync.cancelRepair = null;
         channelSync.isRereadDue = channelSync.isRereadDue || channelSync.hasJoined;
@@ -1709,6 +1759,17 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
         },
 
+        noteNamed: (channelId: string, messageId: number): void => {
+            const timeline = states.get(channelId);
+            // a room with no page yet reads past this message by its join, and one with no revision has no repair
+            if (isStopped || !timeline?.isLoaded || timeline.rev === null) {
+                return;
+            }
+            const channelSync = sync(channelId);
+            channelSync.named = { id: Math.max(channelSync.named?.id ?? 0, messageId), at: ++revisions.sequence };
+            settleRevisions(channelId);
+        },
+
         revsHeld: (): Map<string, number | null> => new Map([...states].filter(([, timeline]) => timeline.isLoaded).map(([id, timeline]) => [id, timeline.rev])),
 
         noteSidebar: (channelId: string, rev: number, heldAtAsk: number | null, isOpen: boolean): void => {
@@ -1763,11 +1824,15 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             if (!takeChange(ledger, id, "message", rev, { helped }, ++revisions.sequence)) {
                 return false;
             }
-            const local = liveChanges.get(id);
-            if (local) {
-                delete local.fields.helped;
-            }
+            liveChanges.get(id)?.delete("helped");
             return true;
+        },
+
+        markThread: (channelId, rootId, marks) => {
+            for (const root of copies(channelId, rootId)) {
+                Object.assign(root, marks);
+            }
+            recordLive(rootId, marks);
         },
 
         recordReactions: (messageId: number, reactions: Reaction[]): void => {
@@ -1852,17 +1917,17 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         closeWindow,
 
+        stopOpening: (channelId: string): void => {
+            windowSync(channelId).openTurn++;
+        },
+
         windowOf: (channelId: string): FeedWindow | null => windows.get(channelId) ?? null,
 
         windowCount: (channelId: string): number => windowTurns.get(channelId) ?? 0,
 
         copies,
 
-        forget: (channelId: string): void => {
-            leave(channelId);
-            // the sync stays, its epoch moved on, so a page asked before this never lands
-            states.delete(channelId);
-        },
+        forget,
 
         stop: (): void => {
             // for good: a join or a reload that fires while the session ends starts nothing

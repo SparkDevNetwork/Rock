@@ -262,7 +262,7 @@ describe("editing a queued row", () => {
     });
 
     test("never reads or keeps a message's unfinished edit, whose id may be the same number", async () => {
-        const editTexts = { keptEditText: jest.fn(() => "another message's words"), keepEditText: jest.fn() };
+        const editTexts = { keptEditText: jest.fn(() => "another message's words"), keepEditText: jest.fn(), keptEditPieces: () => null };
         const w = draw({ isEditing: true }, { editTexts });
 
         expect(w.get("[data-testid='edit-input']").text()).toBe("Doors at 6");

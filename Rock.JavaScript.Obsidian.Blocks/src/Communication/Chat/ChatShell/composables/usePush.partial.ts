@@ -24,9 +24,19 @@
 // keeps the token current on every load after it. A sign-in that ends with the browser session (a
 // phone-number sign-in, an impersonation, a password sign-in without Keep me logged in) never
 // registers: closing the browser is no sign-out Rock sees, so the next person to open it would get
-// this person's notifications. Every load that will not register lets go the token the browser
-// holds, whoever registered it, so the last person's notifications stop arriving here even when
-// their sign-out could not reach the platform.
+// this person's notifications.
+//
+// What decides whose notifications arrive here is the browser's own address, the subscription its
+// token stands for, and never the order in which calls reach the platform. Letting go ends that
+// address in the browser: a Turn off, a load that will not register, and the first Rock page after
+// a sign-out (chatPushDismiss.js) each do. The next yes gets a new address, so a call about the old
+// one that lands late, from another tab or from Rock's own sign-out, touches nothing that anybody
+// listens at. It works with the platform out of reach; the platform's row is then dropped by the
+// next load, or by the provider's answer that the address is gone.
+//
+// The address belongs to the browser, so every tab and that script take turns at it, and whoever
+// would end it asks again, in its turn, whether that is still due. A page left open from the last
+// person therefore never ends the next one's, nor drops the token their cookie names.
 //
 // The token goes to the platform under the person's token, through the one call path, and into a
 // cookie: the Chat block is not on the page where a person signs out of Rock, so Rock reads the
@@ -34,9 +44,8 @@
 //
 // The church's prompt timing decides only when the header offers push unasked, and only to a
 // person who has not chosen here. Chat settings shows this browser's push as one state and offers
-// Turn on whatever that timing, since the person came to the setting themselves. Turn off takes
-// the device out and is remembered as their choice; an unregister that fails keeps the cookie, so
-// the next load asks again.
+// Turn on whatever that timing, since the person came to the setting themselves. Turn off is
+// remembered as their choice; an unregister that fails keeps the cookie, so the next load asks again.
 //
 // Push owns this browser's alerts, so it owns their sound too: the page's player for two
 // synthesized chimes, which the push worker hands each push that is not on screen. A browser lets
@@ -53,6 +62,9 @@ export type PushDependencies = {
 
     /** Whether the person's sign-in outlasts the browser session; one that does not never registers. */
     isSignInKept: () => boolean;
+
+    /** Whether the browser is now signed in as somebody else, whose push is not this page's to end. */
+    isAnotherSignedIn: () => boolean;
 
     /** The installation token and its public digest, only in the desktop app. */
     desktopDevice?: () => Promise<{ token: string, id: string }>;
@@ -72,10 +84,17 @@ export type PushDependencies = {
     /** Loads Firebase and answers this browser's messaging token. */
     getToken: (web: Record<string, unknown>, vapidKey: string, registration: unknown) => Promise<string>;
 
+    /**
+     * Takes this page's turn at the browser's push address, or at the desktop app's installation,
+     * and ends it where the question, asked within the turn, says so or a sign-out was left
+     * unfinished; the next token is then a new one. Rejects where it should have ended and could not.
+     */
+    endAddress: (isDue: () => boolean) => Promise<void>;
+
     /** Calls a platform function through the shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
 
-    /** Keeps this browser's token for Rock's sign-out, or clears it with null. */
+    /** Keeps the token this browser may be registered under for Rock's sign-out, or clears it with null. */
     writeCookie: (token: string | null) => void;
 
     /** The token the cookie keeps from an earlier load, or null. */
@@ -110,7 +129,7 @@ const workerActivationMs = 10000;
 
 /** Push as the shell holds it. */
 export type PushRegistration = {
-    /** Registers where this person said yes here, or else lets go the token the browser holds. */
+    /** Registers where this person said yes here, or else lets go the browser's address. */
     start: () => Promise<ChatError | undefined>;
 
     /** Whether the "Turn on notifications" button shows. */
@@ -125,7 +144,7 @@ export type PushRegistration = {
      */
     turnOn: () => Promise<ChatError | null>;
 
-    /** Takes this browser's device out of push and remembers it here; answers why it could not, or null. */
+    /** Takes this browser out of push and remembers it here; answers why notifications may still arrive, or null. */
     turnOff: () => Promise<ChatError | null>;
 
     /** This browser's push as Chat settings draws it. */
@@ -149,11 +168,8 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
     let isStopped = false;
     let hasSent = false;
 
-    /** Turn off invalidates every registration that has not yet reached the platform. */
-    let operationGeneration = 0;
-
-    /** Sent registrations must settle before Turn off can remove the devices they may enable. */
-    const registering = new Set<{ token: string, result: Promise<CallResult> }>();
+    /** How often this page let go. A register begun before the latest holds an address that has ended. */
+    let timesLetGo = 0;
 
     /** Set while the browser's own permission box is up. */
     let isAsking = false;
@@ -164,9 +180,6 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
     /** The token this browser registered under on this load, which Turn off takes out. */
     let registeredToken: string | null = null;
     let desktopId: string | null = null;
-
-    /** The load's letting go of the browser's token while it is on its way, which a Turn on waits for. */
-    let releasing: Promise<void> = Promise.resolve();
 
     const readChoice = (): PushChoice | null => {
         try {
@@ -194,6 +207,12 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
     const mayRegisterOnLoad = (): boolean => dependencies.isSignInKept() && (!!dependencies.desktopDevice || dependencies.permission() === "granted")
         && (dependencies.desktopDevice ? readChoice() !== "off" : readChoice() === "on");
 
+    /**
+     * Whether a register under way is still wanted: the sign-in and the choice are the browser's,
+     * so a sign-out or a Turn off in another tab ends it too.
+     */
+    const isWanted = (): boolean => dependencies.isSignInKept() && readChoice() !== "off";
+
     const readCookie = (): string | null => {
         try {
             return dependencies.readCookie() || null;
@@ -209,13 +228,15 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
 
     /**
      * Registers the worker, gets the token and gives it to the platform. Every await is checked
-     * against the stop, so a page closed or signed out halfway registers nothing afterwards.
+     * against the stop, a letting go and the person's sign-in and choice, so a page closed, signed
+     * out or turned off halfway registers nothing afterwards.
      *
      * @returns Why it failed, or null where it registered or was overtaken.
      */
-    async function register(generation: number): Promise<ChatError | null> {
+    async function register(): Promise<ChatError | null> {
         const push = dependencies.settings();
-        const isCurrent = (): boolean => !isStopped && generation === operationGeneration;
+        const generation = timesLetGo;
+        const isCurrent = (): boolean => !isStopped && generation === timesLetGo && isWanted();
         const failed = (text?: string | null): ChatError => ({
             code: "push.register_failed",
             severity: "failed",
@@ -223,6 +244,14 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
         });
 
         try {
+            // This page's turn comes after any letting go under way, whose address a token asked for
+            // now would still stand for. A sign-out that cannot be finished ends the register too:
+            // the browser may still be sent what is meant for the person who left.
+            await dependencies.endAddress(() => false);
+            if (!isCurrent()) {
+                return null;
+            }
+
             const device = dependencies.desktopDevice ? await dependencies.desktopDevice() : null;
             let token: string;
             if (device) {
@@ -241,36 +270,41 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
 
                 token = await dependencies.getToken(push.web as Record<string, unknown>, push.vapid_key as string, registration);
             }
-            if (!isCurrent() || !dependencies.isSignInKept()) {
+            // a token no register was sent for reaches nobody, so it is left as it is
+            if (!isCurrent()) {
                 return null;
             }
 
-            const pending = { token, result: dependencies.call("chat_register_device", { p_token: token, p_platform: device ? "desktop" : "web" }) };
-            registering.add(pending);
-            try {
-                const result = await pending.result.catch(() => null);
-                if (!isCurrent()) {
-                    return null;
-                }
-
-                // Rock may have released the device while the platform was still
-                // registering it. Even a lost answer can leave a registration.
-                if (!dependencies.isSignInKept()) {
-                    return await unregister(token, isCurrent);
-                }
-
-                if (!result?.ok) {
-                    return failed(result?.error.text);
-                }
-
-                registeredToken = token;
-                desktopId = device?.id ?? null;
+            // Written before the call, since an answer that is lost can still leave a registration,
+            // which Rock's sign-out must be able to find. The desktop app reads this cookie as
+            // alerts being on, so there it waits for the answer; alerts there reach only the person
+            // signed in, whatever is registered.
+            if (!device) {
                 dependencies.writeCookie(token);
+            }
+
+            const result = await dependencies.call("chat_register_device", { p_token: token, p_platform: device ? "desktop" : "web" }).catch(() => null);
+            if (isStopped) {
                 return null;
             }
-            finally {
-                registering.delete(pending);
+
+            // Let go while the call was on its way: the address has ended, and the row that landed
+            // after it, which even a lost answer can leave, goes too.
+            if (!isCurrent()) {
+                await drop(token);
+                return null;
             }
+
+            if (!result?.ok) {
+                return failed(result?.error.text);
+            }
+
+            registeredToken = token;
+            if (device) {
+                desktopId = device.id;
+                dependencies.writeCookie(token);
+            }
+            return null;
         }
         catch {
             // Push is extra: a browser that blocks it, or a Firebase that will not answer, leaves
@@ -280,77 +314,53 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
     }
 
     /**
-     * The token the platform holds for this browser: the one this load registered, else the one
-     * an earlier load kept in the cookie, else the browser's own, which a load that never
-     * registered still has from an earlier one. Null where none can be had.
-     */
-    async function heldToken(): Promise<string | null> {
-        const kept = registeredToken ?? readCookie();
-        if (kept || dependencies.desktopDevice || !isAvailable() || dependencies.permission() !== "granted") {
-            return kept;
-        }
-
-        try {
-            const registration = await dependencies.registerWorker(dependencies.pagePath);
-            await whenActive(registration);
-            const push = dependencies.settings();
-            return await dependencies.getToken(push.web as Record<string, unknown>, push.vapid_key as string, registration);
-        }
-        catch {
-            return null;
-        }
-    }
-
-    /**
-     * Takes the held device out, whoever registered it, since the platform lets the holder of a
-     * token remove it. A failure keeps the token in the cookie, so the next load, which will not
-     * register, asks again, and Rock's sign-out still reaches it.
+     * Has the platform forget a token, whoever registered it, since it lets the holder of a token
+     * remove it. The cookie is cleared only while it still names that token: a Turn on since then
+     * has written its own. A failure leaves the cookie, so the next load asks again and Rock's
+     * sign-out still reaches it.
      *
-     * @param registered The token to take out, or none for the one this browser holds.
-     * @param isCurrent Whether the caller still wants the answer kept, read after every await.
+     * @returns Why it is not forgotten, no token to name included, or null.
      */
-    async function unregister(registered?: string, isCurrent: () => boolean = () => !isStopped): Promise<ChatError | null> {
-        const token = registered ?? await heldToken();
-        if (!token || !isCurrent()) {
-            return null;
-        }
-
-        const result = await dependencies.call("chat_unregister_device", { p_token: token }).catch(() => null);
-        if (!isCurrent()) {
-            return null;
-        }
-
+    async function drop(token: string | null): Promise<ChatError | null> {
+        const result = token ? await dependencies.call("chat_unregister_device", { p_token: token }).catch(() => null) : null;
         if (result?.ok) {
-            registeredToken = null;
-            dependencies.writeCookie(null);
+            if (readCookie() === token) {
+                dependencies.writeCookie(null);
+            }
             return null;
         }
 
-        dependencies.writeCookie(token);
         return {
             code: "push.unregister_failed",
             severity: "failed",
-            text: (result && !result.ok ? result.error.text : null) ?? failedWords("Couldn't turn off notifications for this browser.").alone
+            text: result?.error.text ?? failedWords("Couldn't turn off notifications for this browser.").alone
         };
     }
 
     /**
-     * Lets go the token this browser holds on a load that will not register, whoever registered
-     * it: the cookie's, else the browser's own, since a sign-out that failed to reach the platform
-     * still expires the cookie. A Turn on in this tab waits for the release before it registers.
-     * This person's yes from another tab is read again once the token is had, so a yes given
-     * before then stops the release; one given after it is sent can still lose its registration,
-     * which fails closed: that tab's next load registers again. An answer arriving after a Turn on
-     * or Turn off here is not kept. Nothing is said of a failure; the cookie keeps the token and
-     * the next load tries again.
-     *
-     * Every such load releases, at the cost of loading Firebase for the browser's token: nothing
-     * is remembered of an earlier release, since a register whose answer was lost would leave
-     * that memory standing and the next person's load would skip the release it needs.
+     * Takes this browser out of push, whoever registered it: ends its address, and has the platform
+     * forget the token it was registered under. Nothing of it happens where somebody else is signed
+     * in by then, or where this person said yes meanwhile. Either half alone stops the
+     * notifications, so only both failing is a failure.
      */
-    async function release(generation: number): Promise<void> {
-        const isCurrent = (): boolean => !isStopped && generation === operationGeneration && !mayRegisterOnLoad();
-        await unregister(undefined, isCurrent);
+    async function letGo(): Promise<ChatError | null> {
+        timesLetGo++;
+        const own = registeredToken;
+        registeredToken = null;
+        desktopId = null;
+
+        let isDue = true;
+        let token: string | null = null;
+        const hasEnded = await dependencies.endAddress(() => {
+            isDue = !dependencies.isAnotherSignedIn() && !mayRegisterOnLoad();
+            // Read within the turn. The cookie names the token in use now, which another tab can have
+            // changed since this page registered its own.
+            token = isDue ? readCookie() ?? own : null;
+            return isDue;
+        }).then(() => true, () => false);
+
+        const failure = isDue ? await drop(token) : null;
+        return hasEnded ? null : failure;
     }
 
     /**
@@ -404,12 +414,12 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
             }
 
             if (mayRegisterOnLoad()) {
-                const failure = await register(operationGeneration);
+                const failure = await register();
                 return dependencies.desktopDevice && failure ? failure : undefined;
             }
 
-            releasing = release(operationGeneration);
-            await releasing;
+            // Nothing is said of a failure; the cookie keeps the token and the next load tries again.
+            await letGo();
             return undefined;
         },
 
@@ -439,7 +449,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
 
             isTurningOn = true;
             try {
-                const generation = ++operationGeneration;
+                const generation = timesLetGo;
                 // A browser that already allows notifications, by anyone's yes, needs no asking.
                 if (!dependencies.desktopDevice && dependencies.permission() !== "granted") {
                     isAsking = true;
@@ -447,20 +457,13 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
                         isAsking = false;
                     });
                     // a box closed or answered no is the person's own answer, so nothing is said
-                    if (isStopped || generation !== operationGeneration || answer !== "granted") {
+                    if (isStopped || generation !== timesLetGo || answer !== "granted") {
                         return null;
                     }
                 }
 
                 writeChoice("on");
-                // A release this load sent may still land on the platform; the register goes after
-                // it, so it can never take out the device this registers.
-                await releasing;
-                if (isStopped || generation !== operationGeneration) {
-                    return null;
-                }
-
-                return await register(generation);
+                return await register();
             }
             finally {
                 isTurningOn = false;
@@ -472,17 +475,8 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
                 return null;
             }
 
-            operationGeneration++;
-            desktopId = null;
             writeChoice("off");
-            const pending = [...registering];
-            let failure = await unregister();
-            for (const registration of pending) {
-                // Even a lost answer may have enabled the device. Removal must follow the RPC.
-                await registration.result.catch(() => null);
-                failure = await unregister(registration.token) ?? failure;
-            }
-            return failure;
+            return await letGo();
         },
 
         acceptsDesktop: id => !isStopped && desktopId !== null && desktopId === id && mayRegisterOnLoad(),
@@ -516,7 +510,7 @@ export function createPushRegistration(dependencies: PushDependencies): PushRegi
                 return "blocked";
             }
 
-            // a Turn off whose unregister failed keeps its token here, and still reads as off
+            // a Turn off in another tab reads as off here too, before this page loads again
             return permission === "granted" && registeredToken !== null && readChoice() !== "off" ? "on" : "offered";
         },
 

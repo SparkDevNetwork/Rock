@@ -171,3 +171,103 @@ test("desktop shares the worker's suppression and sound rules and opens the exac
         delete window.chatPushPresentation;
     }
 });
+
+// Two dispatches about one message can finish in either order: an edit's alert overtakes the first
+// one's, or a photo holds the older one back. The platform numbers them, so the page can tell.
+describe("two desktop alerts about one message", () => {
+    const originals = { desktop: window.rockChatDesktop, presentation: window.chatPushPresentation };
+    let notify: jest.Mock;
+    let play: jest.Mock;
+    let alert: (payload: unknown, active: () => boolean) => Promise<void>;
+    let shell: ReturnType<typeof shallowRef<ChatShell>>;
+    let leave: () => void;
+
+    beforeEach(() => {
+        notify = jest.fn();
+        play = jest.fn(() => true);
+        window.rockChatDesktop = { notify, dismiss: jest.fn(), badge: jest.fn(), live: jest.fn(), listen: () => () => undefined };
+        const worker = resolve(__dirname, "../../../../../../RockWeb/Scripts/Rock/Chat/chatPushWorker.js");
+        // eslint-disable-next-line @typescript-eslint/no-implied-eval
+        new Function("self", readFileSync(worker, "utf8"))(window);
+        shell = shallowRef({
+            state: reactive({ alertOwner: "church:person", phase: "ready", gate: "ok", push: "on", isPersonalJoined: true }),
+            listenForAlerts: (listener: typeof alert) => {
+                alert = listener;
+            },
+            appBadge: () => 0,
+            isChannelOnScreen: () => false,
+            isThreadOnScreen: () => false,
+            playPushSound: play
+        } as unknown as ChatShell);
+        const scope = effectScope();
+        const page = scope.run(() => usePushPage({ shell: shell as never, openPlace: jest.fn() }))!;
+        page.attach();
+        leave = () => {
+            page.detach();
+            scope.stop();
+        };
+    });
+
+    afterEach(() => {
+        leave();
+        window.rockChatDesktop = originals.desktop;
+        window.chatPushPresentation = originals.presentation;
+        localStorage.removeItem("rock-chat:alert-owner");
+    });
+
+    /** An alert as the dispatcher sends it to a desktop, its number left out for a platform without one. */
+    const about = (messageId: string, body: string, dispatch?: string, extra: Record<string, string> = {}): unknown => ({
+        notification: { title: "Room", body },
+        data: { channel_id: "room", message_id: messageId, sound: "message", ...(dispatch ? { dispatch } : {}), ...extra }
+    });
+    const send = (payload: unknown): Promise<void> => alert(payload, () => true);
+    const said = (): string[] => notify.mock.calls.map(call => call[0].body);
+
+    test("an older one that arrives last shows nothing and makes no sound", async () => {
+        await send(about("21", "The new words", "10"));
+        await send(about("21", "The old words", "9"));
+
+        expect(said()).toEqual(["The new words"]);
+        expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    test("a newer one replaces the older", async () => {
+        await send(about("21", "The old words", "9"));
+        await send(about("21", "The new words", "10"));
+
+        expect(said()).toEqual(["The old words", "The new words"]);
+    });
+
+    test("another message, or a reaction to the same one, is not held to its number", async () => {
+        await send(about("21", "The words", "10"));
+        await send(about("22", "Another message", "9"));
+        await send(about("21", "A reaction", "8", { tag: "reaction:21" }));
+
+        expect(said()).toEqual(["The words", "Another message", "A reaction"]);
+    });
+
+    test("with no number from the platform the last to arrive shows, as before", async () => {
+        await send(about("21", "First"));
+        await send(about("21", "Second"));
+
+        expect(said()).toEqual(["First", "Second"]);
+    });
+
+    test("one for a person who is no longer signed in holds back nothing", async () => {
+        await alert(about("21", "Not for this person", "10"), () => false);
+        await send(about("21", "The words", "9"));
+
+        expect(said()).toEqual(["The words"]);
+    });
+
+    test("alerts turned off and on again start afresh", async () => {
+        await send(about("21", "The new words", "10"));
+        shell.value!.state.push = "off";
+        await nextTick();
+        shell.value!.state.push = "on";
+        await nextTick();
+        await send(about("21", "The words", "9"));
+
+        expect(said()).toEqual(["The new words", "The words"]);
+    });
+});
