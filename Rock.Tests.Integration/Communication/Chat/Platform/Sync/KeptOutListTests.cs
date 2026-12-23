@@ -61,6 +61,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// A birthdate staff take away leaves an age nobody knows: they are found again, and asked
+        /// for it before they enter.
+        /// </summary>
+        [TestMethod]
+        public void ABirthDateTakenAwayReachesChatAtOnce()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), bo );
+                var before = Sent( scene );
+                scene.SetAge( bo, 12 );
+                scene.WaitForKeptOut( before, bo, true, "chat was not told that they are kept out" );
+
+                before = Sent( scene );
+                scene.SetAge( bo, null );
+                scene.WaitForKeptOut( before, bo, false, "nor that nobody knows their age any more" );
+                Assert.AreEqual( "age_verification_required", scene.OpenSession( bo ).Gate );
+            }
+        }
+
         [TestMethod]
         public void SomebodyNewToChatWhomTheAgeKeepsOutIsOnTheListAtOnce()
         {
@@ -69,12 +91,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 var room = scene.AddPrivateRoom( "Small group" );
                 var child = scene.Fixture.AddPerson( "Child" );
                 var adult = scene.Fixture.AddPerson( "Adult" );
+                var unknown = scene.Fixture.AddPerson( "Unknown" );
                 SetAge( scene, child, 12, true );
                 SetAge( scene, adult, 40, true );
                 var before = Sent( scene );
 
                 Join( room, adult );
-                Assert.AreEqual( before, Sent( scene ), "somebody chat lets in changes nothing on the list" );
+                Join( room, unknown );
+                Assert.AreEqual( before, Sent( scene ), "somebody chat lets in, or knows no age of, changes nothing on the list" );
 
                 Join( room, child );
                 scene.WaitForKeptOut( before, child, true, "chat was not told that they are kept out" );
@@ -241,7 +265,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
         /// <summary>
         /// The list, a session and Rock's own security agree about everybody, however the page is
-        /// secured, and the list never says why.
+        /// secured, and the list never says why. Somebody of no known age is not on it for that, and
+        /// a session still asks them for a birthdate.
         /// </summary>
         [TestMethod]
         [DataRow( "a person is refused" )]
@@ -261,11 +286,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 try
                 {
-                    var people = new[] { "Named", "InRole", "NamedInRole", "Neither", "Child" }.ToDictionary( n => n, n => scene.AddChatPerson( n ) );
+                    var people = new[] { "Named", "InRole", "NamedInRole", "Neither", "Child", "Unknown" }.ToDictionary( n => n, n => scene.AddChatPerson( n ) );
                     foreach ( var person in people )
                     {
                         scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), person.Value );
-                        scene.SetAge( person.Value, person.Key == "Child" ? 12 : 40 );
+                        scene.SetAge( person.Value, person.Key == "Child" ? 12 : person.Key == "Unknown" ? ( int? ) null : 40 );
                     }
 
                     scene.Fixture.AddMember( role.Guid, people["InRole"] );
@@ -286,7 +311,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                         case "only a role is let in":
                             scene.Fixture.AddChatPageRule( -9, "A", groupId: role.Id );
                             scene.Fixture.AddChatPageRule( -8, "D" );
-                            barred = new[] { "Named", "Neither", "Child" };
+                            barred = new[] { "Named", "Neither", "Child", "Unknown" };
                             break;
                         case "a role is let in before a person in it is refused":
                             scene.Fixture.AddChatPageRule( -9, "A", groupId: role.Id );
@@ -313,7 +338,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     foreach ( var person in people )
                     {
                         Assert.AreEqual( !barred.Contains( person.Key ), page.IsAuthorized( Rock.Security.Authorization.VIEW, scene.Person( person.Value ) ), person.Key + ": as Rock's own security has it" );
-                        Assert.AreEqual( expected.Contains( person.Key ) ? ( barred.Contains( person.Key ) ? "no_page_access" : "age_restricted" ) : "ok", scene.OpenSession( person.Value ).Gate, person.Key );
+                        var gate = barred.Contains( person.Key ) ? "no_page_access" : person.Key == "Child" ? "age_restricted" : person.Key == "Unknown" ? "age_verification_required" : "ok";
+                        Assert.AreEqual( gate, scene.OpenSession( person.Value ).Gate, person.Key );
                     }
                 }
                 finally

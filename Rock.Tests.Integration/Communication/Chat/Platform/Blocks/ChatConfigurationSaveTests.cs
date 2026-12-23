@@ -166,8 +166,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// Nobody is kept out before their age is known, and the birthdate given at the door decides
+        /// at once.
+        /// </summary>
         [TestMethod]
-        public void SomeoneWhoGivesTheirBirthDateIsTakenOffTheListAtOnce()
+        [DataRow( 40, "ok", false )]
+        [DataRow( 12, "age_restricted", true )]
+        public void SomeoneIsKeptOutOnceTheBirthDateTheyGiveIsTooYoung( int years, string gate, bool isKeptOut )
         {
             using ( var scene = new ChatDoorScene() )
             {
@@ -177,15 +183,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var settings = Load();
                 settings.MinimumAge = 13;
                 SaveMinimumAge( settings );
-                CollectionAssert.Contains( WaitForKeptOut( scene, 1 ), scene.Alias( bo ), "their age is not known" );
+                CollectionAssert.DoesNotContain( WaitForKeptOut( scene, 1 ), scene.Alias( bo ), "their age is not known" );
 
                 using ( var rockContext = new RockContext() )
                 {
-                    var saved = ChatSessionHelper.SaveBirthdate( new PersonService( rockContext ).Get( bo ), RockDateTime.Now.Year - 40, 4, 12, rockContext );
-                    Assert.AreEqual( "ok", saved.Session.Gate, "they are let in" );
+                    var saved = ChatSessionHelper.SaveBirthdate( new PersonService( rockContext ).Get( bo ), RockDateTime.Now.Year - years, 1, 1, rockContext );
+                    Assert.AreEqual( gate, saved.Session.Gate );
                 }
 
-                CollectionAssert.DoesNotContain( WaitForKeptOut( scene, 2 ), scene.Alias( bo ) );
+                Assert.AreEqual( isKeptOut, WaitForKeptOut( scene, 2 ).Contains( scene.Alias( bo ) ) );
             }
         }
 

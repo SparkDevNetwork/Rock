@@ -176,14 +176,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Gives a person a birthdate that makes them exactly this many years old today.
+        /// Gives a person a birthdate that makes them exactly this many years old today, or takes
+        /// away the one they have.
         /// </summary>
-        public void SetAge( int personId, int years )
+        public void SetAge( int personId, int? years )
         {
             using ( var rockContext = new RockContext() )
             {
                 var person = new PersonService( rockContext ).Get( personId );
-                person.SetBirthDate( RockDateTime.Today.AddYears( -years ) );
+                person.SetBirthDate( years.HasValue ? RockDateTime.Today.AddYears( -years.Value ) : ( DateTime? ) null );
                 rockContext.SaveChanges();
             }
         }

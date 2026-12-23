@@ -856,7 +856,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     var keptOut = KeptOutBy( configuration, HttpStatusCode.OK, out _ );
 
                     CollectionAssert.Contains( keptOut, fixture.PrimaryAliasGuid( tooYoung ) );
-                    CollectionAssert.Contains( keptOut, fixture.PrimaryAliasGuid( noBirthDate ), "the sign-in refuses someone whose age is not known" );
+                    CollectionAssert.DoesNotContain( keptOut, fixture.PrimaryAliasGuid( noBirthDate ), "an unknown age alone keeps nobody out" );
                     CollectionAssert.DoesNotContain( keptOut, fixture.PrimaryAliasGuid( oldEnough ) );
                     CollectionAssert.DoesNotContain( keptOut, fixture.PrimaryAliasGuid( notInChat ) );
 

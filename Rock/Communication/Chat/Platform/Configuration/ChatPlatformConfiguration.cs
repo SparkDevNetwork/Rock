@@ -43,7 +43,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
         /// <summary>
         /// The youngest age that may use chat at all, or null for no limit.
-        /// A person whose birthdate is unknown is refused rather than allowed.
+        /// A person whose birthdate is unknown is asked for it before they enter.
         /// </summary>
         public int? MinimumAge { get; set; }
 

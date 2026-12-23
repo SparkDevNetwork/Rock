@@ -29,9 +29,11 @@ namespace Rock.Communication.Chat.Platform.Session
 {
     /// <summary>
     /// Whom the organization's own rules keep out of chat: who may not view the page that holds chat,
-    /// and who is under the minimum age or of no known age where there is one.
+    /// and who is known to be under the minimum age.
     /// </summary>
     /// <remarks>
+    /// Somebody whose age Rock does not know is not kept out. They may not enter until they give a
+    /// birthdate, and until then others find them, write to them and have them alerted like anybody.
     /// One rule, asked by sessions, by the doors and by the list the platform is given for where it
     /// acts for somebody with no sign-in: a scheduled message, an alert, a search. The list says who
     /// is kept out and never why.
@@ -41,18 +43,29 @@ namespace Rock.Communication.Chat.Platform.Session
         #region Methods
 
         /// <summary>
-        /// Whether the rules keep one person out.
+        /// Whether the rules let one person enter now.
         /// </summary>
         /// <param name="person">The person.</param>
         /// <param name="configuration">The organization's chat settings.</param>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>Ok, or why they are kept out.</returns>
+        /// <returns>Ok, or why they may not.</returns>
         internal static ChatMintGate Evaluate( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
             // Before the age, so nobody is asked for a birthdate by a chat that is closed to them.
             return MayOpenChatPage( person, configuration, rockContext )
                 ? ChatSessionHelper.EvaluateAge( person, configuration.MinimumAge )
                 : ChatMintGate.NoPageAccess;
+        }
+
+        /// <summary>
+        /// Whether somebody refused at this gate is kept out of chat, so that nobody writes to them
+        /// there, or need only give their birthdate to enter.
+        /// </summary>
+        /// <param name="gate">What the gates answered about them.</param>
+        /// <returns>True for every refusal but the one that asks for a birthdate.</returns>
+        internal static bool IsKeptOut( ChatMintGate gate )
+        {
+            return gate != ChatMintGate.Ok && gate != ChatMintGate.AgeVerificationRequired;
         }
 
         /// <summary>
@@ -209,7 +222,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 _minimumAge = configuration.MinimumAge;
                 _page = ChatAddress.Page( configuration, rockContext, out _ );
 
-                // Only a church with no minimum age lets an unknown age in, and it keeps nobody out.
+                // Only a church with no minimum age lets an unknown age enter, and no age is too young for it.
                 MayKeepAnybodyOut = ChatSessionHelper.EvaluateAge( ( int? ) null, _minimumAge ) != ChatMintGate.Ok;
 
                 if ( _page == null )
@@ -258,7 +271,7 @@ namespace Rock.Communication.Chat.Platform.Session
             /// </summary>
             public bool IsKeptOut( int personId, Guid personGuid, int? age )
             {
-                return ChatSessionHelper.EvaluateAge( age, _minimumAge ) != ChatMintGate.Ok || !MayViewPage( personId, personGuid );
+                return ChatKeptOut.IsKeptOut( ChatSessionHelper.EvaluateAge( age, _minimumAge ) ) || !MayViewPage( personId, personGuid );
             }
 
             private bool MayViewPage( int personId, Guid personGuid )
