@@ -173,6 +173,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             var chosen = new PersonAliasService( rockContext ).Queryable()
                 .Where( a => requested.Contains( a.Guid ) )
                 .Select( a => new { a.Guid, a.PersonId, a.Person.NickName, a.Person.LastName } )
+                .ToList()
+                .OrderBy( a => requested.IndexOf( a.Guid ) )
                 .ToList();
 
             // A Guid of anything else, a group's included, names nobody.
@@ -200,49 +202,45 @@ namespace Rock.Communication.Chat.Platform.Doors
                 .Select( b => b.PersonId )
                 .ToList();
 
-            foreach ( var other in others )
+            // The projection sees active rows only, so a ban kept on an inactive or archived row of these
+            // people's conversation is asked of Rock, as the other doors ask it, before a new one is
+            // started beside it.
+            var isNewStart = !read.Existing.Any();
+            var keptBanPersonId = isNewStart ? KeptBanInConversationOf( rockContext, caller.Id, personIds ) : null;
+
+            // Deceased people are read too, so the session gates refuse them rather than the read missing them.
+            var people = isNewStart ? new PersonService( rockContext ).Queryable( true ).Where( p => otherPersonIds.Contains( p.Id ) ).ToList() : null;
+            var gateContext = new ChatSessionContext { Configuration = context.Configuration };
+
+            // Every reason is worked out for everybody, and then the first refused in the order asked is
+            // named. Named by reason, one person beside another would tell why chat refuses them.
+            var refused = others.Where( other =>
             {
                 // Someone the projection leaves out has no row on the platform to put in a
                 // conversation, and chat's own author is not a person to talk to.
                 var person = read.People[other.PersonId];
-                var isOutOfReach = person == null || person.IsGloballyBanned || person.IsInactive || other.Guid == Rock.SystemGuid.Person.CHAT_SYSTEM_AUTHOR.AsGuid() || botPersonIds.Contains( other.PersonId );
-
-                if ( isOutOfReach )
+                if ( person == null || person.IsGloballyBanned || person.IsInactive || other.Guid == Rock.SystemGuid.Person.CHAT_SYSTEM_AUTHOR.AsGuid() || botPersonIds.Contains( other.PersonId ) )
                 {
-                    return NotEligible( other.Guid, other.NickName, other.LastName );
-                }
-            }
-
-            if ( !read.Existing.Any() )
-            {
-                // The projection sees active rows only, so a ban kept on an inactive or archived row
-                // of these people's conversation is asked of Rock, as the other doors ask it, before a
-                // new one is started beside it.
-                var keptBanPersonId = KeptBanInConversationOf( rockContext, caller.Id, personIds );
-                if ( keptBanPersonId.HasValue )
-                {
-                    var banned = others.FirstOrDefault( o => o.PersonId == keptBanPersonId.Value );
-                    return NotEligible( banned?.Guid, banned?.NickName, banned?.LastName );
+                    return true;
                 }
 
                 // Nobody chat keeps out would see a new conversation, so none is started with them,
-                // whatever their own setting or a room they share says. Deceased people are read too,
-                // so the session gates refuse them rather than the read missing them.
-                var people = new PersonService( rockContext ).Queryable( true ).Where( p => otherPersonIds.Contains( p.Id ) ).ToList();
-                var gateContext = new ChatSessionContext { Configuration = context.Configuration };
-                var keptOut = others.FirstOrDefault( o => !ChatSessionHelper.Evaluate( people.First( p => p.Id == o.PersonId ), gateContext, rockContext ).Success );
-                if ( keptOut != null )
-                {
-                    return NotEligible( keptOut.Guid, keptOut.NickName, keptOut.LastName );
-                }
+                // whatever their own setting or a room they share says. It also needs each person's
+                // Open DM, or a private room they share.
+                return isNewStart
+                    && ( other.PersonId == keptBanPersonId
+                        || !ChatSessionHelper.Evaluate( people.First( p => p.Id == other.PersonId ), gateContext, rockContext ).Success
+                        || ( !person.IsOpenDmAllowed && !read.SharedPersonIds.Contains( other.PersonId ) ) );
+            } ).ToList().FirstOrDefault();
 
-                // A new conversation needs each person's Open DM, or a private room they share.
-                var unreachable = others.FirstOrDefault( o => !read.People[o.PersonId].IsOpenDmAllowed && !read.SharedPersonIds.Contains( o.PersonId ) );
-                if ( unreachable != null )
-                {
-                    return NotEligible( unreachable.Guid, unreachable.NickName, unreachable.LastName );
-                }
+            // A kept ban that is none of theirs is the caller's own.
+            if ( refused != null || keptBanPersonId.HasValue )
+            {
+                return NotEligible( refused?.Guid, refused?.NickName, refused?.LastName );
+            }
 
+            if ( isNewStart )
+            {
                 // This door enrols nobody, so no person's own row needs pushing with the conversation.
                 var (channelGuid, isNew) = CreateDirectMessage( rockContext, context.Configuration.TenantId.Value, personIds, Enumerable.Empty<int>() );
                 if ( !channelGuid.HasValue )
@@ -579,35 +577,34 @@ namespace Rock.Communication.Chat.Platform.Doors
             // Deceased people are read too, so the session gates refuse them rather than the read missing them.
             var people = new PersonService( rockContext ).Queryable( true ).Where( p => newcomerIds.Contains( p.Id ) ).ToList();
             var gateContext = new ChatSessionContext { Configuration = context.Configuration };
-            foreach ( var newcomer in newcomers )
-            {
-                var person = people.First( p => p.Id == newcomer.PersonId );
-                var isKeptOut = room.BannedPersonIds.Contains( newcomer.PersonId )
-                    || HoldsBannedRow( rockContext, room.GroupId, newcomer.PersonId )
-                    || ChatSessionHelper.Evaluate( person, gateContext, rockContext ).Gate != ChatMintGate.Ok;
-
-                if ( isKeptOut )
-                {
-                    return NotAddable( newcomer.Guid, person.FullName );
-                }
-            }
 
             // A conversation takes only someone the caller could start one with: their Open DM is
             // on, or the two share a private room.
-            if ( isDirect && newcomers.Any() )
-            {
-                var read = ReadDirectMessage( rockContext, context.Configuration, caller.Id, newcomers.Select( n => n.PersonId ).Concat( new[] { caller.Id } ).ToList(), true );
-                var unreachable = newcomers.FirstOrDefault( n =>
-                {
-                    var projected = read.People[n.PersonId];
-                    return projected == null || projected.IsGloballyBanned || projected.IsInactive
-                        || ( !projected.IsOpenDmAllowed && !read.SharedPersonIds.Contains( n.PersonId ) );
-                } );
+            var read = isDirect && newcomers.Any()
+                ? ReadDirectMessage( rockContext, context.Configuration, caller.Id, newcomerIds.Concat( new[] { caller.Id } ).ToList(), true )
+                : null;
 
-                if ( unreachable != null )
+            // Every reason is worked out for everybody, and then the first refused in the order asked is
+            // named. Named by reason, one person beside another would tell why chat refuses them.
+            var refused = newcomers.Where( newcomer =>
+            {
+                if ( room.BannedPersonIds.Contains( newcomer.PersonId )
+                    || HoldsBannedRow( rockContext, room.GroupId, newcomer.PersonId )
+                    || !ChatSessionHelper.Evaluate( people.First( p => p.Id == newcomer.PersonId ), gateContext, rockContext ).Success )
                 {
-                    return NotAddable( unreachable.Guid, people.First( p => p.Id == unreachable.PersonId ).FullName );
+                    return true;
                 }
+
+                var projected = read?.People[newcomer.PersonId];
+
+                return isDirect
+                    && ( projected == null || projected.IsGloballyBanned || projected.IsInactive
+                        || ( !projected.IsOpenDmAllowed && !read.SharedPersonIds.Contains( newcomer.PersonId ) ) );
+            } ).ToList().FirstOrDefault();
+
+            if ( refused != null )
+            {
+                return NotAddable( refused.Guid, people.First( p => p.Id == refused.PersonId ).FullName );
             }
 
             if ( !newcomers.Any() )

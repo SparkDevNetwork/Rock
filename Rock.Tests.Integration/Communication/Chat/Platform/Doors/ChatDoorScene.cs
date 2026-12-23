@@ -663,6 +663,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
 
         /// <summary>
+        /// Whether the platform refuses every list of people kept out of chat.
+        /// </summary>
+        public bool IsKeptOutRefused { get; set; }
+
+        /// <summary>
         /// Whether the platform answers that a newer list already stands.
         /// </summary>
         public bool IsKeptOutSuperseded { get; set; }
@@ -766,6 +771,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             {
                 var list = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
                 KeptOut.Enqueue( list["p_people"].Select( g => ( Guid ) g ).ToList() );
+
+                if ( IsKeptOutRefused )
+                {
+                    return new HttpResponseMessage( HttpStatusCode.BadRequest ) { Content = new StringContent( "{\"message\":\"not now\"}", Encoding.UTF8, "application/json" ) };
+                }
 
                 return Answer( "{\"kept_out\":" + list["p_people"].Count() + ( IsKeptOutSuperseded ? ",\"superseded\":true}" : "}" ) );
             }

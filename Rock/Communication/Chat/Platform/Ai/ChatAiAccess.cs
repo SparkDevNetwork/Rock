@@ -246,7 +246,7 @@ namespace Rock.Communication.Chat.Platform.Ai
                 return Refuse( "ai.church_off", "Your church does not let AI use chat." );
             }
 
-            if ( !ChatSessionHelper.MayOpenChatPage( person, configuration, rockContext ) )
+            if ( !ChatKeptOut.MayOpenChatPage( person, configuration, rockContext ) )
             {
                 return RefuseSession();
             }
@@ -273,7 +273,7 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <returns>One of the three states.</returns>
         internal static string ReadPersonState( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
-            if ( person == null || configuration?.IsAiConnectionAllowed != true || !ChatSessionHelper.MayOpenChatPage( person, configuration, rockContext ) )
+            if ( person == null || configuration?.IsAiConnectionAllowed != true || !ChatKeptOut.MayOpenChatPage( person, configuration, rockContext ) )
             {
                 return HiddenState;
             }

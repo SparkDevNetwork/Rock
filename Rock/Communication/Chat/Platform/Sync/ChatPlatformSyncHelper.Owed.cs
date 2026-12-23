@@ -335,8 +335,10 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Sends the list of people the minimum age keeps out, one at a time: asked for again and
-        /// again meanwhile, as by an import of birthdates, it is read and sent once more.
+        /// Sends the list of people who are kept out, one at a time: asked for again and
+        /// again meanwhile, as by an import of birthdates, it is read and sent once more. One the
+        /// platform did not take requires a full sync, which ends only once a list was taken after it.
+        /// What is required is stored, so that also holds where Rock restarts before.
         /// </summary>
         private sealed class KeptOutList
         {
@@ -419,13 +421,15 @@ namespace Rock.Communication.Chat.Platform.Sync
                         var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext, applied?.SubmissionId ).Problem : failure;
                         if ( problem != null )
                         {
-                            ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );
+                            ExceptionLogService.LogException( new Exception( "The list of people kept out of chat: " + problem ) );
+                            Volatile.Read( ref _requiredSync ).Ask( false );
                         }
                     }
                 }
                 catch ( Exception exception )
                 {
                     ExceptionLogService.LogException( exception );
+                    Volatile.Read( ref _requiredSync ).Ask( false );
                 }
             }
         }

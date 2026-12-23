@@ -517,7 +517,7 @@ namespace Rock.Jobs
 
             // Ages pass the minimum with no save to say so, so every run states the list again.
             var keptOut = ChatPlatformSyncHelper.SendKeptOut( client, rockContext, applied?.SubmissionId );
-            var keptOutWarning = keptOut.Problem == null ? null : "The list of people the minimum age keeps out: " + keptOut.Problem + ".";
+            var keptOutWarning = keptOut.Problem == null ? null : "The list of people kept out of chat: " + keptOut.Problem + ".";
 
             // Until the newest copy is applied the platform may not know everybody on the list.
             result.IsFailure |= keptOut.Status == ChatPlatformSyncHelper.KeptOutStatus.Failed

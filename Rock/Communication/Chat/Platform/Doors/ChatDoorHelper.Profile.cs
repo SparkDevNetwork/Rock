@@ -242,13 +242,14 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Whether Rock enrols this person in chat, by the projection's own three arms: the Chat
-        /// People marker in any state; an active membership of the Ban List or the Chat
-        /// Administrators; or an active membership of any group chat is or was enabled for.
+        /// Whether chat knows this person from somewhere that is open, by the projection's own three
+        /// arms: the Chat People marker in any state; an active membership of the Ban List or the Chat
+        /// Administrators; or an active membership of a group that is a channel now. Somebody known
+        /// only from groups that closed keeps their name on what they wrote, and is found no more.
         /// </summary>
         /// <param name="personId">The person.</param>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>True when the projection would send this person to the platform.</returns>
+        /// <returns>True when the projection would send this person as somebody who can be found.</returns>
         internal static bool IsEnrolledInChat( int personId, RockContext rockContext )
         {
             var chatPeople = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE );
@@ -262,9 +263,10 @@ namespace Rock.Communication.Chat.Platform.Doors
                         && !m.IsArchived
                         && ( m.Group.Guid == banList
                             || m.Group.Guid == administrators
-                            || ( m.Group.ChatChannelFirstEnabledDateTime != null
-                                || ( m.Group.GroupType.IsChatAllowed
-                                    && ( m.Group.IsChatEnabledOverride ?? m.Group.GroupType.IsChatEnabledForAllGroups ) ) ) ) ) ) );
+                            || ( m.Group.IsActive
+                                && !m.Group.IsArchived
+                                && m.Group.GroupType.IsChatAllowed
+                                && ( m.Group.IsChatEnabledOverride ?? m.Group.GroupType.IsChatEnabledForAllGroups ) ) ) ) ) );
         }
 
         /// <summary>

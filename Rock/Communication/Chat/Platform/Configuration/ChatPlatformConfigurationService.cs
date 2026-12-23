@@ -154,6 +154,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
                 var before = stored.ToJson();
                 var wasSetUp = stored.State != ChatState.NotSetUp;
+                var chatPageGuid = stored.ChatPageGuid;
                 var encryptedKey = stored.PrivateKey;
                 var key = Decrypt( encryptedKey );
 
@@ -168,6 +169,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 if ( !wasSetUp && stored.State != ChatState.NotSetUp && ChatHelper.HasStoredKeys( context ) )
                 {
                     throw new InvalidOperationException( ChatHelper.OtherProviderHasKeysSentence );
+                }
+
+                // Another page lets other people in, whom only a full copy's list tells the platform.
+                if ( wasSetUp && stored.ChatPageGuid != chatPageGuid )
+                {
+                    context.ExecuteAfterCommit( () => ChatPlatformSyncHelper.FollowRequiredSync() );
+                    StampSyncRequired( context, stored, false );
                 }
 
                 var after = stored.ToJson();
@@ -926,17 +934,17 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// The minimum age as the database holds it, for a caller that acts on it for everyone at
-        /// once: this server's cached settings may be older than a save made on another.
+        /// The settings as the database holds them, for a caller that acts on them for everyone at
+        /// once: this server's cached settings may be older than a save made on another. The signing
+        /// key stays encrypted.
         /// </summary>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>The minimum age, or null where the church has none.</returns>
-        /// <exception cref="InvalidOperationException">The settings are missing or unreadable, which is not the same as no minimum age.</exception>
-        internal static int? ReadSavedMinimumAge( RockContext rockContext )
+        /// <returns>The settings.</returns>
+        /// <exception cref="InvalidOperationException">They are missing or unreadable, which is not the same as rules that keep nobody out.</exception>
+        internal static ChatPlatformConfiguration ReadSavedOrThrow( RockContext rockContext )
         {
-            var stored = ParseSaved( new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ) );
-
-            return stored != null ? stored.MinimumAge : throw new InvalidOperationException( "The chat settings could not be read from the database." );
+            return ParseSaved( new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION ) )
+                ?? throw new InvalidOperationException( "The chat settings could not be read from the database." );
         }
 
         /// <summary>

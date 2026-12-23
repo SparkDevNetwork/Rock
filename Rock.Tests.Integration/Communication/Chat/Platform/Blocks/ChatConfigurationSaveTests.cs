@@ -176,7 +176,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     rockContext.Database.ExecuteSqlCommand(
                         "UPDATE [Attribute] SET [DefaultValue] = REPLACE( [DefaultValue], '\"MinimumAge\":18', '\"MinimumAge\":13' ) WHERE [Key] = @p0 AND [EntityTypeQualifierColumn] = 'SystemSetting'",
                         Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
-                    Assert.AreEqual( 13, ChatPlatformConfigurationService.ReadSavedMinimumAge( rockContext ) );
+                    Assert.AreEqual( 13, ChatPlatformConfigurationService.ReadSavedOrThrow( rockContext ).MinimumAge );
                 }
 
                 Assert.AreEqual( 18, ChatPlatformConfigurationService.Read().MinimumAge, "the cache is old" );

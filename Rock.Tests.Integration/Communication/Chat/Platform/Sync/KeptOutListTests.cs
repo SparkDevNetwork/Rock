@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -122,7 +123,94 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The full sync sends the list after its copy, and what requires one is stored, so the list
+        /// comes also where Rock restarts before.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "refused" )]
+        [DataRow( "passed over for a newer one" )]
+        public void AListChatDidNotTakeRequiresAFullSync( string answer )
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), bo );
+                SetAge( scene, bo, 40, true );
+                Sent( scene );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince, "a list that was taken needs no full sync" );
+
+                scene.Platform.IsKeptOutRefused = answer == "refused";
+                scene.Platform.IsKeptOutSuperseded = answer != "refused";
+                SetAge( scene, bo, 12, true );
+                Sent( scene );
+                scene.WaitForPushes();
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
         #endregion The minimum age
+
+        #region Known from closed groups alone
+
+        /// <summary>
+        /// Somebody whose every room is closed keeps their name on what they wrote, and nobody finds
+        /// them or starts a conversation with them.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "chat turned off" )]
+        [DataRow( "inactive" )]
+        [DataRow( "archived" )]
+        public void SomebodyKnownFromClosedGroupsAloneIsSentNoNewConversation( string how )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Configuration.IsOpenDirectMessagingAllowed = true;
+                scene.Fixture.StoreConfiguration( scene.Configuration );
+
+                var ada = scene.AddChatPerson( "Ada" );
+                var open = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open" );
+                var closed = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Closed", g => g.ChatChannelFirstEnabledDateTime = RockDateTime.Now );
+                var past = scene.Fixture.AddPerson( "Past" );
+                var both = scene.Fixture.AddPerson( "Both" );
+                scene.Fixture.AddMember( closed, past );
+                scene.Fixture.AddMember( closed, both );
+                scene.Fixture.AddMember( open, both );
+
+                // Banned from the closed one, so a change of that group alone sends them too.
+                var bannedThere = scene.Fixture.AddPerson( "BannedThere" );
+                scene.Fixture.AddMember( closed, bannedThere, m => m.IsChatBanned = true );
+                scene.Fixture.AddMember( open, bannedThere );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [Group] SET "
+                        + ( how == "inactive" ? "[IsActive] = 0" : how == "archived" ? "[IsArchived] = 1" : "[IsChatEnabledOverride] = 0" ) + " WHERE [Guid] = @p0", closed );
+                }
+
+                var whole = scene.Fixture.Project();
+                bool MayBeWritten( ProjectedPayload payload, int personId ) => ( bool ) payload.Value( "aliases", payload.Row( "aliases", "person_alias_guid", scene.Alias( personId ) ), "is_open_dm_allowed" );
+
+                Assert.IsFalse( MayBeWritten( whole, past ), "their row still goes, for what they wrote" );
+                Assert.IsTrue( MayBeWritten( whole, both ) );
+                Assert.IsTrue( MayBeWritten( whole, bannedThere ) );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var changes = new ChatPlatformSyncHelper.ImmediateChanges();
+                    changes.GroupGuids.Add( closed );
+                    var push = ChatPlatformSyncHelper.ProjectChanges( rockContext, scene.Configuration, changes );
+                    var row = push.Body["aliases"].Single( r => ( System.Guid ) r[0] == scene.Alias( bannedThere ) );
+                    var column = whole.ColumnIndex( "aliases", "is_open_dm_allowed" );
+                    Assert.IsTrue( ( bool ) row[column], "read for the closed group alone, they are still known from the open one" );
+                }
+
+                Assert.AreEqual( "door.target_not_eligible", scene.Start( ada, scene.Alias( past ) ).Code );
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( both ) ).Code );
+            }
+        }
+
+        #endregion Known from closed groups alone
 
         #region Chat's page
 
@@ -151,7 +239,295 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The list, a session and Rock's own security agree about everybody, however the page is
+        /// secured, and the list never says why.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "a person is refused" )]
+        [DataRow( "a role is refused" )]
+        [DataRow( "only a role is let in" )]
+        [DataRow( "a role is let in before a person in it is refused" )]
+        [DataRow( "nobody is let in" )]
+        [DataRow( "everybody is let in" )]
+        public void TheListHoldsWhomeverThePageOrTheAgeKeepsOut( string security )
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var rockContext = new RockContext() )
+            {
+                var role = new Group { Name = "Page role", ForeignKey = scene.Fixture.ForeignKey, IsSecurityRole = true, GroupTypeId = Rock.Web.Cache.GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_SECURITY_ROLE.AsGuid() ).Value };
+                new GroupService( rockContext ).Add( role );
+                rockContext.SaveChanges();
+
+                try
+                {
+                    var people = new[] { "Named", "InRole", "NamedInRole", "Neither", "Child" }.ToDictionary( n => n, n => scene.AddChatPerson( n ) );
+                    foreach ( var person in people )
+                    {
+                        scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), person.Value );
+                        scene.SetAge( person.Value, person.Key == "Child" ? 12 : 40 );
+                    }
+
+                    scene.Fixture.AddMember( role.Guid, people["InRole"] );
+                    scene.Fixture.AddMember( role.Guid, people["NamedInRole"] );
+                    Rock.Web.Cache.RoleCache.Remove( role.Id );
+
+                    string[] barred;
+                    switch ( security )
+                    {
+                        case "a person is refused":
+                            scene.Fixture.AddChatPageRule( -9, "D", people["Named"] );
+                            barred = new[] { "Named" };
+                            break;
+                        case "a role is refused":
+                            scene.Fixture.AddChatPageRule( -9, "D", groupId: role.Id );
+                            barred = new[] { "InRole", "NamedInRole" };
+                            break;
+                        case "only a role is let in":
+                            scene.Fixture.AddChatPageRule( -9, "A", groupId: role.Id );
+                            scene.Fixture.AddChatPageRule( -8, "D" );
+                            barred = new[] { "Named", "Neither", "Child" };
+                            break;
+                        case "a role is let in before a person in it is refused":
+                            scene.Fixture.AddChatPageRule( -9, "A", groupId: role.Id );
+                            scene.Fixture.AddChatPageRule( -8, "D", people["NamedInRole"] );
+                            scene.Fixture.AddChatPageRule( -7, "D", people["Named"] );
+                            barred = new[] { "Named" };
+                            break;
+                        case "nobody is let in":
+                            scene.Fixture.AddChatPageRule( -9, "D" );
+                            barred = people.Keys.ToArray();
+                            break;
+                        default:
+                            scene.Fixture.AddChatPageRule( -9, "A" );
+                            barred = new string[0];
+                            break;
+                    }
+
+                    var expected = people.Keys.Where( n => n == "Child" || barred.Contains( n ) ).OrderBy( n => n );
+                    var list = ChatKeptOut.Read( rockContext ).PersonAliasGuids;
+                    var page = Rock.Web.Cache.PageCache.Get( Rock.Communication.Chat.Platform.Shipped.ChatAddress.ChatPageGuid.AsGuid() );
+
+                    Assert.AreEqual( string.Join( ", ", expected ), string.Join( ", ", people.Where( p => list.Contains( scene.Alias( p.Value ) ) ).Select( p => p.Key ).OrderBy( n => n ) ) );
+
+                    foreach ( var person in people )
+                    {
+                        Assert.AreEqual( !barred.Contains( person.Key ), page.IsAuthorized( Rock.Security.Authorization.VIEW, scene.Person( person.Value ) ), person.Key + ": as Rock's own security has it" );
+                        Assert.AreEqual( expected.Contains( person.Key ) ? ( barred.Contains( person.Key ) ? "no_page_access" : "age_restricted" ) : "ok", scene.OpenSession( person.Value ).Gate, person.Key );
+                    }
+                }
+                finally
+                {
+                    Rock.Web.Cache.RoleCache.Remove( role.Id );
+                }
+            }
+        }
+
+        [TestMethod]
+        public void SomebodyNewToChatWhomThePageKeepsOutIsOnTheListAtOnce()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var room = scene.AddPrivateRoom( "Small group" );
+                var barred = scene.Fixture.AddPerson( "Barred" );
+                scene.Fixture.BarFromChatPage( barred );
+                var before = Sent( scene );
+
+                Join( room, barred );
+                scene.WaitForKeptOut( before, barred, true, "chat was not told that they are kept out" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( true, DisplayName = "the page's security" )]
+        [DataRow( false, DisplayName = "which page holds chat" )]
+        public void AChangeOfThePageRequiresAFullSync( bool isSecurity )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var other = Rock.Web.Cache.PageCache.Get( Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE.AsGuid() );
+                var person = scene.AddChatPerson( "Barred" );
+                scene.WaitForPushes();
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+
+                // A rule on a page that has nothing to do with chat, or on what else may be done there.
+                var rule = new Auth { EntityTypeId = other.TypeId, EntityId = other.Id, Order = 99, Action = "View", AllowOrDeny = "A", PersonAliasId = scene.Person( person ).PrimaryAliasId };
+                new AuthService( rockContext ).Add( rule );
+                rockContext.SaveChanges();
+                new AuthService( rockContext ).Delete( rule );
+                rockContext.SaveChanges();
+                scene.WaitForPushes();
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+
+                if ( isSecurity )
+                {
+                    scene.Fixture.BarFromChatPage( person );
+                }
+                else
+                {
+                    Rock.Communication.Chat.Platform.Configuration.ChatPlatformConfigurationService.Change( rockContext, s => s.ChatPageGuid = other.Guid );
+                }
+
+                scene.WaitForPushes();
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().RequiredSince );
+            }
+        }
+
+        /// <summary>
+        /// Whoever is named first of those refused says nothing of why.
+        /// </summary>
+        [TestMethod]
+        public void TheFirstRefusedInTheOrderAskedIsNamedWhateverTheReason()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var barred = scene.AddChatPerson( "Barred", isOpenDmAllowed: true );
+                var banned = scene.AddChatPerson( "Banned", isOpenDmAllowed: true );
+                var messagesOff = scene.AddChatPerson( "MessagesOff", isOpenDmAllowed: false );
+                scene.Fixture.BarFromChatPage( barred );
+                scene.AddToBanList( banned );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+
+                foreach ( var asked in new[] { new[] { messagesOff, barred, banned }, new[] { barred, banned, messagesOff }, new[] { banned, messagesOff, barred } } )
+                {
+                    var aliases = asked.Select( scene.Alias ).ToArray();
+                    Assert.AreEqual( aliases[0], scene.Start( ada, aliases ).PersonAliasGuid, "a new conversation" );
+                    Assert.AreEqual( aliases[0], scene.Add( ada, group, aliases ).PersonAliasGuid, "one there is" );
+                }
+            }
+        }
+
+        /// <summary>
+        /// What the whole list costs an organization of some thousands of people in chat, against the
+        /// time a page load may take.
+        /// </summary>
+        [TestMethod]
+        public void TheListOfThousandsIsReadInUnderASecond()
+        {
+            const int count = 5000;
+
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Everybody" );
+                var barred = scene.AddChatPerson( "Barred" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), barred );
+                scene.Fixture.BarFromChatPage( barred );
+                rockContext.Database.CommandTimeout = 120;
+
+                try
+                {
+                    rockContext.Database.ExecuteSqlCommand( @"
+DECLARE @People TABLE ( [Id] INT );
+INSERT INTO [Person] ( [IsSystem], [IsDeceased], [FirstName], [NickName], [LastName], [Gender], [IsEmailActive], [EmailPreference], [CommunicationPreference], [Guid], [BirthYear], [BirthMonth], [BirthDay], [BirthDate], [Age], [AgeClassification], [GivingLeaderId], [AccountProtectionProfile], [IsLockedAsChild], [PrimaryAliasGuid] )
+OUTPUT inserted.[Id] INTO @People
+SELECT TOP ( @p0 ) 0, 0, 'Many', 'Many', 'ChatKeptOutMany', 0, 0, 0, 0, NEWID(), 1980, 1, 1, '1980-01-01', 46, 0, 0, 0, 0, NEWID()
+FROM sys.all_columns AS [A] CROSS JOIN sys.all_columns AS [B];
+INSERT INTO [GroupMember] ( [IsSystem], [GroupId], [GroupTypeId], [PersonId], [GroupRoleId], [GroupMemberStatus], [IsArchived], [Guid], [DateTimeAdded], [CommunicationPreference], [IsNotified], [IsChatMuted], [IsChatBanned] )
+SELECT 0, [G].[Id], [G].[GroupTypeId], [P].[Id], [GT].[DefaultGroupRoleId], 1, 0, NEWID(), GETDATE(), 0, 0, 0, 0
+FROM @People AS [P] CROSS JOIN [Group] AS [G] INNER JOIN [GroupType] AS [GT] ON [GT].[Id] = [G].[GroupTypeId]
+WHERE [G].[Guid] = @p1;
+UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = @p1;", count, room );
+
+                    ChatKeptOut.Read( rockContext );
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    var list = ChatKeptOut.Read( rockContext ).PersonAliasGuids;
+                    watch.Stop();
+
+                    Console.WriteLine( $"{count} people in chat: the list was read in {watch.ElapsedMilliseconds} ms." );
+                    CollectionAssert.Contains( list, scene.Alias( barred ) );
+                    Assert.IsTrue( watch.ElapsedMilliseconds < 1000, $"it took {watch.ElapsedMilliseconds} ms" );
+                }
+                finally
+                {
+                    rockContext.Database.ExecuteSqlCommand( "DELETE [GM] FROM [GroupMember] AS [GM] INNER JOIN [Person] AS [P] ON [P].[Id] = [GM].[PersonId] WHERE [P].[LastName] = 'ChatKeptOutMany'; DELETE FROM [Person] WHERE [LastName] = 'ChatKeptOutMany';" );
+                }
+            }
+        }
+
         #endregion Chat's page
+
+        #region On the platform
+
+        /// <summary>
+        /// What a real platform does with the list Rock makes, for each reason chat has to keep
+        /// somebody out: their account carries the flag every alert and every scheduled post asks,
+        /// and a message they scheduled before is not posted. Somebody else's still is.
+        /// </summary>
+        /// <remarks>
+        /// The scheduled rows are written straight into the platform's table, since who may schedule
+        /// is the platform's own test; this one is about what the list does to them.
+        /// </remarks>
+        [TestMethod]
+        [TestCategory( "ChatPlatformEndToEnd" )]
+        [DataRow( "age" )]
+        [DataRow( "page" )]
+        public void AScheduledMessageOfSomebodyKeptOutIsNotPostedWhateverTheReason( string reason )
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new System.Net.Http.HttpClientHandler() ) )
+            {
+                var configuration = platform.ProvisionChurch();
+                configuration.MinimumAge = 13;
+                fixture.StoreConfiguration( configuration );
+                var tenantId = configuration.TenantId.Value;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Scheduled room" );
+                var barred = fixture.AddPerson( "Barred" );
+                var welcome = fixture.AddPerson( "Welcome" );
+                Join( room, barred );
+                Join( room, welcome );
+
+                foreach ( var personId in new[] { barred, welcome } )
+                {
+                    var alias = fixture.PrimaryAliasGuid( personId );
+                    Assert.IsNotNull( platform.WaitForMember( tenantId, room, alias, r => r != null ), "the member never reached the platform" );
+                    platform.RunSql( $"insert into private.chat_scheduled_messages ( attempt_id, tenant_id, channel_id, author_kind, author_alias, scheduled_by_alias, writer_aliases, body, send_at ) values ( gen_random_uuid(), '{tenantId}', '{room}', 'person', '{alias}', '{alias}', array['{alias}'::uuid], 'Good morning', now() )" );
+                }
+
+                using ( var rockContext = new RockContext() )
+                {
+                    if ( reason == "age" )
+                    {
+                        new PersonService( rockContext ).Get( barred ).SetBirthDate( RockDateTime.Today.AddYears( -12 ) );
+                        rockContext.SaveChanges();
+                    }
+                    else
+                    {
+                        fixture.BarFromChatPage( barred );
+                    }
+
+                    var list = ChatKeptOut.Read( rockContext );
+                    using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
+                    {
+                        Assert.IsTrue( client.SignIn( out var failure ), failure );
+                        Assert.IsNull( client.SendKeptOut( list.ReadAtUtc, list.PersonAliasGuids ).Problem );
+                    }
+                }
+
+                Assert.AreEqual( "True, cannot_post", KeptOutAndPosted( platform, tenantId, fixture.PrimaryAliasGuid( barred ) ) );
+                Assert.AreEqual( "False, posted", KeptOutAndPosted( platform, tenantId, fixture.PrimaryAliasGuid( welcome ) ) );
+            }
+        }
+
+        /// <summary>
+        /// Whether the platform holds somebody as kept out, and what became of the message they
+        /// scheduled when its time came.
+        /// </summary>
+        private static string KeptOutAndPosted( LocalChatPlatform platform, Guid tenantId, Guid aliasGuid )
+        {
+            var isKeptOut = ( bool ) platform.RunSql( $"select is_kept_out from public.chat_aliases where tenant_id = '{tenantId}' and person_alias_guid = '{aliasGuid}'" ).Single()["is_kept_out"];
+            var outcome = ( string ) platform.RunSql( $"select private.chat_scheduled_post_one( s.id ) as outcome from private.chat_scheduled_messages s where s.tenant_id = '{tenantId}' and s.author_alias = '{aliasGuid}'" ).Single()["outcome"];
+
+            return $"{isKeptOut}, {outcome}";
+        }
+
+        #endregion On the platform
 
         #region Helpers
 

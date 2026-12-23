@@ -149,16 +149,10 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.Banned );
             }
 
-            // Before the age, so nobody is asked for a birthdate by a chat that is closed to them.
-            if ( !MayOpenChatPage( person, configuration, rockContext ) )
+            var keptOutGate = ChatKeptOut.Evaluate( person, configuration, rockContext );
+            if ( keptOutGate != ChatMintGate.Ok )
             {
-                return Fail( ChatMintGate.NoPageAccess );
-            }
-
-            var ageGate = EvaluateAge( person, configuration.MinimumAge );
-            if ( ageGate != ChatMintGate.Ok )
-            {
-                return Fail( ageGate );
+                return Fail( keptOutGate );
             }
 
             if ( !person.PrimaryAliasGuid.HasValue )
@@ -1119,7 +1113,13 @@ namespace Rock.Communication.Chat.Platform.Session
             return EvaluateAge( person.Age, minimumAge );
         }
 
-        private static ChatMintGate EvaluateAge( int? age, int? minimumAge )
+        /// <summary>
+        /// The same gate for an age read on its own.
+        /// </summary>
+        /// <param name="age">The age, or null where Rock does not know it.</param>
+        /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
+        /// <returns>Ok, or why this age keeps somebody out.</returns>
+        internal static ChatMintGate EvaluateAge( int? age, int? minimumAge )
         {
             if ( !minimumAge.HasValue || minimumAge.Value <= 0 )
             {
@@ -1132,68 +1132,6 @@ namespace Rock.Communication.Chat.Platform.Session
             }
 
             return age.Value < minimumAge.Value ? ChatMintGate.AgeRestricted : ChatMintGate.Ok;
-        }
-
-        /// <summary>
-        /// Everyone chat holds whom the age gate refuses now, by primary alias. The platform
-        /// asks this list where it acts for a person with no sign-in, as for a scheduled message.
-        /// </summary>
-        /// <remarks>
-        /// Reads the minimum age as saved now, not as its caller last knew it: a full sync takes
-        /// minutes, and its list would otherwise undo one sent for a save made meanwhile.
-        /// </remarks>
-        /// <param name="rockContext">The context read in.</param>
-        /// <returns>The whole list, empty where the church has no minimum age, and when it was read.</returns>
-        internal static (DateTime ReadAtUtc, List<Guid> PersonAliasGuids) ReadKeptOutByAge( RockContext rockContext )
-        {
-            // The database's clock, since two web servers' clocks differ, and taken before anything
-            // is read, so a list is never called newer than what it says.
-            var readAtUtc = DateTime.SpecifyKind( rockContext.Database.SqlQuery<DateTime>( "SELECT SYSUTCDATETIME()" ).Single(), DateTimeKind.Utc );
-            var minimumAge = ChatPlatformConfigurationService.ReadSavedMinimumAge( rockContext );
-
-            // Only a church with no minimum age lets an unknown age in, and it keeps nobody out.
-            if ( EvaluateAge( ( int? ) null, minimumAge ) == ChatMintGate.Ok )
-            {
-                return (readAtUtc, new List<Guid>());
-            }
-
-            // Whoever the full copy holds, by its own rule (#Enrolled in spChat_SyncProjection), since
-            // being in a room is enough to be in chat. The marker counts even archived, because an
-            // enrolment is never withdrawn, and the mark says that chat was told of the room.
-            var chatPeopleGuid = Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid();
-            var staffListGuids = new List<Guid> { Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid(), Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid() };
-            var people = new GroupMemberService( rockContext ).Queryable( true, true )
-                .Where( m => m.Person.PrimaryAliasGuid.HasValue
-                    && ( m.Group.Guid == chatPeopleGuid
-                        || ( m.GroupMemberStatus == GroupMemberStatus.Active && !m.IsArchived
-                            && ( m.Group.ChatChannelFirstEnabledDateTime.HasValue || staffListGuids.Contains( m.Group.Guid ) ) ) ) )
-                .Select( m => new { m.Person.PrimaryAliasGuid, m.Person.Age } )
-                .Distinct()
-                .ToList()
-                .Where( p => EvaluateAge( p.Age, minimumAge ) != ChatMintGate.Ok )
-                .Select( p => p.PrimaryAliasGuid.Value )
-                .ToList();
-
-            return (readAtUtc, people);
-        }
-
-        /// <summary>
-        /// Whether the age gate refuses any of these people now.
-        /// </summary>
-        /// <param name="personAliasGuids">The people, by primary alias.</param>
-        /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
-        /// <param name="rockContext">The context read in.</param>
-        /// <returns>True where it refuses one of them or more.</returns>
-        internal static bool IsAnyKeptOutByAge( List<Guid> personAliasGuids, int? minimumAge, RockContext rockContext )
-        {
-            // An empty question is not asked of the database.
-            return personAliasGuids.Any()
-                && new PersonService( rockContext ).Queryable( true, true )
-                    .Where( p => p.PrimaryAliasGuid.HasValue && personAliasGuids.Contains( p.PrimaryAliasGuid.Value ) )
-                    .Select( p => p.Age )
-                    .Distinct()
-                    .ToList()
-                    .Any( age => EvaluateAge( age, minimumAge ) != ChatMintGate.Ok );
         }
 
         /// <summary>
@@ -1243,22 +1181,6 @@ namespace Rock.Communication.Chat.Platform.Session
                     && m.GroupMemberStatus == GroupMemberStatus.Active
                     && !m.IsArchived )
                 .Select( m => m.PersonId );
-        }
-
-        /// <summary>
-        /// Whether the page that holds chat lets the person in, which is how an organization opens
-        /// chat to some of its people only. It holds wherever chat is used, though the mobile app and
-        /// a person's AI never show the page. Where chat has no page in Rock, nobody is limited by it.
-        /// </summary>
-        /// <param name="person">The person.</param>
-        /// <param name="configuration">The organization's chat settings, which may name the page.</param>
-        /// <param name="rockContext">The context the page is read in.</param>
-        /// <returns>Whether they may use chat, as far as its page says.</returns>
-        internal static bool MayOpenChatPage( Person person, ChatPlatformConfiguration configuration, RockContext rockContext )
-        {
-            var page = Shipped.ChatAddress.Page( configuration, rockContext, out _ );
-
-            return page == null || page.IsAuthorized( Rock.Security.Authorization.VIEW, person );
         }
 
         /// <summary>

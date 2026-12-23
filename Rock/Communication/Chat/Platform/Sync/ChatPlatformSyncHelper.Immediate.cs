@@ -154,7 +154,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal bool IsSettingLeftToFullSync { get; set; }
 
             /// <summary>
-            /// Whether the save may have changed whom the minimum age keeps out.
+            /// Whether the save may have changed whom the organization's own rules keep out.
             /// </summary>
             internal bool IsKeptOutChanged { get; set; }
 
@@ -545,7 +545,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             // out somebody who may come in.
             if ( IsBirthDateChanged( entry ) )
             {
-                RecordKeptOutChange( entry.DataContext as RockContext );
+                RecordKeptOutChange( entry.DataContext as RockContext, configuration => configuration.MinimumAge > 0 );
             }
 
             var isRecorded = IsPersonChangeInScope( entry ) && RockRequestContextAccessor.Current != null;
@@ -892,17 +892,41 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Records that the list of people the minimum age keeps out may be another once the context
-        /// commits. Where no minimum age is set there is no list to change.
+        /// Records that the list of people kept out may be another once the context commits.
         /// </summary>
         /// <param name="rockContext">The context the save is made in.</param>
-        private static void RecordKeptOutChange( RockContext rockContext )
+        /// <param name="isAnyRule">Whether the settings hold a rule the change matters to. Without one there is no list to change.</param>
+        private static void RecordKeptOutChange( RockContext rockContext, Func<ChatPlatformConfiguration, bool> isAnyRule )
         {
             var changes = ChangesFor( rockContext );
 
-            if ( changes?.Configuration.MinimumAge > 0 )
+            if ( changes != null && isAnyRule( changes.Configuration ) )
             {
                 changes.IsKeptOutChanged = true;
+            }
+        }
+
+        /// <summary>
+        /// Records a change of a security rule that says who may view the page that holds chat. Who is
+        /// kept out by it reaches the platform with the full sync that then follows. Called for every
+        /// rule saved or deleted in Rock.
+        /// </summary>
+        /// <param name="rockContext">The context the save is made in.</param>
+        /// <param name="entityTypeId">The type of what the rule is on.</param>
+        /// <param name="entityId">What the rule is on, or null for the type itself.</param>
+        /// <param name="action">What the rule is about.</param>
+        internal static void RecordSecurityRuleChange( RockContext rockContext, int entityTypeId, int? entityId, string action )
+        {
+            if ( action != Rock.Security.Authorization.VIEW )
+            {
+                return;
+            }
+
+            var changes = ChangesFor( rockContext );
+
+            if ( changes != null && ChatKeptOut.IsPageRule( changes.Configuration, entityTypeId, entityId, action ) )
+            {
+                changes.IsSettingLeftToFullSync = true;
             }
         }
 
@@ -980,7 +1004,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             RecordPersonChange( rockContext, personId );
 
             // The record that is gone may have been on the list, and the one kept takes its rooms.
-            RecordKeptOutChange( rockContext );
+            RecordKeptOutChange( rockContext, ChatKeptOut.MayKeepAnybodyOut );
             rockContext.SaveChanges();
         }
 
@@ -1703,7 +1727,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Reads whom the minimum age keeps out and gives the platform the list. One that could not
+        /// Reads whom the organization's own rules keep out and gives the platform the list. One that could not
         /// be read is never sent, since an empty list would let everyone in again.
         /// </summary>
         /// <param name="client">A signed-in client.</param>
@@ -1714,7 +1738,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             try
             {
-                var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext );
+                var keptOut = ChatKeptOut.Read( rockContext );
 
                 return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, afterSubmissionId );
             }
@@ -1727,8 +1751,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Tells the platform whom the minimum age keeps out after a save that may change it, without holding up the save.
-        /// Where it fails, the next full sync sends the list again.
+        /// Tells the platform who is kept out after a save that may change it, without holding up the save.
+        /// Where the platform does not take it, a full sync is required, which sends it again.
         /// </summary>
         internal static void SendKeptOutInBackground()
         {
@@ -1736,14 +1760,14 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Sends the list where a push the platform took holds somebody the minimum age keeps out, as
+        /// Sends the list where a push the platform took holds somebody who is kept out, as
         /// when a child is added to a room: until then the platform has no reason to keep them out.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="push">The push.</param>
         private static void SendKeptOutIfAnyIn( ChatPlatformConfiguration configuration, PushBody push )
         {
-            if ( !( configuration.MinimumAge > 0 ) )
+            if ( !ChatKeptOut.MayKeepAnybodyOut( configuration ) )
             {
                 return;
             }
@@ -1759,7 +1783,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                     using ( var rockContext = new RockContext() )
                     {
-                        if ( ChatSessionHelper.IsAnyKeptOutByAge( aliasGuids, configuration.MinimumAge, rockContext ) )
+                        if ( ChatKeptOut.IsAny( aliasGuids, configuration, rockContext ) )
                         {
                             SendKeptOutInBackground();
                         }
@@ -1767,7 +1791,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
                 catch ( Exception exception )
                 {
+                    // Whether one of them is kept out is not known, so the list goes to be sure.
                     ExceptionLogService.LogException( exception );
+                    SendKeptOutInBackground();
                 }
             } );
 

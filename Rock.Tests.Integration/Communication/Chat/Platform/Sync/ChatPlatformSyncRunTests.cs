@@ -472,7 +472,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Assert.IsNotNull( progress.RequiredSince, "a copy without its list lets in whom the age keeps out" );
                 Assert.AreEqual( Guid.Parse( scene.Copies[0].SubmissionId ), progress.SubmissionId, "the copy itself was applied" );
                 Assert.IsFalse( progress.IsAgeListTaken );
-                StringAssert.Contains( progress.Failure, "minimum age" );
+                StringAssert.Contains( progress.Failure, "people kept out of chat" );
 
                 scene.Platform.KeptOutAnswer = HttpStatusCode.OK;
                 scene.Start();
@@ -918,7 +918,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 configuration.MinimumAge = 18;
                 fixture.StoreConfiguration( configuration );
 
-                CollectionAssert.Contains( ChatSessionHelper.ReadKeptOutByAge( rockContext ).PersonAliasGuids, fixture.PrimaryAliasGuid( tooYoung ) );
+                CollectionAssert.Contains( ChatKeptOut.Read( rockContext ).PersonAliasGuids, fixture.PrimaryAliasGuid( tooYoung ) );
             }
         }
 
@@ -956,7 +956,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 fixture.StoreConfiguration( configuration );
 
                 var held = fixture.Project();
-                var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext ).PersonAliasGuids;
+                var keptOut = ChatKeptOut.Read( rockContext ).PersonAliasGuids;
 
                 foreach ( var person in people )
                 {
@@ -979,7 +979,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 using ( var reads = new MembershipReads() )
                 {
-                    Assert.AreEqual( 0, ChatSessionHelper.ReadKeptOutByAge( rockContext ).PersonAliasGuids.Count );
+                    Assert.AreEqual( 0, ChatKeptOut.Read( rockContext ).PersonAliasGuids.Count );
                     Assert.AreEqual( 0, reads.Count, "nobody was asked for" );
                 }
             }

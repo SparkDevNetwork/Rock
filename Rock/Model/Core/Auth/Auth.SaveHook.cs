@@ -108,6 +108,11 @@ namespace Rock.Model
                     }
                 }
 
+                foreach ( var cacheKey in _cacheKeys )
+                {
+                    Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.RecordSecurityRuleChange( rockContext, cacheKey.EntityTypeId, cacheKey.EntityId, cacheKey.Action );
+                }
+
                 base.PreSave();
             }
 

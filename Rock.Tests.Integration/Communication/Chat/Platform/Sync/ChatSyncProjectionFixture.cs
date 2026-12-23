@@ -520,6 +520,19 @@ DROP TABLE #Seeded;",
         /// <param name="personId">The person.</param>
         public void BarFromChatPage( int personId )
         {
+            AddChatPageRule( -1, "D", personId );
+        }
+
+        /// <summary>
+        /// Secures the page chat ships: a rule on who may view it, for one person, one role or
+        /// everybody. Taken away again when the fixture ends.
+        /// </summary>
+        /// <param name="order">Where the rule stands; the first that fits a person decides.</param>
+        /// <param name="allowOrDeny">"A" or "D".</param>
+        /// <param name="personId">The person it is for, or null.</param>
+        /// <param name="groupId">The role it is for, or null.</param>
+        public void AddChatPageRule( int order, string allowOrDeny, int? personId = null, int? groupId = null )
+        {
             var page = PageCache.Get( Rock.Communication.Chat.Platform.Shipped.ChatAddress.ChatPageGuid.AsGuid() );
 
             using ( var rockContext = new RockContext() )
@@ -528,17 +541,19 @@ DROP TABLE #Seeded;",
                 {
                     EntityTypeId = page.TypeId,
                     EntityId = page.Id,
-                    Order = -1,
+                    Order = order,
                     Action = Rock.Security.Authorization.VIEW,
-                    AllowOrDeny = "D",
-                    PersonAliasId = new PersonService( rockContext ).Get( personId ).PrimaryAliasId
+                    AllowOrDeny = allowOrDeny,
+                    PersonAliasId = personId.HasValue ? new PersonService( rockContext ).Get( personId.Value ).PrimaryAliasId : null,
+                    GroupId = groupId,
+                    SpecialRole = personId.HasValue || groupId.HasValue ? SpecialRole.None : SpecialRole.AllUsers
                 };
                 new AuthService( rockContext ).Add( rule );
                 rockContext.SaveChanges();
 
                 _restores.Add( context =>
                 {
-                    context.Database.ExecuteSqlCommand( "DELETE FROM [AuthAuditLog] WHERE [PersonAliasId] = @p1; DELETE FROM [Auth] WHERE [Id] = @p0", rule.Id, rule.PersonAliasId );
+                    context.Database.ExecuteSqlCommand( "DELETE FROM [Auth] WHERE [Id] = @p0", rule.Id );
                     Rock.Security.Authorization.Clear();
                 } );
             }
@@ -1229,6 +1244,9 @@ DROP TABLE #Seeded;",
                 // A bot names its person, so it goes before the person can.
                 + "DELETE FROM [ChatBot] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "DELETE FROM [GroupMember] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
+                // Rock writes down every change of a security rule, with whom it was for.
+                + "DELETE FROM [AuthAuditLog] WHERE [GroupId] IN ( SELECT [Id] FROM [Group] WHERE [ForeignKey] = @p0 ) OR [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
                 + "DELETE FROM [Group] WHERE [ForeignKey] = @p0;"
                 + "DELETE FROM [PersonSearchKey] WHERE [PersonAliasId] IN "
                 + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"

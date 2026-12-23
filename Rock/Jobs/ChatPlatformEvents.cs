@@ -82,7 +82,7 @@ namespace Rock.Jobs
                     {
                         LastResentPointsAttributeGuid = configuration.LastResentPointsAttributeGuid,
                         MinimumAge = configuration.MinimumAge,
-                        MayOpenChatPage = ( person, context ) => ChatSessionHelper.MayOpenChatPage( person, configuration, context ),
+                        MayOpenChatPage = ( person, context ) => ChatKeptOut.MayOpenChatPage( person, configuration, context ),
                         OrganizationEmail = GlobalAttributesCache.Get().GetValue( "OrganizationEmail" ),
                         SafeSenderDomains = SafeSenderDomains()
                     } );

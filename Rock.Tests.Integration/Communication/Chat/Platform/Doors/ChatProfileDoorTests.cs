@@ -581,6 +581,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         {
             using ( var scene = new ChatDoorScene() )
             {
+                // On for everybody, so the projection turns it off only for whom chat does not know.
+                scene.Configuration.IsOpenDirectMessagingAllowed = true;
+                scene.Fixture.StoreConfiguration( scene.Configuration );
+
                 var fixture = scene.Fixture;
                 fixture.EnsureChatPeopleGroup();
 
@@ -612,7 +616,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var inOffRoom = fixture.AddPerson( "InOffRoom" );
                 fixture.AddMember( offRoom, inOffRoom );
 
-                // A group that was a channel once and has chat turned off since keeps its mark.
+                // A group that was a channel once and has chat turned off since keeps its mark. Its
+                // people keep their names in chat, but nobody finds them through it.
                 var stampedOffRoom = fixture.AddChannel( fixture.SharedGroupTypeId, "StampedOff", g => g.IsChatEnabledOverride = false );
                 SetChannelMark( stampedOffRoom );
                 var inStampedOffRoom = fixture.AddPerson( "InStampedOffRoom" );
@@ -630,7 +635,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     [inUnmarkedRoom] = true,
                     [archivedMember] = false,
                     [inOffRoom] = false,
-                    [inStampedOffRoom] = true,
+                    [inStampedOffRoom] = false,
                     [nobody] = false
                 };
 
@@ -645,10 +650,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                 foreach ( var id in people )
                 {
-                    var projected = payload.Row( "aliases", "person_alias_guid", scene.Alias( id ) ) != null;
+                    var row = payload.Row( "aliases", "person_alias_guid", scene.Alias( id ) );
+                    var projected = row != null && ( bool ) payload.Value( "aliases", row, "is_open_dm_allowed" );
                     Assert.AreEqual( expected[id], answered[id], $"the door on {scene.Name( id )}" );
                     Assert.AreEqual( projected, answered[id], $"the door and the projection on {scene.Name( id )}" );
                 }
+
+                Assert.IsNotNull( payload.Row( "aliases", "person_alias_guid", scene.Alias( inStampedOffRoom ) ), "their name stays on what they wrote" );
             }
         }
 
