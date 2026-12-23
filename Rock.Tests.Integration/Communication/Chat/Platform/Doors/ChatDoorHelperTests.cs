@@ -25,6 +25,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Data;
 using Rock.Model;
+using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Web.Cache;
 
@@ -1079,6 +1080,69 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var sent = send();
                 Assert.AreEqual( "ok", sent.Code, sent.Message );
                 Assert.AreEqual( 1, scene.Platform.Posts, "the next try posts it, once" );
+            }
+        }
+
+        /// <summary>
+        /// Everything a workflow's message waits for comes out of one wait of ten seconds, chat's
+        /// answer about the conversation included.
+        /// </summary>
+        [TestMethod]
+        public void AWorkflowWaitsNoLongerThanItsWaitWhereTheAnswerAboutTheConversationNeverComes()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                Assert.AreEqual( "ok", scene.Start( ann, scene.Alias( ben ) ).Code );
+                scene.WaitForPushes();
+
+                scene.Platform.PushDelay = TimeSpan.FromSeconds( 9 );
+                scene.Platform.FindDelay = TimeSpan.FromMinutes( 1 );
+
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var held = scene.SendWorkflowDirectMessage( ann, ben, "Hello" );
+                watch.Stop();
+
+                Assert.AreEqual( 1, scene.Platform.FindCalls.Count, "the push was taken in time and chat was asked" );
+                Assert.AreEqual( "rpc.unavailable", held.Code, held.Message );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+                Assert.IsTrue( watch.Elapsed < TimeSpan.FromSeconds( 10.5 ), "the workflow waited " + watch.Elapsed.TotalSeconds.ToString( "0.0" ) + " seconds" );
+            }
+        }
+
+        /// <summary>
+        /// The same people get the same conversation again after staff deleted it, so chat has to
+        /// hear who was in the deleted one: somebody added to it later is not in the new one.
+        /// </summary>
+        [TestMethod]
+        public void SomebodyAddedToADeletedConversationIsNotInItWhenItIsStartedAgain()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
+                var cara = scene.AddChatPerson( "Cara", isOpenDmAllowed: true );
+                var room = scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid.Value;
+                Assert.AreEqual( "ok", scene.Add( ann, room, scene.Alias( cara ) ).Code );
+                scene.WaitForPushes();
+                CollectionAssert.Contains( scene.Platform.HeldIn( room ), scene.Alias( cara ) );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupService( rockContext );
+                    Assert.IsTrue( service.Delete( service.Queryable().Single( g => g.Guid == room ) ), "staff may delete the group" );
+                    rockContext.SaveChanges();
+                }
+
+                scene.WaitForPushes();
+                Assert.AreEqual( 0, scene.Platform.HeldIn( room ).Count, "nobody is left in a deleted conversation" );
+
+                Assert.AreEqual( room, scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid, "the same people have the same conversation" );
+                scene.WaitForPushes();
+                CollectionAssert.AreEquivalent( new[] { scene.Alias( ann ), scene.Alias( ben ), scene.Alias( dee ) }, scene.Platform.HeldIn( room ) );
             }
         }
 
