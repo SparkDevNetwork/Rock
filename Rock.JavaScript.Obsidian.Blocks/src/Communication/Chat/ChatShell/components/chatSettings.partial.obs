@@ -834,10 +834,10 @@
      */
     const emailLine = computed((): string => {
         if (!props.isChurchEmailOn) {
-            return "Chat emails are off for your church";
+            return "Chat emails are off for your organization";
         }
 
-        return props.isOnlineStatusOn ? "Mentions and direct messages you missed" : "Your church has online status off";
+        return props.isOnlineStatusOn ? "Mentions and direct messages you missed" : "Your organization has online status off";
     });
 
     /** Whether a Turn on is on its way, the browser's box up or not: its switch stands on and is not asked again. */

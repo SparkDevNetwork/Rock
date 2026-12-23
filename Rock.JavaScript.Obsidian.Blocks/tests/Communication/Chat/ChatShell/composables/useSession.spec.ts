@@ -499,7 +499,7 @@ describe("createSession", () => {
 
         const refreshing = session.refresh("scheduled");
         await settle();
-        session.signedOut();
+        session.endAt("sign_in_required");
 
         expect([ended, session.currentToken(), session.state.gate]).toEqual([1, null, "sign_in_required"]);
 
@@ -507,7 +507,7 @@ describe("createSession", () => {
         answer({ ok: true, accessToken: "platform-late", expiresInSeconds: 300 });
         expect(await refreshing).toBe(false);
         expect(await session.refresh("recheck")).toBe(false);
-        session.signedOut();
+        session.endAt("sign_in_required");
 
         expect([ended, session.currentToken(), f.mints]).toEqual([1, null, mints]);
     });
@@ -760,7 +760,7 @@ describe("settings from the token exchange", () => {
     });
 
     test("a Rock older than the platform's minimum is asked to update", () => {
-        expect(serviceBanner(readSettings({ client: { update_required: true } }))).toBe("Chat needs a newer version of Rock. Ask your church's Rock administrator to update.");
+        expect(serviceBanner(readSettings({ client: { update_required: true } }))).toBe("Chat needs a newer version of Rock. Ask your organization's Rock administrator to update.");
         expect(serviceBanner(readSettings({}))).toBeNull();
     });
 

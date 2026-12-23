@@ -105,7 +105,7 @@ export function readyTitle(message: AiMessage): string {
 export function audienceWords(message: AiMessage, firstName: string | null): string {
     const { audience } = message;
     if (audience.kind === "public") {
-        return "Anyone at your church can read it.";
+        return "Anyone in your organization can read it.";
     }
     if (audience.kind === "person") {
         return `Only ${firstName || message.conversationName} will see it.`;

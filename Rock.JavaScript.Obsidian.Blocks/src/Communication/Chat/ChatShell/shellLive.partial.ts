@@ -64,6 +64,13 @@ type JournaledChange = { event: string, payload: unknown, receivedAt?: string }
     | { channelId: string, last: ChannelLast | null, withdrawnId?: number }
     | { channelId: string, result: MarkReadResult, sentAt: number | undefined };
 
+/**
+ * How often the first list is asked again for a person the platform does not hold yet, an estimate:
+ * the waits grow as any retry's do, to about half a minute in all, past which Rock is not about to
+ * send them and the list says it did not load, with Try again.
+ */
+export const arrivalTries = 5;
+
 /** What keeping the client current reads from the shell. */
 export type ShellLiveDependencies = {
     state: ShellState;
@@ -93,6 +100,9 @@ export type ShellLiveDependencies = {
 
     /** Asks again, with a new token, whether the person may still read what they have open. Answers whether the token came. */
     recheck: () => Promise<boolean>;
+
+    /** Asks Rock to put the person in chat, where the platform does not hold them yet; without it the list only waits for them. */
+    ensurePerson?: () => Promise<boolean>;
 
     /** The longest the list goes unread, the platform's limit, read each time the mend clock is set. */
     mendMs: () => number;
@@ -489,6 +499,44 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         return read.then(rows => rows ?? sidebarAnswer);
     }
 
+    /** How often the first list has been asked again for the person, and whether Rock has said they are sent; a newer read that overtakes one goes on from here. */
+    let arrivalTry = 0;
+    let isSent = false;
+
+    /**
+     * The list, waited for while the platform does not hold the person yet: the first visit of a new
+     * account can come before Rock has sent them. Rock let them in a moment ago, so the platform
+     * refusing them as nobody it knows is it being behind, not a decision: Rock is asked to send them
+     * now and the list is asked again, the page still loading. Any other answer costs nothing more
+     * than itself, and once a list has been read the same refusal is a decision about the person.
+     */
+    async function askList(asksStatus: boolean, isCurrent: () => boolean): Promise<CallResult> {
+        for (;;) {
+            const result = await call("chat_get_bootstrap", { p_campus_only: dependencies.isCampusLimited, p_status: asksStatus });
+            const isUnknown = !result.ok && result.error.code === "authz.not_eligible" && !prefs.state.isMeRead;
+            if (!isUnknown || !isCurrent()) {
+                return result;
+            }
+            // once the list has said it did not load, a read the page makes by itself asks once
+            if (arrivalTry === arrivalTries || channels.loadState === "failed") {
+                arrivalTry = 0;
+                isSent = false;
+                return result;
+            }
+
+            const tries = arrivalTry++;
+            const wasSent = isSent;
+            isSent ||= await dependencies.ensurePerson?.() === true;
+            // just sent, the person is there now; otherwise it takes the time it takes
+            if (isCurrent() && (wasSent || !isSent)) {
+                await new Promise(resolve => setTimeout(resolve, dependencies.backoff(tries)));
+            }
+            if (!isCurrent()) {
+                return result;
+            }
+        }
+    }
+
     /** One sidebar read, which lands unless a later ask overtook it, and then answers null. */
     async function readSidebar(): Promise<SidebarRow[] | null> {
         const generation = sidebarGeneration;
@@ -505,7 +553,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         const leaves = { ...rooms.state.leaves };
         const saved = prefs.savedThrough();
         const asksStatus = !isStatusRead;
-        const result = await call("chat_get_bootstrap", { p_campus_only: dependencies.isCampusLimited, p_status: asksStatus });
+        const result = await askList(asksStatus, () => !isStopped() && generation === sidebarGeneration);
         if (isStopped()) {
             return channels.rows;
         }
@@ -540,7 +588,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
         // the bootstrap's own key names
         /* eslint-disable-next-line @typescript-eslint/naming-convention */
-        const answer = result.data as { chat_points_enabled?: boolean, channels?: SidebarRow[], reactions?: ReactionFavorite[], badges?: ChatBadge[], me?: Partial<MeSettings> & { unread_mentions?: UnreadMention[], blocked_aliases?: string[] }, status?: Record<string, unknown> } | null;
+        const answer = result.data as { chat_points_enabled?: boolean, channels?: SidebarRow[], reactions?: ReactionFavorite[], badges?: ChatBadge[], me?: Partial<MeSettings> & { is_welcomed?: boolean, unread_mentions?: UnreadMention[], blocked_aliases?: string[] }, status?: Record<string, unknown> } | null;
         channels.pointsEnabled = answer?.chat_points_enabled === true;
         const rows = answer?.channels ?? [];
         // The two-person rows' people, told before the rows are held so none draws before its

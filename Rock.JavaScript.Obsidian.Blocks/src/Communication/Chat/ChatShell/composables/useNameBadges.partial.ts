@@ -53,7 +53,11 @@ export function useNameBadges(author: () => string | null): Readonly<Ref<ChatBad
 }
 
 export type NameBadges = Reader & {
-    start: (client: RealtimeClientLike, rejoin: (tries: number) => number) => void;
+    /**
+     * Joins the organization's one topic, which every page hears whether or not it draws badges: a
+     * badge changed, or chat was turned off, whose reason the last argument is handed.
+     */
+    start: (client: RealtimeClientLike, rejoin: (tries: number) => number, onClosed?: (reason: unknown) => void) => void;
     resync: () => void;
     stop: () => void;
 };
@@ -74,7 +78,9 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
 
     function invalidate(): void {
         clear();
-        invalidateProfile();
+        if (catalog().length > 0) {
+            invalidateProfile();
+        }
     }
 
     // A pending read and a negative answer both reserve the name, so another row costs nothing.
@@ -91,10 +97,10 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
         }
     }
 
-    const stopRoom = watch(channel, clear, { flush: "sync" });
+    const stopRoom = watch([channel, () => catalog().length > 0], clear, { flush: "sync" });
     const stopAuthors = watchEffect(() => {
         const room = channel();
-        if (!room || !joined.value) {
+        if (!room || !joined.value || catalog().length === 0) {
             return;
         }
         const missing = Array.from(authors.keys()).filter(alias => !answers.has(alias));
@@ -120,27 +126,31 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
             };
         },
         of: alias => badgesOf(catalog(), answers.get(alias)),
-        start(client, rejoin) {
-            detach = watch(() => catalog().length > 0, (enabled, _, cleanup) => {
-                if (!enabled) {
-                    return;
-                }
-                const topic = client.channel(`t:${tenant.toLowerCase()}:badges`, { config: { private: true } });
-                topic.rejoinTimer.timerCalc = rejoin;
-                let active = true;
-                topic.on("broadcast", { event: "badges.changed" }, invalidate).subscribe(status => {
+        start(client, rejoin, onClosed) {
+            const topic = client.channel(`t:${tenant.toLowerCase()}:badges`, { config: { private: true } });
+            topic.rejoinTimer.timerCalc = rejoin;
+            let active = true;
+            topic
+                .on("broadcast", { event: "chat_state" }, message => {
+                    // the event's own key names
+                    /* eslint-disable-next-line @typescript-eslint/naming-convention */
+                    const change = message.payload as { is_open?: unknown, reason?: unknown } | null | undefined;
+                    if (active && change?.is_open === false) {
+                        onClosed?.(change.reason);
+                    }
+                })
+                .on("broadcast", { event: "badges.changed" }, invalidate)
+                .subscribe(status => {
                     if (active) {
                         joined.value = status === "SUBSCRIBED";
                         invalidate();
                     }
                 });
-                cleanup(() => {
-                    active = false;
-                    joined.value = false;
-                    clear();
-                    void client.removeChannel(topic);
-                });
-            }, { immediate: true });
+            detach = () => {
+                active = false;
+                joined.value = false;
+                void client.removeChannel(topic);
+            };
         },
         resync: clear,
         stop() {

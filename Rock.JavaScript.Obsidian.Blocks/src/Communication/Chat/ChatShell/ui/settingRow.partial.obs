@@ -119,6 +119,8 @@
 .chat-sg-sub {
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
+    /* no word is left alone on a last line, which a phone's width does to these */
+    text-wrap: pretty;
 }
 
 /* The spinner stands where the chevron would, at its size. */

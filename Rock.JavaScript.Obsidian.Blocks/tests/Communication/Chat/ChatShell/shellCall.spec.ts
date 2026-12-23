@@ -29,10 +29,10 @@ function expired401(): Response {
     } as unknown as Response;
 }
 
-function shellCall(token: string | null, observed: string[] = []): ReturnType<typeof createShellCall> {
+function shellCall(token: string | null, observed: string[] = [], refusal = expired401, ended: string[] = []): ReturnType<typeof createShellCall> {
     return createShellCall({
         observe: (result, kind) => observed.push(`${kind} ${result.ok ? "ok" : result.error.code}`),
-        fetch: async () => expired401(),
+        fetch: async () => refusal(),
         projectUrl: "http://platform",
         publishableKey: "k",
         session: {
@@ -40,7 +40,8 @@ function shellCall(token: string | null, observed: string[] = []): ReturnType<ty
             settings: () => readSettings(undefined),
             // the session declines the refresh: it is inside its wait, or the try failed
             withFreshToken: async (call, _isExpired) => call(),
-            applyServiceRefusal: () => undefined
+            applyServiceRefusal: () => undefined,
+            endAt: gate => ended.push(gate)
         },
         showSettings: () => undefined,
         landed: () => undefined,
@@ -77,5 +78,59 @@ describe("a 401 the session could not refresh", () => {
         const result = await shellCall(null).call("chat_get_bootstrap", {});
 
         expect(result).toMatchObject({ ok: false, error: { code: "auth.expired", severity: "session" } });
+    });
+});
+
+/** A refusal of ours, as the database raises one. */
+function refused(status: number, code: string): () => Response {
+    return () => ({ ok: false, status, headers: { get: () => null }, json: async () => ({ code: "42501", message: code }) }) as unknown as Response;
+}
+
+describe("a closed chat", () => {
+    test.each([["rpc.chat_off", "chat_off"], ["rpc.chat_ended", "chat_ended"]])("%s ends the session at its gate, on every path", async (code, gate) => {
+        const ended: string[] = [];
+        const path = shellCall("token", [], refused(403, code), ended);
+
+        await path.call("chat_get_bootstrap", {});
+        await path.platform.call("chat_register_device", {});
+
+        expect(ended).toEqual([gate, gate]);
+    });
+
+    test("any other refusal ends nothing", async () => {
+        const ended: string[] = [];
+        await shellCall("token", [], refused(403, "authz.not_member"), ended).call("chat_get_bootstrap", {});
+
+        expect(ended).toEqual([]);
+    });
+
+    // A token from before chat was last turned off: a new one says what holds now.
+    test("a token from before it was turned off is asked to be refreshed, as an expired one is", async () => {
+        const asked: boolean[] = [];
+        const path = createShellCall({
+            observe: () => undefined,
+            fetch: async () => refused(401, "auth.stale_token")(),
+            projectUrl: "http://platform",
+            publishableKey: "k",
+            session: {
+                currentToken: () => "token",
+                settings: () => readSettings(undefined),
+                withFreshToken: async (call, isExpired) => {
+                    const result = await call();
+                    asked.push(isExpired(result));
+                    return result;
+                },
+                applyServiceRefusal: () => undefined,
+                endAt: () => undefined
+            },
+            showSettings: () => undefined,
+            landed: () => undefined,
+            isStopped: () => false
+        });
+
+        const result = await path.call("chat_get_bootstrap", {});
+
+        expect(asked).toEqual([true]);
+        expect(result).toMatchObject({ ok: false, error: { code: "rpc.unavailable" } });
     });
 });

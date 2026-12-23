@@ -55,7 +55,7 @@ export const reportReasonWords: Readonly<Record<string, string>> = {
 };
 
 /** What a report taken says, whether it opened a case or joined one, since no outcome is ever reported back. */
-export const reportThanks = "Thanks. Your report was sent to your church's chat moderators.";
+export const reportThanks = "Thanks. Your report was sent to your organization's chat moderators.";
 
 /**
  * What a report says when the platform answers that the reporter's own report was already there,

@@ -213,6 +213,8 @@ export const finalRefusals = {
         "rpc.bad_blocks",
         "rpc.bad_reaction",
         "rpc.channel_not_found",
+        "rpc.chat_ended",
+        "rpc.chat_off",
         "rpc.message_not_found",
         "rpc.ai_call_ended",
         "rpc.ai_message_gone",
@@ -264,6 +266,24 @@ export const conversationTexts: Record<string, string> = {
     "authz.not_readable": "You don't have access to this conversation.",
     "rt.read_revoked": "You no longer have access to this conversation."
 };
+
+/** The refusals that say the whole chat is closed, and the gate the page stops at for each. */
+const closedGates: Record<string, string> = {
+    "rpc.chat_ended": "chat_ended",
+    "rpc.chat_off": "chat_off"
+};
+
+/**
+ * The gate a refusal closes the whole page at. A closed chat refuses every call alike, so no place
+ * says it of its own ask: the page ends, and one screen says it.
+ *
+ * @param code The refusal's code.
+ *
+ * @returns The gate, or null for every other refusal.
+ */
+export function closedGateOf(code: string): string | null {
+    return closedGates[code] ?? null;
+}
 
 /** What a failure that may be the connection says, where the owner's check found chat reached. */
 const troubleSentence = "Chat is having trouble right now.";

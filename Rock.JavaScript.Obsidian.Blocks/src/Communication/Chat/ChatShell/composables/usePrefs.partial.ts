@@ -182,6 +182,13 @@ export type PrefsState = {
     /** Whether a me has been read: until then me holds this page's defaults, not what she chose. */
     isMeRead: boolean;
 
+    /**
+     * Whether the person has been through the welcome guide, on any device of theirs. True until a me
+     * that says otherwise is read, a platform older than the guide's mark included, so nobody is
+     * greeted by mistake; and once true here it stays so.
+     */
+    isWelcomed: boolean;
+
     meNotes: Partial<Record<MeKey, Note>>;
 
     /** Her newest input in her other tabs of chat in this browser, as they post it; 0 before any. */
@@ -207,6 +214,9 @@ export type PrefsDependencies = {
 
     /** Rock's SavePersonSetting door; without it, a privacy switch is refused. */
     savePersonSetting?: (setting: PersonSettingKey, value: boolean) => Promise<PersonSettingResult>;
+
+    /** Marks the person as through the welcome guide, for every device; answers whether it was kept. */
+    setWelcomed?: () => Promise<boolean>;
 
     /** The sidebar, whose rows show a room's settings. */
     channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar" | "setUnreadFirst">;
@@ -244,7 +254,7 @@ export type Prefs = {
     savedThrough: () => number;
 
     /** The bootstrap's me, read at every sidebar load. */
-    setMe: (me: Partial<MeSettings> | null | undefined, asked?: number) => void;
+    setMe: (me: (Partial<MeSettings> & { is_welcomed?: boolean }) | null | undefined, asked?: number) => void;
 
     /** The bootstrap's rooms, read at every sidebar load, into the sidebar with the unread mentions their counts hold. */
     setRooms: (rows: SidebarRow[], asked?: number, mentions?: UnreadMention[]) => void;
@@ -263,6 +273,9 @@ export type Prefs = {
 
     /** Writes one of the two switches Rock owns, through its door. */
     setPersonSetting: (setting: PersonSettingKey, value: boolean) => Promise<void>;
+
+    /** The welcome guide was finished or skipped: no device of theirs greets them again. */
+    setWelcomed: () => void;
 
     /** Writes whether reactions to the person's messages notify them. */
     setReactionPush: (value: boolean) => Promise<void>;
@@ -448,6 +461,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         sidebar: { ...sidebarDefaults, sidebar_density: dependencies.rememberedDensity ?? sidebarDefaults.sidebar_density },
         sidebarNotes: {},
         isMeRead: false,
+        isWelcomed: true,
         meNotes: {},
         ownInputAt: 0,
         rooms: {}
@@ -464,6 +478,9 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         dependencies.rememberDensity?.(state.sidebar.sidebar_density);
     }
     const rule = createSaveRule(() => isStopped);
+
+    // Set once the guide was left on this page: what the platform answers can no longer bring it back.
+    let isGuideLeft = false;
 
     const status = createStatusTabs(state, rule, dependencies, () => isStopped);
 
@@ -571,6 +588,13 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 state.me.busy_until = read.busy_until;
                 state.me.appear_offline = read.appear_offline;
                 status.sidebarRead();
+            }
+            if (!isGuideLeft) {
+                state.isWelcomed = me.is_welcomed !== false;
+            }
+            else if (me.is_welcomed === false) {
+                // the mark did not reach the platform, or not yet; asked again it changes nothing
+                void dependencies.setWelcomed?.();
             }
             // last, so what reads her choice once it is read never sees the defaults as hers
             state.isMeRead = true;
@@ -718,6 +742,16 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 // Rock's door decided: the same value would be refused again.
                 return { isSaved: false, failure: finalWords(answer.message?.trim() || noDoorSentence) };
             });
+        },
+
+        setWelcomed: (): void => {
+            if (isStopped || state.isWelcomed) {
+                return;
+            }
+            isGuideLeft = true;
+            state.isWelcomed = true;
+            // One that fails is asked again with the next list; nothing on the page waits for it.
+            void dependencies.setWelcomed?.();
         },
 
         setReactionPush: async (value: boolean): Promise<void> => {

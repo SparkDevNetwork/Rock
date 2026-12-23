@@ -28,6 +28,12 @@
         title: {
             type: String,
             default: "Notifications"
+        },
+
+        /** The device in words, as the lines below name it. */
+        device: {
+            type: String,
+            default: () => window.rockChatDesktop ? "computer" : "browser"
         }
     });
 
@@ -37,9 +43,6 @@
         /** Turn notifications off here. */
         (e: "off"): void;
     }>();
-
-    /** The device in words, as the lines below name it. */
-    const device = window.rockChatDesktop ? "this computer" : "this browser";
 
     /** Whether a Turn on is on its way, the browser's box up or not: its switch stands on and is not asked again. */
     const isTurningOn = computed((): boolean => props.push === "asking" || props.push === "turning_on");
@@ -60,7 +63,7 @@
 
             case "off":
             case "offered":
-                return { isOn: false, sub: `Nothing pops up on ${device}`, isHeld: false };
+                return { isOn: false, sub: `Nothing pops up on this ${props.device}`, isHeld: false };
 
             case "blocked":
                 // the desktop app takes no reload keys, so its way back is opening it again

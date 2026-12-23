@@ -223,7 +223,7 @@ describe("sending a report", () => {
         expect(calls).toEqual([{ name: "chat_report_message", args: { p_message_id: 42, p_reason: "harassment", p_note: "He keeps doing this." } }]);
         expect(reports.state.subject).toBeNull();
         expect(notices).toEqual([reportThanks]);
-        expect(reportThanks).toBe("Thanks. Your report was sent to your church's chat moderators.");
+        expect(reportThanks).toBe("Thanks. Your report was sent to your organization's chat moderators.");
     });
 
     test("of a person: chat_report_person with their alias and the room the card was opened in", async () => {

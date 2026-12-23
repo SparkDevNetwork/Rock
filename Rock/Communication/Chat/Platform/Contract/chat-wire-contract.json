@@ -53,7 +53,12 @@
     {
       "name": "x-sync-urgent",
       "required": false,
-      "carries": "The value 1 for a manual sync and for a failed immediate write that needs draining sooner. Never set for a first load. Absent, or any other value, means ordinary priority, which is why this is the one optional header."
+      "carries": "The value 1 for a manual sync and for a failed immediate write that needs draining sooner. Never set for a first load. Absent, or any other value, means ordinary priority, which is why this header is optional."
+    },
+    {
+      "name": "x-sync-door-epoch",
+      "required": false,
+      "carries": "The `epoch` that chat_close or chat_access last answered before Rock began to read this payload, a whole number. Learned before the read and kept with the payload, never asked for when it is sent, since it says which closing of chat the payload was read after. Absent, the payload is applied as ever and cannot open a closed church."
     }
   ],
   "payload": {
@@ -366,6 +371,7 @@
     "pattern": "^(auth|authz|rpc|sync|rt|push|door)\\.[a-z][a-z0-9_]*$",
     "codes": [
       "auth.invalid_token",
+      "auth.other_rock",
       "auth.stale_token",
       "authz.wrong_scope",
       "authz.wrong_tenant",
@@ -392,6 +398,9 @@
       "sync.apply_timeout",
       "sync.busy",
       "sync.superseded",
+      "sync.not_applied",
+      "sync.age_list_missing",
+      "sync.sessions_ending",
       "auth.expired",
       "authz.ai_app_disconnected",
       "authz.ai_app_unused",
@@ -435,6 +444,8 @@
       "rpc.case_conflict",
       "rpc.case_not_found",
       "rpc.channel_not_found",
+      "rpc.chat_ended",
+      "rpc.chat_off",
       "rpc.gif_search_busy",
       "rpc.gifs_off",
       "rpc.idempotency_mismatch",
@@ -560,6 +571,8 @@
       "rpc.bad_blocks",
       "rpc.bad_reaction",
       "rpc.channel_not_found",
+      "rpc.chat_ended",
+      "rpc.chat_off",
       "rpc.message_not_found",
       "rpc.ai_call_ended",
       "rpc.ai_message_gone",

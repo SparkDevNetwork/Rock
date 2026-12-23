@@ -144,6 +144,8 @@ type Setup = {
 
     /** How many times the settings asked the sidebar to be read again. */
     reloads: { count: number };
+    /** How often the guide's mark was written. */
+    welcomes: { count: number };
 
     /** What the settings last said through the chat's announcer, numbered, or null before they said anything. */
     lastSaid: () => { text: string, isAssertive: boolean, count: number } | null;
@@ -154,6 +156,7 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
     const doorCalls: Setup["doorCalls"] = [];
     const toasts: Setup["toasts"] = [];
     const reloads = { count: 0 };
+    const welcomes = { count: 0 };
     const said: Array<{ text: string, isAssertive: boolean, count: number }> = [];
     const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
     channels.setSidebar(rows);
@@ -169,6 +172,10 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
             doorCalls.push({ setting, value, answer });
             return answer.promise;
         },
+        setWelcomed: async () => {
+            welcomes.count++;
+            return true;
+        },
         channels,
         connection: () => ({ cause, isFirstLoad: false, isTrying: false }),
         notify: notice => toasts.push(notice),
@@ -180,7 +187,7 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
 
     const lastSaid = (): { text: string, isAssertive: boolean, count: number } | null => said[said.length - 1] ?? null;
 
-    return { prefs, channels, prefCalls, doorCalls, toasts, reloads, lastSaid };
+    return { prefs, channels, prefCalls, doorCalls, toasts, reloads, welcomes, lastSaid };
 }
 
 function rowOf(s: Setup, channelId: string): SidebarRow | undefined {
@@ -3129,3 +3136,27 @@ describe("her sidebar choices", () => {
 });
 
 // #endregion Her sidebar choices
+
+describe("the welcome guide's mark", () => {
+    test("nobody is greeted before their me says they are new, nor by a platform that does not say", () => {
+        const s = setup();
+        expect(s.prefs.state.isWelcomed).toBe(true);
+        s.prefs.setMe({ show_profile_details: true });
+        expect(s.prefs.state.isWelcomed).toBe(true);
+        s.prefs.setMe({ is_welcomed: false });
+        expect(s.prefs.state.isWelcomed).toBe(false);
+    });
+
+    test("left, it is written once, never comes back on this page, and a mark that was lost is written again with the next list", () => {
+        const s = setup();
+        s.prefs.setMe({ is_welcomed: false });
+        s.prefs.setWelcomed();
+        s.prefs.setWelcomed();
+        expect([s.prefs.state.isWelcomed, s.welcomes.count]).toEqual([true, 1]);
+
+        s.prefs.setMe({ is_welcomed: false });
+        expect([s.prefs.state.isWelcomed, s.welcomes.count]).toEqual([true, 2]);
+        s.prefs.setMe({ is_welcomed: true });
+        expect(s.welcomes.count).toBe(2);
+    });
+});

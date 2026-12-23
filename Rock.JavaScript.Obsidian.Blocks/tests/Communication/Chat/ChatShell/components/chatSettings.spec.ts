@@ -1766,10 +1766,10 @@ describe("the Notifications section", () => {
         }
 
         test.each([
-            [{ isChurchEmailOn: false, isOnlineStatusOn: true }, "Chat emails are off for your church"],
-            [{ isChurchEmailOn: true, isOnlineStatusOn: false }, "Your church has online status off"],
+            [{ isChurchEmailOn: false, isOnlineStatusOn: true }, "Chat emails are off for your organization"],
+            [{ isChurchEmailOn: true, isOnlineStatusOn: false }, "Your organization has online status off"],
             // the church's own off says more than online status does, so it wins
-            [{ isChurchEmailOn: false, isOnlineStatusOn: false }, "Chat emails are off for your church"]
+            [{ isChurchEmailOn: false, isOnlineStatusOn: false }, "Chat emails are off for your organization"]
         ])("%o greys the switch and says why", (flags, line) => {
             const w = mountNotifications({ notify, ...flags });
 
@@ -1786,7 +1786,7 @@ describe("the Notifications section", () => {
             const w = mountNotifications({ notify, isChurchEmailOn: undefined });
 
             expect(switchOf(w, "missed_email").attributes("aria-disabled")).toBe("true");
-            expect(emailLine(w)).toBe("Chat emails are off for your church");
+            expect(emailLine(w)).toBe("Chat emails are off for your organization");
         });
 
         test("still shows her choice when it is off", () => {

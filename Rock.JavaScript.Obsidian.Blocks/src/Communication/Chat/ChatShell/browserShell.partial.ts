@@ -329,6 +329,11 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             // Rock answered without the door's result, or not at all, which decided nothing; the switch goes back.
             return { code: undecidedCode(result), isPending: false, message: result.errorMessage ?? null };
         },
+        ensurePerson: async () => {
+            const result = await invokeBlockAction<boolean>("EnsurePerson");
+            // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
+            return result.isSuccess && result.data === true;
+        },
         endDesktopSignIns: async () => {
             const result = await invokeBlockAction<boolean>("EndMyDesktopSignIns");
             // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.

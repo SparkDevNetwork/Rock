@@ -40,7 +40,7 @@ const birthdateGate = "age_verification_required";
 
 const retryMessages: Record<string, string> = {
     invalid_date: "That date is incomplete, does not exist, or is after today. Check it and try again.",
-    birthdate_recorded: "Rock already has part of your birthdate, and this date does not match it. Ask your church to correct it on your profile."
+    birthdate_recorded: "Rock already has part of your birthdate, and this date does not match it. Ask your organization to correct it on your profile."
 };
 
 const unsavedMessage = failedWords("Couldn't save your birthdate.").alone;

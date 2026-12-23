@@ -132,6 +132,13 @@ export type ShellOptions = {
     /** Asks Rock's door to save one of the person's two privacy switches; without it, they are refused. */
     savePersonSetting?: (setting: PersonSettingKey, value: boolean) => Promise<PersonSettingResult>;
 
+    /**
+     * Asks Rock to put the person in chat now, where the platform does not hold them yet, as in the
+     * first minute of a new account. Answers true once the platform holds them; false decided
+     * nothing, and the page asks the platform again by itself. Without it the page only waits.
+     */
+    ensurePerson?: () => Promise<boolean>;
+
     /** Asks Rock's door to end the person's sign-ins in the desktop app on every computer; without it, none end. */
     endDesktopSignIns?: () => Promise<{ code: string }>;
 
@@ -1230,6 +1237,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             return result.ok ? { ok: true, data: result.data } : { ok: false, error: result.error };
         },
         savePersonSetting,
+        setWelcomed: async () => (await call("chat_set_welcomed", {})).ok,
         channels,
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness),
@@ -1628,6 +1636,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             liveUp: () => connection.liveUp()
         },
         recheck,
+        ensurePerson: options.ensurePerson,
         mendMs: () => session.settings().limits.list_mend_ms,
         backoff: session.backoff,
         personAliasGuid,
@@ -1839,7 +1848,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (isStopped) {
                 return;
             }
-            nameBadges.start(client, realtime.rejoinAfterMs);
+            // a reason this release does not know still says chat is closed
+            nameBadges.start(client, realtime.rejoinAfterMs, reason => session.endAt(reason === "ended" ? "chat_ended" : "chat_off"));
             const readTargets = { ...options.pageTargets, isDesktop: !!options.push?.desktopDevice };
             detachPage = tracker.attach(readTargets);
             detachThreads = threads.attach(readTargets);
@@ -1999,7 +2009,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
             state.appSignOut = "none";
             drafts.flush();
-            session.signedOut();
+            session.endAt("sign_in_required");
         },
 
         wordsBack: {

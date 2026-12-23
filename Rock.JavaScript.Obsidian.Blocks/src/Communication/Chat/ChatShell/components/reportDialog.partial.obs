@@ -249,7 +249,7 @@
         return name ? `Report ${name}?` : "Report this person?";
     });
 
-    const line = computed((): string => `Your church's chat moderators will see this. ${firstName.value || "They"} won't be told who reported.`);
+    const line = computed((): string => `Your organization's chat moderators will see this. ${firstName.value || "They"} won't be told who reported.`);
 
     const alsoBlockTitle = computed((): string => firstName.value ? `Also block ${firstName.value}` : "Also block them");
 

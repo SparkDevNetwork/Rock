@@ -59,7 +59,7 @@
                     <div v-if="hasCampuses" class="chat-fd-filters">
                         <div v-if="directory.isCampusLimited" class="chat-fd-note" data-testid="directory-campus-note">
                             <Icon class="chat-fd-note-ic" name="info" size="sm" />
-                            <span>Showing channels for <b>{{ ownCampusName }}</b> and the whole church.</span>
+                            <span>Showing channels for <b>{{ ownCampusName }}</b> and the whole organization.</span>
                         </div>
                         <!-- One button naming the campus chosen, opening the block's menu of them all; a sheet on a phone. -->
                         <Menu v-else
@@ -114,7 +114,7 @@
                         <EmptyState v-else-if="emptyKind === 'none'"
                                     icon="hash"
                                     title="No channels to browse yet"
-                                    :text="`When ${church.name || 'your church'} opens channels to everyone, they'll show up here.`"
+                                    :text="`When ${church.name || 'your organization'} opens channels to everyone, they'll show up here.`"
                                     data-testid="directory-empty"
                                     data-kind="none" />
 
@@ -881,7 +881,7 @@
     const campusChoices = computed((): CampusChoice[] => [
         { key: "all", label: "All campuses", campus: { kind: "all" } },
         ...props.campuses.map(campus => ({ key: campus.guid, label: campus.name ?? "", campus: { kind: "campus", campusId: campus.guid } as DirectoryCampus })),
-        { key: "whole-church", label: "Whole church", campus: { kind: "wholeChurch" } }
+        { key: "whole-church", label: "Whole organization", campus: { kind: "wholeChurch" } }
     ]);
 
     /** The choice the rooms hold, which the button names; the first stands in for a campus the church no longer lists. */
@@ -914,7 +914,7 @@
             // Its campus and how many are in it: Rock's group type names nothing a person picks a
             // channel by. The campus stands alone where no count came: a platform from before the
             // count sends none, and a room made since its last count is sent null, never a 0.
-            const meta = hasCampuses.value ? [campusNameOf(row.campus_id) ?? "Whole church"] : [];
+            const meta = hasCampuses.value ? [campusNameOf(row.campus_id) ?? "Whole organization"] : [];
             if (row.member_count !== undefined && row.member_count !== null) {
                 meta.push(`${row.member_count.toLocaleString()} ${row.member_count === 1 ? "member" : "members"}`);
             }
@@ -977,7 +977,7 @@
 
             case "filters": {
                 const looking = [
-                    campus.kind === "wholeChurch" ? "the whole church" : campus.kind === "campus" ? campusNameOf(campus.campusId) ?? "" : "",
+                    campus.kind === "wholeChurch" ? "the whole organization" : campus.kind === "campus" ? campusNameOf(campus.campusId) ?? "" : "",
                     props.directory.show === "notJoined" ? "channels you haven't joined" : ""
                 ].filter(part => part !== "");
 
@@ -1003,7 +1003,7 @@
                 return {
                     icon: "hash",
                     title: "No channels for this campus yet",
-                    text: "Try another campus, or the whole church.",
+                    text: "Try another campus, or the whole organization.",
                     button: "All campuses",
                     act: () => emit("campus", { kind: "all" })
                 };
