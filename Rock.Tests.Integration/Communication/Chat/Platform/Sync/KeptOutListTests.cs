@@ -480,6 +480,10 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
                 var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Scheduled room" );
                 var barred = fixture.AddPerson( "Barred" );
                 var welcome = fixture.AddPerson( "Welcome" );
+
+                // Of a known age that is let in, so each reason is the only one there is.
+                SetBirthDate( barred, 40 );
+                SetBirthDate( welcome, 40 );
                 Join( room, barred );
                 Join( room, welcome );
 
@@ -494,8 +498,7 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
                 {
                     if ( reason == "age" )
                     {
-                        new PersonService( rockContext ).Get( barred ).SetBirthDate( RockDateTime.Today.AddYears( -12 ) );
-                        rockContext.SaveChanges();
+                        SetBirthDate( barred, 12 );
                     }
                     else
                     {
@@ -549,6 +552,15 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
             using ( isInRequest ? ChatSyncProjectionFixture.InsideRequest() : null )
             {
                 scene.SetAge( personId, years );
+            }
+        }
+
+        private static void SetBirthDate( int personId, int years )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                new PersonService( rockContext ).Get( personId ).SetBirthDate( RockDateTime.Today.AddYears( -years ) );
+                rockContext.SaveChanges();
             }
         }
 
