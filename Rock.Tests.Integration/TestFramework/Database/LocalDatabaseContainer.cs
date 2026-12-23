@@ -46,7 +46,10 @@ namespace Rock.Tests.Integration.TestFramework.Database
 
         public Task DisposeAsync()
         {
-            // The LocalDB container does not need to be disposed.
+            // The database stays until the next start replaces it. Until then there is none to use, so
+            // that a test after one that wanted a database of its own does not get what that one left.
+            _hasCurrentInstance = false;
+
             return Task.CompletedTask;
         }
 

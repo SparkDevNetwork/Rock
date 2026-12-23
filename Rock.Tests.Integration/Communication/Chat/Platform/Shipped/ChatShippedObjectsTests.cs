@@ -488,6 +488,7 @@ SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group
         [IsolatedTestDatabase]
         public void EnablingChatWakesItAndItsAddressesAnswerWithoutARestart()
         {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
             using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
             {
                 ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry

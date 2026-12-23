@@ -72,7 +72,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     Kid = kid,
                     PrivateKey = ChatSyncProjectionFixture.CreateSigningKey( kid ).PrivateJwk,
                     IsMissedEmailEnabled = true,
-                    IsAiConnectionAllowed = true
+                    IsAiConnectionAllowed = true,
+
+                    // Chosen once and deleted since. With none ever chosen, emails lead to the page chat ships.
+                    ChatPageGuid = Guid.NewGuid()
                 } );
 
                 var opened = Load();

@@ -19,6 +19,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Web.Routing;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -492,18 +493,43 @@ DROP TABLE #Seeded;",
             _restores.Add( context => SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored ) );
 
             ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
-            ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+
+            using ( KeepRouteTable() )
             {
-                TenantId = configuration.TenantId.Value,
-                ProjectUrl = configuration.ProjectUrl,
-                PublishableKey = configuration.PublishableKey,
-                Kid = configuration.Kid,
-                PrivateKey = configuration.PrivateKey
-            } );
+                ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
+                {
+                    TenantId = configuration.TenantId.Value,
+                    ProjectUrl = configuration.ProjectUrl,
+                    PublishableKey = configuration.PublishableKey,
+                    Kid = configuration.Kid,
+                    PrivateKey = configuration.PrivateKey
+                } );
+            }
 
             // Both jobs are installed asleep, and turning chat on wakes them.
             SetJobsActive( true );
             _restores.Add( context => SetJobsActive( false ) );
+        }
+
+        /// <summary>
+        /// Puts the addresses this process answers to back as they were when disposed. Enabling chat
+        /// registers every page's, for the whole test run, and they name the pages of one database.
+        /// </summary>
+        public static IDisposable KeepRouteTable()
+        {
+            return new RouteTableKeeper();
+        }
+
+        private sealed class RouteTableKeeper : IDisposable
+        {
+            private readonly List<RouteBase> _routes = RouteTable.Routes.ToList();
+
+            /// <inheritdoc />
+            public void Dispose()
+            {
+                RouteTable.Routes.Clear();
+                _routes.ForEach( RouteTable.Routes.Add );
+            }
         }
 
         private static void SetJobsActive( bool isActive )

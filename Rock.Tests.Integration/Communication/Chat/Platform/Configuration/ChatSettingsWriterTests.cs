@@ -26,6 +26,7 @@ using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Configuration.ConnectedServices;
 using Rock.Data;
 using Rock.SystemKey;
+using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Web;
 
@@ -149,6 +150,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
                 SystemSettings.SetValue( SystemSetting.CHAT_CONFIGURATION, string.Empty );
 
+                using ( ChatSyncProjectionFixture.KeepRouteTable() )
                 using ( var start = new Barrier( 2 ) )
                 {
                     var rockChat = Task.Run( () => Succeeds( start, () => ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
