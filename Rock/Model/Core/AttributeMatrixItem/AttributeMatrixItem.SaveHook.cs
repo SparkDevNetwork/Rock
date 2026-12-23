@@ -31,7 +31,12 @@ namespace Rock.Model
             /// </summary>
             protected override void PreSave()
             {
-                if ( State == EntityContextState.Added )
+                // The template always comes from the matrix, so get it again when
+                // an existing item is moved to another matrix.
+                var isMatrixChanged = State == EntityContextState.Modified
+                    && Entity.AttributeMatrixId != ( int ) OriginalValues[nameof( Entity.AttributeMatrixId )];
+
+                if ( State == EntityContextState.Added || isMatrixChanged )
                 {
                     if ( Entity.AttributeMatrixId != 0 )
                     {

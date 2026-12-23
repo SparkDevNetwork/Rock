@@ -51,6 +51,8 @@ namespace Rock.Rest.Swagger
 
             if ( typeof( Rock.Data.IEntity ).IsAssignableFrom( type ) )
             {
+                RemoveNotClientWritableFromRequired( schema, type );
+
                 try
                 {
                     // Little trick to properly convert and encode everything
@@ -67,6 +69,29 @@ namespace Rock.Rest.Swagger
                     schema.example = new object();
                 }
             }
+        }
+
+        /// <summary>
+        /// Removes the properties that only Rock may set from the list of
+        /// required properties. Swashbuckle builds that list from the
+        /// [Required] attribute, not from what the v2 formatter requires.
+        /// </summary>
+        /// <param name="schema">The schema that describes the entity.</param>
+        /// <param name="type">The entity type being described.</param>
+        private static void RemoveNotClientWritableFromRequired( Schema schema, Type type )
+        {
+            if ( schema.required == null )
+            {
+                return;
+            }
+
+            var names = Rock.Data.NotClientWritableAttribute.GetPropertyNames( type );
+            var required = schema.required
+                .Where( r => !names.Contains( r, StringComparer.OrdinalIgnoreCase ) )
+                .ToList();
+
+            // An empty list is not valid in an OpenAPI 2.0 document.
+            schema.required = required.Any() ? required : null;
         }
 
         /// <summary>

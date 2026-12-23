@@ -75,6 +75,7 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
+        [NotClientWritable]
         public int RegistrationTemplateId { get; set; }
 
         /// <summary>

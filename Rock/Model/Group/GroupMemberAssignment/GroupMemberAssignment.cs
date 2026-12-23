@@ -44,6 +44,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [DataMember( IsRequired = true )]
+        [NotClientWritable]
         public int GroupId { get; set; }
 
         /// <summary>

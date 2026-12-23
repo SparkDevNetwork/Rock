@@ -73,6 +73,22 @@ namespace Rock.Model
                 else if ( State == EntityContextState.Modified )
                 {
                     preSavePersonAliasId = registrationRegistrant.PersonAliasId;
+
+                    // The template always comes from the registration, so get it
+                    // again when the registrant is moved to another registration.
+                    if ( registrationRegistrant.RegistrationId != ( int ) OriginalValues[nameof( registrationRegistrant.RegistrationId )] )
+                    {
+                        var newRegistrationTemplateId = new RegistrationService( ( RockContext ) this.RockContext )
+                            .Queryable()
+                            .Where( r => r.Id == registrationRegistrant.RegistrationId )
+                            .Select( r => ( int? ) r.RegistrationInstance.RegistrationTemplateId )
+                            .FirstOrDefault();
+
+                        if ( newRegistrationTemplateId.HasValue )
+                        {
+                            this.Entity.RegistrationTemplateId = newRegistrationTemplateId.Value;
+                        }
+                    }
                 }
                 else if ( State == EntityContextState.Deleted )
                 {

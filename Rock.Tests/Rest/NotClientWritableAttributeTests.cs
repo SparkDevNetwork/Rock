@@ -17,11 +17,15 @@
 using System;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Serialization;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Newtonsoft.Json;
+
 using Rock.Data;
 using Rock.Model;
+using Rock.Rest.Utility;
 
 namespace Rock.Tests.Rest
 {
@@ -81,10 +85,11 @@ namespace Rock.Tests.Rest
         }
 
         [TestMethod]
-        public void MarkedProperties_AreAllNullable()
+        public void MarkedProperties_ThatAreNotRequired_AreAllNullable()
         {
-            // ClearValues sets every marked property to null, so a marked
-            // property must be a reference type or a nullable value type.
+            // ClearValues sets a marked property to its default value. A save hook
+            // fills in the required ones, but any other must be able to hold null
+            // or creating a record would store a meaningless zero.
             Type[] types;
             try
             {
@@ -98,6 +103,7 @@ namespace Rock.Tests.Rest
             var markedProperties = types
                 .SelectMany( t => t.GetProperties( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly ) )
                 .Where( p => p.IsDefined( typeof( NotClientWritableAttribute ), true ) )
+                .Where( p => p.GetCustomAttribute<DataMemberAttribute>()?.IsRequired != true )
                 .ToList();
 
             Assert.AreEqual( 4, markedProperties.Count );
@@ -109,6 +115,81 @@ namespace Rock.Tests.Rest
 
                 Assert.IsTrue( isNullable, $"{property.DeclaringType.FullName}.{property.Name} must be nullable to carry NotClientWritable." );
             }
+        }
+
+        [TestMethod]
+        public void GetDefaultValue_ReturnsZeroOnlyForNonNullableValueTypes()
+        {
+            Assert.AreEqual( 0, NotClientWritableAttribute.GetDefaultValue( typeof( int ) ) );
+            Assert.IsNull( NotClientWritableAttribute.GetDefaultValue( typeof( int? ) ) );
+            Assert.IsNull( NotClientWritableAttribute.GetDefaultValue( typeof( string ) ) );
+        }
+
+        [TestMethod]
+        [DataRow( typeof( PhoneNumber ), "{ \"isSystem\": false, \"personId\": 1, \"number\": \"6235550100\", \"isMessagingEnabled\": false }" )]
+        [DataRow( typeof( RegistrationRegistrant ), "{ \"registrationId\": 1 }" )]
+        [DataRow( typeof( GroupMember ), "{ \"isSystem\": false, \"groupId\": 1, \"personId\": 1, \"groupRoleId\": 1, \"groupMemberStatus\": 1 }" )]
+        [DataRow( typeof( ConnectionRequest ), "{ \"connectionOpportunityId\": 1, \"personAliasId\": 1, \"connectionStatusId\": 1, \"connectionState\": 0 }" )]
+        [DataRow( typeof( AttributeMatrixItem ), "{ \"attributeMatrixId\": 1, \"order\": 0 }" )]
+        [DataRow( typeof( GroupMemberAssignment ), "{ \"groupMemberId\": 1 }" )]
+        public void V2Formatter_DoesNotRequireMarkedProperties( Type modelType, string json )
+        {
+            Assert.IsNotNull( JsonConvert.DeserializeObject( json, modelType, GetV2SerializerSettings() ) );
+        }
+
+        [TestMethod]
+        public void V2Formatter_StillRequiresOtherProperties()
+        {
+            var exception = Assert.ThrowsExactly<JsonSerializationException>( () =>
+                JsonConvert.DeserializeObject( "{}", typeof( AttributeMatrixItem ), GetV2SerializerSettings() ) );
+
+            StringAssert.Contains( exception.Message, "attributeMatrixId" );
+        }
+
+        /// <summary>
+        /// Gets the settings the v2 API uses to read a body, set to throw
+        /// instead of leaving the error for the model state.
+        /// </summary>
+        /// <returns>The serializer settings.</returns>
+        private static JsonSerializerSettings GetV2SerializerSettings()
+        {
+            return ApiPickerJsonMediaTypeFormatter.CreateV2Formatter().SerializerSettings;
+        }
+
+        [TestMethod]
+        public void RequiredMarkedProperties_AreOnlyTheOnesFilledInByRock()
+        {
+            // Marking a property changes the v1 and v2 REST API, so adding one
+            // must be deliberate. A required one also needs a save hook (or a
+            // getter) that fills it in, because creating a record clears it.
+            Type[] types;
+            try
+            {
+                types = typeof( BinaryFile ).Assembly.GetTypes();
+            }
+            catch ( ReflectionTypeLoadException ex )
+            {
+                types = ex.Types.Where( t => t != null ).ToArray();
+            }
+
+            var markedProperties = types
+                .SelectMany( t => t.GetProperties( BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly ) )
+                .Where( p => p.IsDefined( typeof( NotClientWritableAttribute ), true ) )
+                .Where( p => p.GetCustomAttribute<DataMemberAttribute>()?.IsRequired == true )
+                .Select( p => $"{p.DeclaringType.Name}.{p.Name}" )
+                .ToArray();
+
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    "AttributeMatrixItem.AttributeMatrixTemplateId",
+                    "ConnectionRequest.ConnectionTypeId",
+                    "GroupMember.GroupTypeId",
+                    "GroupMemberAssignment.GroupId",
+                    "PhoneNumber.FullNumber",
+                    "RegistrationRegistrant.RegistrationTemplateId"
+                },
+                markedProperties );
         }
     }
 }

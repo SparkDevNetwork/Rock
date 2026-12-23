@@ -31,7 +31,8 @@ namespace Rock.Rest.Utility
 {
     /// <summary>
     /// Custom contract resolver that removes any navigation properties from
-    /// the result when serializing.
+    /// the result when serializing. It also stops requiring properties that
+    /// only Rock may set.
     /// </summary>
     internal class ExcludeNavigationPropertiesContractResolver : DefaultContractResolver
     {
@@ -43,6 +44,15 @@ namespace Rock.Rest.Utility
             props = props
                 .Where( p => !IsNavigationPropertyType( p.PropertyType ) )
                 .ToList();
+
+            // Rock discards what a client sends for these, so a body that leaves
+            // one out is complete even when the model marks it as required.
+            var notClientWritableNames = NotClientWritableAttribute.GetPropertyNames( type );
+
+            foreach ( var prop in props.Where( p => notClientWritableNames.Contains( p.UnderlyingName ) ) )
+            {
+                prop.Required = Required.Default;
+            }
 
             return props;
         }

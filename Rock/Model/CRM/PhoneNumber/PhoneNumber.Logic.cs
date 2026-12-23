@@ -42,6 +42,7 @@ namespace Rock.Model
         /// </value>
         [Required]
         [MaxLength( 23 )]
+        [NotClientWritable]
         [DataMember( IsRequired = true )]
         [Index( "IX_FullNumber" )]
         public string FullNumber

@@ -53,6 +53,7 @@ namespace Rock.Model
         /// </value>
         [DataMember( IsRequired = true )]
         [EnableAttributeQualification]
+        [NotClientWritable]
         public int AttributeMatrixTemplateId { get; set; }
 
         /// <summary>
