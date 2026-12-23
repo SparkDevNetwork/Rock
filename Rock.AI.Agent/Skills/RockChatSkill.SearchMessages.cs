@@ -147,7 +147,8 @@ internal sealed partial class RockChatSkill
                     : await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, writer, since, until, position ) );
                 var others = await FillPageAsync( reading, MaxPageSize, null, position => ReadSearchAsync( reading, nearWords, null, since, until, position ) );
                 var near = theirs.Messages.Concat( others.Messages ).GroupBy( m => m.MessageId ).Select( g => g.First() ).ToList();
-                var most = Math.Min( size, MaxNearMessages );
+                // Each of the two was held to the person's hour by itself, and only together are they the page.
+                var most = Math.Min( Math.Min( size, MaxNearMessages ), reading.Access.MaxMessages );
                 isTheirsNear = theirs.Messages.Count > 0;
                 page = (OrderByWordsHeld( near, words ).Take( most ).ToList(), null);
                 readOn = theirs.Next == null && others.Next == null && near.Count <= most ? null : "Search for one of the words alone, or in one conversation or a shorter time,";

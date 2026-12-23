@@ -176,8 +176,16 @@ internal sealed partial class RockChatSkill
             .Where( r => r.Count > 0 )
             .ToList();
 
-        return ListOf( reading, new ChatMessageListResult { Messages = new List<ChatMessageResult>(), WrittenLast = DescribeRecent( reading, recent ) }, recent.Count > 0 ? null : "No message was found here in what AI may see." )
+        var nothingFound = since.HasValue
+            ? "No message since then was found among the newest of each conversation. That does not mean that nothing is new."
+            : "No message was found here in what AI may see.";
+        var answer = ListOf( reading, new ChatMessageListResult { Messages = new List<ChatMessageResult>(), WrittenLast = DescribeRecent( reading, recent ) }, recent.Count > 0 ? null : nothingFound )
             .WithInstructions( $"These are the newest few of the {MaxRecentConversations} conversations used last. ListMessages with one conversationIdKey reads more of it." );
+
+        // Said of every such answer. Said only where the platform has more, it would tell of messages that are withheld.
+        return since.HasValue
+            ? answer.WithInstructions( "New replies to older messages may be missing here. Never say that there is nothing new: ListMessages with one conversationIdKey and the same since finds them." )
+            : answer;
     }
 
     /// <summary>

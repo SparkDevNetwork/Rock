@@ -950,6 +950,38 @@ public partial class RockChatSkillTests
     }
 
     [TestMethod]
+    [DataRow( 1 )]
+    [DataRow( 2 )]
+    public async Task ASearchInOtherWords_NeverPassesTheHour( int left )
+    {
+        Say( Commons, _anna, "The blue one is mine" );
+        Say( Commons, _me, "A blue sky" );
+        Say( Commons, _me, "A van" );
+        Allow( true, left );
+
+        var answer = Read( await Skill().SearchMessages( "blue van", personIdKey: Key( _anna ) ) );
+
+        Assert.AreEqual( left, Words( answer["messages"] ).Union( Around( answer ) ).Count() );
+        Assert.AreEqual( left, ( int ) _platform.CallsOf( "chat_ai_finish_call" ).Last()["p_message_count"] );
+        StringAssert.Contains( Instructions( answer ), "There is more." );
+    }
+
+    [TestMethod]
+    public async Task TheNewestSinceATime_NeverCountAsAllThatIsNew()
+    {
+        // A new reply under a message older than those read of each conversation is not seen.
+        var root = Say( Commons, _anna, "Who brings chairs?", at: new DateTimeOffset( 2026, 12, 14, 12, 0, 0, TimeSpan.Zero ) );
+        Enumerable.Range( 1, 50 ).ToList().ForEach( i => Say( Commons, _anna, "Old " + i, at: new DateTimeOffset( 2026, 12, 15, 12, i, 0, TimeSpan.Zero ) ) );
+        Say( Commons, _anna, "I can", root, new DateTimeOffset( 2026, 12, 22, 12, 0, 0, TimeSpan.Zero ) );
+
+        var answer = Read( await Skill().ListMessages( since: new DateTime( 2026, 12, 21 ) ) );
+
+        StringAssert.Contains( Instructions( answer ), "New replies to older messages may be missing" );
+        StringAssert.Contains( ( string ) answer["nothingFound"], "That does not mean that nothing is new." );
+        Assert.IsFalse( Instructions( Read( await Skill().ListMessages() ) ).Contains( "may be missing" ) );
+    }
+
+    [TestMethod]
     public async Task ASearchInOneConversation_ThatFindsNothing_StaysInIt()
     {
         Say( Elders, _anna, "Elsewhere" );
