@@ -361,6 +361,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// Urgent puts a copy ahead of other organizations' in the platform's queue, which the largest
+        /// copy of all, the first, must never do, even where somebody or a change asked for it.
+        /// </summary>
+        [TestMethod]
+        public void ARunAskedForIsUrgentOnlyOnceAFirstCopyWasApplied()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                scene.Platform.StatusAnswer = new JObject { ["status"] = "failed", ["error_code"] = "sync.superseded" };
+                Run( scene.Platform, true );
+                scene.Platform.StatusAnswer = null;
+                Run( scene.Platform, true );
+                Run( scene.Platform, true );
+                Run( scene.Platform );
+
+                CollectionAssert.AreEqual( new[] { null, null, "1", null }, scene.Copies.Select( c => c.Urgent ).ToList(),
+                    "the first was not applied, so the second is still a first load, and the schedule is never urgent" );
+            }
+        }
+
         [TestMethod]
         public void TenRequestsLeadToOneCopy()
         {
@@ -946,11 +968,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// <summary>
         /// Runs the sync once with the settings as they are stored, as the job does.
         /// </summary>
-        private static ChatPlatformSync.RunResult Run( PlatformStandIn handler )
+        private static ChatPlatformSync.RunResult Run( PlatformStandIn handler, bool isManualRun = false )
         {
             using ( var rockContext = new RockContext() )
             {
-                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), false, handler );
+                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), isManualRun, handler );
             }
         }
 
@@ -1139,6 +1161,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     SubmissionId = Header( "x-sync-submission-id" ),
                     DoorEpoch = Header( "x-sync-door-epoch" ),
                     AfterSubmission = Header( "x-sync-after-submission" ),
+                    Urgent = Header( "x-sync-urgent" ),
                     Bearer = authorization != null && authorization.Scheme == "Bearer" ? authorization.Parameter : null
                 } );
 
@@ -1216,6 +1239,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public string DoorEpoch { get; set; }
 
             public string AfterSubmission { get; set; }
+
+            public string Urgent { get; set; }
 
             public string Bearer { get; set; }
         }

@@ -154,7 +154,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="marks">The identity seed of each table read, by the contract's mark key.</param>
         /// <param name="rowCounts">The rows written, by section.</param>
         /// <param name="rockVersion">The version of Rock producing the payload.</param>
-        /// <param name="isUrgent">Whether a person started this run and is waiting on it.</param>
+        /// <param name="isUrgent">Whether it goes ahead of the ordinary ones. Never for a first load.</param>
         /// <param name="doorEpoch">The closing of chat the platform last named before the projection was read, or null where it named none.</param>
         /// <returns>The headers, keyed by name.</returns>
         internal static IDictionary<string, string> BuildSubmissionHeaders( JObject contract, DateTime readAtUtc, IDictionary<string, long> marks, IDictionary<string, int> rowCounts, string rockVersion, bool isUrgent, long? doorEpoch = null )

@@ -47,8 +47,8 @@ namespace Rock.Jobs
     {
         #region Constants
 
-        // The page that starts a run by hand names its scheduler this way. A manual run ignores the
-        // platform's backoff and is marked urgent, because a person is waiting on it.
+        // The page that starts a run by hand names its scheduler this way, and so does a run a change
+        // requires. Such a run ignores the platform's backoff and is marked urgent, save a first load.
         private const string ManualRunSchedulerPrefix = "RunNow:";
 
         // The longest gap between runs worth warning about. A design bound, not a measurement.
@@ -368,6 +368,9 @@ namespace Rock.Jobs
                 var projection = Project( rockContext, configuration );
                 var rowCounts = projection.RowCounts;
 
+                // A first load is the largest copy there is, and never goes ahead of anybody else's.
+                var isUrgent = isManualRun && configuration.AppliedSyncCopy != null;
+
                 // Built after the payload, so the counts are the rows actually written.
                 var headers = ChatPlatformSyncHelper.BuildSubmissionHeaders(
                     JObject.Parse( ChatWireContract.Json ),
@@ -375,7 +378,7 @@ namespace Rock.Jobs
                     projection.Marks,
                     rowCounts,
                     Rock.VersionInfo.VersionInfo.GetRockSemanticVersionNumber(),
-                    isManualRun,
+                    isUrgent,
                     copy.DoorEpoch );
 
                 if ( configuration.SubmissionsSinceRestore != null )
