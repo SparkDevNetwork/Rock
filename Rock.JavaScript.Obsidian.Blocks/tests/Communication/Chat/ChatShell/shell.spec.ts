@@ -1388,7 +1388,7 @@ describe("whether anything is unsent", () => {
     });
 
     test.each([
-        ["a file", (s: Shell) => s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]), "extras"],
+        ["a file", (s: Shell) => { s.rooms.state.facts[channelB] = memberFacts(channelB); s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]); }, "extras"],
         ["a quote", (s: Shell) => s.messageActions.startQuote(quoteKey(channelA), s.timelines.state(channelA).messages[0]), "extras"],
         ["an edit", (s: Shell) => s.messageActions.startEdit(channelA, 10), "extras"],
         ["a draft", (s: Shell) => s.drafts.write(quoteKey(channelB), "Words"), null],
@@ -13527,6 +13527,7 @@ describe("an answer that arrives after the person has gone on", () => {
             await flush(300);
             expect(document.querySelector("[role='menu']")).toBeNull();
         }],
+        ["opened a waiting message to edit", (h: ReturnType<typeof build>) => h.shell.scheduled.edit({ id: "s1", revision: 1, channel: null, body: "Later", pieces: null, send_at: new Date().toISOString(), not_posted_reason: null })],
         ["opened the formats", () => wrapper.get(`${target("frame-main")} ${target("composer-format")}`).trigger("click")],
         ["moved the caret with a key", () => box().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }))]
     ] as [string, (h: ReturnType<typeof build>) => unknown][])("Reply in direct message leaves a person who %s, with nothing typed yet, where they are", async (_what, begin) => {
@@ -13997,6 +13998,47 @@ describe("an answer that arrives after the person has gone on", () => {
 
         expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([[], []]);
         expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test("a press in an edit open since before they asked keeps a person there too", async () => {
+        const { h, answer } = await replyingToTed(undefined, async () => {
+            original.person_alias_guid = person;
+            await choose("edit");
+        });
+        (wrapper.get(target("edit-input")).element as HTMLElement).click();
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+    });
+
+    test("a photo picked for a public channel left before the sidebar was read again is said not to be attached", async () => {
+        const { h, answer } = await leavingTeam();
+        const chooser = fileChooser();
+        chooser.open();
+        await answer();
+        h.bootstrap.value = { channels: (h.bootstrap.value as { channels: { channel_id: string }[] }).channels.filter(row => row.channel_id !== channelA) };
+        personal(h, "membership.changed", {});
+        await flush(100);
+        expect(h.shell.rooms.leaveOf(channelA).kind).toBe("idle");
+
+        await chooser.pick();
+
+        expect(waitingIn(h, channelA)).toEqual([]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test("a photo picked for a room closed to the person's posts meanwhile says why it is not attached", async () => {
+        const h = await mountChat({}, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+        await go(channelB);
+        h.shell.channels.applyPosting(channelA, { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." });
+
+        await chooser.pick();
+
+        expect(waitingIn(h, channelA)).toEqual([]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("Only leaders and chat admins can post here. Your file wasn't attached.");
     });
 
     test("a photo picked after its box has gone with its room is said not to be attached", async () => {

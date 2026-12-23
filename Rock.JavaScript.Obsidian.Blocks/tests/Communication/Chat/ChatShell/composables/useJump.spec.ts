@@ -181,6 +181,7 @@ async function setup(link: { linkedMessage?: { channelId: string, messageId: num
         profile: { state: { card: null } },
         // no quote, edit, file or GIF begun anywhere
         messageActions: { state: { quotes: {}, editing: null } },
+        scheduled: { queuedEdit: { value: null } },
         trayOf: () => ({ files: [], gif: null }),
         // no message handed back to New message
         directMessages: { returned: null }

@@ -40,7 +40,7 @@ import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
-import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, mediaArgs, newLocalId, noKeySentence, OwnWords, peopleChangedCode, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
+import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, lockedReason, mediaArgs, newLocalId, noKeySentence, OwnWords, peopleChangedCode, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
 import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords, peoplePlace } from "./composables/useDrafts.partial";
@@ -1276,8 +1276,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         onDownloadFailed: () => options.notify?.({ code: "download", text: "Couldn't download this file. Try again.", tone: "failure", icon: "alert" }),
         isPostingLocked: channelId => channels.rowOf(channelId)?.can_post_code === "authz.leaders_only",
         onPostingClosed: refusePosting,
-        isRoomGone: channelId => rooms.leaveOf(channelId).kind === "left" || state.lostRooms.includes(channelId),
-        onRoomGone: () => options.notify?.({ code: "attach-room-gone", text: "You left that conversation. Your file wasn't attached.", tone: "failure", icon: "alert" }),
+        whyClosed: channelId => rooms.isMember(channelId) && !state.lostRooms.includes(channelId)
+            ? lockedReason(channels.rowOf(channelId) ?? rooms.factsOf(channelId))
+            : "You left that conversation.",
+        onRefused: why => options.notify?.({ code: "attach-refused", text: `${why} Your file wasn't attached.`, tone: "failure", icon: "alert" }),
         call,
         callFunction,
         projectUrl,

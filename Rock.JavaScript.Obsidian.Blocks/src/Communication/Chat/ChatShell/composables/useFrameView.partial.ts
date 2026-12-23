@@ -1292,14 +1292,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * Whatever a person presses in a box, they are about to write there: the clock, a picker, the
+     * Whatever a person presses in a box or an edit, they are about to write there: the clock, a picker, the
      * file chooser or the box itself. What each of them opens needs no telling of its own. Heard on
      * its way down, so a box that asks for a place itself is counted before it asks, and by the
      * browser's own listener: Vue drops a press on a button drawn in the same millisecond once
      * another handler of Vue's has had it.
      */
     function onFrameAct(event: Event): void {
-        if (event.target instanceof Element && event.target.closest(".chat-composer")) {
+        if (event.target instanceof Element && event.target.closest(".chat-composer, .chat-editor")) {
             wentOn();
         }
     }
@@ -1307,6 +1307,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** What has come into the boxes on screen from outside them, as a message quoted, opened to edit or a file dropped, each by a name of its own. */
     function begunHere(): string[] {
         const { quotes, editing } = shell.value.messageActions.state;
+        const queued = shell.value.scheduled.queuedEdit.value;
         const thread = drawnThread.value;
         const places: [string, number?][] = activeChannelId.value ? [[activeChannelId.value]] : [];
         if (thread) {
@@ -1315,6 +1316,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         return [
             ...editing ? [`edit ${editing.messageId}`] : [],
+            ...queued ? [`queued ${queued.post.id}`] : [],
             ...places.flatMap(([channelId, rootId]) => {
                 const key = quoteKey(channelId, rootId);
                 const tray = shell.value.trayOf(channelId, rootId);
