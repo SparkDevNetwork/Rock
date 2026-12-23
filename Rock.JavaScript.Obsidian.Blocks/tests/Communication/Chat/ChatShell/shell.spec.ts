@@ -7087,6 +7087,74 @@ describe("the live sidebar", () => {
         });
     });
 
+    /** The shell live with channel A open on screen, listed and answered as the row says. */
+    async function openedListedAs(row: Partial<SidebarRow>): Promise<ReturnType<typeof build>> {
+        const h = build();
+        const listed = snapshot();
+        listed.channels[0] = sidebarRow(channelA, row);
+        h.bootstrap.value = listed;
+        h.channelFacts[channelA] = memberFacts(channelA, row);
+        void h.shell.start();
+        await settle();
+        const opening = h.shell.selectChannel(channelA);
+        await settle();
+        answerHistory(h, channelA, 10);
+        await opening;
+        await settle();
+        personalStatus(h, "SUBSCRIBED");
+        topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+        await settle();
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(h.shell.timelines.state(channelA).messages).not.toHaveLength(0);
+        return h;
+    }
+
+    // Only the open room's line drops, and Realtime refuses to join it again: nothing on the
+    // person's own topic was missed, so nothing else reads what she may see.
+    describe("the open room's own topic refused after a drop", () => {
+        async function refuseRejoin(h: ReturnType<typeof build>): Promise<Record<"sidebar" | "facts", number>> {
+            const before = { sidebar: h.counts.bootstraps, facts: h.channelReads.length };
+            const live = topicOf(h, channelTopic(tenant, channelA));
+            live.status?.("CHANNEL_ERROR", new Error("socket closed: 1006 (network lost)"));
+            await settle();
+            expect({ sidebar: h.counts.bootstraps, facts: h.channelReads.length }).toEqual(before);
+            live.status?.("CHANNEL_ERROR", new Error("Unauthorized: You do not have permissions to read from this Channel topic: x"));
+            await settle();
+            return { sidebar: h.counts.bootstraps - before.sidebar, facts: h.channelReads.length - before.facts };
+        }
+
+        test("closes a public channel she never joined that was made private meanwhile, by one read of its facts", async () => {
+            const h = await openedListedAs({ is_member: false, is_public: true });
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.slice(1) };
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+
+            expect(await refuseRejoin(h)).toEqual({ sidebar: 1, facts: 1 });
+
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.timelines.state(channelA).messages).toHaveLength(0);
+            expect(h.shell.state.errors.map(e => [e.code, e.channelId])).toEqual([["rt.read_revoked", channelA]]);
+        });
+
+        test("keeps a member's room, by one read of the list and one of its facts", async () => {
+            const h = await openedListedAs({});
+
+            expect(await refuseRejoin(h)).toEqual({ sidebar: 1, facts: 1 });
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+        });
+
+        test("closes a member's room the list no longer names", async () => {
+            const h = await openedListedAs({});
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.slice(1) };
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+
+            expect(await refuseRejoin(h)).toMatchObject({ sidebar: 1 });
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.timelines.state(channelA).messages).toHaveLength(0);
+        });
+    });
+
     describe("a rejoin of the personal topic", () => {
         test("reloads the sidebar once, after a random wait of up to five seconds", async () => {
             const h = await startedLive();
@@ -7213,26 +7281,10 @@ describe("the live sidebar", () => {
             ["a channel she never joined", { is_member: false, is_public: true }],
             ["a conversation she had hidden", { hidden: true }]
         ])("closes %s, open on screen, that she lost while her line was down", async (_name, row) => {
-            const h = build();
-            const listed = snapshot();
-            listed.channels[0] = sidebarRow(channelA, row);
-            h.bootstrap.value = listed;
-            h.channelFacts[channelA] = memberFacts(channelA, row);
-            void h.shell.start();
-            await settle();
-            const opening = h.shell.selectChannel(channelA);
-            await settle();
-            answerHistory(h, channelA, 10);
-            await opening;
-            await settle();
-            personalStatus(h, "SUBSCRIBED");
-            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
-            await settle();
-            expect(h.shell.state.activeChannelId).toBe(channelA);
-            expect(h.shell.timelines.state(channelA).messages).not.toHaveLength(0);
+            const h = await openedListedAs(row);
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
 
-            h.bootstrap.value = { ...listed, channels: listed.channels.slice(1) };
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.slice(1) };
             h.heldFacts[channelA] = deferred<Response>();
             h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
             await readsOfRejoin(h);
