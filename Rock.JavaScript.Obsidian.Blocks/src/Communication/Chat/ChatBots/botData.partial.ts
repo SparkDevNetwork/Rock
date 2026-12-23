@@ -86,7 +86,7 @@ export type BotData = {
 const unreachable = "Chat could not be reached. Try again in a few minutes.";
 
 /** What the page says of a post or an edit that went out and was never answered, as the server says it. */
-const postLost = "We could not tell whether that went through. Look at the posts above before trying again.";
+export const postLost = "We could not tell whether that went through. Look at the posts above before trying again.";
 
 /** The same of a scheduled post, for what the request would have done to it. */
 const queueLost = (done: string): string => `We could not tell whether it was ${done}. Look under Coming up before trying again.`;

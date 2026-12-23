@@ -17,7 +17,8 @@
 // Only Rock writes the sign-in mark. Cached pages and open tabs must read it afresh.
 import { readFileSync } from "fs";
 import { resolve } from "path";
-import { browserSignInMark, createBrowserShellBuilder, desktopDeviceKey, probeHeartbeatWorker, pushTurnName, signInMarkCookieName, signOutMarkerPair } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
+import { createBrowserShellBuilder, desktopDeviceKey, probeHeartbeatWorker, pushTurnName, signOutMarkerPair } from "../../../../src/Communication/Chat/ChatShell/browserShell.partial";
+import { browserSignInMark, signInMarkCookieName } from "../../../../src/Communication/Chat/ChatShell/signInMark.partial";
 import { ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createPushRegistration } from "../../../../src/Communication/Chat/ChatShell/composables/usePush.partial";

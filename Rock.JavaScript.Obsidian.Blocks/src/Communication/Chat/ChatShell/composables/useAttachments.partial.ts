@@ -583,6 +583,12 @@ export type Attachments = {
 /** What attachments reach outside themselves. */
 export type AttachmentDependencies = {
     isPostingLocked?: (channelId: string) => boolean;
+
+    /** Why the person cannot write in a room now, as one who left it or may not post there, so a file for it could never go; null where they can. */
+    whyClosed?: (channelId: string) => string | null;
+
+    /** Files were picked for a room the person cannot write in, and none was taken. */
+    onRefused?: (why: string) => void;
     fetch: (url: string, init: RequestInit) => Promise<Response>;
     onDownloadFailed: () => void;
     onPostingClosed?: (channelId: string, error: ChatError) => void;
@@ -932,7 +938,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                 tray.notice = null;
             },
             add: (picked: File[]): void => {
-                if (dependencies.isPostingLocked?.(channelId)) {
+                const why = dependencies.whyClosed?.(channelId);
+                if (why) {
+                    dependencies.onRefused?.(why);
                     return;
                 }
                 // one or the other goes with a message, so a GIF waiting turns files away

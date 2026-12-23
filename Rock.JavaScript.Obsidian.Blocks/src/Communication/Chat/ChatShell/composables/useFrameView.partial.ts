@@ -1291,6 +1291,44 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         wentOnCount++;
     }
 
+    /**
+     * Whatever a person presses in a box or an edit, they are about to write there: the clock, a picker, the
+     * file chooser or the box itself. What each of them opens needs no telling of its own. Heard on
+     * its way down, so a box that asks for a place itself is counted before it asks, and by the
+     * browser's own listener: Vue drops a press on a button drawn in the same millisecond once
+     * another handler of Vue's has had it.
+     */
+    function onFrameAct(event: Event): void {
+        if (event.target instanceof Element && event.target.closest(".chat-composer, .chat-editor")) {
+            wentOn();
+        }
+    }
+
+    /** What has come into the boxes on screen from outside them, as a message quoted, opened to edit or a file dropped, each by a name of its own. */
+    function begunHere(): string[] {
+        const { quotes, editing } = shell.value.messageActions.state;
+        const queued = shell.value.scheduled.queuedEdit.value;
+        const thread = drawnThread.value;
+        const places: [string, number?][] = activeChannelId.value ? [[activeChannelId.value]] : [];
+        if (thread) {
+            places.push([thread.channelId, thread.rootId]);
+        }
+
+        return [
+            ...editing ? [`edit ${editing.messageId}`] : [],
+            ...queued ? [`queued ${queued.post.id}`] : [],
+            ...places.flatMap(([channelId, rootId]) => {
+                const key = quoteKey(channelId, rootId);
+                const tray = shell.value.trayOf(channelId, rootId);
+                return [
+                    ...quotes[key] ? [`quote ${key} ${quotes[key].id}`] : [],
+                    ...tray.files.map(file => file.localId),
+                    ...tray.gif ? [tray.gif.id] : []
+                ];
+            })
+        ];
+    }
+
     /** The width under which the block shows one pane at a time: the sidebar and the conversation's least width, as the sheet names them. */
     function phoneWidth(): number {
         return phoneWidthOf(rootElement.value);
@@ -1630,6 +1668,21 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // #endregion Functions
 
     // #region Watchers
+
+    watch(rootElement, (now, was) => {
+        for (const type of ["click", "keydown"]) {
+            was?.removeEventListener(type, onFrameAct, true);
+            now?.addEventListener(type, onFrameAct, true);
+        }
+    }, { immediate: true, flush: "sync" });
+
+    // What comes into a box from outside it begins a message with no press there: the next words go
+    // with it. Only what comes counts, as what goes was sent or let go.
+    watch(begunHere, (now, was) => {
+        if (now.some(item => !was.includes(item))) {
+            wentOn();
+        }
+    }, { flush: "sync" });
 
     // At each change rather than after a draw, so a place left and come back to is still a move.
     watch([shell, activeChannelId, () => shell.value.state.conversationChoice, mainView, previewId, panelKind, paneOrder], wentOn, { flush: "sync" });

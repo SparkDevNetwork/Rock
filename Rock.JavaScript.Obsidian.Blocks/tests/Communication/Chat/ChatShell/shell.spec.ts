@@ -1388,7 +1388,7 @@ describe("whether anything is unsent", () => {
     });
 
     test.each([
-        ["a file", (s: Shell) => s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]), "extras"],
+        ["a file", (s: Shell) => { s.rooms.state.facts[channelB] = memberFacts(channelB); s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]); }, "extras"],
         ["a quote", (s: Shell) => s.messageActions.startQuote(quoteKey(channelA), s.timelines.state(channelA).messages[0]), "extras"],
         ["an edit", (s: Shell) => s.messageActions.startEdit(channelA, 10), "extras"],
         ["a draft", (s: Shell) => s.drafts.write(quoteKey(channelB), "Words"), null],
@@ -13439,14 +13439,16 @@ describe("an answer that arrives after the person has gone on", () => {
     const sentBy = (h: ReturnType<typeof build>): unknown[] => h.sent.map(sent => [sent.channelId, sent.body, sent.args.p_quoted_message_id ?? null]);
 
     /** Chat with Reply in direct message to Ted chosen in Team, its lookup held. */
-    async function replyingToTed(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+    async function replyingToTed(setUp?: (h: ReturnType<typeof build>) => void, before?: () => Promise<void>): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
         const held = deferred<unknown>();
         const h = await mountChat({}, h => {
+            setUp?.(h);
             const people = [{ person_alias_guid: ted, nick_name: "Ted", last_name: "King" }];
             h.listAnswers.chat_find_dm = () => held.promise;
             (h.bootstrap.value as { channels: unknown[] }).channels.push({ channel_id: channelC, name: null, title: "Ted King", channel_type: "dm", is_public: false, is_member: true, can_post: true, room_kind: "person", dm_other_count: 1, dm_people: people });
             h.channelFacts[channelC] = memberFacts(channelC, { name: "Ted", channel_type: "dm", people });
         });
+        await before?.();
         await choose("replyInDm");
         return {
             h,
@@ -13488,6 +13490,78 @@ describe("an answer that arrives after the person has gone on", () => {
         await enter();
         expect(sentBy(h)).toEqual([[room, "please pray for my sister", null]]);
         expect(h.shell.messageActions.state.quotes).toEqual({});
+    });
+
+    const gif = { slug: "wave", title: "Wave", url: "https://static.klipy.com/ii/md/wave.mp4", still: "https://static.klipy.com/ii/md/wave.jpg", width: 498, height: 280, token: "t" };
+    const photo = (): File => new File(["x"], "scan.png", { type: "image/png" });
+
+    /** The names of the files waiting in a room's box. */
+    const waitingIn = (h: ReturnType<typeof build>, channelId: string): string[] => h.shell.trayOf(channelId).files.map(file => file.name);
+
+    /** The browser's file chooser, opened from the box and answered as the person picks a photo. */
+    function fileChooser(): { open: () => void, pick: () => Promise<void> } {
+        const input = wrapper.get(`${target("frame-main")} ${target("composer-file-input")}`).element as HTMLInputElement;
+        return {
+            open: () => (wrapper.get(`${target("frame-main")} ${target("composer-attach")}`).element as HTMLElement).click(),
+            pick: async () => {
+                Object.defineProperty(input, "files", { configurable: true, value: [photo()] });
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+                await flush();
+            }
+        };
+    }
+
+    test.each([
+        ["quoted a message", () => choose("quote")],
+        ["opened a message to edit", () => choose("edit")],
+        ["chose a GIF", (h: ReturnType<typeof build>) => h.shell.trayOf(channelA).stageGif(gif)],
+        ["pasted a photo", () => {
+            const pasted = new Event("paste", { bubbles: true, cancelable: true });
+            box().dispatchEvent(Object.assign(pasted, { clipboardData: { files: [photo()], types: ["Files"], getData: () => "" } }));
+        }],
+        ["opened the file chooser", () => fileChooser().open()],
+        ["chose a time to send at", async () => {
+            await wrapper.get(`${target("frame-main")} ${target("later-clock")}`).trigger("click");
+            await flush(100);
+            Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).find(item => /Tomorrow/.test(item.textContent ?? ""))!.click();
+            await flush(300);
+            expect(document.querySelector("[role='menu']")).toBeNull();
+        }],
+        ["opened a waiting message to edit", (h: ReturnType<typeof build>) => h.shell.scheduled.edit({ id: "s1", revision: 1, channel: null, body: "Later", pieces: null, send_at: new Date().toISOString(), not_posted_reason: null })],
+        ["opened the formats", () => wrapper.get(`${target("frame-main")} ${target("composer-format")}`).trigger("click")],
+        ["moved the caret with a key", () => box().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }))]
+    ] as [string, (h: ReturnType<typeof build>) => unknown][])("Reply in direct message leaves a person who %s, with nothing typed yet, where they are", async (_what, begin) => {
+        const { h, answer } = await replyingToTed();
+        if (_what.endsWith("edit")) {
+            original.person_alias_guid = person;
+        }
+        box().focus();
+        await begin(h);
+        await flush();
+        const active = document.activeElement;
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(document.activeElement).toBe(active);
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelC)]).toBeUndefined();
+    });
+
+    test("Reply in direct message opens for a person whose edit, saved before they asked, is answered meanwhile", async () => {
+        const saved = deferred<unknown>();
+        const { h, answer } = await replyingToTed(h => h.listAnswers.chat_edit_message = () => saved.promise, async () => {
+            original.person_alias_guid = person;
+            await choose("edit");
+            typeOver(wrapper.get(target("edit-input")).element as HTMLElement, "Meet at 9");
+            await enter();
+        });
+        saved.resolve({ body: "Meet at 9", pieces: null, edited_at: new Date().toISOString() });
+        await flush(100);
+        expect(wrapper.find(target("edit-input")).exists()).toBe(false);
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelC);
     });
 
     test("Reply in direct message leaves a person searching where they are", async () => {
@@ -13863,9 +13937,9 @@ describe("an answer that arrives after the person has gone on", () => {
     });
 
     /** Chat with Leave pressed in Team and the details closed, its answer held. */
-    async function leavingTeam(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+    async function leavingTeam(setUp?: (h: ReturnType<typeof build>) => void): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
         const door = deferred<DoorResult>();
-        const h = await mountChat({ canStartDm: true, leaveChannel: () => door.promise }, undefined, ted, 1);
+        const h = await mountChat({ canStartDm: true, leaveChannel: () => door.promise }, setUp, ted, 1);
         void h.shell.rooms.leave(channelA);
         await flush();
         return {
@@ -13893,6 +13967,134 @@ describe("an answer that arrives after the person has gone on", () => {
         expect(h.sent).toEqual([]);
         const drafts = [channelA, channelB].map(id => h.shell.drafts.of(quoteKey(id)).text);
         expect(drafts).toEqual([place === "thread" ? "" : "please keep this between us, ", ""]);
+    });
+
+    test("a photo picked after the room changed under the file chooser waits in the room it was opened in", async () => {
+        const h = await mountChat({}, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+
+        await go(channelB);
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        await chooser.pick();
+
+        expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([["scan.png"], []]);
+        expect(document.body.textContent).not.toContain("wasn't attached");
+    });
+
+    test.each([["left", false], ["was taken out of", true]])("a photo picked for a room the person %s meanwhile is said not to be attached", async (_what, isLost) => {
+        const { h, answer } = await leavingTeam();
+        const chooser = fileChooser();
+        chooser.open();
+        if (isLost) {
+            h.shell.state.lostRooms.push(channelA);
+            await go(channelB);
+        }
+        else {
+            await answer();
+        }
+
+        await chooser.pick();
+
+        expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([[], []]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test("a press in an edit open since before they asked keeps a person there too", async () => {
+        const { h, answer } = await replyingToTed(undefined, async () => {
+            original.person_alias_guid = person;
+            await choose("edit");
+        });
+        (wrapper.get(target("edit-input")).element as HTMLElement).click();
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+    });
+
+    test("a photo picked for a public channel left before the sidebar was read again is said not to be attached", async () => {
+        const { h, answer } = await leavingTeam();
+        const chooser = fileChooser();
+        chooser.open();
+        await answer();
+        h.bootstrap.value = { channels: (h.bootstrap.value as { channels: { channel_id: string }[] }).channels.filter(row => row.channel_id !== channelA) };
+        personal(h, "membership.changed", {});
+        await flush(100);
+        expect(h.shell.rooms.leaveOf(channelA).kind).toBe("idle");
+
+        await chooser.pick();
+
+        expect(waitingIn(h, channelA)).toEqual([]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test("a photo picked for a room closed to the person's posts meanwhile says why it is not attached", async () => {
+        const h = await mountChat({}, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+        await go(channelB);
+        h.shell.channels.applyPosting(channelA, { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." });
+
+        await chooser.pick();
+
+        expect(waitingIn(h, channelA)).toEqual([]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("Only leaders and chat admins can post here. Your file wasn't attached.");
+    });
+
+    test("a photo picked after its box has gone with its room is said not to be attached", async () => {
+        const h = await mountChat({ canStartDm: true }, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+        h.shell.state.lostRooms.push(channelA);
+        h.shell.state.activeChannelId = null;
+        await flush(300);
+        expect(wrapper.find(`${target("frame-main")} ${target("composer-file-input")}`).exists()).toBe(false);
+
+        await chooser.pick();
+
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test.each([["Escape"], ["an emoji chosen"]])("the room a leave opens never takes the caret of a person in the emoji picker, closed by %s", async way => {
+        const { h, answer } = await leavingTeam();
+        box().focus();
+        type("please keep this between us, ");
+        const button = wrapper.get(`${target("frame-main")} ${target("composer-emoji")}`);
+        (button.element as HTMLElement).focus();
+        await button.trigger("click");
+        await flush(300);
+        const picker = document.querySelector<HTMLElement>(".chat-picker")!;
+        expect(picker).not.toBeNull();
+
+        await answer();
+        if (way === "Escape") {
+            document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        }
+        else {
+            picker.querySelector<HTMLElement>("[role='gridcell']")?.click();
+        }
+        await flush(300);
+
+        expect(document.querySelector(".chat-picker")).toBeNull();
+        expect(document.activeElement).toBe(wrapper.get(`${target("frame-main")} [data-focus-stop='header']`).element);
+        expect([channelA, channelB].map(id => h.shell.drafts.of(quoteKey(id)).text)).toEqual(["please keep this between us, ", ""]);
+    });
+
+    test.each([["GIF picker", "composer-add", "gif-picker"], ["time to send it", "later-clock", "later-picker"]])("the %s goes with the room it was opened in", async (_what, opener, surface) => {
+        const { answer } = await leavingTeam(h => h.exchangeSettings.value = { limits: platformLimits, flags: { gifs: true } });
+        const open = async (name: string, item: RegExp): Promise<void> => {
+            await wrapper.get(`${target("frame-main")} ${target(name)}`).trigger("click");
+            await flush(100);
+            Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).find(entry => item.test(entry.textContent ?? ""))!.click();
+            await flush(100);
+        };
+        await open(opener, /GIF|Pick a date/);
+        expect(document.querySelector(target(surface))).not.toBeNull();
+
+        await answer();
+
+        expect(document.querySelector(target(surface))).toBeNull();
+        expect(document.activeElement).not.toBe(box());
     });
 
     test("the room a leave opens leaves a person where they are in New message", async () => {

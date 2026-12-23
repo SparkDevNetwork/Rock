@@ -299,7 +299,7 @@
     import { uploadBinaryFile } from "@Obsidian/Utility/http";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import BotBox from "./ChatBots/botBox.partial.obs";
-    import { createBotData, editorRefusal } from "./ChatBots/botData.partial";
+    import { createBotData, editorRefusal, postLost } from "./ChatBots/botData.partial";
     import BotDialog from "./ChatBots/botDialog.partial.obs";
     import BotFeed from "./ChatBots/botFeed.partial.obs";
     import BotList from "./ChatBots/botList.partial.obs";
@@ -315,11 +315,13 @@
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import { quoteLine } from "./ChatShell/composables/useAttachments.partial";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
+    import { botPlace, createDrafts, DraftPlan } from "./ChatShell/composables/useDrafts.partial";
     import { foldWidthOf, panelOverWidthOf, phoneWidthOf, SidebarFold } from "./ChatShell/composables/useFrameView.partial";
     import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
     import { messageText } from "./ChatShell/composables/useMessageActions.partial";
     import { messageDisplay } from "./ChatShell/heldMessage.partial";
     import { SendLater, useLaterClock, WallTime } from "./ChatShell/sendLater.partial";
+    import { browserSignInMark, safeLocalStorage } from "./ChatShell/signInMark.partial";
     import { ChatError, DisplayPiece, MentionPerson, RoomPick } from "./ChatShell/types.partial";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
     import Button from "./ChatShell/ui/button.partial.obs";
@@ -340,11 +342,11 @@
 
     /**
      * What the box holds for one bot: its words, a mention piece for each chip drawn in them, the
-     * channel picked in To and the time chosen, which the words were written for, why they last did
-     * not go, so words that may already be out never wait in the box with nothing to say so, and the
-     * post they were last asked to be scheduled as, until the server has answered for it.
+     * time chosen for them, why they last did not go, so words that may already be out never wait in
+     * the box with nothing to say so, and the post they were last asked to be scheduled as, until the
+     * server has answered for it.
      */
-    type BotDraft = { text: string, mentions: DisplayPiece[], channel: RoomPick | null, at: WallTime | null, refusal: Refusal | null, asked: ScheduleAttempt | null };
+    type BotDraft = { text: string, mentions: DisplayPiece[], at: WallTime | null, refusal: Refusal | null, asked: ScheduleAttempt | null };
 
     /** The line under a bot's name in the sidebar: its last post's time and words. */
     type BotLine = Pick<ChatBot, "lastPostAt" | "lastPostPreview">;
@@ -354,7 +356,7 @@
 
     const noMention: MentionState = { people: [], isAwaiting: false, hasAnswered: false };
 
-    const noDraft: BotDraft = { text: "", mentions: [], channel: null, at: null, refusal: null, asked: null };
+    const noDraft: BotDraft = { text: "", mentions: [], at: null, refusal: null, asked: null };
 
     /** Said where Rock made a post but neither it nor a second read could show it. */
     const madeUnreadMessage = "Your post was made. Reload the page to see it.";
@@ -431,12 +433,38 @@
     /** The channels the reader could post in themselves, which To offers. */
     const channels = ref<RoomPick[]>([]);
 
+    /** The bot whose channels have been read, so To names one as it is now, and none it can no longer post in. */
+    const offeredIdKey = ref<string | null>(null);
+
+    /** The channels picked on this page, which To shows until a bot's own are read. */
+    const picked = new Map<string, RoomPick>();
+
+    const person = config.personAliasGuid?.toLowerCase() ?? "";
+
+    /** Whether Rock's mark says this browser is this person's, without which their words last for the page alone. */
+    const isOurs = !!config.tenantId && !!person && browserSignInMark()?.owner === person;
+
     /**
-     * What the box holds for each bot, kept for the page's life as chat keeps a draft for each
-     * conversation: words typed for one bot never post as another, nor to the channel picked for
-     * another, and are there on coming back.
+     * The words written for each bot and where they go, in the keeper of chat's own drafts: words
+     * typed for one bot never post as another, nor to the channel picked for another, and are
+     * there on coming back, after a reload too.
      */
-    const drafts = ref<Record<string, BotDraft>>({});
+    const drafts = createDrafts({
+        storage: isOurs ? safeLocalStorage() : null,
+        tenantId: config.tenantId ?? "",
+        personAliasGuid: person,
+        signInMark: isOurs ? browserSignInMark : null,
+        window
+    });
+
+    /** Why each bot's words last did not go, as this page was told. */
+    const notSent = ref<Record<string, Refusal | null>>({});
+
+    /** The posts this page itself waits on, by key: it says nothing of one until the answer. */
+    const outHere = reactive(new Set<string>());
+
+    /** Set once this browser is somebody else's, as the page goes: nothing written here is theirs to see. */
+    const isPageLeft = ref(false);
 
     /** The bots with a post or a schedule out, each locking its own box until it is answered. */
     const postingIdKeys = ref<string[]>([]);
@@ -504,24 +532,53 @@
     const shownBot = computed((): ChatBot | null => detail.value?.bot ?? bots.value.find(one => one.idKey === selectedIdKey.value) ?? null);
 
     /** The open bot's draft. */
-    const draft = computed((): BotDraft => detail.value ? drafts.value[detail.value.bot.idKey] ?? noDraft : noDraft);
+    const draft = computed((): BotDraft => {
+        const idKey = detail.value?.bot.idKey;
+        if (!idKey || isPageLeft.value) {
+            return noDraft;
+        }
+
+        const { text, mentions, plan, attempt } = drafts.of(botPlace(idKey));
+        const at = plan?.at ?? null;
+        // A post cannot be asked for twice safely, so one whose answer never came to the page that
+        // asked is said to be perhaps posted already, wherever its words are shown next.
+        const isPostLost = !!attempt && !at && !outHere.has(attempt.key);
+        return {
+            text,
+            mentions,
+            at,
+            refusal: notSent.value[idKey] ?? (isPostLost ? { lead: "", reason: postLost } : null),
+            asked: attempt && at && plan?.channelId ? { id: attempt.key, planned: { channelId: plan.channelId, body: attempt.body, at } } : null
+        };
+    });
 
     /** The open bot's words, which the box types into. */
     const text = computed({
         get: (): string => draft.value.text,
         set: (value: string) => {
             if (detail.value) {
-                writeDraft(detail.value.bot.idKey, { text: value });
+                drafts.write(botPlace(detail.value.bot.idKey), value);
             }
         }
     });
 
-    /** The channel picked in To for the open bot; never a default. */
+    /** The channel picked in To for the open bot, named as the server last offered it; never a default. */
     const channel = computed({
-        get: (): RoomPick | null => draft.value.channel,
+        get: (): RoomPick | null => {
+            const idKey = detail.value?.bot.idKey;
+            const id = idKey && !isPageLeft.value ? drafts.of(botPlace(idKey)).plan?.channelId : null;
+            if (!id) {
+                return null;
+            }
+
+            return (offeredIdKey.value === idKey ? channels.value.find(room => room.channel_id === id) : picked.get(id)) ?? null;
+        },
         set: (value: RoomPick | null) => {
+            if (value) {
+                picked.set(value.channel_id, value);
+            }
             if (detail.value) {
-                writeDraft(detail.value.bot.idKey, { channel: value });
+                writePlan(detail.value.bot.idKey, { channelId: value?.channel_id ?? null });
             }
         }
     });
@@ -531,7 +588,7 @@
         get: (): WallTime | null => draft.value.at,
         set: (value: WallTime | null) => {
             if (detail.value) {
-                writeDraft(detail.value.bot.idKey, { at: value });
+                writePlan(detail.value.bot.idKey, { at: value });
             }
         }
     });
@@ -625,8 +682,16 @@
         return bots.value.find(one => one.idKey === idKey)?.name ?? "";
     }
 
-    function writeDraft(idKey: string, change: Partial<BotDraft>): void {
-        drafts.value = { ...drafts.value, [idKey]: { ...(drafts.value[idKey] ?? noDraft), ...change } };
+    /** Says why a bot's words did not go, or nothing. */
+    function sayNotSent(idKey: string, refusal: Refusal | null): void {
+        notSent.value = { ...notSent.value, [idKey]: refusal };
+    }
+
+    /** Changes where the open bot's words go. What is said of their last post stays said, though they are no longer that post's. */
+    function writePlan(idKey: string, change: Partial<DraftPlan>): void {
+        const place = botPlace(idKey);
+        sayNotSent(idKey, draft.value.refusal);
+        drafts.setPlan(place, { channelId: null, at: null, ...drafts.of(place).plan, ...change });
     }
 
     /**
@@ -680,6 +745,7 @@
         reading.show(answer.value);
         loadError.value = "";
         channels.value = [];
+        offeredIdKey.value = null;
         await offerChannels(answer.value.bot);
     }
 
@@ -692,6 +758,7 @@
         const offered = await data.channels(bot.idKey);
         if (isOpen(bot.idKey) && offered.isOk) {
             channels.value = offered.value;
+            offeredIdKey.value = bot.idKey;
         }
     }
 
@@ -777,30 +844,42 @@
      * never sent again unasked.
      *
      * @param request The request, for the bot's key.
-     * @param asked The schedule request, kept if its answer is lost.
+     * @param sent The words, under the key that alone may take them out of the box: the schedule request's own id, which a repeat of it asks again under, or one for this post.
+     * @param isSchedule Whether it is to go later, which can be asked again if its answer is lost.
      *
      * @returns The bot and what the server answered, or null where the words are not known to be kept.
      */
-    async function sendOnce<T>(request: (idKey: string) => Promise<BotAnswer<T>>, asked?: ScheduleAttempt): Promise<{ idKey: string, value: T } | null> {
+    async function sendOnce<T>(request: (idKey: string) => Promise<BotAnswer<T>>, sent: { key: string, body: string }, isSchedule: boolean): Promise<{ idKey: string, value: T } | null> {
         const idKey = detail.value?.bot.idKey;
         if (!idKey || postingIdKeys.value.includes(idKey)) {
             return null;
         }
 
+        const place = botPlace(idKey);
         const isRepeat = !!draft.value.asked;
-        const sentText = draft.value.text;
+        outHere.add(sent.key);
+        if (!isRepeat) {
+            drafts.startAttempt(place, { ...sent, names: "" });
+        }
         postingIdKeys.value = [...postingIdKeys.value, idKey];
-        const answer = await reading.write(idKey, request(idKey)).finally(() => postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey));
+        const answer = await reading.write(idKey, request(idKey)).finally(() => {
+            postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey);
+            outHere.delete(sent.key);
+        });
         if (!answer.isOk) {
-            writeDraft(idKey, asked && (answer.isUnsure || isRepeat)
-                ? { asked, refusal: answer.isUnsure ? null : { lead: "", reason: answer.reason } }
-                : { asked: null, refusal: { lead: answer.isUnsure ? "" : asked ? "Not scheduled." : null, reason: answer.reason } });
+            const canAskAgain = isSchedule && (answer.isUnsure || isRepeat);
+            if (!canAskAgain && !answer.isUnsure) {
+                drafts.release(place, sent.key);
+            }
+            sayNotSent(idKey, canAskAgain
+                ? answer.isUnsure ? null : { lead: "", reason: answer.reason }
+                : { lead: answer.isUnsure ? "" : isSchedule ? "Not scheduled." : null, reason: answer.reason });
             await readNewest(idKey);
             return null;
         }
 
-        const isOnlyWhatWasSent = drafts.value[idKey]?.text === sentText;
-        writeDraft(idKey, { ...(isOnlyWhatWasSent ? { text: "", mentions: [], at: null } : {}), refusal: null, asked: null });
+        drafts.settle(place, sent.key);
+        sayNotSent(idKey, null);
         return { idKey, value: answer.value };
     }
 
@@ -808,7 +887,8 @@
     watch([detail, draft], ([page, current]) => {
         const asked = current.asked;
         if (asked && page?.comingUp?.some(post => post.id === asked.id)) {
-            writeDraft(page.bot.idKey, { text: "", mentions: [], at: null, asked: null, refusal: null });
+            drafts.settle(botPlace(page.bot.idKey), asked.id);
+            sayNotSent(page.bot.idKey, null);
             reveal.value = { kind: "queued", id: asked.id };
         }
     });
@@ -821,10 +901,10 @@
         }
         return {
             again: () => schedule(asked),
-            stop: () => writeDraft(idKey, {
-                asked: null, at: null,
-                refusal: { lead: "", reason: "This post may still be scheduled. Look under Coming up before posting it again." }
-            })
+            stop: () => {
+                writePlan(idKey, { at: null });
+                sayNotSent(idKey, { lead: "", reason: "This post may still be scheduled. Look under Coming up before posting it again." });
+            }
         };
     });
 
@@ -924,7 +1004,7 @@
         if (draft.value.asked) {
             return;
         }
-        const sent = await sendOnce(idKey => data.postNow(idKey, channelId, body));
+        const sent = await sendOnce(idKey => data.postNow(idKey, channelId, body), { key: newGuid(), body }, false);
         if (!sent) {
             return;
         }
@@ -955,7 +1035,7 @@
     }
 
     async function schedule(asked: ScheduleAttempt): Promise<void> {
-        const sent = await sendOnce(idKey => data.schedule(idKey, asked.id, asked.planned), asked);
+        const sent = await sendOnce(idKey => data.schedule(idKey, asked.id, asked.planned), { key: asked.id, body: asked.planned.body }, true);
         if (!sent) {
             return;
         }
@@ -973,9 +1053,15 @@
         }
     }
 
+    /** The person has read why, and goes on with the words as new ones. */
     function onClearRefusal(): void {
         if (detail.value) {
-            writeDraft(detail.value.bot.idKey, { refusal: null });
+            const place = botPlace(detail.value.bot.idKey);
+            const { attempt } = drafts.of(place);
+            if (attempt && !draft.value.asked) {
+                drafts.release(place, attempt.key);
+            }
+            sayNotSent(detail.value.bot.idKey, null);
         }
     }
 
@@ -1113,7 +1199,7 @@
     /** A chip drawn in the open bot's box, kept with its words so the box draws it again on coming back. */
     function onMention(piece: DisplayPiece): void {
         if (detail.value) {
-            writeDraft(detail.value.bot.idKey, { mentions: [...draft.value.mentions, piece] });
+            drafts.addMention(botPlace(detail.value.bot.idKey), piece);
         }
     }
 
@@ -1199,6 +1285,19 @@
         window.location.assign(url);
     }
 
+    /**
+     * Come back to, the page asks again whose browser this is, as chat does: with somebody else
+     * signed in since, or the person signed out, what they wrote goes at once and the page is loaded again.
+     */
+    function onPageBack(): void {
+        const owner = browserSignInMark()?.owner;
+        if (document.visibilityState === "visible" && !isPageLeft.value && (owner ? !!person && owner !== person : isOurs)) {
+            isPageLeft.value = true;
+            drafts.checkOwner();
+            window.location.reload();
+        }
+    }
+
     // #endregion Event Handlers
 
     // Another channel or bot is another room to ask about, so what the picker held is dropped.
@@ -1216,7 +1315,15 @@
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
         pullEscapeLayer(sidebarLayer);
+        document.removeEventListener("visibilitychange", onPageBack);
+        window.removeEventListener("pageshow", onPageBack);
+        window.removeEventListener("focus", onPageBack);
+        drafts.stop();
     });
+
+    document.addEventListener("visibilitychange", onPageBack);
+    window.addEventListener("pageshow", onPageBack);
+    window.addEventListener("focus", onPageBack);
 
     // The page opens on the bot its address names, as a bot's card in chat links here for its
     // editor, a phone showing that bot's feed; else on the first bot, a phone on the list.

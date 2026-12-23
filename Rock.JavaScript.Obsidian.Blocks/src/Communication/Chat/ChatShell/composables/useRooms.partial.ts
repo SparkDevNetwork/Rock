@@ -277,6 +277,9 @@ export type Rooms = {
     /** Whether Rock said the person may rename the room; false until it answers. */
     canRenameOf: (channelId: string) => boolean;
 
+    /** Whether the person is in a room as far as this client knows, a leave that landed counted at once. */
+    isMember: (channelId: string) => boolean;
+
     /** A room's facts as last read, or null before the first read lands. */
     factsOf: (channelId: string) => ChannelFacts | null;
 
@@ -1067,6 +1070,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         },
 
         canRenameOf: (channelId: string): boolean => state.canRename[channelId] === true,
+
+        isMember,
 
         factsOf: (channelId: string): ChannelFacts | null => state.facts[channelId] ?? null,
 

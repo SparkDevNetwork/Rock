@@ -27,6 +27,7 @@ import { ChatPersonSettingResultBag } from "@Obsidian/ViewModels/Blocks/Communic
 import { ChatProfileDetailsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatProfileDetailsBag";
 import { DoorResult } from "./composables/useDirectMessage.partial";
 import { ChatShell, createChatShell, PlatformClientLike, ShellOptions } from "./shell.partial";
+import { browserSignInMark, safeLocalStorage } from "./signInMark.partial";
 
 /** What the block hands in once, for every shell it builds. */
 export type BrowserShellOptions = {
@@ -50,9 +51,6 @@ export type BrowserShellOptions = {
 
 /** The cookie Rock reads at sign-out to take this browser out of push. */
 const pushCookieName = "rock_chat_push";
-
-/** Rock writes the owner and lifetime at sign-in and removes them at sign-out. */
-export const signInMarkCookieName = "rock_chat_signed_in";
 
 /** The push worker's own folder as its scope, so it never takes the site root from a worker a church's theme registers there. */
 const pushWorkerScope = "/Scripts/Rock/Chat/";
@@ -115,14 +113,6 @@ export function probeHeartbeatWorker(): Promise<boolean> {
         worker.onerror = () => finish(false);
         timer = setTimeout(() => finish(false), workerProbeMs);
     });
-}
-
-/** Read Rock's mark again on each use. A cached page may belong to an earlier login. */
-export function browserSignInMark(): { owner: string, kept: boolean } | null {
-    const prefix = `${signInMarkCookieName}=`;
-    const value = document.cookie.split("; ").find(part => part.startsWith(prefix))?.slice(prefix.length);
-    const match = value?.match(/^([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\.(kept|session)$/);
-    return match ? { owner: match[1], kept: match[2] === "kept" } : null;
 }
 
 /**
@@ -368,14 +358,4 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             }
         }
     });
-}
-
-/** The browser's local storage, or null where the browser blocks it. */
-function safeLocalStorage(): Storage | null {
-    try {
-        return window.localStorage;
-    }
-    catch {
-        return null;
-    }
 }
