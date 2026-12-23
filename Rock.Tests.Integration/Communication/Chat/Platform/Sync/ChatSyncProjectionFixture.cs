@@ -580,9 +580,12 @@ DROP TABLE #Seeded;",
         /// <summary>
         /// Builds a signed-in request for a block test without writing a real login or cookie.
         /// </summary>
-        public static Rock.Net.RockRequestContext RequestFor( Person person )
+        /// <param name="person">The person signed in.</param>
+        /// <param name="response">Where the answer's cookies are kept, for a test that reads them.</param>
+        /// <returns>The request.</returns>
+        public static Rock.Net.RockRequestContext RequestFor( Person person, Rock.Net.IRockResponseContext response = null )
         {
-            var request = new Rock.Net.RockRequestContext();
+            var request = response == null ? new Rock.Net.RockRequestContext() : new Rock.Net.RockRequestContext( response );
             var login = new UserLogin { Id = 1, UserName = "chat.test", Person = person, PersonId = person.Id, IsConfirmed = true };
             request.SetPersonSession( new PersonSession
             {

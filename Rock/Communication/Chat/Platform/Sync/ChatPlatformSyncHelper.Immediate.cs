@@ -559,6 +559,19 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 changes.ChannelGuids.Add( group.Guid );
             }
+
+            // The same people get the same direct message again, under the same guid, so chat has to
+            // hear who was in a deleted one. They go with the group, so they are read before it does.
+            if ( entry.State == EntityContextState.Deleted && group.GroupTypeId == GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() ) )
+            {
+                var personIds = new GroupMemberService( ( RockContext ) entry.DataContext ).AsNoFilter()
+                    .Where( m => m.GroupId == group.Id )
+                    .Select( m => m.PersonId )
+                    .Distinct()
+                    .ToList();
+
+                changes.MemberKeys.UnionWith( personIds.Select( id => (group.Guid, id) ) );
+            }
         }
 
         /// <summary>
@@ -1546,7 +1559,81 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             var contract = JObject.Parse( ChatWireContract.Json );
 
-            return ReadProjection( rockContext, parameters, PushProjectionTimeoutSeconds, reader => ReadPushBody( reader, contract ), isToBeSent );
+            var push = ReadProjection( rockContext, parameters, PushProjectionTimeoutSeconds, reader => ReadPushBody( reader, contract ), isToBeSent );
+            AddMembersOfDeletedGroups( rockContext, changes, push );
+
+            return push;
+        }
+
+        /// <summary>
+        /// Names absent the memberships asked about of groups that were gone when the projection was
+        /// read. It answers only for a group it can read, and the platform keeps a room's people when
+        /// it is told that the room is gone.
+        /// </summary>
+        /// <param name="rockContext">The context the projection was read in.</param>
+        /// <param name="changes">What the save touched.</param>
+        /// <param name="push">The push body the memberships are added to.</param>
+        private static void AddMembersOfDeletedGroups( RockContext rockContext, ImmediateChanges changes, PushBody push )
+        {
+            var absentChannels = new HashSet<Guid>( push.Body["absent"]["channels"].Select( g => Guid.Parse( ( string ) g ) ) );
+            var asked = changes.MemberKeys.Where( k => absentChannels.Contains( k.GroupGuid ) ).ToList();
+            if ( !asked.Any() )
+            {
+                return;
+            }
+
+            // A group that is there and is no channel is left as it is: its people are in no room. A
+            // direct message is not asked after, since it may have been started again since. The push
+            // speaks of the moment the projection was read, when it was gone and so was everybody in
+            // it; the start's own push was read later, and the platform keeps the newer word.
+            var directMessageTypeId = GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() );
+            var groupGuids = asked.Select( k => k.GroupGuid ).Distinct().ToList();
+            var kept = new GroupService( rockContext ).AsNoFilter()
+                .Where( g => groupGuids.Contains( g.Guid ) && g.GroupTypeId != directMessageTypeId )
+                .Select( g => g.Guid )
+                .ToList();
+            asked.RemoveAll( k => kept.Contains( k.GroupGuid ) );
+
+            var primaryAliases = PrimaryAliasGuidsOf( rockContext, asked.Select( k => k.PersonId ) );
+            var absentMembers = ( JArray ) push.Body["absent"]["members"];
+            foreach ( var key in asked.Where( k => primaryAliases.ContainsKey( k.PersonId ) ).Select( k => (k.GroupGuid, Alias: primaryAliases[k.PersonId]) ).Distinct() )
+            {
+                absentMembers.Add( new JArray( key.GroupGuid.ToString(), key.Alias.ToString() ) );
+                push.AbsentCount++;
+            }
+        }
+
+        /// <summary>
+        /// The alias chat knows each person by, picked exactly as the projection picks it: the
+        /// primary one, or the oldest where the record names none or one that is not theirs. Somebody
+        /// merged away is known by the alias of the person who was kept.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="personIds">The people, merged away or not.</param>
+        /// <returns>Each person's alias, by the id asked for. A person with no alias left is not in it.</returns>
+        internal static Dictionary<int, Guid> PrimaryAliasGuidsOf( RockContext rockContext, IEnumerable<int> personIds )
+        {
+            var asked = personIds.Distinct().ToList();
+            var service = new PersonAliasService( rockContext );
+            var keptIds = service.Queryable()
+                .Where( a => a.AliasPersonId.HasValue && a.AliasPersonId != a.PersonId && asked.Contains( a.AliasPersonId.Value ) )
+                .Select( a => new { MergedId = a.AliasPersonId.Value, a.PersonId } )
+                .ToList()
+                .GroupBy( a => a.MergedId )
+                .ToDictionary( g => g.Key, g => g.First().PersonId );
+
+            var ownerIds = asked.Select( id => keptIds.TryGetValue( id, out var keptId ) ? keptId : id ).Distinct().ToList();
+            var aliases = service.Queryable()
+                .Where( a => ownerIds.Contains( a.PersonId ) && a.Guid != Guid.Empty )
+                .Select( a => new { a.Id, a.Guid, a.PersonId, a.Person.PrimaryAliasId } )
+                .ToList()
+                .GroupBy( a => a.PersonId )
+                .ToDictionary( g => g.Key, g => g.OrderBy( a => a.Id == a.PrimaryAliasId ? 0 : 1 ).ThenBy( a => a.Id ).First().Guid );
+
+            return asked
+                .Select( id => (Id: id, OwnerId: keptIds.TryGetValue( id, out var keptId ) ? keptId : id) )
+                .Where( p => aliases.ContainsKey( p.OwnerId ) )
+                .ToDictionary( p => p.Id, p => aliases[p.OwnerId] );
         }
 
         /// <summary>

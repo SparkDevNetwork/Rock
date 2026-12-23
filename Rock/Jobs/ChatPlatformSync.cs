@@ -373,6 +373,10 @@ namespace Rock.Jobs
                         isManualRun ? ChatPlatformSyncHelper.PollBudget.Manual : ChatPlatformSyncHelper.PollBudget.Scheduled );
                 }
 
+                ChatPlatformSyncHelper.NameRefusedRow( rockContext, acknowledgement );
+                ChatPlatformSyncHelper.NameRefusedRow( rockContext, polled );
+                ChatPlatformSyncHelper.NameRefusedRow( rockContext, acknowledgement.PreviousOutcome );
+
                 var resolved = ChatPlatformSyncHelper.Resolve( acknowledgement, polled );
 
                 // Ages pass the minimum with no save to say so, so every run states the list again.

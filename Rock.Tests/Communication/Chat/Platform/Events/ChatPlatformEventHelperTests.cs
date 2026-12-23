@@ -599,6 +599,134 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.IsTrue( world.Platform.AckedIds().Contains( eventId.ToString( "D" ) ) );
         }
 
+        /// <summary>
+        /// The same, where Rock restarted between the two claims and so remembers nothing itself.
+        /// </summary>
+        [TestMethod]
+        public void Run_AnEventWhoseAcknowledgementWasLostBeforeARestart_SendsNoSecondEmail()
+        {
+            var eventId = Guid.NewGuid();
+            var claim = Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) );
+
+            var world = new World();
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( claim );
+            Assert.IsTrue( world.Run().IsFailure );
+            Assert.AreEqual( 1, world.Sent.Count );
+
+            ChatPlatformEventHelper.ForgetHandledIds();
+            world.Platform.AckFails = false;
+            world.Platform.ClaimsInTurn( claim );
+            var second = world.Run();
+
+            Assert.AreEqual( 1, world.Sent.Count, "the restart sent the email again" );
+            Assert.AreEqual( 1, second.Repeated );
+            Assert.IsTrue( world.Platform.AckedIds().Contains( eventId.ToString( "D" ) ) );
+        }
+
+        /// <summary>
+        /// The platform offers an event for up to a day, so what was handled is known for longer.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void Run_AnEventOfferedAgainALongOutageLater_SendsNoSecondEmail( bool isRestarted )
+        {
+            var claim = Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) );
+            var world = new World();
+            var start = world.Clock();
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( claim );
+            world.Run();
+            Assert.AreEqual( 1, world.Sent.Count );
+
+            if ( isRestarted )
+            {
+                ChatPlatformEventHelper.ForgetHandledIds();
+            }
+
+            world.Clock = () => start.AddHours( 24 );
+            world.Platform.AckFails = false;
+            world.Platform.ClaimsInTurn( claim );
+
+            Assert.AreEqual( 1, world.Run().Repeated );
+            Assert.AreEqual( 1, world.Sent.Count, "the email went out again" );
+        }
+
+        [TestMethod]
+        public void Run_EveryAcknowledgementLanded_StoresNothing()
+        {
+            var world = new World();
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( 1, world.Sent.Count );
+            Assert.AreEqual( 0, world.HandledIdsSaves, "an ordinary minute writes nothing" );
+        }
+
+        /// <summary>
+        /// A store that could not be written is said, memory protects meanwhile, and the next run
+        /// writes it, so a restart after that sends nothing twice.
+        /// </summary>
+        [TestMethod]
+        public void Run_AHandledIdThatCouldNotBeStored_IsStoredByTheNextRun()
+        {
+            var eventId = Guid.NewGuid();
+            var claim = Claim( Event( eventId, Payload( Pair( messages: 1 ) ) ) );
+            var world = new World { SaveHandledIdsThrows = true };
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( claim );
+            StringAssert.Contains( world.Run().Describe(), "could not store" );
+
+            world.SaveHandledIdsThrows = false;
+            world.Platform.ClaimsInTurn( Claim() );
+            world.Run();
+            StringAssert.Contains( world.StoredHandledIds, eventId.ToString() );
+
+            ChatPlatformEventHelper.ForgetHandledIds();
+            world.Platform.AckFails = false;
+            world.Platform.ClaimsInTurn( claim );
+            world.Run();
+            Assert.AreEqual( 1, world.Sent.Count );
+        }
+
+        /// <summary>
+        /// One entry nobody can read costs neither the entries beside it nor the mail, and an entry
+        /// past its time is dropped at the next write.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "\"not an id\":1795881600,", true )]
+        [DataRow( "\"5d0f4bb1-3df0-4d0e-9a55-0c7a3a1c1a11\":\"soon\",", true )]
+        [DataRow( "\"5d0f4bb1-3df0-4d0e-9a55-0c7a3a1c1a11\":9000000000000000,", true )]
+        [DataRow( "\"5d0f4bb1-3df0-4d0e-9a55-0c7a3a1c1a11\":1,", false )]
+        public void Run_ABadStoredEntry_IsLeftOutAndTheOthersCount( string entry, bool isWarned )
+        {
+            var handled = Guid.NewGuid();
+            var world = new World();
+            var seconds = new DateTimeOffset( world.Clock() ).AddMinutes( -5 ).ToUnixTimeSeconds();
+            world.StoredHandledIds = "{" + entry + "\"" + handled + "\":" + seconds + "}";
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( Claim( Event( handled, Payload( Pair( messages: 1 ) ) ), Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 1, report.Repeated, "the entry that can be read counts" );
+            Assert.AreEqual( 1, world.Sent.Count, "the new event is mailed" );
+            Assert.AreEqual( isWarned, ( ( RecordingLogger ) world.Logger ).Lines.Any( l => l.Contains( "could not be read and are left out" ) ) );
+            Assert.AreEqual( 2, JObject.Parse( world.StoredHandledIds ).Count );
+        }
+
+        [TestMethod]
+        public void Run_AStoredValueThatIsNoListAtAll_StopsNoMail()
+        {
+            var world = new World { StoredHandledIds = "nonsense" };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( 1, world.Sent.Count );
+        }
+
         [TestMethod]
         public void Run_TheSameEventTwiceInOneClaim_SendsOnce()
         {
@@ -1178,6 +1306,57 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             CollectionAssert.AreEqual( new[] { id.ToString() }, world.Platform.AckedIds() );
         }
 
+        /// <summary>
+        /// A total under a record merged away in Rock is not the kept person's: chat has not heard
+        /// of the merge yet, and says the joined total under their own alias once it has.
+        /// </summary>
+        [TestMethod]
+        public void Points_ATotalForARecordMergedAwayWaitsUntilChatKnowsOfTheMerge()
+        {
+            var writes = new List<(int PersonId, int Total)>();
+            var world = new World
+            {
+                ReadChatPageUrl = () => null,
+                PointsAttributeGuid = Guid.NewGuid(),
+                ResolvePointsWriter = guid => ( personId, total ) => writes.Add( (personId, total) )
+            };
+            world.Cindy.PrimaryAliasId = world.CindyAlias.Id;
+            var mergedAway = Guid.NewGuid();
+            world.RockContext.Set<PersonAlias>().Add( new PersonAlias { Id = 900, Guid = mergedAway, PersonId = CindyPersonId, Person = world.Cindy } );
+
+            var id = Guid.NewGuid();
+            world.Platform.ClaimsInTurn( Claim( Points( id, mergedAway, 0 ) ), Claim( Points( id, Cindy, 3 ) ) );
+
+            var before = world.Run();
+            Assert.AreEqual( 0, writes.Count, "the kept person was given the merged-away record's total" );
+            Assert.AreEqual( 1, before.Failed );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length, "the event comes back" );
+
+            Assert.AreEqual( 1, world.Run().PointsHandled );
+            CollectionAssert.AreEqual( new[] { (CindyPersonId, 3) }, writes );
+        }
+
+        /// <summary>
+        /// Chat knows a person whose record names no good primary alias by their oldest one, so
+        /// their total is written and not waited for.
+        /// </summary>
+        [TestMethod]
+        public void Points_APersonWithAStalePrimaryAliasStillReceivesTheirTotal()
+        {
+            var writes = new List<(int PersonId, int Total)>();
+            var world = new World
+            {
+                ReadChatPageUrl = () => null,
+                PointsAttributeGuid = Guid.NewGuid(),
+                ResolvePointsWriter = guid => ( personId, total ) => writes.Add( (personId, total) )
+            };
+            world.Cindy.PrimaryAliasId = 999999;
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+
+            Assert.AreEqual( 1, world.Run().PointsHandled );
+            CollectionAssert.AreEqual( new[] { (CindyPersonId, 7) }, writes );
+        }
+
         [TestMethod]
         public void Points_WithoutAPluginTheCoreAttributeReceivesTheResendAndCurrentTotal()
         {
@@ -1473,6 +1652,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public Guid? LastResentPointsAttributeGuid { get; set; }
 
+            /// <summary>
+            /// The setting the handled ids are stored in, which outlives a restart.
+            /// </summary>
+            public string StoredHandledIds { get; set; }
+
+            public int HandledIdsSaves { get; private set; }
+
+            public bool SaveHandledIdsThrows { get; set; }
+
             public Func<Guid, Action<int, int>> ResolvePointsWriter { get; set; } = guid => null;
 
             public FakePlatform Platform { get; }
@@ -1522,6 +1710,17 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                         PointsAttributeGuid = PointsAttributeGuid,
                         LastResentPointsAttributeGuid = LastResentPointsAttributeGuid,
                         RememberPointsResend = guid => LastResentPointsAttributeGuid = guid,
+                        ReadHandledIds = () => StoredHandledIds,
+                        SaveHandledIds = value =>
+                        {
+                            if ( SaveHandledIdsThrows )
+                            {
+                                throw new InvalidOperationException( "the database could not be reached" );
+                            }
+
+                            HandledIdsSaves++;
+                            StoredHandledIds = value;
+                        },
                         ResolvePointsWriter = ResolvePointsWriter,
                         ReadChatPageUrl = ReadChatPageUrl,
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,

@@ -882,10 +882,36 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
+        /// Lets go of the alerts of a browser that arrives with nobody signed in and no way to tell
+        /// whose they were, as when it dropped a sign-in cookie that had run out. Called where a page
+        /// renders and nowhere else: only a page runs the script that ends the alerts, and the push
+        /// cookie used up here is their only trace.
+        /// </summary>
+        /// <param name="request">The page's request.</param>
+        internal static void ReleaseAlertsOfNobody( RockRequestContext request )
+        {
+            // An auth cookie still here is one Rock could not read and another site may have set. A
+            // visit from another site brings none where it is SameSite Strict, though the person is
+            // signed in.
+            var isOver = request.GetCookieValue( PushCookieName ).IsNotNullOrWhiteSpace()
+                && request.GetCookieValue( PersonSessionService.AuthCookieName ).IsNullOrWhiteSpace()
+                && request.CurrentPerson == null
+                && !request.GetHeader( "Sec-Fetch-Site" ).Contains( "cross-site", StringComparer.OrdinalIgnoreCase );
+
+            if ( isOver )
+            {
+                ReleaseDevice( request, null, null );
+            }
+        }
+
+        /// <summary>
         /// A browser already using chat may never open it again after a change of login.
         /// </summary>
         internal static void ReleaseDevice( RockRequestContext request, int? personId, Action<int, string> start )
         {
+            // As for the sign-in mark: a cached response must never replay these cookies.
+            request.Response.SetHttpHeader( "Cache-Control", "no-store" );
+
             var pushCookie = request.GetCookieValue( PushCookieName );
             if ( UnregisterPushDeviceAtSignOut( personId, pushCookie, start ?? UnregisterPushDeviceInBackground ) )
             {

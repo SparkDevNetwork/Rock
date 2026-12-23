@@ -160,11 +160,57 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
-        private static ChatPlatformSync.RunResult Run( PlatformStandIn handler )
+        /// <summary>
+        /// One bad row refuses every copy, so staff must be able to find it. Whoever reads the job's
+        /// result may not be allowed to know of the group, so it says which record and never its name.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void ARunWhoseCopyWasRefusedForARowNamesTheRecordByKindAndIdAndNeverByName( bool isPrevious )
         {
-            using ( var rockContext = new RockContext() )
+            var storedSetting = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
+
+            try
             {
-                return ChatPlatformSync.Run( rockContext, ChatPlatformConfigurationService.Read(), false, handler );
+                using ( var fixture = new ChatSyncProjectionFixture() )
+                {
+                    var personId = fixture.AddPerson( "HiddenSurname" );
+                    var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Hidden room", g => g.IsArchived = true );
+                    int groupId;
+                    using ( var rockContext = new RockContext() )
+                    {
+                        groupId = new GroupService( rockContext ).AsNoFilter().Where( g => g.Guid == channel ).Select( g => g.Id ).Single();
+                    }
+
+                    ChatPlatformConfigurationService.SaveChurchSettings( Configuration(), ChatPlatformConfigurationService.ChurchSettings.Keys );
+                    var refusal = new JObject
+                    {
+                        ["submission_id"] = Guid.NewGuid().ToString(),
+                        ["status"] = "failed",
+                        ["error_code"] = "sync.bad_row",
+                        ["error_detail"] = $"members row 7 (key {channel} {fixture.PrimaryAliasGuid( personId )}): is_leader is not a boolean"
+                    };
+
+                    var handler = new PlatformStandIn { StatusAnswer = refusal };
+                    if ( isPrevious )
+                    {
+                        // This copy is still waiting, so the run reports what became of the one before.
+                        handler.PreviousOutcome = refusal;
+                        handler.StatusAnswer = new JObject { ["status"] = "accepted" };
+                    }
+
+                    var result = RunOnce( handler );
+
+                    Assert.IsTrue( result.IsFailure, result.Message );
+                    StringAssert.Contains( result.Message, "is_leader is not a boolean" );
+                    StringAssert.Contains( result.Message, $"(group {groupId}, person {personId})" );
+                    Assert.IsFalse( result.Message.Contains( "Hidden" ), result.Message );
+                }
+            }
+            finally
+            {
+                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, storedSetting );
             }
         }
 
@@ -426,7 +472,105 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// A row a real platform refuses, told by the run that sent it, whether its answer arrived or
+        /// was lost and the copy sent again after the platform had refused it.
+        /// </summary>
+        [TestMethod]
+        [TestCategory( "ChatPlatformEndToEnd" )]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void ARowARealPlatformRefusesFailsTheRunAndIsNamedEvenWhereTheFirstAnswerWasLost( bool isAnswerLost )
+        {
+            var platform = LocalChatPlatform.FromEnvironment();
+
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var configuration = platform.ProvisionChurch();
+                fixture.StoreConfiguration( configuration );
+
+                var channel = fixture.AddChannel( fixture.SharedGroupTypeId, "Hidden room" );
+                var personId = fixture.AddPerson( "HiddenSurname" );
+                fixture.AddMember( channel, personId );
+
+                var road = new RoadWithABadRow( platform, fixture.PrimaryAliasGuid( personId ), isAnswerLost );
+                ChatPlatformSync.RunResult result;
+                using ( var rockContext = new RockContext() )
+                {
+                    result = ChatPlatformSync.Run( rockContext, configuration, true, road );
+                }
+
+                TestContext.WriteLine( result.Message );
+                Assert.AreEqual( isAnswerLost ? 2 : 1, road.Submissions );
+                Assert.IsTrue( result.IsFailure, result.Message );
+                StringAssert.Contains( result.Message, "nick_name is blank (person " + personId + ")" );
+                Assert.IsFalse( result.Message.Contains( "Hidden" ), result.Message );
+            }
+        }
+
         #region Support
+
+        /// <summary>
+        /// The road to a real platform. It blanks one person's name in the copy, which the platform
+        /// refuses and Rock no longer sends by itself, waits until the platform has refused it, and
+        /// can then lose the answer.
+        /// </summary>
+        private sealed class RoadWithABadRow : DelegatingHandler
+        {
+            private readonly LocalChatPlatform _platform;
+
+            private readonly Guid _aliasGuid;
+
+            private readonly bool _isAnswerLost;
+
+            public RoadWithABadRow( LocalChatPlatform platform, Guid aliasGuid, bool isAnswerLost ) : base( new HttpClientHandler() )
+            {
+                _platform = platform;
+                _aliasGuid = aliasGuid;
+                _isAnswerLost = isAnswerLost;
+            }
+
+            public int Submissions { get; private set; }
+
+            protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                if ( !request.RequestUri.AbsolutePath.EndsWith( "/sync_submit" ) )
+                {
+                    return await base.SendAsync( request, cancellationToken );
+                }
+
+                Submissions++;
+                var body = JsonConvert.DeserializeObject<JObject>( await request.Content.ReadAsStringAsync(), new JsonSerializerSettings { DateParseHandling = DateParseHandling.None } );
+                body["aliases"].Single( r => ( Guid ) r[0] == _aliasGuid )[2] = string.Empty;
+                request.Content = new StringContent( body.ToString( Formatting.None ), System.Text.Encoding.UTF8, "text/plain" );
+
+                var response = await base.SendAsync( request, cancellationToken );
+                if ( Submissions > 1 )
+                {
+                    return response;
+                }
+
+                // By hand, since a local stack's seed switches the drain's schedule off. More than one
+                // pass, since another church's copy may be waiting there too.
+                var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).Single();
+                var isDrained = false;
+                for ( var pass = 0; pass < 20 && !isDrained; pass++ )
+                {
+                    _platform.RunSql( "select private.chat_sync_drain()" );
+                    isDrained = ( string ) _platform.RunSql( $"select status::text as status from private.chat_sync_history where submission_id = '{submissionId}'" ).Single()["status"] != "accepted";
+                }
+
+                Assert.IsTrue( isDrained, "the platform never reached the copy" );
+
+                if ( _isAnswerLost )
+                {
+                    response.Dispose();
+                    throw new HttpRequestException( "the answer was lost" );
+                }
+
+                return response;
+            }
+        }
 
         private static bool IsKeptOut( LocalChatPlatform platform, Guid tenantId, Guid aliasGuid )
         {
@@ -585,6 +729,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
             public HttpStatusCode KeptOutAnswer { get; set; } = HttpStatusCode.OK;
 
+            /// <summary>
+            /// What became of the submission, or null where it was applied.
+            /// </summary>
+            public JObject StatusAnswer { get; set; }
+
+            /// <summary>
+            /// What the acknowledgement says became of the submission before.
+            /// </summary>
+            public JObject PreviousOutcome { get; set; }
+
             protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
             {
                 var path = request.RequestUri.AbsolutePath;
@@ -609,7 +763,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     var submissionId = request.Headers.GetValues( "x-sync-submission-id" ).First();
                     var outcome = "{\"submission_id\":\"" + submissionId + "\",\"status\":" + ( SubmitRefusal == null ? "\"accepted\",\"error_code\":null" : "\"refused\",\"error_code\":\"" + SubmitRefusal + "\"" );
-                    answer = outcome + ",\"previous_outcome\":" + _previousOutcome + ",\"sync_backoff_until\":null}";
+                    answer = outcome + ",\"previous_outcome\":" + ( PreviousOutcome?.ToString() ?? _previousOutcome ) + ",\"sync_backoff_until\":null}";
                     _previousOutcome = outcome + ",\"drained_at\":null}";
 
                     if ( IsSubmitAnswerLost )
@@ -620,7 +774,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 else if ( path == "/rest/v1/rpc/sync_status" )
                 {
                     var submissionId = ( string ) JObject.Parse( body )["p_submission_id"];
-                    answer = "{\"submission_id\":\"" + submissionId + "\",\"status\":\"applied\",\"error_code\":null,"
+                    answer = StatusAnswer?.ToString() ?? "{\"submission_id\":\"" + submissionId + "\",\"status\":\"applied\",\"error_code\":null,"
                         + "\"drained_at\":\"2026-09-28T10:00:00+00:00\"}";
                 }
                 else if ( path == KeptOutPath && KeptOutDeadlocks-- > 0 )

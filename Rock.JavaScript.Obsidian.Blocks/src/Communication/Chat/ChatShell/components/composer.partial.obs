@@ -177,7 +177,7 @@
                             :disabled="!!tray && (isDisabled || !!later?.at)"
                             :aria-disabled="tray ? undefined : 'true'"
                             data-testid="composer-attach"
-                            @click="fileInput?.click()" />
+                            @click="chooseFiles" />
                 <input v-if="tray || isLaterInAdd"
                        ref="fileInput"
                        type="file"
@@ -935,6 +935,9 @@
     const boxElement = ref<HTMLFormElement>();
     const sendElement = ref<HTMLButtonElement>();
     const fileInput = ref<HTMLInputElement>();
+
+    /** The place whose files the browser's chooser was opened for, and its tray, which what is picked goes to wherever the box is by then. */
+    let choosing: { place: string | null, tray: AttachmentTray } | null = null;
     const stripElement = ref<HTMLElement>();
     const lockedElement = ref<HTMLElement>();
 
@@ -1279,15 +1282,29 @@
         void moveFocusOn();
     }
 
-    /** Files chosen in the browser's picker go into the tray; the picker is cleared so the same file can be chosen again. */
-    function onFilesPicked(): void {
-        const input = fileInput.value;
-        if (props.tray && !isClosed.value && !props.later?.at && input?.files?.length) {
-            props.tray.add(Array.from(input.files));
+    /** Opens the browser's file chooser for the place the box is in now. */
+    function chooseFiles(): void {
+        if (props.tray) {
+            choosing = { place: props.conversationKey, tray: props.tray };
+            fileInput.value?.click();
         }
-        if (input) {
-            input.value = "";
+    }
+
+    /**
+     * Files chosen in the browser's picker go into the tray of the place it was opened in, since
+     * another may have opened under it, or the box itself have gone; the tray says where it cannot
+     * take them. The picker is cleared so the same file can be chosen again.
+     */
+    function onFilesPicked(event: Event): void {
+        const input = event.target as HTMLInputElement;
+        // The box's own lock and time are those of the place it is in now; a tray left behind keeps its own lock.
+        const isElsewhere = !!choosing && choosing.place !== props.conversationKey;
+        const tray = isElsewhere ? choosing?.tray : props.tray;
+        if (tray && (isElsewhere || !isClosed.value && !props.later?.at) && input.files?.length) {
+            tray.add(Array.from(input.files));
         }
+        choosing = null;
+        input.value = "";
     }
 
     /** A drag carrying files may be dropped here, where files can go. */
@@ -1371,7 +1388,7 @@
             isGifOpen.value = true;
         }
         else if (key === "file") {
-            fileInput.value?.click();
+            chooseFiles();
         }
     }
 
@@ -1516,6 +1533,16 @@
         }
 
         announce(failedReason.value ? `${failedLead.value}. ${failedReason.value}` : `${failedLead.value}.`, "assertive");
+    });
+
+    // One box is kept as the person moves between places, and what is open over it was opened to
+    // write in the place before, so it goes with that place: left open, its choice, or the caret it
+    // hands back, would come to the next one's people.
+    watch(() => props.conversationKey, () => {
+        isEmojiOpen.value = false;
+        isGifOpen.value = false;
+        addMenu.value?.close();
+        laterMenu.value?.close();
     });
 
     // GIFs refused as off go at once, the picker and a GIF waiting to go with them, so nothing

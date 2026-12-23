@@ -287,6 +287,8 @@ function fakeShell(): Record<string, unknown> {
         // sends are reactive, as the sender's own rows are, so a test's new sends reach what reads them
         sender: reactive({ hasPending: false, pending: (): unknown[] => [], retryAll: jest.fn(async () => true), discard: jest.fn(), lastFailure: () => mockFailureNews.last }),
         drafts,
+        // one place's files and GIF waiting, for every place
+        trayOf: jest.fn((tray => () => tray)({ files: [], gif: null, notice: null, endNotice: jest.fn() })),
         reloadLoses: jest.fn(() => null),
         directMessages: reactive({
             boxText: "",
@@ -296,6 +298,8 @@ function fakeShell(): Record<string, unknown> {
             refused: null,
             lookup: { status: "idle", channelId: null, isSlow: false },
             recent: null,
+            returned: null,
+            tellReturned: jest.fn(() => { directMessagesOf().returned = null; }),
             search: jest.fn(async () => []),
             choose: jest.fn(),
             unchoose: jest.fn(),
@@ -8008,7 +8012,7 @@ describe("the channel intro", () => {
 });
 
 /** The direct messages the mounted block's shell holds, as useDirectMessage keeps them. */
-function directMessagesOf(): Record<string, unknown> & Record<"begin" | "close" | "choose" | "unchoose" | "sendFirst" | "discardFailed", jest.Mock> {
+function directMessagesOf(): Record<string, unknown> & Record<"begin" | "close" | "choose" | "unchoose" | "sendFirst" | "discardFailed" | "tellReturned", jest.Mock> {
     return mockShell!.directMessages as ReturnType<typeof directMessagesOf>;
 }
 
@@ -8184,6 +8188,90 @@ describe("New message", () => {
         await settle();
         expect(w.find("[data-testid='main-view']").exists()).toBe(false);
         expect(directMessagesOf().close).toHaveBeenCalledTimes(1);
+    });
+
+    // Its conversation holds others by now, so what the person sends next belongs in New message.
+    test.each([1200, 390])("a message handed back from the conversation on screen reopens New message on its people at %i", async width => {
+        const w = await mountBlock(width);
+        await openRow(w, dmAnna.channel_id);
+
+        directMessagesOf().returned = { channelId: dmAnna.channel_id.toUpperCase(), people: [annaPerson], text: "Changed." };
+        await settle();
+
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
+        expect(directMessagesOf().begin.mock.calls).toEqual([[[annaPerson]]]);
+        expect(directMessagesOf().tellReturned).not.toHaveBeenCalled();
+    });
+
+    test.each(["in another conversation", "in New message, writing to others", "on a phone's list"])("a message handed back moves nobody who is %s, and is told instead", async where => {
+        const w = await mountBlock(where === "on a phone's list" ? 390 : 1200);
+        await openRow(w, where === "in another conversation" ? team.channel_id : dmAnna.channel_id);
+        if (where === "in New message, writing to others") {
+            await openNewMessage(w);
+        }
+        else if (where === "on a phone's list") {
+            await w.get("[data-testid='header-back']").trigger("click");
+            await settle();
+        }
+        const view = w.find("[data-testid='main-view']").exists();
+        directMessagesOf().begin.mockClear();
+
+        directMessagesOf().returned = { channelId: dmAnna.channel_id, people: [annaPerson], text: "Changed." };
+        await settle();
+
+        expect(directMessagesOf().tellReturned).toHaveBeenCalledTimes(1);
+        expect(directMessagesOf().begin).not.toHaveBeenCalled();
+        expect(w.find("[data-testid='main-view']").exists()).toBe(view);
+    });
+
+    // She may be typing there: New message would take her next words from the box they are for.
+    test.each(["a thread opened", "words in the box", "a quote taken", "a file waiting", "a field focused"])("a message handed back takes no focus from what she has begun in its conversation: %s", async begun => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        const box = w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement;
+        box.focus();
+        const field = document.body.appendChild(document.createElement("input"));
+        if (begun === "a thread opened") {
+            timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 }));
+            await settle();
+            await w.get("[data-testid='frame-main'] [data-testid='thread-summary']").trigger("click");
+        }
+        else if (begun === "words in the box") {
+            typeText(box, "And");
+        }
+        else if (begun === "a quote taken") {
+            const actions = mockShell!.messageActions as { state: { quotes: Record<string, unknown> } };
+            actions.state.quotes[team.channel_id] = storedMessage(7);
+        }
+        else if (begun === "a file waiting") {
+            (mockShell!.trayOf as (channelId: string) => { gif: unknown })(team.channel_id).gif = { id: "g", kind: "gif", slug: "wave", title: "Wave", url: "https://static.klipy.com/wave.mp4", still: "https://static.klipy.com/wave.jpg", width: 400, height: 300, token: "wave" };
+        }
+        else {
+            field.focus();
+        }
+        await settle();
+        const focused = document.activeElement;
+
+        directMessagesOf().returned = { channelId: team.channel_id, people: [annaPerson], text: "Changed." };
+        await settle();
+        field.remove();
+
+        expect(directMessagesOf().tellReturned).toHaveBeenCalledTimes(1);
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+        if (begun !== "a field focused") {
+            expect(document.activeElement).toBe(focused);
+        }
+    });
+
+    test("a message handed back reopens New message while she waits in the empty box of its conversation", async () => {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        (w.get("[data-testid='frame-main'] [data-testid='composer-input']").element as HTMLElement).focus();
+
+        directMessagesOf().returned = { channelId: team.channel_id, people: [annaPerson], text: "Changed." };
+        await settle();
+
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
     });
 
     test("lets go under another full view once a conversation is chosen there", async () => {

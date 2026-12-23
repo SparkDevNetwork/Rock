@@ -74,6 +74,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatBots
         public Guid? PersonAliasGuid { get; set; }
 
         /// <summary>
+        /// Gets or sets the church's id in chat, which the page keeps unsent words on the device
+        /// under, as chat does its drafts; null when chat has none yet.
+        /// </summary>
+        public Guid? TenantId { get; set; }
+
+        /// <summary>
         /// Gets or sets the signed-in person's full name.
         /// </summary>
         public string PersonName { get; set; }

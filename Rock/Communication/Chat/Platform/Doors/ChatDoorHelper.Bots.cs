@@ -588,7 +588,7 @@ WHERE av.[AttributeId] = @AttributeId
 
             var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, channelGuid, body, viewer.PrimaryAliasGuid.Value, null, null, token ) );
 
-            return ToPostAnswer( bot, viewer, context, answer, "The post could not be made" );
+            return ToPostAnswer( bot, viewer, context, rockContext, answer, "The post could not be made" );
         }
 
         /// <summary>
@@ -604,7 +604,7 @@ WHERE av.[AttributeId] = @AttributeId
 
             var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).EditBotPostAsync( bot.Person.PrimaryAliasGuid.Value, messageId, body, viewer.PrimaryAliasGuid.Value, token ) );
 
-            return ToPostAnswer( bot, viewer, context, answer, "The post could not be changed" );
+            return ToPostAnswer( bot, viewer, context, rockContext, answer, "The post could not be changed" );
         }
 
         /// <summary>
@@ -654,13 +654,15 @@ WHERE av.[AttributeId] = @AttributeId
             if ( isPhotoChanged && photoFileGuid.HasValue )
             {
                 var photo = new BinaryFileService( rockContext ).Get( photoFileGuid.Value );
-                if ( photo != null )
+                if ( !MayBeBotFace( photo, bot ) )
                 {
-                    // An upload is temporary until something keeps it, and the cleanup job would
-                    // otherwise remove the bot's face.
-                    photo.IsTemporary = false;
-                    photoId = photo.Id;
+                    return BotAnswer<ChatBotBag>.Refused( BotNotSavedMessage );
                 }
+
+                // An upload is temporary until something keeps it, and the cleanup job would
+                // otherwise remove the bot's face.
+                photo.IsTemporary = false;
+                photoId = photo.Id;
             }
 
             if ( bot == null )
@@ -680,6 +682,20 @@ WHERE av.[AttributeId] = @AttributeId
             PushPerson( bot.PersonId, rockContext );
 
             return BotAnswer<ChatBotBag>.Ok( ToBotBag( bot, BotRightsOf( bot, viewer, context, rockContext ) ) );
+        }
+
+        /// <summary>
+        /// Whether a file may become a bot's face, which everyone in chat sees and Rock then keeps:
+        /// an image uploaded as a person's photo that nothing else keeps yet, or the face it has.
+        /// </summary>
+        /// <param name="photo">The file, or null where there is none.</param>
+        /// <param name="bot">The bot, or null for a new one.</param>
+        private static bool MayBeBotFace( BinaryFile photo, ChatBot bot )
+        {
+            return photo != null
+                && photo.BinaryFileTypeId == BinaryFileTypeCache.Get( Rock.SystemGuid.BinaryFiletype.PERSON_IMAGE.AsGuid() )?.Id
+                && photo.MimeType?.StartsWith( "image/", StringComparison.OrdinalIgnoreCase ) == true
+                && ( photo.IsTemporary || photo.Id == bot?.Person.PhotoId );
         }
 
         /// <summary>
@@ -886,15 +902,16 @@ WHERE av.[AttributeId] = @AttributeId
         /// A post or an edit's answer as the page draws it. The platform answers with the message's
         /// id alone, so the post is read back through the feed's own read, from just above it so it
         /// heads the page: the page then shows it exactly as the feed and members do, masks and all,
-        /// with the person who just posted as its poster.
+        /// with whoever made it as its poster.
         /// </summary>
         /// <param name="bot">The bot.</param>
         /// <param name="viewer">The person who posted or edited.</param>
         /// <param name="context">The church's chat settings.</param>
+        /// <param name="rockContext">The context the poster's name is read in.</param>
         /// <param name="answer">The post or edit's answer.</param>
         /// <param name="what">What failed, for a refusal with no sentence of its own.</param>
         /// <returns>The post, or the refusal.</returns>
-        private static BotAnswer<ChatBotPostBag> ToPostAnswer( ChatBot bot, Person viewer, ChatSessionContext context, ChatPlatformSyncHelper.BotCall<long> answer, string what )
+        private static BotAnswer<ChatBotPostBag> ToPostAnswer( ChatBot bot, Person viewer, ChatSessionContext context, RockContext rockContext, ChatPlatformSyncHelper.BotCall<long> answer, string what )
         {
             if ( answer.IsLost )
             {
@@ -912,7 +929,7 @@ WHERE av.[AttributeId] = @AttributeId
                 ExceptionLogService.LogException( new InvalidOperationException( "A bot's post was made but could not be read back: " + ( read.Failure ?? read.Code ) ) );
             }
 
-            return ReadBack( answer.Value, read, viewer );
+            return ReadBack( answer.Value, read, rockContext );
         }
 
         /// <summary>
@@ -922,9 +939,9 @@ WHERE av.[AttributeId] = @AttributeId
         /// </summary>
         /// <param name="messageId">The message the post or edit made.</param>
         /// <param name="read">The read of the feed from just above it.</param>
-        /// <param name="viewer">The person who posted or edited.</param>
+        /// <param name="rockContext">The context the poster's name is read in.</param>
         /// <returns>The post as the page draws it, or null where it could not be read back.</returns>
-        internal static BotAnswer<ChatBotPostBag> ReadBack( long messageId, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline> read, Person viewer )
+        internal static BotAnswer<ChatBotPostBag> ReadBack( long messageId, ChatPlatformSyncHelper.BotCall<ChatPlatformSyncHelper.BotTimeline> read, RockContext rockContext )
         {
             var post = read.IsOk ? read.Value.Posts.FirstOrDefault( p => p.MessageId == messageId ) : null;
 
@@ -933,7 +950,8 @@ WHERE av.[AttributeId] = @AttributeId
                 return BotAnswer<ChatBotPostBag>.Ok( null );
             }
 
-            var names = new Dictionary<Guid, string> { [viewer.PrimaryAliasGuid.Value] = viewer.FullName };
+            // Whoever edits a post need not be the one who made it.
+            var names = post.ActorAlias.HasValue ? PersonNamesByAlias( new[] { post.ActorAlias.Value }, rockContext ) : new Dictionary<Guid, string>();
 
             return BotAnswer<ChatBotPostBag>.Ok( ToPostBag( post, true, names ) );
         }

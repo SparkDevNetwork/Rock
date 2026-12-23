@@ -1454,6 +1454,13 @@ export type PendingMessage = {
      */
     isFirstMessage?: boolean;
 
+    /**
+     * The people New message sent it to, in the conversation it found for them, or that a row still
+     * unsent ahead of it there was for. Every try names
+     * them, so the platform refuses it once that conversation holds others.
+     */
+    people?: PersonRow[];
+
     /** Set on a message the person's own AI prepared, whose words are never kept on the device. */
     isPrepared?: boolean;
 

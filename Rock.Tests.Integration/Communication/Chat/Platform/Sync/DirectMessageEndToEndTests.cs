@@ -156,6 +156,46 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Staff delete a group conversation and the same people start it again: somebody who was
+        /// added to the deleted one reads nothing of the new one.
+        /// </summary>
+        [TestMethod]
+        public void AConversationStartedAgainIsNotReadBySomebodyAddedToTheDeletedOne()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var dee = scene.AddChatPerson( "Dee" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, dee );
+                Assert.AreEqual( "ok", scene.Add( ann, room, cara ).Code );
+                scene.SettlePushes();
+                CollectionAssert.AreEquivalent( new[] { ann, ben, dee, cara }, scene.HeldIn( room ), "chat holds all four to begin with" );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    var service = new GroupService( rockContext );
+                    Assert.IsTrue( service.Delete( service.Queryable().Single( g => g.Guid == room ) ), "staff may delete the group" );
+                    rockContext.SaveChanges();
+                }
+
+                scene.SettlePushes();
+
+                Assert.AreEqual( room, scene.Start( ann, ben, dee ), "the same people have the same conversation" );
+                scene.SettlePushes();
+                Assert.IsTrue( scene.Send( ann, room, "For the three alone" ) );
+                TestContext.WriteLine( "[held] chat holds " + string.Join( ", ", scene.HeldIn( room ).Select( scene.Name ) ) );
+
+                Assert.IsFalse( scene.Read( cara, room ).Contains( "For the three alone" ), "somebody of the deleted conversation read the new one" );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, dee }, scene.HeldIn( room ) );
+                StringAssert.Contains( scene.Read( ben, room ), "For the three alone" );
+            }
+        }
+
+        /// <summary>
         /// Somebody who blocked a person reads that they did. The person blocked is never told,
         /// neither while somebody who left is still held nor after.
         /// </summary>

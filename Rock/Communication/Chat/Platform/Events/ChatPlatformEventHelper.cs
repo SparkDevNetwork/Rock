@@ -24,6 +24,7 @@ using System.Threading;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
@@ -53,9 +54,9 @@ namespace Rock.Communication.Chat.Platform.Events
     /// The platform never calls Rock, since many installations accept no inbound calls, so it keeps
     /// its events for Rock to collect. A claim hides an event for a lease rather than handing it
     /// over for good, and an event is deleted only when Rock acknowledges it. That makes delivery
-    /// at least once: an email sent whose acknowledgement is lost comes back after the lease. This
-    /// process remembers the ids it has handled until their acknowledgement lands, so that repeat
-    /// is acknowledged without a second email.
+    /// at least once: an email sent whose acknowledgement is lost comes back after the lease. Rock
+    /// remembers the ids it has handled until their acknowledgement lands, in memory and in a
+    /// setting that outlives a restart, so that repeat is acknowledged without a second email.
     /// </para>
     /// <para>
     /// Nothing an event carries is text a person wrote. The email names who wrote and where, from
@@ -89,11 +90,12 @@ namespace Rock.Communication.Chat.Platform.Events
         internal const int PagesPerRun = 4;
 
         /// <summary>
-        /// How long a handled event's id is remembered while its acknowledgement has not landed.
-        /// Past the longest an event lives on the platform, an hour for a missed email, so a repeat
-        /// is always recognised.
+        /// How long a handled event's id is remembered while its acknowledgement has not landed. The
+        /// platform offers a missed email for an hour and a report's alert, the longest, for a day;
+        /// twice that leaves room for its cleanup running late and for clocks that differ, so a
+        /// repeat is always recognised.
         /// </summary>
-        internal static readonly TimeSpan HandledMemory = TimeSpan.FromHours( 2 );
+        internal static readonly TimeSpan HandledMemory = TimeSpan.FromDays( 2 );
 
         // A call that hangs ends inside the minute between runs. An estimate.
         private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds( 30 );
@@ -117,9 +119,10 @@ namespace Rock.Communication.Chat.Platform.Events
         private const double FaceTextLightness = 0.31;
 
         /// <summary>
-        /// The ids handled whose acknowledgement has not landed, with when they were handled.
+        /// The ids handled whose acknowledgement has not landed, with when they were handled and
+        /// whether the stored setting holds them too.
         /// </summary>
-        private static readonly ConcurrentDictionary<Guid, DateTime> _handledUnacknowledged = new ConcurrentDictionary<Guid, DateTime>();
+        private static readonly ConcurrentDictionary<Guid, (DateTime HandledAt, bool IsStored)> _handledUnacknowledged = new ConcurrentDictionary<Guid, (DateTime HandledAt, bool IsStored)>();
 
         #endregion Constants
 
@@ -195,6 +198,23 @@ namespace Rock.Communication.Chat.Platform.Events
             /// sender is made only at one of these.
             /// </summary>
             public IReadOnlyCollection<string> SafeSenderDomains { get; set; } = new string[0];
+
+            /// <summary>
+            /// Reads the stored ids of handled events. From the database rather than the cache,
+            /// since another server may have run the job last.
+            /// </summary>
+            public Func<string> ReadHandledIds { get; set; } = () =>
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return new AttributeService( rockContext ).GetSystemSettingValue( SystemKey.SystemSetting.CHAT_PLATFORM_HANDLED_EVENTS );
+                }
+            };
+
+            /// <summary>
+            /// Stores the ids of handled events, in a setting nothing else is kept in.
+            /// </summary>
+            public Action<string> SaveHandledIds { get; set; } = value => SystemSettings.SetValue( SystemKey.SystemSetting.CHAT_PLATFORM_HANDLED_EVENTS, value );
 
             /// <summary>
             /// Sends one email; true where it went.
@@ -706,6 +726,24 @@ namespace Rock.Communication.Chat.Platform.Events
         {
             var report = new RunReport();
 
+            try
+            {
+                Deliver( rockContext, client, options, report );
+            }
+            finally
+            {
+                // However the run ended, what it handled and could not confirm outlives a restart.
+                StoreHandledIds( options, report );
+            }
+
+            return report;
+        }
+
+        /// <summary>
+        /// Claims, handles and acknowledges the pages of one run, counting into its report.
+        /// </summary>
+        private static void Deliver( RockContext rockContext, PlatformClient client, DeliveryOptions options, RunReport report )
+        {
             var templateGuid = Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid();
             var template = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == templateGuid );
 
@@ -730,6 +768,7 @@ namespace Rock.Communication.Chat.Platform.Events
             var receivePoints = PreparePoints( rockContext, client, options, report );
             var kinds = new[] { MissedMessagesKind, ReportedKind, PointsKind };
             var seenThisRun = new HashSet<Guid>();
+            var isRecalled = false;
 
             ForgetOldHandledIds( options.Clock() );
 
@@ -754,6 +793,12 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 report.Claimed += claimed.Events.Count;
 
+                if ( claimed.Events.Any() && !isRecalled )
+                {
+                    RecallHandledIds( options, report );
+                    isRecalled = true;
+                }
+
                 report.WereEmailsOff |= chatPageUrl == null;
                 report.WereEmailsOn |= !report.WereEmailsOff;
 
@@ -772,7 +817,7 @@ namespace Rock.Communication.Chat.Platform.Events
                         continue;
                     }
 
-                    // An event this process already handled, whose acknowledgement was lost, is
+                    // An event Rock already handled, whose acknowledgement was lost, is
                     // acknowledged again and nothing more.
                     // Points are snapshots taken at claim time, even when the id is repeated.
                     if ( platformEvent.Kind != PointsKind
@@ -813,7 +858,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     }
 
                     // Remembered before the acknowledgement is sent, so a lost one is still known.
-                    _handledUnacknowledged[platformEvent.EventId] = options.Clock();
+                    _handledUnacknowledged[platformEvent.EventId] = (options.Clock(), false);
                     done.Add( platformEvent.EventId );
                 }
 
@@ -836,8 +881,6 @@ namespace Rock.Communication.Chat.Platform.Events
                     break;
                 }
             }
-
-            return report;
         }
 
         /// <summary>
@@ -872,11 +915,98 @@ namespace Rock.Communication.Chat.Platform.Events
         {
             foreach ( var entry in _handledUnacknowledged )
             {
-                if ( now - entry.Value > HandledMemory )
+                if ( now - entry.Value.HandledAt > HandledMemory )
                 {
                     _handledUnacknowledged.TryRemove( entry.Key, out _ );
                 }
             }
+        }
+
+        /// <summary>
+        /// Takes the stored ids into memory, so an event handled before Rock restarted is known. A
+        /// store that cannot be read is reported and stops nothing.
+        /// </summary>
+        private static void RecallHandledIds( DeliveryOptions options, RunReport report )
+        {
+            try
+            {
+                foreach ( var entry in ReadStoredHandledIds( options ) )
+                {
+                    _handledUnacknowledged.TryAdd( entry.Key, (entry.Value, true) );
+                }
+            }
+            catch ( Exception exception )
+            {
+                options.Logger.LogWarning( "Could not read the chat events already handled ({ExceptionType}).", exception.GetType().Name );
+                report.AddProblem( "Rock could not read which chat events it had already handled." );
+                report.IsFailure = true;
+            }
+        }
+
+        /// <summary>
+        /// Stores the ids that memory alone holds, beside those stored before. Nothing is written
+        /// where every acknowledgement landed, and a save that failed is tried again by the next run.
+        /// </summary>
+        private static void StoreHandledIds( DeliveryOptions options, RunReport report )
+        {
+            var unstored = _handledUnacknowledged.Where( e => !e.Value.IsStored ).ToList();
+            if ( !unstored.Any() )
+            {
+                return;
+            }
+
+            try
+            {
+                var stored = ReadStoredHandledIds( options );
+                unstored.ForEach( e => stored[e.Key] = e.Value.HandledAt );
+                options.SaveHandledIds( JsonConvert.SerializeObject( stored.ToDictionary( e => e.Key, e => new DateTimeOffset( e.Value ).ToUnixTimeSeconds() ) ) );
+
+                unstored.ForEach( e => _handledUnacknowledged[e.Key] = (e.Value.HandledAt, true) );
+            }
+            catch ( Exception exception )
+            {
+                options.Logger.LogWarning( "Could not store the chat events already handled ({ExceptionType}).", exception.GetType().Name );
+                report.AddProblem( "Rock could not store which chat events it has handled and will try again." );
+                report.IsFailure = true;
+            }
+        }
+
+        /// <summary>
+        /// The stored ids that are still remembered, with when each was handled in UTC. An entry
+        /// that cannot be read is left out and said, and the others are kept.
+        /// </summary>
+        private static Dictionary<Guid, DateTime> ReadStoredHandledIds( DeliveryOptions options )
+        {
+            var handled = new Dictionary<Guid, DateTime>();
+            var value = options.ReadHandledIds();
+            if ( value.IsNullOrWhiteSpace() )
+            {
+                return handled;
+            }
+
+            var entries = value.FromJsonOrNull<JObject>();
+            var oldest = new DateTimeOffset( options.Clock() - HandledMemory ).ToUnixTimeSeconds();
+            var latest = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+            var unread = entries == null ? 1 : 0;
+
+            foreach ( var entry in entries?.Properties() ?? Enumerable.Empty<JProperty>() )
+            {
+                if ( !Guid.TryParse( entry.Name, out var eventId ) || !long.TryParse( entry.Value.ToString(), out var seconds ) || seconds > latest )
+                {
+                    unread++;
+                }
+                else if ( seconds >= oldest )
+                {
+                    handled[eventId] = DateTimeOffset.FromUnixTimeSeconds( seconds ).UtcDateTime;
+                }
+            }
+
+            if ( unread > 0 )
+            {
+                options.Logger.LogWarning( "Some of the stored chat events already handled could not be read and are left out ({Count}).", unread );
+            }
+
+            return handled;
         }
 
         /// <summary>
@@ -1025,6 +1155,14 @@ namespace Rock.Communication.Chat.Platform.Events
             if ( personId == 0 )
             {
                 options.Logger.LogWarning( "A Chat Points event is waiting for its person: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
+            }
+
+            // Chat names a person by their primary alias. Any other means it has not heard of a merge
+            // yet, and the total is the merged-away record's alone. The next claim asks chat again.
+            if ( ChatPlatformSyncHelper.PrimaryAliasGuidsOf( rockContext, new[] { personId } )[personId] != alias.Value )
+            {
+                options.Logger.LogWarning( "A Chat Points event is waiting for chat to hear of a merge: {EventId}.", platformEvent.EventId );
                 return EventOutcome.Failed;
             }
 

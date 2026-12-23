@@ -36,7 +36,8 @@
 // answers arrive, and the view says it is looking only once one has taken a moment, so a quick
 // answer never flashes it. People who have a conversation send to it, and its last few messages
 // are read to show in place, so the person sees what they would be continuing; new people get a
-// draft.
+// draft. A send to the conversation found names the people chosen, and the platform refuses it if
+// somebody was added or left meanwhile: its words go back to their draft, and the person reads why.
 import { reactive, ref, shallowReactive, toRaw } from "vue";
 import { failedWords, isDoorUndecided, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
@@ -47,6 +48,7 @@ import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { MessageRevisions } from "../revisions.partial";
 import { isFinalRefusal, newLocalId, noKeySentence, PreparedSendResult, SendTry } from "./useSend.partial";
 import { PlatformLimits } from "./useSession.partial";
+import { joinNames } from "../stores/channelStore.partial";
 
 export type { PersonRow };
 
@@ -209,6 +211,15 @@ export type DirectMessages = {
     /** A refusal Rock gave about one of the people chosen, for the strip that offers to take them out. */
     refused: { person: PersonRow, text: string } | null;
 
+    /** A message whose conversation holds others than its people, its words back in their draft: New message begins on them where the person still is, else tellReturned. */
+    returned: ReturnedMessage | null;
+
+    /** Words a refused send had are back in its people's draft, for New message to show. */
+    giveBack: (message: ReturnedMessage) => void;
+
+    /** Says the returned message was not sent, to a person who has gone elsewhere. */
+    tellReturned: () => void;
+
     /** Begins New message afresh, or with these people chosen, looking up what they already have. */
     begin: (people?: PersonRow[]) => void;
 
@@ -256,6 +267,9 @@ export type DirectMessages = {
     /** Stops everything a first message would still do, because the shell is going away. */
     stop: () => void;
 };
+
+/** A message refused because its conversation's people changed: where it was sent, whom it was for, and why. */
+export type ReturnedMessage = { channelId: string, people: PersonRow[], text: string };
 
 /**
  * A person's direct message reached, or why it could not be: the words the person reads, and the
@@ -370,7 +384,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         error: null as string | null,
         lookup: { status: "idle", channelId: null, isSlow: false } as DirectMessageLookup,
         recent: null as TimelineMessage[] | null,
-        refused: null as { person: PersonRow, text: string } | null
+        refused: null as { person: PersonRow, text: string } | null,
+        returned: null as ReturnedMessage | null
     });
 
     const sleep = dependencies.sleep ?? ((ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms)));
@@ -498,10 +513,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /**
      * Sends words to a conversation as an ordinary message. Its row is up, and saved with the
      * conversation, before this takes the words out of their people's draft, all in one step; a
-     * reload that still finds both keeps the row.
+     * reload that still finds both keeps the row. One to a conversation found names its people.
      */
-    async function sendInRoom(place: string, localId: string, names: string, channelId: string, body: string, opening?: Promise<boolean>): Promise<boolean> {
-        const sending = dependencies.send(channelId, body, { localId, isLast: true, ...(opening ? { opening } : {}) });
+    async function sendInRoom(place: string, localId: string, names: string, channelId: string, body: string, found?: Pick<SendTry, "opening" | "people">): Promise<boolean> {
+        const sending = dependencies.send(channelId, body, { localId, isLast: true, ...found });
         if (dependencies.hasQueued?.(localId) ?? true) {
             drafts.settle(place, localId);
         }
@@ -821,6 +836,15 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         drafts.write(box.value, "");
     }
 
+    /** Says why over the box a message came back to. False where New message is not open on its people. */
+    function sayReturned({ people, text }: ReturnedMessage): boolean {
+        if (peoplePlace(people) !== box.value) {
+            return false;
+        }
+        state.error = `${text} What you send now goes only to ${joinNames(people.map(person => person.nick_name || person.last_name), 0)}.`;
+        return true;
+    }
+
     return Object.assign(state, {
         retryLookup: lookUp,
 
@@ -830,7 +854,22 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             }
         },
 
+        giveBack: (message: ReturnedMessage): void => {
+            if (!sayReturned(message)) {
+                state.returned = message;
+            }
+        },
+
+        tellReturned: (): void => {
+            if (state.returned) {
+                tell(namesOf(state.returned.people), { code: "door.first_message_failed", severity: "failed" }, "was not sent, as the people in that conversation have changed. It's kept in New message to them.");
+                state.returned = null;
+            }
+        },
+
         begin: (people: PersonRow[] = []): void => {
+            const { returned } = state;
+            state.returned = null;
             reset();
             if (isStopped) {
                 return;
@@ -840,6 +879,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             state.chosen = people.slice(0, dependencies.limits().dm_max_others);
             if (state.chosen.length > 0) {
                 lookUp();
+            }
+            if (returned) {
+                sayReturned(returned);
             }
         },
 
@@ -930,7 +972,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             drafts.startAttempt(place, { key: localId, body, names: namesOf(people) });
             if (!draft) {
                 const opening = openShared(people, found as string);
-                return sendInRoom(place, localId, namesOf(people), found as string, body, opening);
+                return sendInRoom(place, localId, namesOf(people), found as string, body, { opening, people });
             }
 
             draft.status = "starting";

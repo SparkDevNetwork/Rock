@@ -98,6 +98,9 @@ export type FrameViewDependencies = {
 
     /** Whether something over the whole frame, the welcome guide, covers every pane, so none is in front of the person; none where nothing can. */
     isCovered?: Readonly<Ref<boolean>>;
+
+    /** How many of the chat's boxes hold words the person typed; none where nothing counts them. */
+    unsentBoxes?: Readonly<Ref<number>>;
 };
 
 /** What the template draws of the frame, and the ways the block moves between its columns. */
@@ -1288,6 +1291,44 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         wentOnCount++;
     }
 
+    /**
+     * Whatever a person presses in a box or an edit, they are about to write there: the clock, a picker, the
+     * file chooser or the box itself. What each of them opens needs no telling of its own. Heard on
+     * its way down, so a box that asks for a place itself is counted before it asks, and by the
+     * browser's own listener: Vue drops a press on a button drawn in the same millisecond once
+     * another handler of Vue's has had it.
+     */
+    function onFrameAct(event: Event): void {
+        if (event.target instanceof Element && event.target.closest(".chat-composer, .chat-editor")) {
+            wentOn();
+        }
+    }
+
+    /** What has come into the boxes on screen from outside them, as a message quoted, opened to edit or a file dropped, each by a name of its own. */
+    function begunHere(): string[] {
+        const { quotes, editing } = shell.value.messageActions.state;
+        const queued = shell.value.scheduled.queuedEdit.value;
+        const thread = drawnThread.value;
+        const places: [string, number?][] = activeChannelId.value ? [[activeChannelId.value]] : [];
+        if (thread) {
+            places.push([thread.channelId, thread.rootId]);
+        }
+
+        return [
+            ...editing ? [`edit ${editing.messageId}`] : [],
+            ...queued ? [`queued ${queued.post.id}`] : [],
+            ...places.flatMap(([channelId, rootId]) => {
+                const key = quoteKey(channelId, rootId);
+                const tray = shell.value.trayOf(channelId, rootId);
+                return [
+                    ...quotes[key] ? [`quote ${key} ${quotes[key].id}`] : [],
+                    ...tray.files.map(file => file.localId),
+                    ...tray.gif ? [tray.gif.id] : []
+                ];
+            })
+        ];
+    }
+
     /** The width under which the block shows one pane at a time: the sidebar and the conversation's least width, as the sheet names them. */
     function phoneWidth(): number {
         return phoneWidthOf(rootElement.value);
@@ -1628,6 +1669,21 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // #region Watchers
 
+    watch(rootElement, (now, was) => {
+        for (const type of ["click", "keydown"]) {
+            was?.removeEventListener(type, onFrameAct, true);
+            now?.addEventListener(type, onFrameAct, true);
+        }
+    }, { immediate: true, flush: "sync" });
+
+    // What comes into a box from outside it begins a message with no press there: the next words go
+    // with it. Only what comes counts, as what goes was sent or let go.
+    watch(begunHere, (now, was) => {
+        if (now.some(item => !was.includes(item))) {
+            wentOn();
+        }
+    }, { flush: "sync" });
+
     // At each change rather than after a draw, so a place left and come back to is still a move.
     watch([shell, activeChannelId, () => shell.value.state.conversationChoice, mainView, previewId, panelKind, paneOrder], wentOn, { flush: "sync" });
 
@@ -1686,6 +1742,34 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const isOwnThread = pane.value === "panel" && panelKind.value === "thread" && threadChannelId === channelId;
         if (!isOwnThread) {
             showConversation();
+        }
+    });
+
+    /**
+     * Whether the person has begun something in the conversation they sent to: a panel opened, words,
+     * a quote or a file in a box, or a field, dialog or menu they are in. Its own empty box, where a
+     * send leaves them, is nothing begun.
+     */
+    function hasBegunIn(channelId: string): boolean {
+        const tray = shell.value.trayOf(channelId);
+        const active = document.activeElement;
+        return !!panelKind.value || (dependencies.unsentBoxes?.value ?? 0) > 0
+            || !!shell.value.messageActions.state.quotes[quoteKey(channelId)] || tray.files.length > 0 || !!tray.gif
+            || !!active?.closest("input, textarea, [contenteditable='true'], [role='dialog'], [role='menu']") && !active.closest("[data-focus-stop='composer']");
+    }
+
+    // A message whose conversation holds others by now is back in New message, which opens over that
+    // conversation while the person still looks at it and has begun nothing there. It never moves them
+    // from elsewhere, nor takes the words they are typing.
+    watch(() => shell.value.directMessages.returned, returned => {
+        if (!returned) {
+            return;
+        }
+        if (returned.channelId.toLowerCase() === activeChannelId.value?.toLowerCase() && !mainView.value && !isConversationHidden.value && !hasBegunIn(activeChannelId.value)) {
+            void openMainView("newdm", returned.people);
+        }
+        else {
+            shell.value.directMessages.tellReturned();
         }
     });
 

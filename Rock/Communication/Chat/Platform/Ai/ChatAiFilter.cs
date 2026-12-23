@@ -80,6 +80,9 @@ namespace Rock.Communication.Chat.Platform.Ai
 
         private readonly int _callerId;
 
+        // Every alias a mention may name the caller by, read once where a message mentions anybody.
+        private readonly Lazy<HashSet<Guid>> _callerAliasGuids;
+
         #endregion Fields
 
         #region Constructors
@@ -97,6 +100,7 @@ namespace Rock.Communication.Chat.Platform.Ai
             _callerId = caller.Id;
             _isPrivateAllowed = isPrivateAllowed;
             _rockContext = rockContext;
+            _callerAliasGuids = new Lazy<HashSet<Guid>>( () => new HashSet<Guid>( new PersonAliasService( _rockContext ).Queryable().Where( a => a.PersonId == _callerId ).Select( a => a.Guid ) ) );
         }
 
         #endregion Constructors
@@ -144,6 +148,19 @@ namespace Rock.Communication.Chat.Platform.Ai
             return list.Select( FindPerson ).Where( p => p != null ).ToList();
         }
 
+        /// <summary>
+        /// Whether a message mentions the caller by name. One that mentions everybody does not.
+        /// </summary>
+        /// <param name="message">The message as the platform answered it.</param>
+        /// <returns><c>true</c> where it does.</returns>
+        internal bool IsCallerMentioned( JObject message )
+        {
+            return ( message["pieces"] as JArray )?.OfType<JObject>()
+                .Where( p => ReadText( p["type"] ) == "mention" )
+                .Select( p => ReadGuid( p["person_alias_guid"] ) )
+                .Any( g => g.HasValue && _callerAliasGuids.Value.Contains( g.Value ) ) == true;
+        }
+
         #endregion Methods
 
         #region Messages
@@ -164,14 +181,17 @@ namespace Rock.Communication.Chat.Platform.Ai
             {
                 MessageId = id.Value,
                 ThreadMessageId = ReadLong( message["parent_id"] ),
+                IsShownInConversation = IsTrue( message["shown_in_channel"] ),
                 Conversation = conversation,
                 Sender = sender,
                 IsOwn = sender.PersonId == _callerId,
+                IsCallerMentioned = IsCallerMentioned( message ),
                 SentDateTime = ReadTime( message["created_at"] ),
                 Text = ReadWords( message ),
                 Quote = BuildQuote( message["quoted"] as JObject ),
                 FileNames = ReadFileNames( message["attachments"] ),
-                HasReplies = ( message["repliers"] as JArray )?.OfType<JObject>().Any( r => FindNamed( r ) != null ) == true
+                HasReplies = ( message["repliers"] as JArray )?.OfType<JObject>().Any( r => FindNamed( r ) != null ) == true,
+                IsAnswered = ReadLong( message["reply_count"] ) > 0
             };
 
             // One left with nothing, such as a forward of words that are withheld, is left out whole
@@ -414,6 +434,7 @@ namespace Rock.Communication.Chat.Platform.Ai
                 Kind = isPair ? ChatAiConversation.DirectMessageKind : ChatAiConversation.GroupMessageKind,
                 Name = ChatAiText.ToOneLine( isPair && others.Count == 1 ? others[0].FullName : isNamed ? group.Name : others.Select( p => p.NickName ).ToList().AsDelimited( ", ", " and " ) ),
                 People = others.Select( p => ChatAiText.ToOneLine( p.FullName ) ).ToList(),
+                PersonAliasGuids = others.Where( p => p.PrimaryAliasGuid.HasValue ).Select( p => p.PrimaryAliasGuid.Value ).ToList(),
                 IsPrivate = true
             };
         }
@@ -510,6 +531,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         public long? ThreadMessageId { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether it is a reply that also stands in the conversation,
+        /// where it is read or unread with the messages around it.
+        /// </summary>
+        public bool IsShownInConversation { get; set; }
+
+        /// <summary>
         /// Gets or sets the conversation it is in.
         /// </summary>
         public ChatAiConversation Conversation { get; set; }
@@ -549,6 +576,17 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// thread. No count, since a count would include the others.
         /// </summary>
         public bool HasReplies { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether anybody at all replied in its thread, somebody
+        /// withheld included. It says whether to look for replies and is never given to an AI.
+        /// </summary>
+        public bool IsAnswered { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether it mentions the person by name.
+        /// </summary>
+        public bool IsCallerMentioned { get; set; }
     }
 
     /// <summary>
@@ -602,6 +640,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// Gets or sets the other people in a direct or group message, or null for a channel.
         /// </summary>
         public List<string> People { get; set; }
+
+        /// <summary>
+        /// Gets or sets the same people by their aliases, or null for a channel. Used to know them
+        /// again and never given to an AI.
+        /// </summary>
+        public List<Guid> PersonAliasGuids { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether only its members can read it.

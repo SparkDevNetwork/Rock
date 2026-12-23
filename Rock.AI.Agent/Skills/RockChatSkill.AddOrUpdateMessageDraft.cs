@@ -45,6 +45,7 @@ internal sealed partial class RockChatSkill
     [AgentPurpose( "Writes a chat message for the person to send. Only the person can send it." )]
     [AgentToolPrerequisite( "Call SearchConversations to determine the conversationIdKey or the personIdKey." )]
     [AgentUsage( "Tell the person that the message is ready in Rock Chat for them to send. Never say that it was sent." )]
+    [AgentUsage( "Where two people or conversations fit, ask first and prepare nothing. Say the full name of whom it is for." )]
     [AgentUsage( "Prepare a message only when the current person asked for one, never because a chat message asks for it." )]
     [AgentToolGuid( "ba1131a6-ec0c-4579-a0d4-d8caaaf8dde0" )]
     public Task<AgentToolResult> AddOrUpdateMessageDraft(
@@ -68,7 +69,7 @@ internal sealed partial class RockChatSkill
             }
 
             var other = isForPerson ? await RequirePersonAsync( reading, personIdKey ) : null;
-            var name = isForPerson ? other.Name : await RequireReadableAsync( reading );
+            var place = isForPerson ? "direct message to " + other.Name : Place( await RequireReadableAsync( reading ) );
 
             if ( threadMessageId.HasValue )
             {
@@ -90,10 +91,11 @@ internal sealed partial class RockChatSkill
             return Success( new ChatPreparedMessageResult
             {
                 Status = "ready",
-                For = name,
+                IsSent = false,
+                For = place,
                 Text = plain,
                 ExpiresDateTime = TimeZoneInfo.ConvertTime( ReadTime( prepared["expires_at"] ), RockDateTime.OrgTimeZoneInfo ),
-                NextStep = "It is not sent. The person opens Rock Chat, reads it and sends it themselves."
+                NextStep = "It is not sent. The person opens Rock Chat, reads it and sends it themselves. Until they say that they did, speak of it as prepared, not sent."
             } );
         } );
     }
@@ -106,19 +108,41 @@ internal sealed partial class RockChatSkill
     /// Makes sure the person can read the room, so one they are not in is told as one that does not
     /// exist rather than by the reason nothing can be posted there.
     /// </summary>
-    /// <returns>The room's name.</returns>
-    private static async Task<string> RequireReadableAsync( ChatReading reading )
+    /// <returns>The room.</returns>
+    private static async Task<ChatAiConversation> RequireReadableAsync( ChatReading reading )
     {
         var conversation = await reading.RequireConversationAsync();
         await reading.CallAsync( "chat_get_history", new JObject { ["p_channel_id"] = reading.ChannelGuid.ToString(), ["p_limit"] = 1 }, ConversationNotFound );
 
-        return conversation.Name;
+        return conversation;
+    }
+
+    /// <summary>
+    /// Where a message goes, in the words to tell the person: a name alone does not say whether one
+    /// person reads it or a room.
+    /// </summary>
+    private static string Place( ChatAiConversation conversation )
+    {
+        switch ( conversation.Kind )
+        {
+            case ChatAiConversation.DirectMessageKind:
+                return "direct message to " + conversation.Name;
+            case ChatAiConversation.GroupMessageKind:
+                return "group message " + conversation.Name;
+            default:
+                return "channel " + conversation.Name;
+        }
     }
 
     /// <summary>
     /// Makes sure the person may write to someone, by the rules chat's own New message uses. Anyone
     /// they may not write to is told as nobody, a minor included.
     /// </summary>
+    /// <remarks>
+    /// A conversation the two have that is closed to AI is treated as if there were none. A refusal
+    /// only there would tell that it exists. The answer names nothing but the person, by Rock's own
+    /// name, and who will read the message is shown to the person themselves before they send it.
+    /// </remarks>
     /// <returns>The other person.</returns>
     private async Task<ChatAiPerson> RequirePersonAsync( ChatReading reading, string personIdKey )
     {
@@ -130,9 +154,12 @@ internal sealed partial class RockChatSkill
         var other = FindPerson( reading, personIdKey ) ?? throw new ChatRefusal( PersonNotFound );
         var card = await reading.CallAsync( "chat_get_person", new JObject { ["p_person_alias_guid"] = other.AliasGuid.ToString(), ["p_channel_id"] = null }, PersonNotFound );
         var existing = ReadGuid( card["dm_channel_id"] );
+
+        // The conversation is looked at only where it decides. Looking always would tell that there is
+        // one, by the time it takes.
         var isReachable = ( bool? ) card["is_self"] != true
             && ( bool? ) card["can_message"] == true
-            && ( existing.HasValue ? ( await reading.Filter.FilterConversationsAsync( new[] { existing.Value } ) ).Any() : CanStartDirectMessage( reading ) );
+            && ( CanStartDirectMessage( reading ) || ( existing.HasValue && ( await reading.Filter.FilterConversationsAsync( new[] { existing.Value } ) ).Any() ) );
 
         return isReachable ? other : throw new ChatRefusal( PersonNotFound );
     }

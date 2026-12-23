@@ -23,7 +23,7 @@
 // before reading any. Storage that is missing, blocked or full keeps drafts for the page only.
 import { watchEffect } from "vue";
 import { createScheduled } from "../../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
-import { createDrafts, DraftStorage, peoplePlace } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { botPlace, createDrafts, DraftStorage, peoplePlace } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 
 const tenant = "T0000001-0000-4000-8000-000000000000";
 const jordan = "A0000001-0000-4000-8000-000000000000";
@@ -242,6 +242,90 @@ describe("a draft on the device", () => {
         expect(kept).not.toContain(storedKey("room-0"));
         expect(kept).not.toContain(storedKey("stale"));
         expect(storage.items.get("rock-chat:last-channel:x:y")).toBe(team);
+    });
+});
+
+describe("a bot's words, which the Chat Bots page keeps beside chat's own", () => {
+    const place = botPlace("b1");
+    const toTeam = { channelId: team, at: null };
+    const toYouth = { channelId: youth, at: "2026-12-16T09:00" };
+    const attempt = { key: "k1", body: "half a post", names: "" };
+
+    test("come back with where they go, and hold up nothing of chat's", () => {
+        const storage = memoryStorage();
+        const page = drafts(storage);
+        page.write(place, "half a post");
+        page.setPlan(place, toYouth);
+        page.startAttempt(place, attempt);
+
+        const chat = drafts(storage);
+        expect([page.hasWords, chat.hasWords, chat.attempts()]).toEqual([false, false, []]);
+        expect(chat.of(place)).toMatchObject({ text: "half a post", plan: toYouth, attempt: { key: "k1" } });
+    });
+
+    test("never come back going where they went before from a device too full to say so", () => {
+        const storage = memoryStorage();
+        const page = drafts(storage);
+        page.write(place, "half a post");
+        page.setPlan(place, toTeam);
+        storage.setItem = () => {
+            throw new Error("full");
+        };
+
+        page.setPlan(place, toYouth);
+
+        expect(page.of(place)).toMatchObject({ text: "half a post", plan: toYouth });
+        expect(drafts(storage).of(place).text).toBe("");
+    });
+
+    test("take a new time with the newest words another tab wrote for the same channel", () => {
+        const storage = memoryStorage();
+        const page = drafts(storage);
+        page.write(place, "half a post");
+        page.setPlan(place, toTeam);
+        const other = drafts(storage);
+        other.write(place, "a whole post");
+        other.stop();
+
+        page.setPlan(place, { at: toYouth.at });
+
+        expect(drafts(storage).of(place)).toMatchObject({ text: "a whole post", plan: { channelId: team, at: toYouth.at } });
+    });
+
+    test("sent, take their time with them and leave the channel for the next", () => {
+        const page = drafts(memoryStorage());
+        page.setPlan(place, toYouth);
+        page.startAttempt(place, attempt);
+
+        page.settle(place, "k1");
+
+        expect(page.of(place)).toMatchObject({ text: "", plan: { channelId: youth, at: null } });
+    });
+
+    test("are cleared only by the send of them, by its key", () => {
+        const page = drafts(memoryStorage());
+        page.setPlan(place, toTeam);
+        page.startAttempt(place, attempt);
+        page.release(place, "k1");
+        page.settle(place, "k1");
+        expect(page.of(place)).toMatchObject({ text: "half a post", attempt: undefined });
+
+        page.startAttempt(place, attempt);
+        page.setPlan(place, toYouth);
+        page.settle(place, "k1");
+        expect(page.of(place)).toMatchObject({ text: "half a post", plan: toYouth, attempt: undefined });
+    });
+
+    test("go with the person, where they go too", () => {
+        const signedIn = { owner: jordan.toLowerCase(), kept: true };
+        const page = drafts(memoryStorage(), () => signedIn);
+        page.write(place, "half a post");
+        page.setPlan(place, toTeam);
+        signedIn.owner = anna;
+
+        page.checkOwner();
+
+        expect(page.of(place)).toMatchObject({ text: "", plan: undefined });
     });
 });
 
@@ -582,6 +666,34 @@ describe("a send kept beside the draft", () => {
         d.flush();
         expect(drafts(storage).unsent().map(send => send.body)).toEqual(["Earlier"]);
         expect(d.isKept).toBe(true);
+    });
+
+    // A reload must not lose whom it is for: a try without them would reach whoever is there by then.
+    test("a send keeps the people it is for, and only what naming them again needs", () => {
+        const storage = memoryStorage();
+        const ben = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+        drafts(storage).updateSend({ ...row, people: [{ ...ben, campus: "Downtown" } as typeof ben] }, "submit");
+
+        expect(drafts(storage).unsent()[0].people).toEqual([ben]);
+    });
+
+    test("a send for somebody with no first name is kept as any other", () => {
+        const storage = memoryStorage();
+        const unnamed = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: null as unknown as string, last_name: "Okafor", avatar_url: null };
+        drafts(storage).updateSend({ ...row, people: [unnamed] }, "submit");
+
+        expect(drafts(storage).unsent()).toMatchObject([{ body: row.body, people: [unnamed] }]);
+    });
+
+    test.each([["Ben"], [[{ nick_name: "Ben" }]], [[null]]])("a kept send whose people cannot be read is not tried: %j", people => {
+        const storage = memoryStorage();
+        drafts(storage).updateSend(row, "submit");
+        const [[key, kept]] = Array.from(storage.items);
+        const stored = JSON.parse(kept);
+        stored.unsent[0].people = people;
+        storage.items.set(key, JSON.stringify(stored));
+
+        expect(drafts(storage).unsent()).toEqual([]);
     });
 
     test("fifty newer drafts take the room of an older draft, never of a failed send", () => {

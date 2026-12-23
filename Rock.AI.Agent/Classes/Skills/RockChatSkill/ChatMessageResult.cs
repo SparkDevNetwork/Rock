@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 using Rock.AI.Agent.Classes.Common;
 using Rock.Communication.Chat.Platform.Ai;
@@ -50,14 +51,22 @@ internal class ChatMessageResult
     public KeyNameResult Sender { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the person wrote it themselves.
+    /// Gets or sets a value indicating whether the person wrote it themselves. Written only where
+    /// they did, since a page holds many messages.
     /// </summary>
+    [JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
     public bool IsOwn { get; set; }
 
     /// <summary>
     /// Gets or sets a value indicating whether the person has not read it, or null where that is not known.
     /// </summary>
     public bool? IsUnread { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether it mentions the person by name. Written only where it does.
+    /// </summary>
+    [JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+    public bool MentionsYou { get; set; }
 
     /// <summary>
     /// Gets or sets when it was sent, in the church's time.
@@ -85,9 +94,21 @@ internal class ChatMessageResult
     public List<string> FileNames { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether it has replies in a thread.
+    /// Gets or sets a value indicating whether it has replies in a thread. Written only where it does.
     /// </summary>
+    [JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
     public bool HasReplies { get; set; }
+
+    /// <summary>
+    /// Gets or sets its newest replies, oldest first, or null where none are given.
+    /// </summary>
+    public List<ChatMessageResult> Replies { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether it has older replies than those given. Written only where it does.
+    /// </summary>
+    [JsonIgnore( Condition = JsonIgnoreCondition.WhenWritingDefault )]
+    public bool HasMoreReplies { get; set; }
 
     #endregion
 
@@ -108,6 +129,7 @@ internal class ChatMessageResult
             Conversation = isConversationNamed ? ChatConversationResult.From( message.Conversation ) : null,
             Sender = new KeyNameResult( message.Sender.PersonId, message.Sender.Name ),
             IsOwn = message.IsOwn,
+            MentionsYou = message.IsCallerMentioned,
             SentDateTime = TimeZoneInfo.ConvertTime( message.SentDateTime, RockDateTime.OrgTimeZoneInfo ),
             Text = message.Text,
             QuotedSender = message.Quote?.Sender.Name,

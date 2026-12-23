@@ -167,6 +167,8 @@ function build(options: {
     stored: Record<string, string>,
     isFull: { value: boolean },
     fireBlur: () => void,
+    /** Another tab wrote this key of the device's storage. */
+    fireStorage: (key: string) => void,
     fireOnline: () => void,
     fireOffline: () => void,
     fireShown: () => void,
@@ -627,6 +629,7 @@ function build(options: {
         shell, history, saves, joined, removed, stored, isFull, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
         channelReads, channelFacts, directoryCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, notices, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
+        fireStorage: (key: string) => (windowListeners["storage"] ?? []).forEach(l => l({ key, newValue: stored[key] ?? null })),
         fireOnline: () => (windowListeners["online"] ?? []).forEach(l => l()),
         fireOffline: () => (windowListeners["offline"] ?? []).forEach(l => l()),
         fireShown: () => (documentListeners["visibilitychange"] ?? []).forEach(l => l()),
@@ -1385,7 +1388,7 @@ describe("whether anything is unsent", () => {
     });
 
     test.each([
-        ["a file", (s: Shell) => s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]), "extras"],
+        ["a file", (s: Shell) => { s.rooms.state.facts[channelB] = memberFacts(channelB); s.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]); }, "extras"],
         ["a quote", (s: Shell) => s.messageActions.startQuote(quoteKey(channelA), s.timelines.state(channelA).messages[0]), "extras"],
         ["an edit", (s: Shell) => s.messageActions.startEdit(channelA, 10), "extras"],
         ["a draft", (s: Shell) => s.drafts.write(quoteKey(channelB), "Words"), null],
@@ -4124,6 +4127,288 @@ describe("a direct message's first message", () => {
         }
     });
 
+    // Somebody was added while she wrote: the platform refuses, and the words go back to the people
+    // they were for, to be sent as a new message under a key of its own.
+    test("a found conversation that holds others by now gives the words back to New message", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        const { host, frame } = mountFrame(h);
+        h.foundDm.value = channelB;
+        void frame.openMainView("newdm", [other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.foundDm.value = null;
+        const changed = "The people in this conversation have changed, so nothing was sent there.";
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: changed } }];
+
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        expect(await sending).toBe(false);
+        await settle();
+
+        expect(h.sent).toMatchObject([{ channelId: channelB, args: { p_people: [other.person_alias_guid] } }]);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(h.shell.drafts.of(quoteKey(channelB)).text).toBe("");
+        expect(frame.mainView.value).toBe("newdm");
+        expect(h.shell.directMessages.chosen).toEqual([other]);
+        expect(h.shell.directMessages.boxText).toBe("Only for you");
+        expect(h.shell.directMessages.error).toContain(changed);
+        host.unmount();
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        expect(fresh.shell.sender.pending(channelB)).toEqual([]);
+        fresh.shell.directMessages.begin([other]);
+        await settle();
+        expect(fresh.shell.directMessages.boxText).toBe("Only for you");
+        await fresh.shell.stop();
+    });
+
+    // With no connection both lines wait. Somebody is added before they go.
+    test.each([false, true])("two lines that waited come back to New message together, a reload between: %s", async isReloaded => {
+        const signInMark = () => ({ owner: person, kept: true });
+        let h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        const lost = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+        h.sendRefusals.value = [lost, lost];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        // as the frame does once the conversation has opened
+        h.shell.directMessages.close();
+        await h.shell.send("And this");
+        if (isReloaded) {
+            await h.shell.stop();
+            h = await started({ signInMark, stored: h.stored });
+        }
+        const { host, frame } = mountFrame(h);
+        if (isReloaded) {
+            const opening = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await opening;
+        }
+        await settle();
+        h.sent.length = 0;
+        h.foundDm.value = null;
+        const changed = { status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } };
+        h.sendRefusals.value = [changed, changed];
+
+        await h.shell.sender.retryAll(h.shell.sender.pending(channelB).map(row => row.localId));
+        await settle();
+
+        expect(h.sent.map(send => [send.body, send.args.p_people])).toEqual([["Only for you", [other.person_alias_guid]], ["And this", [other.person_alias_guid]]]);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(frame.mainView.value).toBe("newdm");
+        expect(h.shell.directMessages.boxText).toBe("Only for you\n\nAnd this");
+        expect(h.shell.directMessages.error).toContain("Changed.");
+        expect(h.shell.directMessages.returned).toBeNull();
+        expect(h.toasts.map(toast => toast.text).join()).not.toContain("was not sent");
+        host.unmount();
+        await h.shell.stop();
+    });
+
+    // A device that takes nothing holds no row for another tab to have given back.
+    test("two lines a full device would not take both come back, though the first holds the second's words", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        h.isFull.value = true;
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        const lost = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+        h.sendRefusals.value = [lost, lost];
+        const sending = h.shell.directMessages.sendFirst("Meet tomorrow");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        h.shell.directMessages.close();
+        await h.shell.send("tomorrow");
+        const changed = { status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } };
+        h.sendRefusals.value = [changed, changed];
+
+        await h.shell.sender.retryAll(h.shell.sender.pending(channelB).map(row => row.localId));
+
+        expect(h.shell.drafts.of(peoplePlace([other])).text).toBe("Meet tomorrow\n\ntomorrow");
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        await h.shell.stop();
+    });
+
+    /** Her first line goes to the conversation found, she types on, and only then is it refused. */
+    async function refusedWhileTyping(h: ReturnType<typeof build>, type: () => void, people = [other]): Promise<void> {
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin(people);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.heldSends.value = [];
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.shell.directMessages.close();
+        type();
+        h.heldSends.value[0].resolve();
+        h.heldSends.value = null;
+        await sending;
+        expect(h.shell.drafts.of(peoplePlace(people)).text).toBe("Only for you");
+    }
+
+    test("words in the box stay for the first people they were for, when a later message to more people is refused too", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        const joined = { ...other, person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Lu" };
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        await refusedWhileTyping(h, () => undefined, [other, joined]);
+
+        await h.shell.send("And this");
+
+        expect(h.sent[2]).toMatchObject({ body: "And this", args: { p_people: [other.person_alias_guid] } });
+        await h.shell.stop();
+    });
+
+    test.each([false, true])("words in the box as the first line is refused are for the same people when sent, a reload between: %s", async isReloaded => {
+        const signInMark = () => ({ owner: person, kept: true });
+        let h = await started({ signInMark });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        if (isReloaded) {
+            await h.shell.stop();
+            h = await started({ signInMark, stored: h.stored });
+            const opening = h.shell.selectChannel(channelB);
+            await settle();
+            answerHistory(h, channelB, 20);
+            await opening;
+        }
+        h.sent.length = 0;
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+
+        await h.shell.send("And this");
+
+        expect(h.sent.map(send => [send.body, send.args.p_people])).toEqual([["And this", [other.person_alias_guid]]]);
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        expect(h.shell.drafts.of(channelB).text).toBe("");
+        expect(h.shell.drafts.of(peoplePlace([other])).text).toBe("Only for you\n\nAnd this");
+
+        // told of it, she writes to those who are in it now
+        h.shell.drafts.write(channelB, "For all of you");
+        await h.shell.send("For all of you");
+        expect(h.sent[1].args).not.toHaveProperty("p_people");
+        await h.shell.stop();
+    });
+
+    test("a reply in the thread box as the first line is refused is for the same people when sent", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(quoteKey(channelB, 20), "And this"));
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+
+        await h.shell.sendReply(20, "And this", false);
+
+        expect(h.sent[1].args).toMatchObject({ p_parent_id: 20, p_people: [other.person_alias_guid] });
+        expect(h.shell.sender.pending(channelB)).toMatchObject([{ body: "And this", parentId: 20, status: "failed" }]);
+        await h.shell.stop();
+    });
+
+    test("words that come back to the box for an expired GIF are still for the same people", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        h.shell.trayOf(channelB).stageGif({ slug: "a", title: "A", url: "https://static.klipy.com/ii/md/a.mp4", still: "https://static.klipy.com/ii/md/a.jpg", width: 498, height: 280, token: "stale" });
+        h.sendRefusals.value = [{ status: 400, body: { code: "P0001", message: "rpc.bad_gif", hint: "That GIF can't be sent. Search again." } }];
+        await h.shell.send("And this");
+        expect(h.shell.drafts.of(channelB).text).toBe("And this");
+
+        await h.shell.send("And this");
+
+        expect(h.sent.map(send => send.args.p_people)).toEqual([1, 2, 3].map(() => [other.person_alias_guid]));
+        await h.shell.stop();
+    });
+
+    test("words typed anew after the box was emptied are for everybody in the conversation", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        h.shell.drafts.write(channelB, "");
+        h.shell.drafts.write(channelB, "Hello all");
+
+        await h.shell.send("Hello all");
+
+        expect(h.sent[1].body).toBe("Hello all");
+        expect(h.sent[1].args).not.toHaveProperty("p_people");
+        await h.shell.stop();
+    });
+
+    // Two tabs hold the one row that failed, and both try it again.
+    test.each([false, true])("words given back by another tab are not given back a second time, sent from there since: %s", async isSent => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        const [{ localId }] = h.shell.sender.pending(channelB);
+        const place = peoplePlace([other]);
+        const changed = { status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } };
+
+        const tab = await started({ signInMark, stored: h.stored });
+        tab.sendRefusals.value = [changed];
+        await tab.shell.sender.retryAll([localId]);
+        expect(tab.shell.drafts.of(place).text).toBe("Only for you");
+        const key = Object.keys(h.stored).find(key => key.startsWith("rock-chat:draft:") && key.endsWith(place))!;
+        if (isSent) {
+            tab.shell.drafts.write(place, "");
+        }
+        await tab.shell.stop();
+
+        // this tab hears of the other's write before its own refusal
+        h.fireStorage(key);
+        h.shell.directMessages.close();
+        h.sendRefusals.value = [changed];
+        await h.shell.sender.retryAll([localId]);
+
+        expect(h.shell.drafts.of(place).text).toBe(isSent ? "" : "Only for you");
+        expect(h.shell.directMessages.returned).toBeNull();
+        expect(h.shell.sender.pending(channelB)).toEqual([]);
+        await h.shell.stop();
+    });
+
+    test("a send to a found conversation that got no answer names its people on every try, a reload between", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([other]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        const refused = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+        h.sendRefusals.value = [refused, refused];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        expect(await sending).toBe(false);
+        const [{ localId }] = h.shell.sender.pending(channelB);
+        await h.shell.sender.retryAll([localId]);
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: h.stored });
+        await fresh.shell.sender.retryAll([localId]);
+
+        const expected = { p_client_key: localId, p_people: [other.person_alias_guid] };
+        expect([...h.sent, ...fresh.sent].map(send => send.args)).toMatchObject([expected, expected, expected]);
+        await fresh.shell.stop();
+    });
+
     test("a found conversation whose history fails keeps the message for retry in that conversation", async () => {
         const signInMark = () => ({ owner: person, kept: true });
         const h = await started({ signInMark });
@@ -6767,6 +7052,41 @@ describe("the live sidebar", () => {
         jest.restoreAllMocks();
     });
 
+    // The page lets go of a mention once it is read, and a mark unread names only how many it takes
+    // back, so the dot is right again only by the sidebar's list of them.
+    describe("Activity's dot after a mark unread", () => {
+        const mark = { channel_id: channelE, read_cursor: 11, last_message_id: 12, is_marked_unread: true, first_unread_id: 12, unread_count: 1, mention_count: 1, all_mention_count: 0 };
+
+        test.each([
+            ["taking back a mention read here lights it again, by one sidebar read", true, 1],
+            ["over a mention never read keeps it lit, and reads nothing", false, 0]
+        ])("%s", async (_name, isRead, reads) => {
+            const h = await startedLive();
+            expect(h.shell.mentions.state.hasDot).toBe(true);
+            if (isRead) {
+                personal(h, "channel.read", { channel_id: channelE, read_cursor: 12, last_message_id: 12, is_marked_unread: false });
+                expect(h.shell.mentions.state.hasDot).toBe(false);
+            }
+            const before = h.counts.bootstraps;
+
+            personal(h, "channel.read", mark);
+            await settle();
+
+            expect(h.shell.mentions.state.hasDot).toBe(true);
+            expect(h.counts.bootstraps).toBe(before + reads);
+        });
+
+        test("a mark that takes back no mention reads nothing", async () => {
+            const h = await startedLive();
+            const before = h.counts.bootstraps;
+
+            personal(h, "channel.read", { ...mark, channel_id: channelB, mention_count: 0 });
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before);
+        });
+    });
+
     describe("a rejoin of the personal topic", () => {
         test("reloads the sidebar once, after a random wait of up to five seconds", async () => {
             const h = await startedLive();
@@ -6826,6 +7146,157 @@ describe("the live sidebar", () => {
             await settle();
 
             expect(rejoined).toHaveBeenCalledTimes(1);
+        });
+
+        /** What a rejoin reads beside the sidebar: the calls made from the drop until its wait is over. */
+        async function readsOfRejoin(h: ReturnType<typeof build>, during = async (): Promise<void> => undefined): Promise<Record<string, number>> {
+            const lists = h.listCalls.length;
+            const facts = h.channelReads.length;
+            const bootstraps = h.counts.bootstraps;
+            personalStatus(h, "CHANNEL_ERROR");
+            personalStatus(h, "SUBSCRIBED");
+            await settle();
+            await during();
+            jest.advanceTimersByTime(5_000);
+            await settle();
+            const made = h.listCalls.slice(lists).map(call => call.name);
+            return {
+                sidebar: h.counts.bootstraps - bootstraps,
+                facts: h.channelReads.length - facts,
+                mentions: made.filter(name => name === "chat_list_mentions").length,
+                threads: made.filter(name => name === "chat_list_threads").length
+            };
+        }
+
+        test("reads the open room's facts again, so its member count is right in details opened before or after", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.channelFacts[channelA] = memberFacts(channelA, { member_count: 2 });
+
+            expect(await readsOfRejoin(h)).toEqual({ sidebar: 1, facts: 1, mentions: 0, threads: 0 });
+            expect(h.shell.rooms.factsOf(channelA)?.member_count).toBe(2);
+        });
+
+        test("reads Activity's lists again while they are shown, and not once they are closed", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+            h.listAnswers.chat_list_threads = { threads: [], has_more: false };
+            void h.shell.mentions.openInbox();
+            void h.shell.threads.openList(channelA, "all");
+            await settle();
+
+            expect(await readsOfRejoin(h)).toEqual({ sidebar: 1, facts: 1, mentions: 1, threads: 1 });
+
+            h.shell.mentions.closeInbox();
+            h.shell.threads.closeList();
+            expect(await readsOfRejoin(h)).toEqual({ sidebar: 1, facts: 1, mentions: 0, threads: 0 });
+        });
+
+        test("a resync of everything during the wait has read them already, so each is read once", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+            void h.shell.mentions.openInbox();
+            await settle();
+
+            const reads = await readsOfRejoin(h, async () => {
+                personal(h, "resync", {});
+                await settle();
+            });
+            expect(reads).toEqual({ sidebar: 1, facts: 1, mentions: 1, threads: 0 });
+        });
+
+        // The list names no loss of a room it never held as the person's own, so only the room's own
+        // read can say she may not see it any more.
+        test.each([
+            ["a channel she never joined", { is_member: false, is_public: true }],
+            ["a conversation she had hidden", { hidden: true }]
+        ])("closes %s, open on screen, that she lost while her line was down", async (_name, row) => {
+            const h = build();
+            const listed = snapshot();
+            listed.channels[0] = sidebarRow(channelA, row);
+            h.bootstrap.value = listed;
+            h.channelFacts[channelA] = memberFacts(channelA, row);
+            void h.shell.start();
+            await settle();
+            const opening = h.shell.selectChannel(channelA);
+            await settle();
+            answerHistory(h, channelA, 10);
+            await opening;
+            await settle();
+            personalStatus(h, "SUBSCRIBED");
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.timelines.state(channelA).messages).not.toHaveLength(0);
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+
+            h.bootstrap.value = { ...listed, channels: listed.channels.slice(1) };
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+            await readsOfRejoin(h);
+
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.rooms.factsOf(channelA)).toBeFalsy();
+            expect(h.shell.timelines.state(channelA).messages).toHaveLength(0);
+            expect(h.shell.state.errors.map(e => [e.code, e.channelId])).toEqual([["rt.read_revoked", channelA]]);
+        });
+
+        // As the sidebar's own failed read is: the connection's owner tells what may be the
+        // connection, once its check has asked the sidebar, and any other failure is told here.
+        test.each([
+            ["our server's", 500, { code: "XX000", message: "internal" }, 2, 0],
+            ["any other", 400, { code: "P0001", message: "rpc.invalid" }, 1, 1]
+        ])("reads the open room's facts again with the next sidebar after %s failure", async (_name, status, refusal, sidebar, told) => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            h.channelFacts[channelA] = memberFacts(channelA, { member_count: 2 });
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(status, refusal));
+
+            expect(await readsOfRejoin(h)).toEqual({ sidebar, facts: 1, mentions: 0, threads: 0 });
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.rooms.factsOf(channelA)?.member_count).toBe(12);
+            expect(h.shell.state.errors).toHaveLength(told);
+
+            delete h.heldFacts[channelA];
+            const facts = h.channelReads.length;
+            askReload(h);
+            await settle();
+            expect(h.channelReads).toHaveLength(facts + 1);
+            expect(h.shell.rooms.factsOf(channelA)?.member_count).toBe(2);
+
+            // read, so nothing is owed to the sidebar after
+            askReload(h);
+            await settle();
+            expect(h.channelReads).toHaveLength(facts + 1);
+        });
+
+        test("reads each of Activity's lists once, however many rooms were lost", async () => {
+            const h = await startedLive();
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const lost = [channelB, dmD, channelE];
+            h.listAnswers.chat_list_mentions = { mentions: lost.map((id, i) => ({ channel_id: id, message: page(i + 1).messages?.[0] })), has_more: false };
+            h.listAnswers.chat_list_threads = {
+                threads: lost.map((id, i) => ({ channel_id: id, root: page(i + 1).messages?.[0], reply_count: 1, last_reply_at: "2026-10-19T09:00:00Z", participant_count: 1, following: true, has_unread: false })),
+                has_more: false
+            };
+            void h.shell.mentions.openInbox();
+            void h.shell.threads.openList(channelA, "all");
+            await settle();
+            expect(h.shell.mentions.state.inbox.rows).toHaveLength(3);
+            expect(h.shell.threads.state.list.rows).toHaveLength(3);
+
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.slice(0, 1) };
+            h.listAnswers.chat_list_mentions = { mentions: [], has_more: false };
+            h.listAnswers.chat_list_threads = { threads: [], has_more: false };
+            const before = h.listCalls.length;
+            askReload(h);
+            await settle();
+
+            expect(h.listCalls.slice(before).map(call => call.name).filter(name => /chat_list_(mentions|threads)/.test(name)).sort())
+                .toEqual(["chat_list_mentions", "chat_list_threads"]);
         });
 
         test("shares its reload with another rejoin and with a reload asked during the wait", async () => {
@@ -6951,6 +7422,25 @@ describe("the live sidebar", () => {
 
             expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ is_unread: true, last_message_id: 11, all_mention_count: 1 }));
             expect(h.shell.mentions.state.hasDot).toBe(true);
+        });
+
+        // The bell may be all that tells of rights lost, and the room on screen one the list never held as theirs.
+        test("a bell Realtime closed also asks whether the open room may still be read, and closes one that may not", async () => {
+            const h = await startedRinging();
+            const answer = ringing();
+            answer.channels[0] = sidebarRow(channelA, { hidden: true });
+            h.bootstrap.value = answer;
+            askReload(h);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldFacts[channelA].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+
+            topicOf(h, bellTopic(tenant, channelB)).status?.("CLOSED");
+            await settle();
+
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.timelines.state(channelA).messages).toHaveLength(0);
         });
 
         test("a list read that no longer lists a room as ringing leaves its bell", async () => {
@@ -12954,8 +13444,17 @@ describe("Mark unread in the open conversation", () => {
         expect(h.counts.bootstraps).toBe(before + 1);
     });
 
-    test("an answer that comes back after a newer mention was counted keeps it", async () => {
+    // The mark takes back a mention the page let go of, so the sidebar is read, before or after the
+    // newer mention reached the platform; its answer lists every mention it counts.
+    test.each([
+        ["read before it", [10]],
+        ["read after it", [10, 12]]
+    ])("an answer that comes back after a newer mention was counted keeps it, the sidebar %s", async (_name, ids) => {
         const h = await startedOnRow();
+        h.bootstrap.value = {
+            channels: [{ channel_id: channelA, name: "a", room_kind: "channel", is_member: true, is_unread: true, is_marked_unread: true, mention_count: 1, all_mention_count: ids.length - 1, read_cursor: 9, last_message_id: ids[ids.length - 1] }],
+            me: { unread_mentions: ids.map(id => ({ channel_id: channelA, parent_id: null, message_id: id, created_at: "2026-10-19T10:00:00Z", in_channel: true })) }
+        };
         const held = deferred<unknown>();
         h.listAnswers.chat_mark_unread = () => held.promise;
         const marking = h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[0]);
@@ -12967,6 +13466,7 @@ describe("Mark unread in the open conversation", () => {
         personal?.({ event: "channel.mention", payload: { channel_id: channelA, message_id: 12, parent_id: null, in_channel: true, all: true } });
         held.resolve(marked);
         await marking;
+        await settle();
 
         expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ mention_count: 1, all_mention_count: 1 }));
     });
@@ -13154,14 +13654,16 @@ describe("an answer that arrives after the person has gone on", () => {
     const sentBy = (h: ReturnType<typeof build>): unknown[] => h.sent.map(sent => [sent.channelId, sent.body, sent.args.p_quoted_message_id ?? null]);
 
     /** Chat with Reply in direct message to Ted chosen in Team, its lookup held. */
-    async function replyingToTed(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+    async function replyingToTed(setUp?: (h: ReturnType<typeof build>) => void, before?: () => Promise<void>): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
         const held = deferred<unknown>();
         const h = await mountChat({}, h => {
+            setUp?.(h);
             const people = [{ person_alias_guid: ted, nick_name: "Ted", last_name: "King" }];
             h.listAnswers.chat_find_dm = () => held.promise;
             (h.bootstrap.value as { channels: unknown[] }).channels.push({ channel_id: channelC, name: null, title: "Ted King", channel_type: "dm", is_public: false, is_member: true, can_post: true, room_kind: "person", dm_other_count: 1, dm_people: people });
             h.channelFacts[channelC] = memberFacts(channelC, { name: "Ted", channel_type: "dm", people });
         });
+        await before?.();
         await choose("replyInDm");
         return {
             h,
@@ -13203,6 +13705,78 @@ describe("an answer that arrives after the person has gone on", () => {
         await enter();
         expect(sentBy(h)).toEqual([[room, "please pray for my sister", null]]);
         expect(h.shell.messageActions.state.quotes).toEqual({});
+    });
+
+    const gif = { slug: "wave", title: "Wave", url: "https://static.klipy.com/ii/md/wave.mp4", still: "https://static.klipy.com/ii/md/wave.jpg", width: 498, height: 280, token: "t" };
+    const photo = (): File => new File(["x"], "scan.png", { type: "image/png" });
+
+    /** The names of the files waiting in a room's box. */
+    const waitingIn = (h: ReturnType<typeof build>, channelId: string): string[] => h.shell.trayOf(channelId).files.map(file => file.name);
+
+    /** The browser's file chooser, opened from the box and answered as the person picks a photo. */
+    function fileChooser(): { open: () => void, pick: () => Promise<void> } {
+        const input = wrapper.get(`${target("frame-main")} ${target("composer-file-input")}`).element as HTMLInputElement;
+        return {
+            open: () => (wrapper.get(`${target("frame-main")} ${target("composer-attach")}`).element as HTMLElement).click(),
+            pick: async () => {
+                Object.defineProperty(input, "files", { configurable: true, value: [photo()] });
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+                await flush();
+            }
+        };
+    }
+
+    test.each([
+        ["quoted a message", () => choose("quote")],
+        ["opened a message to edit", () => choose("edit")],
+        ["chose a GIF", (h: ReturnType<typeof build>) => h.shell.trayOf(channelA).stageGif(gif)],
+        ["pasted a photo", () => {
+            const pasted = new Event("paste", { bubbles: true, cancelable: true });
+            box().dispatchEvent(Object.assign(pasted, { clipboardData: { files: [photo()], types: ["Files"], getData: () => "" } }));
+        }],
+        ["opened the file chooser", () => fileChooser().open()],
+        ["chose a time to send at", async () => {
+            await wrapper.get(`${target("frame-main")} ${target("later-clock")}`).trigger("click");
+            await flush(100);
+            Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).find(item => /Tomorrow/.test(item.textContent ?? ""))!.click();
+            await flush(300);
+            expect(document.querySelector("[role='menu']")).toBeNull();
+        }],
+        ["opened a waiting message to edit", (h: ReturnType<typeof build>) => h.shell.scheduled.edit({ id: "s1", revision: 1, channel: null, body: "Later", pieces: null, send_at: new Date().toISOString(), not_posted_reason: null })],
+        ["opened the formats", () => wrapper.get(`${target("frame-main")} ${target("composer-format")}`).trigger("click")],
+        ["moved the caret with a key", () => box().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }))]
+    ] as [string, (h: ReturnType<typeof build>) => unknown][])("Reply in direct message leaves a person who %s, with nothing typed yet, where they are", async (_what, begin) => {
+        const { h, answer } = await replyingToTed();
+        if (_what.endsWith("edit")) {
+            original.person_alias_guid = person;
+        }
+        box().focus();
+        await begin(h);
+        await flush();
+        const active = document.activeElement;
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+        expect(document.activeElement).toBe(active);
+        expect(h.shell.messageActions.state.quotes[quoteKey(channelC)]).toBeUndefined();
+    });
+
+    test("Reply in direct message opens for a person whose edit, saved before they asked, is answered meanwhile", async () => {
+        const saved = deferred<unknown>();
+        const { h, answer } = await replyingToTed(h => h.listAnswers.chat_edit_message = () => saved.promise, async () => {
+            original.person_alias_guid = person;
+            await choose("edit");
+            typeOver(wrapper.get(target("edit-input")).element as HTMLElement, "Meet at 9");
+            await enter();
+        });
+        saved.resolve({ body: "Meet at 9", pieces: null, edited_at: new Date().toISOString() });
+        await flush(100);
+        expect(wrapper.find(target("edit-input")).exists()).toBe(false);
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelC);
     });
 
     test("Reply in direct message leaves a person searching where they are", async () => {
@@ -13578,9 +14152,9 @@ describe("an answer that arrives after the person has gone on", () => {
     });
 
     /** Chat with Leave pressed in Team and the details closed, its answer held. */
-    async function leavingTeam(): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
+    async function leavingTeam(setUp?: (h: ReturnType<typeof build>) => void): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
         const door = deferred<DoorResult>();
-        const h = await mountChat({ canStartDm: true, leaveChannel: () => door.promise }, undefined, ted, 1);
+        const h = await mountChat({ canStartDm: true, leaveChannel: () => door.promise }, setUp, ted, 1);
         void h.shell.rooms.leave(channelA);
         await flush();
         return {
@@ -13608,6 +14182,134 @@ describe("an answer that arrives after the person has gone on", () => {
         expect(h.sent).toEqual([]);
         const drafts = [channelA, channelB].map(id => h.shell.drafts.of(quoteKey(id)).text);
         expect(drafts).toEqual([place === "thread" ? "" : "please keep this between us, ", ""]);
+    });
+
+    test("a photo picked after the room changed under the file chooser waits in the room it was opened in", async () => {
+        const h = await mountChat({}, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+
+        await go(channelB);
+        expect(h.shell.state.activeChannelId).toBe(channelB);
+        await chooser.pick();
+
+        expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([["scan.png"], []]);
+        expect(document.body.textContent).not.toContain("wasn't attached");
+    });
+
+    test.each([["left", false], ["was taken out of", true]])("a photo picked for a room the person %s meanwhile is said not to be attached", async (_what, isLost) => {
+        const { h, answer } = await leavingTeam();
+        const chooser = fileChooser();
+        chooser.open();
+        if (isLost) {
+            h.shell.state.lostRooms.push(channelA);
+            await go(channelB);
+        }
+        else {
+            await answer();
+        }
+
+        await chooser.pick();
+
+        expect([waitingIn(h, channelA), waitingIn(h, channelB)]).toEqual([[], []]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test("a press in an edit open since before they asked keeps a person there too", async () => {
+        const { h, answer } = await replyingToTed(undefined, async () => {
+            original.person_alias_guid = person;
+            await choose("edit");
+        });
+        (wrapper.get(target("edit-input")).element as HTMLElement).click();
+
+        await answer();
+
+        expect(h.shell.state.activeChannelId).toBe(channelA);
+    });
+
+    test("a photo picked for a public channel left before the sidebar was read again is said not to be attached", async () => {
+        const { h, answer } = await leavingTeam();
+        const chooser = fileChooser();
+        chooser.open();
+        await answer();
+        h.bootstrap.value = { channels: (h.bootstrap.value as { channels: { channel_id: string }[] }).channels.filter(row => row.channel_id !== channelA) };
+        personal(h, "membership.changed", {});
+        await flush(100);
+        expect(h.shell.rooms.leaveOf(channelA).kind).toBe("idle");
+
+        await chooser.pick();
+
+        expect(waitingIn(h, channelA)).toEqual([]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test("a photo picked for a room closed to the person's posts meanwhile says why it is not attached", async () => {
+        const h = await mountChat({}, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+        await go(channelB);
+        h.shell.channels.applyPosting(channelA, { can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders and chat admins can post here." });
+
+        await chooser.pick();
+
+        expect(waitingIn(h, channelA)).toEqual([]);
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("Only leaders and chat admins can post here. Your file wasn't attached.");
+    });
+
+    test("a photo picked after its box has gone with its room is said not to be attached", async () => {
+        const h = await mountChat({ canStartDm: true }, undefined, ted, 1);
+        const chooser = fileChooser();
+        chooser.open();
+        h.shell.state.lostRooms.push(channelA);
+        h.shell.state.activeChannelId = null;
+        await flush(300);
+        expect(wrapper.find(`${target("frame-main")} ${target("composer-file-input")}`).exists()).toBe(false);
+
+        await chooser.pick();
+
+        expect(document.querySelector(target("error-toast"))?.textContent).toContain("You left that conversation. Your file wasn't attached.");
+    });
+
+    test.each([["Escape"], ["an emoji chosen"]])("the room a leave opens never takes the caret of a person in the emoji picker, closed by %s", async way => {
+        const { h, answer } = await leavingTeam();
+        box().focus();
+        type("please keep this between us, ");
+        const button = wrapper.get(`${target("frame-main")} ${target("composer-emoji")}`);
+        (button.element as HTMLElement).focus();
+        await button.trigger("click");
+        await flush(300);
+        const picker = document.querySelector<HTMLElement>(".chat-picker")!;
+        expect(picker).not.toBeNull();
+
+        await answer();
+        if (way === "Escape") {
+            document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        }
+        else {
+            picker.querySelector<HTMLElement>("[role='gridcell']")?.click();
+        }
+        await flush(300);
+
+        expect(document.querySelector(".chat-picker")).toBeNull();
+        expect(document.activeElement).toBe(wrapper.get(`${target("frame-main")} [data-focus-stop='header']`).element);
+        expect([channelA, channelB].map(id => h.shell.drafts.of(quoteKey(id)).text)).toEqual(["please keep this between us, ", ""]);
+    });
+
+    test.each([["GIF picker", "composer-add", "gif-picker"], ["time to send it", "later-clock", "later-picker"]])("the %s goes with the room it was opened in", async (_what, opener, surface) => {
+        const { answer } = await leavingTeam(h => h.exchangeSettings.value = { limits: platformLimits, flags: { gifs: true } });
+        const open = async (name: string, item: RegExp): Promise<void> => {
+            await wrapper.get(`${target("frame-main")} ${target(name)}`).trigger("click");
+            await flush(100);
+            Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).find(entry => item.test(entry.textContent ?? ""))!.click();
+            await flush(100);
+        };
+        await open(opener, /GIF|Pick a date/);
+        expect(document.querySelector(target(surface))).not.toBeNull();
+
+        await answer();
+
+        expect(document.querySelector(target(surface))).toBeNull();
+        expect(document.activeElement).not.toBe(box());
     });
 
     test("the room a leave opens leaves a person where they are in New message", async () => {

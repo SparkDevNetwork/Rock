@@ -1536,6 +1536,80 @@ describe("New message's lookup", () => {
         expect(dm.draft?.people).toEqual([person(3)]);
     });
 
+    // Only a conversation found can have changed since: a new one is Rock's own answer to these people.
+    test.each([[existing, [person(1), person(2)]], [null, undefined]])("a send to a conversation found names its people, and one to a new conversation does not (%s)", async (channelId, people) => {
+        const tries: unknown[] = [];
+        const { dependencies } = setup({
+            findConversation: async () => ({ ok: true, channelId }),
+            send: async (_channel, _body, attempt) => {
+                tries.push(attempt?.people);
+                return true;
+            }
+        });
+        const dm = createDirectMessages(dependencies);
+        dm.begin([person(1), person(2)]);
+        await flush();
+
+        expect(await dm.sendFirst("hello")).toBe(true);
+
+        expect(tries).toEqual([people]);
+    });
+
+    const returned = { channelId: existing, people: [person(1), person(2)], text: "The people in this conversation have changed, so nothing was sent there." };
+
+    test("begun on the people of a message handed back, it says why and whom the next one goes to, once", async () => {
+        const { dependencies } = setup();
+        const dm = createDirectMessages(dependencies);
+        dm.giveBack(returned);
+
+        dm.begin([person(2), person(1)]);
+        await flush();
+        expect(dm.error).toBe(`${returned.text} What you send now goes only to ${person(1).nick_name} and ${person(2).nick_name}.`);
+        expect(dm.returned).toBeNull();
+
+        dm.begin([person(1), person(2)]);
+        await flush();
+        expect(dm.error).toBeNull();
+    });
+
+    test("it names somebody with no first name by their last", async () => {
+        const { dependencies } = setup();
+        const dm = createDirectMessages(dependencies);
+        const unnamed = { ...person(2), nick_name: null as unknown as string, last_name: "Okafor" };
+        dm.giveBack({ ...returned, people: [person(1), unnamed] });
+
+        dm.begin([person(1), unnamed]);
+        await flush();
+
+        expect(dm.error).toContain(`goes only to ${person(1).nick_name} and Okafor.`);
+    });
+
+    test("begun on others, it says nothing of a message handed back", async () => {
+        const { dependencies } = setup();
+        const dm = createDirectMessages(dependencies);
+        dm.giveBack(returned);
+
+        dm.begin([person(3)]);
+        await flush();
+
+        expect(dm.error).toBeNull();
+    });
+
+    test("a person elsewhere is told once that a message handed back was not sent, and where it is", () => {
+        const reports: ChatError[] = [];
+        const { dependencies } = setup();
+        const dm = createDirectMessages({ ...dependencies, report: (error: ChatError) => reports.push(error) } as DirectMessageDependencies);
+        dm.giveBack(returned);
+
+        dm.tellReturned();
+        dm.tellReturned();
+
+        expect(reports.map(error => error.text)).toEqual([
+            `Your message to ${person(1).nick_name}, ${person(2).nick_name} was not sent, as the people in that conversation have changed. It's kept in New message to them.`
+        ]);
+        expect(dm.returned).toBeNull();
+    });
+
     test("begun again starts afresh, forgetting the people chosen before", async () => {
         const { dependencies } = setup();
         const dm = createDirectMessages(dependencies);

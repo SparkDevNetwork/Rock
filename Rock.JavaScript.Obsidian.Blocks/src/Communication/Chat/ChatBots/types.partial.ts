@@ -212,6 +212,9 @@ export type BotsPageConfig = {
     /** The signed-in person, for the chat's own parts. */
     personAliasGuid?: string | null;
 
+    /** The organization's id in chat, which its drafts on this device are kept under. */
+    tenantId?: string | null;
+
     personName?: string | null;
 
     personPhotoUrl?: string | null;

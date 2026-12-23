@@ -253,6 +253,17 @@ namespace Rock.Tests.Communication.Chat.Platform
             Assert.AreEqual( actions, System.Text.RegularExpressions.Regex.Matches( source, @"(?<!Person )GetChatPerson\(\)" ).Count, "every action and the page load find the person as chat's" );
         }
 
+        [TestMethod]
+        public void TheChatBotsBlock_MarksWhoseBrowserItIs_BeforeItAnswers()
+        {
+            // Somebody may open the bots before they ever open chat. Without the mark the page keeps none of their words.
+            var source = System.IO.File.ReadAllText( System.IO.Path.Combine( RepositoryRoot(), "Rock.Blocks", "Communication", "Chat", "ChatBots.cs" ) );
+            var mark = source.IndexOf( "ChatSessionHelper.SetBrowserMark( RequestContext, RequestContext.PersonSession, person?.PrimaryAliasGuid, Rock.Model.PersonSessionService.AuthCookieTimeout )" );
+
+            Assert.IsTrue( mark >= 0, "the bots page does not mark whose browser it is" );
+            Assert.IsTrue( mark < source.IndexOf( "box.ErrorMessage = SignInMessage" ), "a page nobody may use must clear the mark, as chat's own page does" );
+        }
+
         #endregion
 
         #region Support

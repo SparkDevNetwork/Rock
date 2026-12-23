@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Collections.Generic;
 
 using Rock.AI.Agent.Classes.Common;
@@ -33,14 +34,59 @@ internal class ChatConversationListResult
     public List<ChatConversationResult> Conversations { get; set; }
 
     /// <summary>
+    /// Gets or sets the threads with new replies, or null where there are none or none were looked for.
+    /// </summary>
+    public List<ChatThreadResult> Threads { get; set; }
+
+    /// <summary>
     /// Gets or sets the people the person can write to, or null where none were looked for.
     /// </summary>
     public List<ChatPersonResult> People { get; set; }
 
     /// <summary>
+    /// Gets or sets what an empty answer means, or null where something was found.
+    /// </summary>
+    public string NothingFound { get; set; }
+
+    /// <summary>
     /// Gets or sets the sentence every answer carries.
     /// </summary>
     public string Notice { get; set; }
+
+    #endregion
+}
+
+/// <summary>
+/// A thread the person follows that has replies they have not read. It holds no words.
+/// </summary>
+internal class ChatThreadResult
+{
+    #region Properties
+
+    /// <summary>
+    /// Gets or sets the conversation it is in.
+    /// </summary>
+    public ChatConversationResult Conversation { get; set; }
+
+    /// <summary>
+    /// Gets or sets the message it starts with.
+    /// </summary>
+    public long ThreadMessageId { get; set; }
+
+    /// <summary>
+    /// Gets or sets who started it.
+    /// </summary>
+    public string StartedBy { get; set; }
+
+    /// <summary>
+    /// Gets or sets who wrote its new replies.
+    /// </summary>
+    public List<string> NewRepliesFrom { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a new reply mentions the person.
+    /// </summary>
+    public bool MentionsYou { get; set; }
 
     #endregion
 }
@@ -56,6 +102,17 @@ internal class ChatPersonResult : KeyNameResult
     /// Gets or sets the campus, which tells two people of one name apart.
     /// </summary>
     public string Campus { get; set; }
+
+    /// <summary>
+    /// Gets or sets the kind of conversation the person has with them, a direct message or a group
+    /// message, or null where there is none that AI may see.
+    /// </summary>
+    public string TalksIn { get; set; }
+
+    /// <summary>
+    /// Gets or sets when the newest message in it was sent, in the church's time, or null.
+    /// </summary>
+    public DateTimeOffset? LastMessageDateTime { get; set; }
 
     #endregion
 }

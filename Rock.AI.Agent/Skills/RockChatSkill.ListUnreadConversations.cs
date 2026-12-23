@@ -38,6 +38,11 @@ internal sealed partial class RockChatSkill
     /// </summary>
     private const int MaxConversations = 100;
 
+    /// <summary>
+    /// The most threads one answer lists.
+    /// </summary>
+    private const int MaxThreads = 50;
+
     #endregion
 
     #region Tool(s)
@@ -46,18 +51,20 @@ internal sealed partial class RockChatSkill
     /// Lists the conversations that hold words the person has not read.
     /// </summary>
     /// <param name="mentionsOnly">Whether to list only those where somebody mentioned the person.</param>
-    /// <returns>The conversations: direct messages first, then mentions, then the rest.</returns>
-    [Description( "Lists the current person's chat conversations with unread messages: direct messages first, then those that mention them, then the rest." )]
+    /// <returns>The conversations: direct messages first, then mentions, then the rest. The threads with new replies beside them.</returns>
+    [Description( "Lists the current person's chat conversations with unread messages: direct messages first, then those that mention them, then the rest. Also lists the threads they follow that have new replies." )]
     [AgentPurpose( "Finds what the person has not read in chat. It does not mark anything as read." )]
-    [AgentUsage( "Read a conversation with ListMessages, which marks the messages the person has not read." )]
+    [AgentUsage( "Read a conversation with ListMessages, which marks the messages the person has not read. Read a thread with its threadMessageId." )]
+    [AgentUsage( "A new reply in a thread does not make its conversation unread, so tell of threads as well as of conversations." )]
     [AgentToolGuid( "cea6ad46-7c6e-4d36-a3a5-212eade0972c" )]
     public Task<AgentToolResult> ListUnreadConversations( [Description( "True to list only conversations where somebody mentioned the person." )] bool mentionsOnly = false )
     {
         return RunAsync( "listed_unread", 0, null, async reading =>
         {
             var sidebar = await reading.CallAsync( "chat_get_bootstrap", new JObject { ["p_campus_only"] = false, ["p_status"] = false } );
+            var blocked = new HashSet<Guid?>( Rows( sidebar["channels"] ).Where( r => ( string ) r["can_post_code"] == "authz.dm_blocked" ).Select( r => ReadGuid( r["channel_id"] ) ) );
             var rows = Rows( sidebar["channels"] )
-                .Where( r => ( string ) r["can_post_code"] != "authz.dm_blocked" && ReadGuid( r["channel_id"] ).HasValue )
+                .Where( r => ReadGuid( r["channel_id"] ).HasValue && !blocked.Contains( ReadGuid( r["channel_id"] ) ) )
                 .ToDictionary( r => ReadGuid( r["channel_id"] ).Value, r => ( bool? ) r["is_unread"] == true );
 
             // Asked before the mentions, so a call whose time runs out among them still has a list to give.
@@ -76,7 +83,18 @@ internal sealed partial class RockChatSkill
                 } )
                 .ToList();
 
-            return ListOf( conversations, null, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+            var threads = await ReadUnreadThreadsAsync( reading, blocked, mentionsOnly );
+            var nothingFound = mentionsOnly
+                ? "No unread mention was found in what AI may see. That does not mean that there is none."
+                : "Nothing unread was found in what AI may see. That does not mean that nothing is unread.";
+            var result = ListOf( conversations, threads.Take( MaxThreads ).ToList(), null, nothingFound, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+
+            if ( threads.Count > MaxThreads )
+            {
+                result.WithInstructions( "More threads than these have new replies. Say so." );
+            }
+
+            return reading.IsCutShort ? result.WithInstructions( "Threads could not be looked at in time. Do not say that there are no new replies." ) : result;
         } );
     }
 
@@ -149,14 +167,78 @@ internal sealed partial class RockChatSkill
     }
 
     /// <summary>
-    /// The answer of a tool that lists conversations. One too long says so.
+    /// The threads the person follows with a reply they have not read, which chat counts apart from
+    /// the conversations. Each is named for a reply the AI may be given.
     /// </summary>
-    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatPersonResult> people, string tooMany )
+    /// <param name="reading">The call.</param>
+    /// <param name="blocked">The direct messages with somebody the person blocked, whose threads are left out with them.</param>
+    /// <param name="mentionsOnly">Whether to give only those where a new reply mentions the person.</param>
+    /// <returns>The threads, the one replied to last first. One more than an answer lists tells that there are more.</returns>
+    private static async Task<List<ChatThreadResult>> ReadUnreadThreadsAsync( ChatReading reading, HashSet<Guid?> blocked, bool mentionsOnly )
     {
+        var found = new List<ChatThreadResult>();
+        JObject last = null;
+
+        try
+        {
+            // The platform's "there is more" may be of threads that are withheld, so it is read on by and never told.
+            for ( var reads = 0; reads < MaxReads; reads++ )
+            {
+                var answer = await reading.CallAsync( "chat_ai_list_unread_threads", new JObject
+                {
+                    ["p_mentions_only"] = mentionsOnly,
+                    ["p_limit"] = ReadSize,
+                    ["p_before_last_reply_at"] = last?["last_reply_at"],
+                    ["p_before_id"] = last?["root_id"]
+                } );
+                var rows = Rows( answer["threads"] ).Where( r => !blocked.Contains( ReadGuid( r["channel_id"] ) ) );
+
+                foreach ( var thread in await FilterThreadsAsync( reading, rows ) )
+                {
+                    var isMentioned = thread.Replies.Any( r => r.IsCallerMentioned );
+
+                    if ( isMentioned || ( thread.Replies.Count > 0 && !mentionsOnly ) )
+                    {
+                        found.Add( new ChatThreadResult
+                        {
+                            Conversation = ChatConversationResult.From( thread.First.Conversation ),
+                            ThreadMessageId = thread.First.MessageId,
+                            StartedBy = thread.First.Sender.Name,
+                            NewRepliesFrom = thread.Replies.Select( r => r.Sender ).GroupBy( p => p.PersonId ).Select( g => g.First().Name ).ToList(),
+                            MentionsYou = isMentioned
+                        } );
+                    }
+                }
+
+                last = Rows( answer["threads"] ).LastOrDefault();
+                if ( last == null || ( bool? ) answer["has_more"] != true || found.Count > MaxThreads )
+                {
+                    return found;
+                }
+            }
+        }
+        catch ( OperationCanceledException )
+        {
+            // The threads found by then are given, and the answer says that there may be more.
+        }
+
+        reading.IsCutShort = true;
+        return found;
+    }
+
+    /// <summary>
+    /// The answer of a tool that lists conversations. One too long says so, and an empty one says
+    /// what was looked at.
+    /// </summary>
+    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatThreadResult> threads, List<ChatPersonResult> people, string nothingFound, string tooMany )
+    {
+        var isEmpty = conversations.Count == 0 && !( threads?.Count > 0 ) && !( people?.Count > 0 );
         var result = Success( new ChatConversationListResult
         {
             Conversations = conversations.Take( MaxConversations ).ToList(),
+            Threads = threads?.Count > 0 ? threads : null,
             People = people,
+            NothingFound = isEmpty ? nothingFound : null,
             Notice = ChatAiFilter.WithheldNotice
         } );
 

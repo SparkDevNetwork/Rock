@@ -2169,6 +2169,116 @@ describe("a send with a GIF", () => {
     });
 });
 
+// New message names the people it wrote to. Until the platform has taken that row, what the person
+// writes after it in the conversation is for the same people, who may no longer be alone there.
+describe("a row written after one that names its people", () => {
+    const ben = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+    const lost: SendResult = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
+    const changed: SendResult = { ok: false, error: { code: "rpc.people_changed", severity: "permission", text: "Changed." } };
+    const stored = (id: number): SendResult => ({ ok: true, id, createdAt: "2026-10-30T10:00:00Z" });
+    const photo: AttachmentItem = { id: "d0000000-0000-4000-8000-000000000001", key: "t/d1", kind: "image", name: "p.jpg", size: 900, type: "image/jpeg", width: 400, height: 300 };
+
+    /** A sender whose first row, "One", names Ben, and what it was asked to send. */
+    async function named(answers: Array<SendResult | Deferred<SendResult>>, extra: Partial<SenderDependencies> = {}): Promise<{ sender: ReturnType<typeof createSender>, asked: unknown[][], back: string[], first: Promise<boolean> }> {
+        const asked: unknown[][] = [];
+        const back: string[] = [];
+        const { sender } = await setup([], {
+            send: async (_channel, body, _key, _reply, _quote, _files, _kind, people) => {
+                asked.push([body, people]);
+                const answer = answers.shift() as SendResult | Deferred<SendResult>;
+                return "promise" in answer ? await answer.promise : answer;
+            },
+            onHandBack: row => {
+                back.push(row.body);
+                sender.discard(row.localId);
+            },
+            ...extra
+        });
+        const first = sender.send(channel, "One", { localId: "one", isLast: true, people: [ben] });
+        return { sender, asked, back, first };
+    }
+
+    test("names them too while that one is unsent, and all come back in the order written, each once", async () => {
+        const { sender, asked, back, first } = await named([lost, lost, lost, changed, changed, changed]);
+        await first;
+        await sender.send(channel, "Two");
+        await sender.send(channel, "Three");
+
+        await sender.retryAll(sender.pending(channel).map(row => row.localId));
+
+        expect(asked.map(([, people]) => people)).toEqual(Array(6).fill([ben]));
+        expect(back).toEqual(["One", "Two", "Three"]);
+        expect(sender.pending(channel)).toEqual([]);
+    });
+
+    test("waits its turn behind one still on its way, so refusals come back in order", async () => {
+        const answer = deferred<SendResult>();
+        const { sender, asked, back, first } = await named([answer, changed, changed]);
+        const later = [sender.send(channel, "Two"), sender.send(channel, "Three")];
+        await Promise.resolve();
+        expect(asked).toEqual([["One", [ben]]]);
+
+        answer.resolve(changed);
+        await Promise.all([first, ...later]);
+
+        expect(asked).toEqual([["One", [ben]], ["Two", [ben]], ["Three", [ben]]]);
+        expect(back).toEqual(["One", "Two", "Three"]);
+    });
+
+    test("names nobody once that one is accepted, though a row already waiting keeps its names", async () => {
+        const answer = deferred<SendResult>();
+        const { sender, asked, first } = await named([answer, stored(2), stored(3)]);
+        const waiting = sender.send(channel, "Two");
+        answer.resolve(stored(1));
+        await Promise.all([first, waiting]);
+
+        await sender.send(channel, "Three");
+
+        expect(asked).toEqual([["One", [ben]], ["Two", [ben]], ["Three", undefined]]);
+    });
+
+    test("names nobody in another conversation", async () => {
+        const { sender, asked, first } = await named([lost, stored(2)]);
+        await first;
+
+        await sender.send("c0000002-0000-4000-8000-000000000000", "Two");
+
+        expect(asked[1]).toEqual(["Two", undefined]);
+    });
+
+    test.each([
+        ["a photo", (s: ReturnType<typeof createSender>) => s.send(channel, "Two", undefined, undefined, undefined, [photo])],
+        ["a quote", (s: ReturnType<typeof createSender>) => s.send(channel, "Two", undefined, undefined, 7)],
+        ["a thread reply", (s: ReturnType<typeof createSender>) => s.send(channel, "Two", undefined, { parentId: 7, isShownInChannel: false })]
+    ])("refused with %s, it stays as a row that says why and is never tried again, while the words around it come back", async (_kind, send) => {
+        const { sender, asked, back, first } = await named([lost, lost, lost, changed, changed, changed]);
+        await first;
+        await send(sender);
+        await sender.send(channel, "Three");
+        await sender.retryAll(sender.pending(channel).map(row => row.localId));
+
+        expect(back).toEqual(["One", "Three"]);
+        const [kept, ...rest] = sender.pending(channel);
+        expect(rest).toEqual([]);
+        expect(kept).toMatchObject({ body: "Two", status: "failed", people: [ben], refusal: { code: "rpc.people_changed" }, reason: { alone: "Changed." } });
+
+        expect(await sender.retryAll([kept.localId])).toBe(false);
+        expect(asked).toHaveLength(6);
+        sender.discard(kept.localId);
+        expect(sender.pending(channel)).toEqual([]);
+    });
+
+    test("keeps all it was sent with beside the names", async () => {
+        const send = jest.fn(async (): Promise<SendResult> => lost);
+        const { sender, first } = await named([], { send });
+        await first;
+
+        await sender.send(channel, "Two", undefined, { parentId: 7, isShownInChannel: true }, 9, [photo]);
+
+        expect(send).toHaveBeenLastCalledWith(channel, "Two", "local-1", { parentId: 7, isShownInChannel: true }, 9, [photo], undefined, [ben]);
+    });
+});
+
 // The same words can only meet the same list again, so a message with a word chat does not allow
 // is refused for good: it stays where it rose as a failed row with the server's sentence, to be
 // deleted, with or without files, as every other refusal for good is. Being slowed after such

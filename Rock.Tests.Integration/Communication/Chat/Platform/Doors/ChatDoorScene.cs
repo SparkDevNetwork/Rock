@@ -910,6 +910,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 }
             }
 
+            if ( path.EndsWith( "/chat_bot_post_edit" ) )
+            {
+                return "{\"id\":" + call["p_message_id"] + "}";
+            }
+
             if ( path.EndsWith( "/chat_bot_schedule" ) )
             {
                 return "{\"id\":\"" + call["p_scheduled_id"] + "\",\"revision\":1,\"send_at\":\"2026-12-16T16:00:00+00:00\",\"pieces\":null}";
