@@ -52,14 +52,14 @@ internal sealed partial class RockChatSkill
     /// </summary>
     /// <param name="mentionsOnly">Whether to list only those where somebody mentioned the person.</param>
     /// <returns>The conversations: direct messages first, then mentions, then the rest. The threads with new replies beside them.</returns>
-    [Description( "Lists the current person's chat conversations with unread messages: direct messages first, then those that mention them, then the rest. Also lists the threads they follow that have new replies." )]
+    [Description( "Lists the current person's chat conversations with unread messages: direct messages first, then those that mention them, then the rest. Also lists the threads they follow that have new replies. The newest messages they have not read come with it." )]
     [AgentPurpose( "Finds what the person has not read in chat. It does not mark anything as read." )]
-    [AgentUsage( "Read a conversation with ListMessages, which marks the messages the person has not read. Read a thread with its threadMessageId." )]
+    [AgentUsage( "unread holds the messages themselves, those the person has not read marked isUnread, and each thread its new replies. Answer from them. ListMessages reads more of a conversation, only where hasMore says that there is more." )]
     [AgentUsage( "A new reply in a thread does not make its conversation unread, so tell of threads as well as of conversations." )]
     [AgentToolGuid( "cea6ad46-7c6e-4d36-a3a5-212eade0972c" )]
     public Task<AgentToolResult> ListUnreadConversations( [Description( "True to list only conversations where somebody mentioned the person." )] bool mentionsOnly = false )
     {
-        return RunAsync( "listed_unread", 0, null, async reading =>
+        return RunAsync( "listed_unread", MaxAroundInAnswer + MaxRepliesInAnswer, null, async reading =>
         {
             var sidebar = await reading.CallAsync( "chat_get_bootstrap", new JObject { ["p_campus_only"] = false, ["p_status"] = false } );
             var blocked = new HashSet<Guid?>( Rows( sidebar["channels"] ).Where( r => ( string ) r["can_post_code"] == "authz.dm_blocked" ).Select( r => ReadGuid( r["channel_id"] ) ) );
@@ -87,11 +87,17 @@ internal sealed partial class RockChatSkill
             var nothingFound = mentionsOnly
                 ? "No unread mention was found in what AI may see. That does not mean that there is none."
                 : "Nothing unread was found in what AI may see. That does not mean that nothing is unread.";
-            var result = ListOf( conversations, threads.Take( MaxThreads ).ToList(), null, nothingFound, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer." );
+            var unread = await ReadUnreadAsync( reading, sidebar, known.Where( c => conversations.Any( r => r.Id == c.GroupId ) ).ToList() );
+            var result = ListOf( conversations, threads.Take( MaxThreads ).ToList(), null, nothingFound, "Only the first " + MaxConversations + " are listed. Ask for mentions only to see fewer.", unread: unread );
 
             if ( threads.Count > MaxThreads )
             {
                 result.WithInstructions( "More threads than these have new replies. Say so." );
+            }
+
+            if ( mentionsOnly )
+            {
+                result.WithInstructions( "These are only the mentions not read yet. To tell whether anybody mentioned the person at all, use SearchMessages with their first name before you answer." );
             }
 
             return reading.IsCutShort ? result.WithInstructions( "Threads could not be looked at in time. Do not say that there are no new replies." ) : result;
@@ -101,6 +107,52 @@ internal sealed partial class RockChatSkill
     #endregion
 
     #region Helper Methods
+
+    /// <summary>
+    /// The newest messages the person has not read, of the conversations used last.
+    /// </summary>
+    private static async Task<List<ChatConversationMessagesResult>> ReadUnreadAsync( ChatReading reading, JObject sidebar, List<ChatAiConversation> unread )
+    {
+        var rows = Rows( sidebar["channels"] ).Where( r => ReadGuid( r["channel_id"] ).HasValue ).ToDictionary( r => ReadGuid( r["channel_id"] ).Value );
+
+        try
+        {
+            var rooms = unread.OrderByDescending( c => ReadLastTime( rows[c.ChannelGuid] ) ).Take( MaxRecentConversations ).ToList();
+            var pages = await Task.WhenAll( rooms.Select( r => ReadHistoryAsync( reading, r.ChannelGuid, new JObject { ["p_before_id"] = null } ) ) );
+            var allowed = ( await reading.Filter.FilterMessagesAsync( pages.SelectMany( p => p ) ) )
+                .Where( m => !m.IsOwn && m.MessageId > ( ( long? ) rows[m.Conversation.ChannelGuid]["read_cursor"] ?? 0 ) )
+                .GroupBy( m => m.Conversation.ChannelGuid )
+                .Select( g => g.OrderByDescending( m => m.MessageId ).ToList() )
+                .OrderByDescending( g => g[0].MessageId )
+                .ToList();
+
+            await ReadThreadsAsync( reading, allowed.SelectMany( g => g.Take( MaxRecentInConversation ) ).Where( m => m.IsAnswered ).Take( MaxThreadsInRead ).Select( m => m.MessageId ) );
+
+            return allowed.Select( g =>
+            {
+                var given = DescribeConversation( reading, g[0].Conversation, g.Take( MaxRecentInConversation ).Reverse().ToList(), new HashSet<long>(), MaxRepliesShown );
+                given.Messages.ForEach( m => m.IsUnread = true );
+                given.HasMore = g.Count > given.Messages.Count;
+                return given;
+            } ).Where( g => g.Messages.Count > 0 ).ToList();
+        }
+        catch ( OperationCanceledException )
+        {
+            // The conversations are still named, and the answer says that there may be more.
+            reading.IsCutShort = true;
+            reading.IsPartUnread = true;
+            return new List<ChatConversationMessagesResult>();
+        }
+    }
+
+    /// <summary>
+    /// When the newest message of a conversation was sent, whoever sent it. It only says what to read
+    /// first and is never given: it would tell that somebody withheld wrote.
+    /// </summary>
+    private static DateTimeOffset ReadLastTime( JObject row )
+    {
+        return ReadTime( row["last_message_at"]?.Type == JTokenType.String ? row["last_message_at"] : null );
+    }
 
     /// <summary>
     /// The rooms where an unread message mentions the person, out of the mentions the AI may be told
@@ -205,7 +257,9 @@ internal sealed partial class RockChatSkill
                             ThreadMessageId = thread.First.MessageId,
                             StartedBy = thread.First.Sender.Name,
                             NewRepliesFrom = thread.Replies.Select( r => r.Sender ).GroupBy( p => p.PersonId ).Select( g => g.First().Name ).ToList(),
-                            MentionsYou = isMentioned
+                            MentionsYou = isMentioned,
+                            FirstText = reading.MayGive( thread.First ) ? thread.First.Text : null,
+                            NewReplies = thread.Replies.Take( MaxRepliesShown ).Where( reading.MayGive ).Select( r => ChatMessageResult.From( r, false ) ).Reverse().ToList()
                         } );
                     }
                 }
@@ -230,7 +284,7 @@ internal sealed partial class RockChatSkill
     /// The answer of a tool that lists conversations. One too long says so, and an empty one says
     /// what was looked at.
     /// </summary>
-    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatThreadResult> threads, List<ChatPersonResult> people, string nothingFound, string tooMany )
+    private AgentToolResult ListOf( List<ChatConversationResult> conversations, List<ChatThreadResult> threads, List<ChatPersonResult> people, string nothingFound, string tooMany, List<ChatConversationMessagesResult> unread = null )
     {
         var isEmpty = conversations.Count == 0 && !( threads?.Count > 0 ) && !( people?.Count > 0 );
         var result = Success( new ChatConversationListResult
@@ -238,8 +292,10 @@ internal sealed partial class RockChatSkill
             Conversations = conversations.Take( MaxConversations ).ToList(),
             Threads = threads?.Count > 0 ? threads : null,
             People = people,
+            Unread = unread?.Count > 0 ? unread : null,
             NothingFound = isEmpty ? nothingFound : null,
-            Notice = ChatAiFilter.WithheldNotice
+            Notice = ChatAiFilter.WithheldNotice,
+            CurrentDateTime = WriteNow()
         } );
 
         return conversations.Count > MaxConversations ? result.WithInstructions( tooMany ) : result;

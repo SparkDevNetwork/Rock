@@ -136,8 +136,8 @@ export function appLine(app: AiApp, now: Date): string {
 export function activityTitle(row: AiActivity): string {
     switch (row.kind) {
         case "listed_unread": return "Listed your unread conversations";
-        case "read_messages": return row.conversationName ? `Read ${row.conversationName}` : "Read a conversation";
-        case "searched_messages": return "Searched messages";
+        case "read_messages": return row.conversationName ? `Read ${row.conversationName}` : "Read messages";
+        case "searched_messages": return row.conversationName ? `Searched ${row.conversationName}` : "Searched messages";
         case "searched_conversations": return "Searched conversations";
         case "prepared_message": return row.conversationName ? `Prepared a message to ${row.conversationName}` : "Prepared a message";
         // a kind a newer platform added
@@ -162,9 +162,13 @@ export function activityLine(row: AiActivity): string {
         expired: "Not sent in time"
     };
     let outcome = outcomes[row.outcome];
-    if (row.outcome === "completed" && row.messageCount !== null) {
-        outcome = row.kind === "read_messages" ? plural(row.messageCount, "message")
-            : row.kind === "searched_messages" ? `${row.messageCount.toLocaleString()} found` : undefined;
+    // The count is of every message the AI was given: what a search found, and what stands around it.
+    // A list of conversations gave none where it only named them.
+    const isAboutMessages = row.kind === "read_messages" || row.kind === "searched_messages";
+    if (row.outcome === "completed" && row.messageCount !== null && (isAboutMessages || row.messageCount > 0)) {
+        // No name is no conversation asked for, or one the person no longer sees.
+        const from = !row.conversationName && row.messageCount > 1 ? ", from one or more conversations" : "";
+        outcome = `${plural(row.messageCount, "message")} read${from}`;
     }
     return outcome ? `${row.appName}. ${outcome}` : row.appName;
 }
