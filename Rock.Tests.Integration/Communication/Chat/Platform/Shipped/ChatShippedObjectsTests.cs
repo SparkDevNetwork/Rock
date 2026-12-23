@@ -474,6 +474,8 @@ SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group
         [DataRow( "chat", false, "a page" )]
         [DataRow( "Chat/Login", false, "a page at the sign-in address alone" )]
         [DataRow( "chat/{Topic}", false, "a page that answers to any word after chat" )]
+        [DataRow( "ch{Rest}", false, "a page whose address has a variable inside a word" )]
+        [DataRow( "ch{Rest}/login", false, "the same at the sign-in address alone" )]
         [DataRow( "chat", true, "a short link" )]
         public void BothAddressesAreTakenOrNeither( string route, bool isShortLink, string holder )
         {
@@ -481,7 +483,7 @@ SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group
             {
                 var held = scene.Hold( route, isShortLink );
 
-                Assert.AreEqual( held.ToString(), scene.HolderOf( route.Replace( "{Topic}", "login" ) )?.Value, holder );
+                Assert.AreEqual( held.ToString(), scene.HolderOf( route.Replace( "{Topic}", "login" ).Replace( "{Rest}", "at" ) )?.Value, holder );
                 scene.TurnOn();
 
                 scene.AssertAwake( "rock-chat", "rock-chat/login" );
@@ -501,6 +503,19 @@ SELECT @p0, a.[Id], -5, 'View', 'A', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group
                 scene.Hold( route, false );
                 scene.TurnOn();
                 scene.AssertAwake( "chat", "chat/login" );
+            } );
+        }
+
+        [TestMethod]
+        public void ARouteWithAVariableKeepsTheSecondAddressToo()
+        {
+            InATransaction( scene =>
+            {
+                scene.Hold( "chat", false );
+                scene.Hold( "rock-{Name}", false );
+
+                scene.TurnOn();
+                Assert.AreEqual( "", scene.Routes(), "the site answers there already, and chat's own route would come first" );
             } );
         }
 

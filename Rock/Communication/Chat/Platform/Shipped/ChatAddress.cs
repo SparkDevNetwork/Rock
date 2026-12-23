@@ -17,6 +17,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Web;
+using System.Web.Routing;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
@@ -130,16 +132,17 @@ namespace Rock.Communication.Chat.Platform.Shipped
         {
             var address = route.Trim( '/', ' ' );
             var first = address.Split( '/' )[0];
+            var request = new RouteInfo.InternalHttpContext( new Uri( "http://localhost/" + address ), "/" );
             var own = new[] { ChatPageGuid.AsGuid(), LoginPageGuid.AsGuid() };
 
-            // Few enough share the first word to be judged here, where an address with a parameter in
-            // it can be told from one without.
+            // Rock answers only to the pages of its web sites. A route is judged here and not in the
+            // query, since one with a parameter may answer without sharing a word.
             var held = new PageRouteService( context ).Queryable()
-                .Where( r => r.Route.Contains( first ) && !own.Contains( r.Page.Guid ) )
+                .Where( r => ( r.Route.Contains( first ) || r.Route.Contains( "{" ) ) && !own.Contains( r.Page.Guid ) && r.Page.Layout.Site.SiteType == SiteType.Web )
                 .OrderBy( r => r.Id )
                 .Select( r => new { r.Route, r.Page.Guid, r.Page.InternalName } )
                 .ToList()
-                .FirstOrDefault( r => LeadsTo( r.Route, address ) );
+                .FirstOrDefault( r => Answers( r.Route, request ) );
 
             if ( held != null )
             {
@@ -156,33 +159,27 @@ namespace Rock.Communication.Chat.Platform.Shipped
         }
 
         /// <summary>
-        /// Whether a page's route answers an address. One that begins with a parameter answers every
-        /// address there is and was never meant for this one, so it holds none.
+        /// Whether a page's route answers a request, as ASP.NET matches it once Rock has registered it.
+        /// One that begins with nothing but a parameter answers every address there is and was never
+        /// meant for this one, so it holds none.
         /// </summary>
-        private static bool LeadsTo( string route, string address )
+        private static bool Answers( string route, HttpContextBase request )
         {
-            var pattern = ( route ?? string.Empty ).Trim( '/', ' ' ).Split( '/' );
-            var words = address.Split( '/' );
-
-            if ( !pattern[0].Equals( words[0], StringComparison.OrdinalIgnoreCase ) )
+            var first = route.Split( '/' )[0];
+            if ( first.StartsWith( "{" ) && first.IndexOf( '}' ) == first.Length - 1 )
             {
                 return false;
             }
 
-            for ( var i = 1; i < pattern.Length; i++ )
+            try
             {
-                if ( pattern[i].StartsWith( "{*" ) )
-                {
-                    return true;
-                }
-
-                if ( i >= words.Length || !( pattern[i].Contains( "{" ) || pattern[i].Equals( words[i], StringComparison.OrdinalIgnoreCase ) ) )
-                {
-                    return false;
-                }
+                return new Route( route, null ).GetRouteData( request ) != null;
             }
-
-            return pattern.Length == words.Length;
+            catch ( ArgumentException )
+            {
+                // Not a route ASP.NET knows, so nothing answers to it.
+                return false;
+            }
         }
 
         /// <summary>
