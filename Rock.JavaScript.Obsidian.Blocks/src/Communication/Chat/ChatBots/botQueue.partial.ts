@@ -18,6 +18,7 @@
 // words; the church's clock, kept going between reads; when to read again so a post is seen to go
 // out at its minute; and how a new reading of the bot is laid over the one on screen.
 
+import { blockedSentence } from "../ChatShell/heldMessage.partial";
 import { WallTime, wallTimeOf } from "../ChatShell/sendLater.partial";
 import { BotDetail, BotPost, QueuedPost } from "./types.partial";
 
@@ -94,7 +95,20 @@ export function notPostedWords(post: QueuedPost, botName: string): string | null
             return "It has a word that isn't allowed in chat.";
         case "late":
             return "It was over an hour late.";
+        case "chat_was_off":
+            return "Chat was turned off.";
     }
+}
+
+/**
+ * What a scheduled post says on screen: its words, or the sentence chat covers a blocked sender's with.
+ *
+ * @param post The scheduled post.
+ *
+ * @returns The text.
+ */
+export function queuedText(post: QueuedPost): string {
+    return post.body ?? blockedSentence;
 }
 
 /**
@@ -107,7 +121,7 @@ export function notPostedWords(post: QueuedPost, botName: string): string | null
  * @returns Whether it does.
  */
 export function isWaitingWith(post: QueuedPost, body: string, at: WallTime): boolean {
-    return !post.notPostedReason && post.body.trim() === body.trim() && post.at === at;
+    return !post.notPostedReason && post.body?.trim() === body.trim() && post.at === at;
 }
 
 /** How often a post past its time is looked for: closely at first, then each minute, as the platform posts. */

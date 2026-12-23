@@ -750,7 +750,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             public JObject Channel { get; set; }
 
             /// <summary>
-            /// Its words as typed.
+            /// Its words as typed; null where the viewer blocked the bot.
             /// </summary>
             public string Body { get; set; }
 
@@ -770,7 +770,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             public Guid? ScheduledByAlias { get; set; }
 
             /// <summary>
-            /// Why it did not post: off, cannot_post, listed_word or late; null while it waits.
+            /// Why it did not post: off, cannot_post, listed_word, late or chat_was_off; null while it waits.
             /// </summary>
             public string NotPostedReason { get; set; }
         }

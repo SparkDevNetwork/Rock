@@ -59,7 +59,7 @@
                      data-long-press
                      :tabindex="isTouchLayout && !cancels?.has(post.id) && post.id !== queuedEdit?.post.id ? 0 : undefined"
                      data-testid="bot-queued"
-                     @keydown.enter.self.prevent="queuedSheet = offeringQueuedOf(post.id)">
+                     @keydown.enter.self.prevent="queuedSheetId = offeringQueuedOf(post.id)?.id">
                     <QueuedRow :queued="rowOf(post)"
                                :face="{ name: botName, photoUrl: botPhotoUrl }"
                                isBot
@@ -86,7 +86,7 @@
                             </div>
                         </template>
                         <!-- Nobody can save an edit of a post whose channel is gone to them, so its words are offered instead. -->
-                        <template v-if="!post.channel" #fix>
+                        <template v-if="!post.channel && post.body !== null" #fix>
                             <Button size="sm" data-testid="queued-copy" @click="copyPost(post)">Copy text</Button>
                         </template>
                     </QueuedRow>
@@ -105,7 +105,7 @@
                 <span class="chat-sheet-label">Delete post</span>
             </button>
         </Sheet>
-        <Sheet v-if="isTouchLayout" :isOpen="!!queuedSheet" :label="`${botName}'s scheduled post`" @dismiss="queuedSheet = null">
+        <Sheet v-if="isTouchLayout" :isOpen="!!queuedSheet" :label="`${botName}'s scheduled post`" @dismiss="queuedSheetId = undefined">
             <button v-if="queuedSheet && isQueuedEditOffered(queuedSheet)" type="button" class="chat-sheet-item" @click="chooseFromQueuedSheet('edit')">
                 <Icon name="pencil" />
                 <span class="chat-sheet-label">Edit post</span>
@@ -205,7 +205,7 @@
 
 <script setup lang="ts">
     import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
-    import { notPostedWords } from "./botQueue.partial";
+    import { notPostedWords, queuedText } from "./botQueue.partial";
     import { copyWords, QueuedEdit } from "../ChatShell/composables/useQueuedEdit.partial";
     import { BotPost, BotPoster, FeedReveal, QueuedPost } from "./types.partial";
     import { useChatSession } from "../ChatShell/chatSession.partial";
@@ -350,8 +350,16 @@
     /** The post a long press or Enter opened the sheet on; null while it is closed. */
     const sheetPost = ref<BotPost | null>(null);
 
-    /** The same for a scheduled post, whose sheet holds its own two. */
-    const queuedSheet = ref<QueuedPost | null>(null);
+    /** The same for a scheduled post, whose sheet holds its own two: the post as the queue now has it, while it still offers them. */
+    const queuedSheetId = ref<string>();
+    const queuedSheet = computed((): QueuedPost | null => offeringQueuedOf(queuedSheetId.value));
+
+    // A sheet that ended stays closed, though its post is offered again.
+    watch(queuedSheet, post => {
+        if (!post) {
+            queuedSheetId.value = undefined;
+        }
+    });
 
     /** What came of copying a scheduled post's words, said on its own row. */
     const copied = ref<{ id: string, status: string } | null>(null);
@@ -387,7 +395,7 @@
         onPress: target => {
             const held = target.closest<HTMLElement>("[data-bot-post-id], [data-bot-queued-id]");
             sheetPost.value = offeringPostOf(held?.dataset.botPostId);
-            queuedSheet.value = offeringQueuedOf(held?.dataset.botQueuedId);
+            queuedSheetId.value = offeringQueuedOf(held?.dataset.botQueuedId)?.id;
         }
     });
 
@@ -446,24 +454,24 @@
     }
 
     async function copyPost(post: QueuedPost): Promise<void> {
-        const { status } = await copyWords(post.body);
+        const { status } = await copyWords(queuedText(post));
         copied.value = { id: post.id, status };
         announce(status);
     }
 
     /** A scheduled post as chat's own row draws it. */
     function rowOf(post: QueuedPost): QueuedMessage {
-        return { id: post.id, body: post.body, pieces: post.pieces, at: post.at, reason: notPostedWords(post, props.botName) };
+        return { id: post.id, body: queuedText(post), pieces: post.pieces, at: post.at, reason: notPostedWords(post, props.botName), isWithheld: post.body === null };
     }
 
-    /** A scheduled post can be changed by someone who may post as the bot, where it goes to a room they read, while the bot is on. */
+    /** A scheduled post can be changed by someone who may post as the bot, where it goes to a room they read, while the bot is on; never one whose words are withheld from them. */
     function isQueuedEditOffered(post: QueuedPost): boolean {
-        return post.canEdit && !props.isBotOff;
+        return post.canEdit && post.body !== null && !props.isBotOff;
     }
 
     function chooseFromQueuedSheet(tool: "edit" | "cancel"): void {
         const post = queuedSheet.value;
-        queuedSheet.value = null;
+        queuedSheetId.value = undefined;
         if (post && tool === "edit") {
             emit("editQueued", post);
         }

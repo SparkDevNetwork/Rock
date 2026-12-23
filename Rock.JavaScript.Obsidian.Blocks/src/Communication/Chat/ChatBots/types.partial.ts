@@ -70,7 +70,7 @@ export type BotPost = {
 };
 
 /** Why a scheduled post did not go out at its time. */
-export type NotPostedReason = "off" | "cannot_post" | "listed_word" | "late";
+export type NotPostedReason = "off" | "cannot_post" | "listed_word" | "late" | "chat_was_off";
 
 /** One post scheduled as the bot: waiting for its time, or one that did not post. */
 export type QueuedPost = {
@@ -83,10 +83,10 @@ export type QueuedPost = {
     /** Where it goes; null for a room its scheduler can no longer read, which is then named nowhere. */
     channel: RoomPick | null;
 
-    /** Its words as typed. */
-    body: string;
+    /** Its words as typed; null of a bot the reader blocked, whose words are never sent. */
+    body: string | null;
 
-    /** Its words as chat draws them; null for plain words. */
+    /** Its words as chat draws them; null for plain words and for withheld ones. */
     pieces: DisplayPiece[] | null;
 
     /** When it posts, on the church's wall clock. */

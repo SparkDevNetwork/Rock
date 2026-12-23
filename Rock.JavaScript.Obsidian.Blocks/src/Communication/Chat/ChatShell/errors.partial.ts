@@ -213,6 +213,8 @@ export const finalRefusals = {
         "rpc.bad_blocks",
         "rpc.bad_reaction",
         "rpc.channel_not_found",
+        "rpc.chat_ended",
+        "rpc.chat_off",
         "rpc.message_not_found",
         "rpc.ai_call_ended",
         "rpc.ai_message_gone",

@@ -13,10 +13,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // </copyright>
-import { computed, ComputedRef, reactive, shallowRef } from "vue";
+import { computed, ComputedRef, reactive, shallowRef, watch } from "vue";
 import type { ChatError } from "../types.partial";
 
-type Post = { id: string, body: string, revision: number };
+/** A row of the queue; one whose words are withheld from the reader has none, and nothing to edit. */
+type Post = { id: string, body: string | null, revision: number };
 type Save = { body: string, at?: string };
 export type EditDraft = { text: string, at?: string };
 export type QueuedEdit<T> = {
@@ -47,9 +48,14 @@ type QueueEditor<T> = {
 
 export const cancelUnconfirmed = "Couldn't confirm. This message may still be sent.";
 
-/** The row the writer saw stays with the edit until a conflict shows a new one. */
+/**
+ * The row the writer saw stays with the edit until a conflict shows a new one. Once a reading
+ * withholds the row's words the edit ends, a save still out included, since what it would save over
+ * can no longer be shown; the screen is handed the edit, to say what became of anything typed.
+ */
 export function useQueuedEdit<T extends Post>(rows: () => T[], time: (post: T) => string | null,
-    matches: (row: T, post: T, save: Save) => boolean, refresh: () => void): QueueEditor<T> {
+    matches: (row: T, post: T, save: Save) => boolean, refresh: () => void,
+    onWithheld?: (ended: Omit<QueuedEdit<T>, "isGone">) => void): QueueEditor<T> {
     const opened = shallowRef<Omit<QueuedEdit<T>, "isGone"> | null>(null);
     const cancels = reactive(new Set<string>());
     const queuedEdit = computed(() => {
@@ -61,8 +67,17 @@ export function useQueuedEdit<T extends Post>(rows: () => T[], time: (post: T) =
         return held ? withHeld(rows(), held, time).map(row => row.id === held.id ? held : row) : rows();
     });
 
+    // At once, so no screen draws the kept words beside a reading that withholds them.
+    watch(() => rows().some(row => row.id === opened.value?.post.id && row.body === null), isWithheld => {
+        const ended = opened.value;
+        if (isWithheld && ended) {
+            opened.value = null;
+            onWithheld?.(ended);
+        }
+    }, { flush: "sync" });
+
     function edit(post: T): void {
-        if (!opened.value?.isSaving && !cancels.has(post.id)) {
+        if (post.body !== null && !opened.value?.isSaving && !cancels.has(post.id)) {
             opened.value = { post, draft: reactive({ text: post.body }), isSaving: false, error: null };
         }
     }
