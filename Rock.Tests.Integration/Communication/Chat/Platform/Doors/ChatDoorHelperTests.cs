@@ -23,6 +23,7 @@ using System.Threading.Tasks;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
@@ -1143,6 +1144,94 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.AreEqual( room, scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid, "the same people have the same conversation" );
                 scene.WaitForPushes();
                 CollectionAssert.AreEquivalent( new[] { scene.Alias( ann ), scene.Alias( ben ), scene.Alias( dee ) }, scene.Platform.HeldIn( room ) );
+            }
+        }
+
+        /// <summary>
+        /// The same, where the conversation is started again while the deletion's push is being
+        /// built: after the projection was read, and before the push is whole.
+        /// </summary>
+        [TestMethod]
+        public void SomebodyOfADeletedConversationIsNamedGoneThoughItIsStartedAgainMeanwhile()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
+                var cara = scene.AddChatPerson( "Cara", isOpenDmAllowed: true );
+                var room = scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid.Value;
+                Assert.AreEqual( "ok", scene.Add( ann, room, scene.Alias( cara ) ).Code );
+                scene.WaitForPushes();
+                DeleteGroup( room );
+
+                var changes = new ChatPlatformSyncHelper.ImmediateChanges();
+                changes.ChannelGuids.Add( room );
+                changes.MemberKeys.UnionWith( new[] { ann, ben, dee, cara }.Select( id => (room, id) ) );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    // The projection is no Entity Framework command, so the first one is what follows it.
+                    var isStartedAgain = false;
+                    rockContext.Database.Log = text =>
+                    {
+                        if ( !isStartedAgain && text.Contains( "SELECT" ) )
+                        {
+                            isStartedAgain = true;
+                            Assert.AreEqual( room, scene.Start( ann, scene.Alias( ben ), scene.Alias( dee ) ).ChannelGuid );
+                        }
+                    };
+
+                    var push = ChatPlatformSyncHelper.ProjectChanges( rockContext, scene.Configuration, changes );
+
+                    Assert.IsTrue( isStartedAgain, "it was started again before the push was whole" );
+                    CollectionAssert.Contains( push.Gone().ToList(), (room, scene.Alias( cara )) );
+                }
+            }
+        }
+
+        /// <summary>
+        /// A person whose record names no primary alias, or one that is not theirs, is known in chat
+        /// by their oldest alias, and is named gone by it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "none" )]
+        [DataRow( "another person's" )]
+        public void SomebodyWithNoGoodPrimaryAliasIsNotLeftInADeletedConversation( string primary )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ann = scene.AddChatPerson( "Ann", isOpenDmAllowed: true );
+                var ben = scene.AddChatPerson( "Ben", isOpenDmAllowed: true );
+                var cara = scene.AddChatPerson( "Cara", isOpenDmAllowed: true );
+                var room = scene.Start( ann, scene.Alias( ben ), scene.Alias( cara ) ).ChannelGuid.Value;
+                scene.WaitForPushes();
+                CollectionAssert.Contains( scene.Platform.HeldIn( room ), scene.Alias( cara ) );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( primary == "none"
+                        ? "UPDATE [Person] SET [PrimaryAliasId] = NULL WHERE [Id] = @p0"
+                        : "UPDATE [Person] SET [PrimaryAliasId] = ( SELECT [PrimaryAliasId] FROM [Person] WHERE [Id] = @p1 ) WHERE [Id] = @p0", cara, ann );
+                }
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                {
+                    DeleteGroup( room );
+                }
+
+                scene.WaitForPushes();
+                Assert.AreEqual( 0, scene.Platform.HeldIn( room ).Count );
+            }
+        }
+
+        private static void DeleteGroup( Guid groupGuid )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var service = new GroupService( rockContext );
+                Assert.IsTrue( service.Delete( service.Queryable().Single( g => g.Guid == groupGuid ) ), "staff may delete the group" );
+                rockContext.SaveChanges();
             }
         }
 
