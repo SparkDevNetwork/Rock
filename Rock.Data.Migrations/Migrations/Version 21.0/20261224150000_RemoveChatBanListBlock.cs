@@ -27,8 +27,9 @@ namespace Rock.Data.Migrations;
 /// The group and its members are not touched.
 /// </summary>
 /// <remarks>
-/// A block somebody moved to another page stays there. So does the one of an organization that uses
-/// Stream chat, whose Chat Configuration has no tabs, so the block is its only list there.
+/// A block somebody moved to another page stays there, and one set to list another group stays as it
+/// is. So does the one of an organization that uses Stream chat, whose Chat Configuration has no
+/// tabs, so the block is its only list there.
 /// </remarks>
 [SqlMigration( 20261224150000, "21.0" )]
 internal class RemoveChatBanListBlock : Migration
@@ -48,8 +49,14 @@ internal class RemoveChatBanListBlock : Migration
         }
 
         Sql( $@"
-DECLARE @BlockId int = (SELECT b.[Id] FROM [Block] b JOIN [Page] p ON p.[Id] = b.[PageId] WHERE b.[Guid] = '{BlockGuid}' AND p.[Guid] = '{PageGuid}');
 DECLARE @EntityTypeId int = (SELECT [Id] FROM [EntityType] WHERE [Name] = 'Rock.Model.Block');
+DECLARE @BlockId int = (
+    SELECT b.[Id] FROM [Block] b JOIN [Page] p ON p.[Id] = b.[PageId]
+    WHERE b.[Guid] = '{BlockGuid}' AND p.[Guid] = '{PageGuid}'
+        AND EXISTS (
+            SELECT 1 FROM [AttributeValue] v JOIN [Attribute] a ON a.[Id] = v.[AttributeId]
+            WHERE a.[EntityTypeId] = @EntityTypeId AND a.[Key] = 'Group' AND v.[EntityId] = b.[Id]
+                AND v.[Value] = '{Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST}'));
 
 IF @BlockId IS NOT NULL
 BEGIN
@@ -78,7 +85,8 @@ END" );
     {
         var stored = SqlScalar( $@"
 SELECT TOP 1 [DefaultValue] FROM [Attribute]
-WHERE [EntityTypeId] IS NULL AND [EntityTypeQualifierColumn] = '{Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER}' AND [Key] = '{key}'
+WHERE [EntityTypeId] IS NULL AND [EntityTypeQualifierColumn] = '{Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER}'
+    AND ISNULL([EntityTypeQualifierValue], '') = '' AND [Key] = '{key}'
 ORDER BY [Id]" ) as string;
 
         return stored.FromJsonOrNull<JObject>();

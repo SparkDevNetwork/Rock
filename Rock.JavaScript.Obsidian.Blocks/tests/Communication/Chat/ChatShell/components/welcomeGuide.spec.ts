@@ -338,7 +338,10 @@ test.each([
     const step = w.get("[data-testid='welcome-step-channels']");
     const line = step.find("[data-testid='welcome-more']");
 
-    expect(step.findAll("[data-testid='welcome-channel']")).toHaveLength(listed);
+    const rowsShown = step.findAll("[data-testid='welcome-channel']").map(row => row.text());
+    expect(rowsShown).toHaveLength(listed);
+    rowsShown.forEach((text, at) => expect(text).toContain(`Channel ${at}`));
+    expect(w.emitted("countChannels")).toEqual([[rowsShown.map((_, at) => `${at}`)]]);
     expect(line.exists() ? line.text() : null).toBe(more);
 });
 
