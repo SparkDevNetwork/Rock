@@ -29,6 +29,7 @@ using Rock.Model;
 using Rock.SystemKey;
 using Rock.Tests.Shared.TestFramework;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Utility;
 using Rock.Web;
 using Rock.Web.Cache;
 
@@ -43,6 +44,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
     {
         private const string PrivateKey = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"kid-1\",\"d\":\"secret-part\"}";
         private const string Undecryptable = "not-something-this-installation-can-decrypt";
+
+        // Chat's credentials are only ever stored with the name of the database they are stored in.
+        private IDisposable _database;
+
+        [TestInitialize]
+        public void NameTheDatabase()
+        {
+            _database = ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" );
+        }
+
+        [TestCleanup]
+        public void ForgetTheDatabase()
+        {
+            _database.Dispose();
+        }
 
         #region Round trip
 
@@ -272,7 +288,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 ChatConfigurationSaveResult Save()
                 {
-                    return ChatPlatformConfigurationService.SaveConfiguration( new ChatConfigurationBag { ArePointsEnabled = true }, true, _ => true, enabled => enabled );
+                    return ChatPlatformConfigurationService.SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                    {
+                        Bag = new ChatConfigurationBag { ArePointsEnabled = true },
+                        ValidProperties = new List<string> { "arePointsEnabled" }
+                    }, true, _ => true, enabled => enabled );
                 }
 
                 Parallel.Invoke( () => Assert.IsTrue( Save().IsSaved ), () => Assert.IsTrue( Save().IsSaved ) );
@@ -345,7 +365,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         [TestMethod]
         public void SaveChurchSettings_WhenTheScreenSentNoMissedEmailSection_KeepsTheStoredSwitchAndChatPage()
         {
-            // A screen opened before the upgrade has neither the switch nor the chat page; its save
+            // A screen that changed neither the switch nor the chat page names neither; its save
             // must not turn emails off, nor back on once the church turned them off, nor take away
             // the page, which would stop every email as surely as the switch.
             using ( TestHelper.CreateScopedRockApp() )
@@ -354,7 +374,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var storedPage = Guid.NewGuid();
                 SeedStored( new ChatPlatformConfiguration { IsMissedEmailEnabled = false, ChatPageGuid = storedPage } );
 
-                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = null, MinimumAge = 16 }, isMissedEmailKept: true );
+                ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = null, MinimumAge = 16 }, new[] { "minimumAge" } );
                 RockCache.ClearAllCachedItems( false );
 
                 var read = ChatPlatformConfigurationService.Read();
@@ -476,7 +496,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 {
                     case "church settings":
                         // The screen sends the AI switch it shows, and knows nothing of the other two.
-                        ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsAiConnectionAllowed = true, MinimumAge = 16 } );
+                        ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { IsAiConnectionAllowed = true, MinimumAge = 16 }, ChatPlatformConfigurationService.ChurchSettings.Keys );
                         break;
                     case "platform credentials":
                         ChatPlatformConfigurationService.SavePlatformCredentials( Credentials() );
@@ -618,6 +638,93 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             }
         }
 
+        [TestMethod]
+        [DataRow( "AI in chat" )]
+        [DataRow( "the database chat is tied to" )]
+        [DataRow( "the desktop test app" )]
+        public void ASaveFromAPageOpenedEarlier_KeepsWhatWasSavedSince( string feature )
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            using ( ChatPlatformConfigurationService.OverrideDatabaseIdentity( "LIVE-SQL/Rock" ) )
+            {
+                PrimeSettingKey();
+                SeedStored( new ChatPlatformConfiguration
+                {
+                    AreGifsEnabled = true,
+                    IsAiConnectionAllowed = true,
+                    IsDesktopTestAppAllowed = true,
+                    DatabaseIdentity = "LIVE-SQL/Rock"
+                } );
+                var opened = ChatPlatformConfigurationService.ToConfigurationBag( ChatPlatformConfigurationService.Read() );
+
+                var since = StoredForm();
+                switch ( feature )
+                {
+                    case "AI in chat":
+                        since.IsAiConnectionAllowed = false;
+                        break;
+                    case "the database chat is tied to":
+                        since.DatabaseIdentity = "NEW-SQL/Rock";
+                        break;
+                    case "the desktop test app":
+                        since.IsDesktopTestAppAllowed = false;
+                        break;
+                }
+                SeedStored( since );
+
+                // The page still shows everything as it was and changes only GIFs.
+                opened.AreGifsEnabled = false;
+                var result = ChatPlatformConfigurationService.SaveConfiguration(
+                    new ValidPropertiesBox<ChatConfigurationBag> { Bag = opened, ValidProperties = new List<string> { "areGifsEnabled" } }, true, _ => true );
+                ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.Changed );
+                RockCache.ClearAllCachedItems( false );
+
+                since.AreGifsEnabled = false;
+                Assert.AreEqual( since.ToJson(), StoredForm().ToJson(), $"a save from a page opened earlier undid {feature}" );
+            }
+        }
+
+        [TestMethod]
+        public void SaveChurchSettings_StoresTheNamedSettingAndNoOther()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                var sent = new ChatPlatformConfiguration
+                {
+                    AreChatProfilesVisible = true,
+                    IsOpenDirectMessagingAllowed = true,
+                    MinimumAge = 13,
+                    DirectMessageAccessDataViewGuid = Guid.NewGuid(),
+                    ChatBadgeDataViewGuids = new List<Guid> { Guid.NewGuid() },
+                    ProfileCardLavaTemplate = "{{ Person.NickName }}",
+                    ProfileCardEnabledLavaCommands = new List<string> { "RockEntity" },
+                    AreGifsEnabled = true,
+                    IsMissedEmailEnabled = false,
+                    ChatPageGuid = Guid.NewGuid(),
+                    AreLinkPreviewsEnabled = true,
+                    IsAiConnectionAllowed = true
+                };
+                var before = new ChatPlatformConfiguration();
+
+                foreach ( var name in ChatPlatformConfigurationService.ChurchSettings.Keys )
+                {
+                    SeedStored( before );
+                    ChatPlatformConfigurationService.SaveChurchSettings( sent, new[] { name } );
+                    RockCache.ClearAllCachedItems( false );
+
+                    var stored = StoredForm();
+                    var changed = typeof( ChatPlatformConfiguration ).GetProperties()
+                        .Where( p => p.CanWrite && p.GetValue( stored ).ToJson() != p.GetValue( before ).ToJson() )
+                        .ToList();
+
+                    Assert.AreEqual( 1, changed.Count, $"{name} changed: {string.Join( ", ", changed.Select( p => p.Name ) )}" );
+                    StringAssert.StartsWith( changed[0].Name.Replace( "Guids", "s" ), name.TrimEnd( 's' ) );
+                    Assert.AreEqual( changed[0].GetValue( sent ).ToJson(), changed[0].GetValue( stored ).ToJson() );
+                }
+            }
+        }
+
         #endregion Who owns which field
 
         #region IsConfigured
@@ -747,7 +854,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         /// <summary>
-        /// Stores the church half, then flushes the settings cache. On a live
+        /// Stores the whole church half, then flushes the settings cache. On a live
         /// installation the attribute save hook does that flush, which is what lets
         /// the next write read what the last one left. The mock context these tests
         /// run against never fires the hook, so without this a writer's own re-read
@@ -755,7 +862,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         /// </summary>
         private static void SaveChurchSettings( ChatPlatformConfiguration configuration )
         {
-            ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
             RockCache.ClearAllCachedItems( false );
         }
 

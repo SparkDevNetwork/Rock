@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -23,6 +24,8 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using Moq;
 
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -34,9 +37,13 @@ using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
+using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.Tests.Shared.Utility;
+using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail;
 using Rock.ViewModels.Core.Grid;
 using Rock.Web.Cache;
@@ -200,6 +207,54 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 }
 
                 Assert.AreEqual( 0, scene.Platform.Calls, "the platform is never asked" );
+            }
+        }
+
+        /// <summary>
+        /// Neither page opens for somebody who is not the person themselves: whoever holds an
+        /// emailed link of a Chat Administrator, or a Rock administrator impersonating one. They
+        /// are asked to sign in, read no reported words and act in nobody's name; the same Chat
+        /// Administrator signed in opens both.
+        /// </summary>
+        /// <param name="road">How the session began.</param>
+        [TestMethod]
+        [DataRow( PersonSessionCreationSource.UserToken )]
+        [DataRow( PersonSessionCreationSource.Impersonation )]
+        public void NobodyOpensEitherPageAsAChatAdministratorWhoDidNotSignIn( PersonSessionCreationSource road )
+        {
+            const string SignInMessage = "Sign in to see the chat reports.";
+
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+
+                var request = scene.RequestAs( moderator, road );
+                Assert.AreEqual( moderator, request.CurrentPerson?.Id, "Rock takes the request for the Chat Administrator" );
+                Assert.AreEqual( road, request.PersonSession.CreationSource );
+
+                var answers = new[]
+                {
+                    scene.CreateList( request ).GetGridData(),
+                    scene.CreateDetail( request ).GetCase( 1 ),
+                    scene.CreateDetail( request ).Act( 1, "remove" ),
+                    scene.CreateDetail( request ).Act( 1, "restore" ),
+                    scene.CreateDetail( request ).Act( 1, "dismiss" )
+                };
+
+                foreach ( var answer in answers )
+                {
+                    Assert.AreEqual( HttpStatusCode.Forbidden, answer.StatusCode );
+                    Assert.AreEqual( SignInMessage, answer.Error );
+                }
+
+                var opened = ( BlockBox ) scene.CreateList( request ).GetObsidianBlockInitialization();
+                Assert.AreEqual( SignInMessage, opened.ErrorMessage );
+                Assert.AreEqual( 0, scene.Platform.Calls, "the platform is never asked" );
+
+                scene.Rows( scene.CreateList( moderator ).GetGridData() );
+                Assert.AreEqual( HttpStatusCode.OK, scene.CreateDetail( moderator ).GetCase( 1 ).StatusCode, "the Chat Administrator signed in" );
             }
         }
 
@@ -733,15 +788,59 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 return ( ( GridDataBag ) result.Content ).Rows;
             }
 
-            public ChatReports CreateList( int personId )
+            /// <summary>
+            /// A request Rock takes for the person though they did not sign in, by the road a
+            /// browser takes: the link in an email, or a Rock administrator's Impersonate.
+            /// </summary>
+            public RockRequestContext RequestAs( int personId, PersonSessionCreationSource road )
             {
+                var http = new Mock<IRequest>( MockBehavior.Loose );
+                http.Setup( r => r.Cookies ).Returns( new Dictionary<string, string>() );
+                http.Setup( r => r.RouteData ).Returns( new Dictionary<string, object>() );
+                http.Setup( r => r.Headers ).Returns( new NameValueCollection() );
+                http.Setup( r => r.QueryString ).Returns( new NameValueCollection() );
+                http.Setup( r => r.RemoteAddress ).Returns( IPAddress.Loopback );
+                var request = new RockRequestContext( http.Object, new TrackingResponseContext(), null );
+
+                // Not disposed: the request reads its person through it.
                 var rockContext = new RockContext();
+                var service = new PersonSessionService( rockContext );
                 var person = new PersonService( rockContext ).Get( personId );
 
+                if ( road == PersonSessionCreationSource.UserToken )
+                {
+                    service.ProcessImpersonationToken( person.GetImpersonationToken(), request );
+                    return request;
+                }
+
+                var administrator = new PersonService( rockContext ).Get( Fixture.AddPerson( "Administrator" ) );
+                var login = new UserLogin
+                {
+                    UserName = Fixture.ForeignKey,
+                    PersonId = administrator.Id,
+                    EntityTypeId = EntityTypeCache.Get( Rock.SystemGuid.EntityType.AUTHENTICATION_DATABASE.AsGuid() ).Id,
+                    IsConfirmed = true
+                };
+                new UserLoginService( rockContext ).Add( login );
+                rockContext.SaveChanges();
+
+                service.SignInWithSession( service.StartComponentSession( request, administrator.PrimaryAliasId.Value, login.Id, login.EntityTypeId.Value, false ), request );
+                PersonSessionService.ImpersonatePerson( request, person.PrimaryAliasId.Value );
+
+                return request;
+            }
+
+            public ChatReports CreateList( int personId )
+            {
+                return CreateList( ChatSyncProjectionFixture.RequestFor( new PersonService( new RockContext() ).Get( personId ) ) );
+            }
+
+            public ChatReports CreateList( RockRequestContext request )
+            {
                 return new ChatReports
                 {
-                    RockContext = rockContext,
-                    RequestContext = ChatSyncProjectionFixture.RequestFor( person ),
+                    RockContext = new RockContext(),
+                    RequestContext = request,
                     BlockCache = ListBlock,
                     PageCache = ListBlock.Page
                 };
@@ -749,13 +848,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
             public ChatReportDetail CreateDetail( int personId )
             {
-                var rockContext = new RockContext();
-                var person = new PersonService( rockContext ).Get( personId );
+                return CreateDetail( ChatSyncProjectionFixture.RequestFor( new PersonService( new RockContext() ).Get( personId ) ) );
+            }
 
+            public ChatReportDetail CreateDetail( RockRequestContext request )
+            {
                 return new ChatReportDetail
                 {
-                    RockContext = rockContext,
-                    RequestContext = ChatSyncProjectionFixture.RequestFor( person ),
+                    RockContext = new RockContext(),
+                    RequestContext = request,
                     BlockCache = DetailBlock,
                     PageCache = DetailBlock.Page
                 };

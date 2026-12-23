@@ -19,10 +19,17 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Newtonsoft.Json.Linq;
+
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
@@ -94,6 +101,175 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                         Assert.IsNotNull( member, "every person in it is a member there, person " + personId );
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Somebody who has left a conversation in Rock still reads it until chat has taken that in,
+        /// so nobody's words go there meanwhile. By the steps the page takes: chat is asked for the
+        /// conversation, then Rock's door, and the words go where the door says.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "every push is refused" )]
+        [DataRow( "only the leave is slow" )]
+        public void ANewMessageIsNeverReadBySomebodyWhoHasJustLeftTheConversation( string platform )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, cara );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara }, scene.HeldIn( room ), "chat holds all three to begin with" );
+
+                scene.Pushes.Hold( platform == "only the leave is slow" );
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+
+                var held = scene.NewMessage( ann, ben, "For Ben alone" );
+                var inRock = scene.ActiveIn( room );
+                var inChat = scene.HeldIn( room );
+                var isReadByCara = scene.Read( cara, room ).Contains( "For Ben alone" );
+                TestContext.WriteLine( "[held] " + platform
+                    + ": Rock holds " + string.Join( ", ", inRock.Select( scene.Name ) )
+                    + "; chat holds " + string.Join( ", ", inChat.Select( scene.Name ) )
+                    + "; chat named " + ( held.Named.HasValue ? "a conversation" : "none" )
+                    + "; the door answered " + held.Door?.Code + " '" + held.Door?.Message + "', the old conversation: " + ( held.Door?.ChannelGuid == room ) + ", pending: " + held.Door?.IsPending
+                    + "; posted: " + held.IsPosted
+                    + "; Cara reads it: " + isReadByCara );
+
+                CollectionAssert.AreEquivalent( new[] { ann, ben }, inRock, "Rock has taken Cara out" );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara }, inChat, "and chat has not yet" );
+                Assert.IsFalse( isReadByCara, "somebody who has left read words meant for Ben alone" );
+                Assert.IsFalse( held.IsPosted, "nothing was sent anywhere" );
+                Assert.IsNull( held.Door.ChannelGuid, "the door names no conversation the page could send to" );
+                Assert.IsFalse( string.IsNullOrWhiteSpace( held.Door.Message ), "and says why" );
+
+                scene.Pushes.Release();
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.HeldIn( room ).Count == 2, TimeSpan.FromSeconds( 30 ) ), "chat takes Cara out in the end" );
+
+                var sent = scene.NewMessage( ann, ben, "For Ben alone" );
+                Assert.IsTrue( sent.IsPosted, "the next try is sent" );
+                StringAssert.Contains( scene.Read( ben, room ), "For Ben alone", "in the same conversation, where Ben reads it" );
+                Assert.IsFalse( scene.Read( cara, room ).Contains( "For Ben alone" ), "and Cara does not" );
+            }
+        }
+
+        /// <summary>
+        /// Somebody who blocked a person reads that they did. The person blocked is never told,
+        /// neither while somebody who left is still held nor after.
+        /// </summary>
+        [TestMethod]
+        public void OnlyTheOneWhoBlockedReadsOfTheBlockWhenTheyStartANewMessage()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, cara );
+                scene.Block( ann, ben );
+
+                scene.Pushes.Hold( true );
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+                var whileHeld = scene.NewMessage( ben, ann, "For Ann alone" );
+                TestContext.WriteLine( "[held] the one blocked, while Cara is held: " + whileHeld.Door?.Code + " '" + whileHeld.Door?.Message + "'" );
+                Assert.IsFalse( whileHeld.IsPosted );
+                StringAssert.Contains( whileHeld.Door.Message, "somebody has just left", "chat still holds Cara" );
+                Assert.IsFalse( whileHeld.Door.Message.Contains( "block" ), "nobody is told that they were blocked" );
+
+                scene.Pushes.Release();
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.HeldIn( room ).Count == 2, TimeSpan.FromSeconds( 30 ) ), "chat takes Cara out in the end" );
+
+                var blocker = scene.NewMessage( ann, ben, "For Ben alone" );
+                TestContext.WriteLine( "[held] the one who blocked: " + blocker.Door?.Code + " '" + blocker.Door?.Message + "'" );
+                Assert.IsFalse( blocker.IsPosted );
+                Assert.AreEqual( "authz.dm_blocked", blocker.Door.Code );
+                StringAssert.StartsWith( blocker.Door.Message, "You blocked this person." );
+
+                var blocked = scene.StartAgain( ben, ann );
+                TestContext.WriteLine( "[held] the one blocked, afterwards: " + blocked.Code + " '" + blocked.Message + "'" );
+                Assert.IsFalse( ( blocked.Code + blocked.Message ).Contains( "block" ), "nobody is told that they were blocked" );
+            }
+        }
+
+        /// <summary>
+        /// The others write as if somebody has gone once the room says so, so it says so only when
+        /// chat no longer lets that person read there, and does say it once chat has taken it in.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "leaves", "only that push is slow" )]
+        [DataRow( "leaves", "every push is refused" )]
+        [DataRow( "is removed", "only that push is slow" )]
+        [DataRow( "is removed", "every push is refused" )]
+        public void TheRoomSaysThatSomebodyHasGoneOnlyOnceTheyCanNoLongerReadIt( string how, string platform )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var dee = scene.AddChatPerson( "Dee" );
+                var room = scene.Start( ann, ben, cara, dee );
+                scene.SettlePushes();
+                CollectionAssert.AreEquivalent( new[] { ann, ben, cara, dee }, scene.HeldIn( room ), "chat holds all four to begin with" );
+                var line = how == "leaves"
+                    ? scene.Name( cara ) + " left the conversation."
+                    : scene.Name( ben ) + " removed " + scene.Name( cara ) + ".";
+
+                scene.Pushes.Hold( platform == "only that push is slow" );
+                var gone = how == "leaves" ? scene.Leave( cara, room ) : scene.Remove( ben, room, cara );
+                Assert.AreEqual( "ok", gone.Code, gone.Message );
+                Assert.IsTrue( gone.IsPending, "chat has not taken it" );
+
+                var isSaid = scene.Read( ann, room ).Contains( line );
+                var isSent = scene.Send( ann, room, "Now that Cara has gone" );
+                var isReadByCara = scene.Read( cara, room ).Contains( "Now that Cara has gone" );
+                TestContext.WriteLine( "[held] Cara " + how + ", " + platform
+                    + ": chat holds " + string.Join( ", ", scene.HeldIn( room ).Select( scene.Name ) )
+                    + "; Ann reads '" + line + "': " + isSaid
+                    + "; Ann then writes: " + isSent
+                    + "; Cara reads that: " + isReadByCara );
+                Assert.IsFalse( isSaid, "the room says that somebody has gone who still reads it" );
+
+                scene.Pushes.Release();
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Read( ann, room ).Contains( line ), TimeSpan.FromSeconds( 30 ) ), "the room says it in the end" );
+                CollectionAssert.AreEquivalent( new[] { ann, ben, dee }, scene.HeldIn( room ), "and by then Cara is out" );
+
+                Assert.AreEqual( "ok", scene.Rename( ann, room, "Trip" ).Code );
+                scene.SettlePushes();
+                Assert.AreEqual( 1, Regex.Matches( scene.Read( ann, room ), Regex.Escape( "\"body\": \"" + line ) ).Count, "and says it once" );
+            }
+        }
+
+        /// <summary>
+        /// Chat answers that it took a push it passed over for a newer reading, as after Rock's
+        /// database clock went back. The person still reads the room then.
+        /// </summary>
+        [TestMethod]
+        public void TheRoomDoesNotSayThatSomebodyHasGoneWhoseRemovalWasPassedOver()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.AddSystemAuthor( scene.TenantId );
+                var ann = scene.AddChatPerson( "Ann" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var cara = scene.AddChatPerson( "Cara" );
+                var room = scene.Start( ann, ben, cara );
+                scene.SettlePushes();
+
+                var ahead = scene.Fixture.ProjectChanges( new ChatPlatformSyncHelper.ImmediateChanges { MemberKeys = { (room, cara) } } );
+                ahead.ReadAtUtc = ahead.ReadAtUtc.AddSeconds( 30 );
+                using ( var client = new ChatPlatformSyncHelper.PlatformClient( scene.Configuration ) )
+                {
+                    Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Applied, client.PushAsync( ahead, CancellationToken.None ).GetAwaiter().GetResult() );
+                }
+
+                Assert.AreEqual( "ok", scene.Leave( cara, room ).Code );
+                CollectionAssert.Contains( scene.HeldIn( room ), cara, "chat passed the removal over" );
+                Assert.IsFalse( scene.Read( ann, room ).Contains( scene.Name( cara ) + " left the conversation." ), "the room says that somebody has gone who still reads it" );
             }
         }
 
@@ -459,6 +635,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void AfterAMergeAMessageGoesToTheConversationWrittenInLast( bool isNewerLast )
+        {
+            using ( var scene = new Scene() )
+            {
+                var ben = scene.AddChatPerson( "Ben" );
+                var formerAnn = scene.AddChatPerson( "Ann" );
+                var ann = scene.AddChatPerson( "Ann" );
+                var older = scene.Start( ben, formerAnn );
+                var newer = scene.Start( ben, ann );
+                foreach ( var other in isNewerLast ? new[] { formerAnn, ann } : new[] { ann, formerAnn } )
+                {
+                    Assert.AreEqual( "ok", ChatDoorHelper.SendWorkflowDirectMessage( ben, other, "Before the merge", scene.Configuration ).Code );
+                }
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.WrapTransaction( () =>
+                    {
+                        rockContext.Database.ExecuteSqlCommand( "EXEC dbo.spCrm_PersonMerge @p0, @p1", formerAnn, ann );
+                        ChatPlatformSyncHelper.RecordPersonMerge( rockContext, ann );
+                    } );
+                    Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Applied, ChatPlatformSyncHelper.FlushAsync( rockContext, TimeSpan.FromSeconds( 20 ) ).GetAwaiter().GetResult() );
+                }
+
+                var writtenInLast = isNewerLast ? newer : older;
+                Assert.AreEqual( writtenInLast, scene.Start( ben, ann ), "New message" );
+
+                var sent = ChatDoorHelper.SendWorkflowDirectMessage( ben, ann, "After the merge", scene.Configuration );
+                Assert.AreEqual( "ok", sent.Code, sent.Message );
+                Assert.AreEqual( writtenInLast, sent.ChannelGuid, "a workflow's message" );
+            }
+        }
+
         #endregion Person merge
 
         #region Support
@@ -479,7 +692,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// </summary>
         private sealed class Scene : IDisposable
         {
-            private readonly IDisposable _override;
+            private readonly ChatPlatformSyncHelper.ImmediateSyncOverride _override;
 
             private readonly Guid _lobby;
 
@@ -492,7 +705,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Configuration = Platform.ProvisionChurch();
                 Fixture.StoreConfiguration( Configuration );
                 Fixture.EnsureChatPeopleGroup();
-                _override = ChatPlatformSyncHelper.OverrideImmediateSync( new HttpClientHandler() );
+                _override = ChatPlatformSyncHelper.OverrideImmediateSync( Pushes );
                 _lobby = Fixture.AddChannel( Fixture.SharedGroupTypeId, "Lobby" );
             }
 
@@ -503,6 +716,118 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public ChatPlatformConfiguration Configuration { get; }
 
             public Guid TenantId => Configuration.TenantId.Value;
+
+            /// <summary>
+            /// The way to the platform, on which Rock's pushes can be held back.
+            /// </summary>
+            public HeldPushes Pushes { get; } = new HeldPushes();
+
+            /// <summary>
+            /// Waits until no push that has begun is still on its way, so the next one is the next
+            /// save's.
+            /// </summary>
+            public void SettlePushes()
+            {
+                Assert.IsTrue( _override.WaitForPushes( TimeSpan.FromSeconds( 30 ) ), "a push was still running when its wait ran out" );
+            }
+
+            /// <summary>
+            /// The people Rock has in a group now.
+            /// </summary>
+            public List<int> ActiveIn( Guid groupGuid )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    return new GroupMemberService( rockContext ).Queryable()
+                        .Where( m => m.Group.Guid == groupGuid && m.GroupMemberStatus == GroupMemberStatus.Active )
+                        .Select( m => m.PersonId )
+                        .ToList();
+                }
+            }
+
+            /// <summary>
+            /// The people the platform has in a room now.
+            /// </summary>
+            public List<int> HeldIn( Guid channelGuid )
+            {
+                var aliases = Platform.LiveMembers( TenantId, channelGuid );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    return new PersonAliasService( rockContext ).Queryable()
+                        .Where( a => aliases.Contains( a.Guid ) )
+                        .Select( a => a.PersonId )
+                        .ToList();
+                }
+            }
+
+            /// <summary>
+            /// Writes to one person as the page's New message does: in the conversation the platform
+            /// names, or else in the one Rock's door answers with.
+            /// </summary>
+            public (Guid? Named, ChatDirectMessageResultBag Door, bool IsPosted) NewMessage( int callerId, int otherId, string body )
+            {
+                var other = Fixture.PrimaryAliasGuid( otherId );
+                var found = Call( callerId, "chat_find_dm", new JObject { ["p_person_alias_guids"] = new JArray( other.ToString() ) } );
+                Assert.IsTrue( found.IsOk, "the platform did not answer which conversation: " + found.Code );
+
+                var named = ( ( string ) found.Value["channel_id"] ).AsGuidOrNull();
+                var door = named.HasValue
+                    ? null
+                    : AsCaller( callerId, ( caller, context, rockContext ) => ChatDoorHelper.StartDirectMessageAsync( caller, new[] { other }, context, rockContext ) );
+                Made( door?.ChannelGuid );
+
+                var channelGuid = named ?? door.ChannelGuid;
+                var isPosted = channelGuid.HasValue
+                    && Call( callerId, "chat_send_message", new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_body"] = body } ).IsOk;
+
+                return (named, door, isPosted);
+            }
+
+            /// <summary>
+            /// Rock's door alone, asked for a conversation that is already there.
+            /// </summary>
+            public ChatDirectMessageResultBag StartAgain( int callerId, int otherId )
+            {
+                return AsCaller( callerId, ( caller, context, rockContext ) => ChatDoorHelper.StartDirectMessageAsync( caller, new[] { Fixture.PrimaryAliasGuid( otherId ) }, context, rockContext ) );
+            }
+
+            /// <summary>
+            /// Writes into a room that is open on the page.
+            /// </summary>
+            public bool Send( int personId, Guid channelGuid, string body )
+            {
+                return Call( personId, "chat_send_message", new JObject { ["p_channel_id"] = channelGuid.ToString(), ["p_body"] = body } ).IsOk;
+            }
+
+            /// <summary>
+            /// Blocks a person, as the page does.
+            /// </summary>
+            public void Block( int personId, int otherId )
+            {
+                var answer = Call( personId, "chat_block_person", new JObject { ["p_person_alias_guid"] = Fixture.PrimaryAliasGuid( otherId ).ToString() } );
+                Assert.IsTrue( answer.IsOk, "the platform did not take the block: " + answer.Code );
+            }
+
+            /// <summary>
+            /// What the platform answers a person who opens a room: its messages, or its refusal.
+            /// </summary>
+            public string Read( int personId, Guid channelGuid )
+            {
+                var answer = Call( personId, "chat_get_history", new JObject { ["p_channel_id"] = channelGuid.ToString() } );
+
+                return answer.IsOk ? answer.Value.ToString() : answer.Code;
+            }
+
+            private ChatPersonAnswer Call( int personId, string name, JObject arguments )
+            {
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( personId );
+
+                    return ChatPlatformSyncHelper.PersonClient().CallAsync( person, name, arguments, CancellationToken.None, false ).GetAwaiter().GetResult();
+                }
+            }
 
             /// <summary>
             /// A person enrolled in chat through the lobby, with Open DM on so any of them can be
@@ -641,6 +966,56 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 }
 
                 Fixture.Dispose();
+            }
+        }
+
+        /// <summary>
+        /// Sends every request on to the real platform, but for the pushes held back: every one
+        /// refused as by a platform out of reach, or the next one alone kept waiting while others pass.
+        /// </summary>
+        private sealed class HeldPushes : DelegatingHandler
+        {
+            private TaskCompletionSource<bool> _release;
+
+            private bool _isOnlyTheNext;
+
+            private int _held;
+
+            public HeldPushes()
+                : base( new HttpClientHandler() )
+            {
+            }
+
+            public void Hold( bool isOnlyTheNext )
+            {
+                _isOnlyTheNext = isOnlyTheNext;
+                _held = 0;
+                Volatile.Write( ref _release, new TaskCompletionSource<bool>() );
+            }
+
+            public void Release()
+            {
+                Interlocked.Exchange( ref _release, null )?.TrySetResult( true );
+            }
+
+            protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                var release = Volatile.Read( ref _release );
+                if ( release != null && request.RequestUri.AbsolutePath == "/rest/v1/rpc/sync_push" )
+                {
+                    if ( !_isOnlyTheNext )
+                    {
+                        return new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) };
+                    }
+
+                    if ( Interlocked.Increment( ref _held ) == 1 )
+                    {
+                        await Task.WhenAny( release.Task, Task.Delay( Timeout.Infinite, cancellationToken ) );
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+
+                return await base.SendAsync( request, cancellationToken );
             }
         }
 

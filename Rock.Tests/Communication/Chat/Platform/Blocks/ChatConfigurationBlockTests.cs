@@ -85,20 +85,20 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         public void Points_OnlyAnEditorMayChangeTheSwitch()
         {
             var calls = 0;
-            bool? Confirm( bool enabled )
+            bool? Confirm( bool? enabled )
             {
-                calls++;
+                calls += enabled.HasValue ? 1 : 0;
                 return enabled;
             }
 
             var bag = new ChatConfigurationBag { ArePointsEnabled = true };
-            Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( bag, false, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), false, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 0, calls );
             // A plugin destination needs no database setup, even on the first save.
             try
             {
                 ChatPointsExtension.Register( null, null, Guid.NewGuid() );
-                Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+                Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             }
             finally
             {
@@ -106,10 +106,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             }
 
             Assert.AreEqual( 1, calls );
-            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( new ChatConfigurationBag(), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( new ChatConfigurationBag() ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 1, calls );
             bag.ArePointsEnabled = false;
-            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
+            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 2, calls );
         }
 
@@ -119,11 +119,41 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = new ChatConfigurationBag { ArePointsEnabled = true, MinimumAge = 16 };
             foreach ( var answer in new bool?[] { null, false } )
             {
-                var result = ChatPlatformConfigurationService.SaveConfiguration( bag, true, EveryDataViewIsOfPeople, enabled => answer );
+                var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, enabled => answer );
                 Assert.IsFalse( result.IsSaved );
                 Assert.IsNull( result.Configuration );
                 Assert.IsFalse( string.IsNullOrWhiteSpace( result.ErrorMessage ) );
             }
+        }
+
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        [DataRow( null )]
+        public void Points_ASaveThatDidNotChangeTheSwitchOnlyReadsIt( bool? onThePlatform )
+        {
+            // The screen was opened while points were on; somebody may have turned them off since.
+            var bag = new ChatConfigurationBag { ArePointsEnabled = true, MinimumAge = 16 };
+            var asked = new List<bool?>();
+
+            try
+            {
+                ChatPointsExtension.Register( null, null, Guid.NewGuid() );
+                var result = ChatPlatformConfigurationService.SaveConfiguration( Changed( bag, "minimumAge" ), true, EveryDataViewIsOfPeople, enabled =>
+                {
+                    asked.Add( enabled );
+                    return onThePlatform;
+                } );
+
+                Assert.IsTrue( result.IsSaved, "a platform that does not answer stops no other setting" );
+                Assert.AreEqual( onThePlatform, result.ArePointsEnabled );
+            }
+            finally
+            {
+                ChatPointsExtension.Register( null, null );
+            }
+
+            CollectionAssert.AreEqual( new List<bool?> { null }, asked );
         }
 
         #region What the browser may send back
@@ -142,7 +172,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             bag.TenantId = Guid.NewGuid().ToString();
             bag.Kid = "attacker-kid";
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsTrue( result.IsSaved );
             Assert.IsNull( result.Configuration.ProjectUrl );
@@ -159,7 +189,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
             bag.ChatBadgeDataViews = new List<ListItemBag> { null };
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.AreEqual( 0, result.Configuration.ChatBadgeDataViewGuids.Count );
         }
@@ -176,7 +206,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             bag.DirectMessageAccessDataView = new ListItemBag { Value = newDataView.ToString(), Text = "Members" };
             bag.ChatBadgeDataViews = new List<ListItemBag>();
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsFalse( result.Configuration.AreChatProfilesVisible );
             Assert.IsFalse( result.Configuration.IsOpenDirectMessagingAllowed );
@@ -199,7 +229,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
                 new ListItemBag { Value = "RockEntity" }
             };
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.AreEqual( "{{ Person.Email }}", result.Configuration.ProfileCardLavaTemplate );
             CollectionAssert.AreEqual( new List<string> { "Sql", "RockEntity" }, result.Configuration.ProfileCardEnabledLavaCommands );
@@ -212,7 +242,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             bag.ProfileCardLavaTemplate = "   ";
             bag.ProfileCardEnabledLavaCommands = null;
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsNull( result.Configuration.ProfileCardLavaTemplate );
             Assert.AreEqual( 0, result.Configuration.ProfileCardEnabledLavaCommands.Count );
@@ -231,7 +261,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
                 new ListItemBag { Value = first.ToString().ToUpperInvariant() }
             };
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             CollectionAssert.AreEqual( new List<Guid> { first, second }, result.Configuration.ChatBadgeDataViewGuids );
         }
@@ -248,7 +278,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
                 new ListItemBag { Value = people.ToString() }
             };
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, guid => guid == people );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, guid => guid == people );
 
             CollectionAssert.AreEqual( new List<Guid> { people }, result.Configuration.ChatBadgeDataViewGuids );
         }
@@ -260,7 +290,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( stored );
             bag.MinimumAge = 99;
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: false, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: false, EveryDataViewIsOfPeople );
 
             Assert.IsFalse( result.IsSaved );
             Assert.IsNull( result.Configuration );
@@ -304,7 +334,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
             bag.AreGifsEnabled = true;
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsTrue( result.Configuration.AreGifsEnabled );
         }
@@ -324,7 +354,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
             bag.AreLinkPreviewsEnabled = true;
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsTrue( result.Configuration.AreLinkPreviewsEnabled );
         }
@@ -336,7 +366,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             Assert.IsFalse( bag.IsAiConnectionAllowed );
 
             bag.IsAiConnectionAllowed = true;
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsTrue( result.Configuration.IsAiConnectionAllowed );
             Assert.IsTrue( ChatPlatformConfigurationService.ToConfigurationBag( result.Configuration ).IsAiConnectionAllowed );
@@ -376,19 +406,19 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             bag.IsMissedEmailEnabled = true;
             bag.ChatPage = new PageRouteValueBag { Page = new ListItemBag { Value = page.ToString(), Text = "Chat" } };
 
-            var on = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var on = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsTrue( on.Configuration.IsMissedEmailEnabled );
-            Assert.IsFalse( on.IsMissedEmailKept );
+            CollectionAssert.Contains( on.Changed, nameof( bag.IsMissedEmailEnabled ) );
             Assert.AreEqual( page, on.Configuration.ChatPageGuid );
 
             bag.IsMissedEmailEnabled = false;
             bag.ChatPage = null;
 
-            var off = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var off = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             Assert.IsFalse( off.Configuration.IsMissedEmailEnabled );
-            Assert.IsFalse( off.IsMissedEmailKept );
+            CollectionAssert.Contains( off.Changed, nameof( bag.IsMissedEmailEnabled ) );
             Assert.IsNull( off.Configuration.ChatPageGuid );
         }
 
@@ -400,9 +430,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
             bag.IsMissedEmailEnabled = null;
 
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
-            Assert.IsTrue( result.IsMissedEmailKept );
+            CollectionAssert.DoesNotContain( result.Changed, nameof( bag.IsMissedEmailEnabled ) );
         }
 
         [TestMethod]
@@ -486,6 +516,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         #endregion A church enabled whose credentials cannot be read
 
         #region Helpers
+
+        /// <summary>
+        /// What a screen sends when every setting on it was changed.
+        /// </summary>
+        private static ValidPropertiesBox<ChatConfigurationBag> EverySettingOf( ChatConfigurationBag bag )
+        {
+            return Changed( bag, ChatPlatformConfigurationService.ChurchSettings.Keys.Append( nameof( bag.ArePointsEnabled ) ).ToArray() );
+        }
+
+        /// <summary>
+        /// What a screen sends when only the named settings on it were changed.
+        /// </summary>
+        private static ValidPropertiesBox<ChatConfigurationBag> Changed( ChatConfigurationBag bag, params string[] names )
+        {
+            return new ValidPropertiesBox<ChatConfigurationBag> { Bag = bag, ValidProperties = names.ToList() };
+        }
 
         private static bool EveryDataViewIsOfPeople( Guid dataViewGuid )
         {

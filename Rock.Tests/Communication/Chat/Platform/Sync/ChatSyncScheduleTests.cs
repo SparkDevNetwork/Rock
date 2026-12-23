@@ -205,6 +205,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             Assert.AreEqual( "12 channels were sent.", ChatPlatformSync.Join( "12 channels were sent.", null ) );
         }
 
+        [TestMethod]
+        [DataRow( "this restatement was applied" )]
+        [DataRow( "this restatement was applied." )]
+        public void ARemarkAfterTheOutcomeIsASentenceOfItsOwn( string outcome )
+        {
+            Assert.AreEqual( "this restatement was applied. Person 7, Ann, was left out.", ChatPlatformSync.Join( outcome, "Person 7, Ann, was left out." ) );
+        }
+
         #endregion The backoff
     }
 }

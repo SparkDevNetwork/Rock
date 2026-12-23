@@ -106,6 +106,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             string line;
+            Person target;
             var lockProvider = RockApp.Current.GetRequiredService<IDistributedLockProvider>();
 
             // The leader decision and removal share the room's lock across every Rock server.
@@ -176,18 +177,15 @@ namespace Rock.Communication.Chat.Platform.Doors
 
                 // The removal and any new leader are saved together, so the one push carries both and
                 // the platform never sees the channel with nobody leading it.
-                var targetName = new PersonService( rockContext ).Get( targetId.Value ).FullName;
+                target = new PersonService( rockContext ).Get( targetId.Value );
+                var targetName = target.FullName;
                 RemoveMember( rockContext, room.GroupId, targetId.Value );
 
-                try
-                {
-                    rockContext.SaveChanges();
-                }
-                catch ( GroupMemberValidationException ) when ( isPromoting )
+                if ( !TrySave( rockContext ) )
                 {
                     // The church's own rules for the role, such as its most members or a requirement
                     // the person does not meet, are the group's call, and nothing was saved.
-                    return Membership( "door.not_allowed", "That person can't lead this channel." );
+                    return Membership( "door.not_allowed", isPromoting ? "That person can't lead this channel." : "That person can't be removed." );
                 }
 
                 var isDirect = room.Channel.ChannelType == DirectChannelType;
@@ -195,7 +193,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             // The database change is complete; a slow platform must not hold the room's lock.
-            return await FinishAsync( context.Configuration, rockContext, channelGuid, line, SystemKind.Removed ).ConfigureAwait( false );
+            return await FinishAsync( context.Configuration, rockContext, channelGuid, line, SystemKind.Removed, target ).ConfigureAwait( false );
         }
 
         /// <summary>

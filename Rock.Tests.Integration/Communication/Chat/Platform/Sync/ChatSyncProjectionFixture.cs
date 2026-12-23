@@ -365,6 +365,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Gives a text column another collation than the database's, as one is left with when a
+        /// database's collation is changed. Put back when disposed.
+        /// </summary>
+        /// <param name="table">The table.</param>
+        /// <param name="column">The column, which no index may hold.</param>
+        /// <param name="type">The column's type, such as NVARCHAR(50).</param>
+        /// <param name="nullability">NULL or NOT NULL, as the column has it.</param>
+        public void SetOtherCollationDirectly( string table, string column, string type, string nullability )
+        {
+            var sql = $"ALTER TABLE [{table}] ALTER COLUMN [{column}] {type} COLLATE {{0}} {nullability}";
+            _restores.Add( context => context.Database.ExecuteSqlCommand( string.Format( sql, "DATABASE_DEFAULT" ) ) );
+
+            using ( var rockContext = new RockContext() )
+            {
+                rockContext.Database.ExecuteSqlCommand( string.Format( sql, "Latin1_General_100_CS_AS" ) );
+            }
+        }
+
+        /// <summary>
         /// Writes a person's nick name past Rock's own save path, for the states a row can only
         /// reach from outside Rock.
         /// </summary>
@@ -472,7 +491,7 @@ DROP TABLE #Seeded;",
             var stored = SystemSettings.GetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION );
             _restores.Add( context => SystemSettings.SetValue( Rock.SystemKey.SystemSetting.CHAT_PLATFORM_CONFIGURATION, stored ) );
 
-            ChatPlatformConfigurationService.SaveChurchSettings( configuration );
+            ChatPlatformConfigurationService.SaveChurchSettings( configuration, ChatPlatformConfigurationService.ChurchSettings.Keys );
             ChatPlatformConfigurationService.SavePlatformCredentials( new ConnectedServicesChatEntry
             {
                 TenantId = configuration.TenantId.Value,
@@ -784,27 +803,43 @@ DROP TABLE #Seeded;",
         /// <param name="personId">The person.</param>
         public void StopMembershipSavesOf( int personId )
         {
+            StopSaves<GroupMember>( "PersonId", personId );
+        }
+
+        /// <summary>
+        /// Has a workflow stop every save and delete of the records a column names, as a church's
+        /// own trigger may. Taken away again when disposed.
+        /// </summary>
+        /// <typeparam name="T">The kind of record.</typeparam>
+        /// <param name="column">The column that names them.</param>
+        /// <param name="value">Its value on them.</param>
+        public void StopSaves<T>( string column, int value )
+        {
             using ( var rockContext = new RockContext() )
             {
                 // An action that reports an error is what stops the save.
                 var actionType = new WorkflowActionType { Name = "Stop", EntityTypeId = EntityTypeCache.Get( typeof( Rock.Workflow.Action.LogError ) ).Id };
                 var activityType = new WorkflowActivityType { Name = "Start", IsActive = true, IsActivatedWithWorkflow = true };
                 activityType.ActionTypes.Add( actionType );
-                var workflowType = new WorkflowType { Name = "Stop a membership", WorkTerm = "Stop", IsActive = true, ForeignKey = ForeignKey };
+                var workflowType = new WorkflowType { Name = "Stop a save", WorkTerm = "Stop", IsActive = true, ForeignKey = ForeignKey };
                 workflowType.ActivityTypes.Add( activityType );
 
-                new WorkflowTriggerService( rockContext ).Add( new WorkflowTrigger
+                foreach ( var when in new[] { WorkflowTriggerType.PreSave, WorkflowTriggerType.PreDelete } )
                 {
-                    IsActive = true,
-                    EntityTypeId = EntityTypeCache.GetId<GroupMember>().Value,
-                    EntityTypeQualifierColumn = "PersonId",
-                    EntityTypeQualifierValue = personId.ToString(),
-                    EntityTypeQualifierValuePrevious = personId.ToString(),
-                    WorkflowTriggerType = WorkflowTriggerType.PreSave,
-                    WorkflowName = "Stop",
-                    WorkflowType = workflowType,
-                    ForeignKey = ForeignKey
-                } );
+                    new WorkflowTriggerService( rockContext ).Add( new WorkflowTrigger
+                    {
+                        IsActive = true,
+                        EntityTypeId = EntityTypeCache.Get( typeof( T ) ).Id,
+                        EntityTypeQualifierColumn = column,
+                        EntityTypeQualifierValue = value.ToString(),
+                        EntityTypeQualifierValuePrevious = value.ToString(),
+                        WorkflowTriggerType = when,
+                        WorkflowName = "Stop",
+                        WorkflowType = workflowType,
+                        ForeignKey = ForeignKey
+                    } );
+                }
+
                 rockContext.SaveChanges();
             }
 
@@ -1117,6 +1152,14 @@ DROP TABLE #Seeded;",
                 // A merge of two people with different last names records the one that went.
                 + "DELETE FROM [PersonPreviousName] WHERE [PersonAliasId] IN "
                 + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                // How a person came in: the record of it, their sessions, link tokens and logins.
+                + "DELETE FROM [HistoryLogin] WHERE [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                + "DELETE FROM [PersonSession] WHERE [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                + "DELETE FROM [PersonToken] WHERE [PersonAliasId] IN "
+                + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
+                + "DELETE FROM [UserLogin] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "UPDATE [Person] SET [PrimaryAliasId] = NULL WHERE [ForeignKey] = @p0;"
                 + "DELETE FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 );"
                 + "DELETE FROM [Person] WHERE [ForeignKey] = @p0;",
@@ -1132,7 +1175,7 @@ DROP TABLE #Seeded;",
         /// defaults the projection reads and the badge list matter. The badge list is the badges
         /// this fixture made, in the order it made them.
         /// </summary>
-        private ChatPlatformConfiguration Configuration()
+        internal ChatPlatformConfiguration Configuration()
         {
             return new ChatPlatformConfiguration
             {

@@ -17,6 +17,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Net;
 using System.Threading;
 
 using Rock.Communication.Chat.Platform.Configuration;
@@ -24,9 +25,11 @@ using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Model;
-using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
+
+using Authorization = Rock.Security.Authorization;
 
 namespace Rock.Blocks.Communication.Chat
 {
@@ -83,9 +86,7 @@ namespace Rock.Blocks.Communication.Chat
 
             if ( configuration.IsConfigured )
             {
-                var bag = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
-                bag = WithChatPageName( bag );
-                bag.MissedEmailStatus = MissedEmailStatus( configuration );
+                var bag = ToScreenBag( configuration );
                 var person = GetCurrentPerson();
                 if ( BlockCache.IsAuthorized( Authorization.EDIT, person ) )
                 {
@@ -131,28 +132,30 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// Stores the church-owned settings. The half issued when chat was enabled, and
-        /// the signing key, are left where they are: this writes the fields an
-        /// administrator owns and cannot reach the rest, whatever the browser sends.
+        /// Stores the church-owned settings changed on the screen, and leaves every other one as
+        /// somebody else may have saved it since the screen was opened. The half issued when chat
+        /// was enabled, and the signing key, cannot be reached, whatever the browser sends.
         /// </summary>
-        /// <param name="bag">The settings as the screen has them.</param>
-        /// <returns>The missed message email's line as the save left it, or a refusal.</returns>
+        /// <param name="box">The changed settings and their names.</param>
+        /// <returns>All the settings as they are now stored, or a refusal.</returns>
         [BlockAction]
-        public BlockActionResult SaveConfiguration( ChatConfigurationBag bag )
+        public BlockActionResult SaveConfiguration( ValidPropertiesBox<ChatConfigurationBag> box )
         {
-            if ( bag == null )
+            if ( box?.Bag == null || box.ValidProperties == null )
             {
                 return ActionBadRequest( "No settings were supplied." );
             }
 
             var person = RequestContext.CurrentPerson;
             var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, person );
-            var result = ChatPlatformConfigurationService.SaveConfiguration( bag, isAuthorizedToEdit, IsPersonDataView,
+            var result = ChatPlatformConfigurationService.SaveConfiguration( box, isAuthorizedToEdit, IsPersonDataView,
                 enabled => PointsSetting( ChatPlatformConfigurationService.Read(), enabled ) );
 
             if ( result.ErrorMessage != null )
             {
-                return ActionBadRequest( result.ErrorMessage );
+                // Chat Points may have changed on the platform, so its own status: the page then sends
+                // the switch again and never takes this for a refusal.
+                return new BlockActionResult( HttpStatusCode.GatewayTimeout ) { Error = result.ErrorMessage };
             }
 
             if ( !result.IsSaved )
@@ -160,11 +163,15 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "You are not authorized to change these settings." );
             }
 
-            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.IsMissedEmailKept );
+            ChatPlatformConfigurationService.SaveChurchSettings( result.Configuration, result.Changed );
+            ChatPlatformSyncHelper.SendKeptOutInBackground();
 
-            // The line depends on what was just saved (the switch, the chat page), so the screen is
-            // given it fresh, read back from storage as the next opening of the screen would read it.
-            return ActionOk( MissedEmailStatus( ChatPlatformConfigurationService.Read() ) );
+            // Read back from storage as the next opening of the screen would read it, so the screen
+            // never goes on showing a setting somebody else has changed.
+            var saved = ToScreenBag( ChatPlatformConfigurationService.Read() );
+            saved.ArePointsEnabled = result.ArePointsEnabled;
+
+            return ActionOk( saved );
         }
 
         /// <summary>
@@ -240,12 +247,27 @@ namespace Rock.Blocks.Communication.Chat
         {
             var page = PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORTS.AsGuid() );
 
-            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, RequestContext.CurrentPerson, RockContext ) )
+            if ( page == null || !ChatSessionHelper.MayOpenStaffPage( page, RequestContext, RockContext ) )
             {
                 return null;
             }
 
             return new Rock.Web.PageReference( page.Guid.ToString() ).BuildUrl();
+        }
+
+        /// <summary>
+        /// The stored settings as the screen shows them, all but Chat Points, which only the
+        /// platform knows.
+        /// </summary>
+        /// <param name="configuration">The settings as stored.</param>
+        /// <returns>The settings, with the names of what they point at.</returns>
+        private ChatConfigurationBag ToScreenBag( ChatPlatformConfiguration configuration )
+        {
+            var bag = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
+            bag = WithChatPageName( bag );
+            bag.MissedEmailStatus = MissedEmailStatus( configuration );
+
+            return bag;
         }
 
         /// <summary>

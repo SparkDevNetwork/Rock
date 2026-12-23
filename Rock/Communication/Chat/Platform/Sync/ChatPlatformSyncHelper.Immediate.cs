@@ -28,9 +28,11 @@ using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
 using Rock.Logging;
 using Rock.Model;
@@ -126,6 +128,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             public HashSet<(Guid GroupGuid, int PersonId)> MemberKeys { get; } = new HashSet<(Guid GroupGuid, int PersonId)>();
 
             /// <summary>
+            /// Lines that wait until the platform has taken somebody out of a room. They stay with
+            /// the change that is owed, and are no key: neither joined nor split with the others.
+            /// </summary>
+            internal List<LineOnceGone> Lines { get; } = new List<LineOnceGone>();
+
+            /// <summary>
             /// The church's chat settings, read for the first key a context records.
             /// </summary>
             internal ChatPlatformConfiguration Configuration { get; set; }
@@ -138,7 +146,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// The push the context's last committed save began, which a block action may wait on.
             /// </summary>
-            internal Task<PushOutcome> LastPush { get; set; }
+            internal Task<(PushOutcome Outcome, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> LastPush { get; set; }
 
             /// <summary>
             /// Whether nothing is recorded.
@@ -239,6 +247,20 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// How many keys the push names absent.
             /// </summary>
             public int AbsentCount { get; set; }
+
+            /// <summary>
+            /// Whether the platform, which took the push, passed any of it over for a newer reading.
+            /// </summary>
+            public bool IsAnyPassedOver { get; set; }
+
+            /// <summary>
+            /// The memberships the push names as gone, by the channel and the person's primary alias.
+            /// </summary>
+            /// <returns>The memberships.</returns>
+            public IEnumerable<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone()
+            {
+                return ( ( JArray ) Body["absent"]["members"] ).Cast<JArray>().Select( key => (GuidAt( key, 0 ), GuidAt( key, 1 )) );
+            }
         }
 
         /// <summary>
@@ -351,7 +373,14 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// rows as well.
             /// Only the sender sees this, as with <see cref="Refused"/>.
             /// </summary>
-            RefusedWhole
+            RefusedWhole,
+
+            /// <summary>
+            /// The platform could not be reached, or takes nothing from this church at present, so
+            /// no other push would land now either. Sent again as Pending is, and only the sender
+            /// sees this.
+            /// </summary>
+            OutOfReach
         }
 
         /// <summary>
@@ -821,7 +850,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 var finished = await Task.WhenAny( push, Task.Delay( budget ) ).ConfigureAwait( false );
 
-                return finished == push ? await push.ConfigureAwait( false ) : PushOutcome.Pending;
+                return finished == push ? ( await push.ConfigureAwait( false ) ).Outcome : PushOutcome.Pending;
             }
             catch ( Exception exception )
             {
@@ -845,6 +874,38 @@ namespace Rock.Communication.Chat.Platform.Sync
         internal static Task<(long? Id, string Code, string Message)> SendSystemMessageAsync( ChatPlatformConfiguration configuration, Guid channelGuid, string body, Guid? senderAliasGuid, string systemKind, CancellationToken cancellationToken )
         {
             return TransportFor( configuration ).SendSystemMessageAsync( channelGuid, body, senderAliasGuid, systemKind, cancellationToken );
+        }
+
+        /// <summary>
+        /// Posts a room's line for a change already made. One the platform cannot take is logged and
+        /// not sent again, since the change stands without it.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="line">The line.</param>
+        /// <returns>The post's work.</returns>
+        internal static async Task PostLineAsync( ChatPlatformConfiguration configuration, SystemLine line )
+        {
+            using ( var timeout = new CancellationTokenSource( AwaitedPushBudget ) )
+            {
+                var answer = await SendSystemMessageAsync( configuration, line.ChannelGuid, line.Body, null, line.Kind, timeout.Token ).ConfigureAwait( false );
+                if ( !answer.Id.HasValue )
+                {
+                    RockLogger.LoggerFactory.CreateLogger( typeof( ChatPlatformSyncHelper ).FullName )
+                        .LogWarning( "A chat line was not posted to {ChannelGuid}: {Code} {Message}", line.ChannelGuid, answer.Code, answer.Message );
+                }
+            }
+        }
+
+        /// <summary>
+        /// The client that asks the platform something as one person, over a test's transport while
+        /// one is held.
+        /// </summary>
+        /// <returns>The client.</returns>
+        internal static ChatPersonClient PersonClient()
+        {
+            var handler = Volatile.Read( ref _override )?.Handler;
+
+            return handler == null ? ChatPersonClient.Default : new ChatPersonClient( handler );
         }
 
         /// <summary>
@@ -949,8 +1010,11 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="keys">What the commit touched.</param>
-        /// <returns>Applied where the platform took the push or there was nothing to push.</returns>
-        private static async Task<PushOutcome> PushChangesAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        /// <returns>
+        /// Applied where the platform took the push or there was nothing to push, and the memberships
+        /// it took as gone.
+        /// </returns>
+        private static async Task<(PushOutcome Outcome, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> PushChangesAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
         {
             var sent = await SendAsync( configuration, keys ).ConfigureAwait( false );
 
@@ -959,7 +1023,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 Owe( sent.Untaken );
             }
 
-            return sent.Untaken.IsEmpty && !sent.IsAnyRefused ? PushOutcome.Applied : PushOutcome.Pending;
+            return (sent.Untaken.IsEmpty && !sent.IsAnyRefused ? PushOutcome.Applied : PushOutcome.Pending, sent.Gone);
         }
 
         /// <summary>
@@ -968,29 +1032,39 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="keys">What to read and push.</param>
         /// <returns>
-        /// The keys the platform did not take, for the caller to send again, and whether it refused
-        /// any, which are not among them. Never throws.
+        /// The keys the platform did not take, for the caller to send again; whether it refused any,
+        /// which are not among them; whether it is out of reach; and the memberships it took as gone.
+        /// Never throws.
         /// </returns>
-        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
+        private static async Task<(ImmediateChanges Untaken, bool IsAnyRefused, bool IsOutOfReach, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> SendAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
         {
             var untaken = new ImmediateChanges();
+            var gone = new List<(Guid ChannelGuid, Guid PersonAliasGuid)>();
             var isAnyRefused = false;
             var parts = new Stack<ImmediateChanges>();
 
             try
             {
-                parts.Push( WithLargeGroupsByMember( WithMembershipsOfWholePeople( keys ) ) );
+                parts.Push( WithGroupsByMember( WithMembershipsOfWholePeople( keys ) ) );
             }
             catch ( Exception exception )
             {
                 LogPushFailure( exception );
-                return (keys, false);
+                return (keys, false, false, gone);
             }
 
             while ( parts.Count > 0 )
             {
                 var part = parts.Pop();
-                var outcome = part.KeyCount > PushPartKeys ? null : await SendPartAsync( configuration, part ).ConfigureAwait( false );
+                var outcome = part.KeyCount > PushPartKeys ? null : await SendPartAsync( configuration, part, gone ).ConfigureAwait( false );
+
+                if ( outcome == PushOutcome.OutOfReach )
+                {
+                    untaken.Add( part );
+                    parts.ToList().ForEach( untaken.Add );
+
+                    return (untaken, isAnyRefused, true, gone);
+                }
 
                 if ( outcome == PushOutcome.Pending )
                 {
@@ -999,7 +1073,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                 else if ( outcome != PushOutcome.Applied )
                 {
                     // Too large, or holding a row the platform refuses. Halved until the parts fit,
-                    // or until the refused row is alone and everything beside it has landed.
+                    // or until the refused row is alone and everything beside it has landed. However
+                    // many are refused on the way, none is given up while it holds more than one key,
+                    // because a removal beside refused rows would be lost with them.
                     if ( part.KeyCount > 1 && outcome != PushOutcome.RefusedWhole )
                     {
                         foreach ( var half in part.Halves() )
@@ -1015,7 +1091,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 }
             }
 
-            return (untaken, isAnyRefused);
+            return (untaken, isAnyRefused, false, gone);
         }
 
         /// <summary>
@@ -1023,8 +1099,9 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="part">The part's keys.</param>
+        /// <param name="gone">Where the memberships the platform took as gone are added.</param>
         /// <returns>What became of it, or null where its rows are more than one push carries.</returns>
-        private static async Task<PushOutcome?> SendPartAsync( ChatPlatformConfiguration configuration, ImmediateChanges part )
+        private static async Task<PushOutcome?> SendPartAsync( ChatPlatformConfiguration configuration, ImmediateChanges part, List<(Guid ChannelGuid, Guid PersonAliasGuid)> gone )
         {
             try
             {
@@ -1048,7 +1125,17 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 using ( var timeout = new CancellationTokenSource( BackgroundPushTimeout ) )
                 {
-                    return await TransportFor( configuration ).PushAsync( push, timeout.Token ).ConfigureAwait( false );
+                    var outcome = await TransportFor( configuration ).PushAsync( push, timeout.Token ).ConfigureAwait( false );
+
+                    // The platform counts what it passed over and never says whose, nor counts a
+                    // removal among it. But a removal is sent beside its channel's own row, which is
+                    // passed over with it, so where nothing was, every removal here was taken.
+                    if ( outcome == PushOutcome.Applied && !push.IsAnyPassedOver )
+                    {
+                        gone.AddRange( push.Gone() );
+                    }
+
+                    return outcome;
                 }
             }
             catch ( Exception exception )
@@ -1097,28 +1184,35 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// The keys with their groups named by channel and member instead where those groups hold
-        /// more people than one part does, so they can be sent in parts.
+        /// The keys with every group named by its channel and by everybody in it, so one row the
+        /// platform refuses never keeps the rest of the room back, and a large room goes in parts.
+        /// A room chat was never sent is named so as well, whichever one change came first, because
+        /// the push that makes a room carries everybody in it.
         /// </summary>
         /// <param name="keys">The keys.</param>
-        /// <returns>The same keys where the groups are small enough to read whole.</returns>
-        private static ImmediateChanges WithLargeGroupsByMember( ImmediateChanges keys )
+        /// <returns>The same keys where they name no group and no new room.</returns>
+        private static ImmediateChanges WithGroupsByMember( ImmediateChanges keys )
         {
-            if ( keys.GroupGuids.Count == 0 )
+            var named = keys.MemberKeys.Select( k => k.GroupGuid ).Concat( keys.ChannelGuids ).Except( keys.GroupGuids ).ToList();
+            if ( named.Count == 0 && keys.GroupGuids.Count == 0 )
             {
                 return keys;
             }
 
-            var groupGuids = keys.GroupGuids.ToList();
-
             using ( var rockContext = new RockContext() )
             {
-                // Every row counts, inactive and archived included, since a member who has gone is
-                // named absent.
-                var members = new GroupMemberService( rockContext ).AsNoFilter()
-                    .Where( m => groupGuids.Contains( m.Group.Guid ) );
+                // The groups the projection is about to mark, asked in its words. A group chat is off
+                // for is left out, since it is never marked and would be read whole at every change.
+                var groupGuids = named.Count == 0 ? new List<Guid>() : new GroupService( rockContext ).AsNoFilter()
+                    .Where( g => named.Contains( g.Guid )
+                        && !g.ChatChannelFirstEnabledDateTime.HasValue
+                        && g.GroupType.IsChatAllowed
+                        && ( g.IsChatEnabledOverride ?? g.GroupType.IsChatEnabledForAllGroups ) )
+                    .Select( g => g.Guid )
+                    .ToList();
 
-                if ( members.Count() <= PushPartKeys )
+                groupGuids.AddRange( keys.GroupGuids );
+                if ( groupGuids.Count == 0 )
                 {
                     return keys;
                 }
@@ -1128,7 +1222,14 @@ namespace Rock.Communication.Chat.Platform.Sync
                 byMember.GroupGuids.Clear();
                 byMember.ChannelGuids.UnionWith( groupGuids );
 
-                foreach ( var member in members.Select( m => new { m.Group.Guid, m.PersonId } ).Distinct() )
+                // Every row counts, inactive and archived included, since a member who has gone is
+                // named absent.
+                var members = new GroupMemberService( rockContext ).AsNoFilter()
+                    .Where( m => groupGuids.Contains( m.Group.Guid ) )
+                    .Select( m => new { m.Group.Guid, m.PersonId } )
+                    .Distinct();
+
+                foreach ( var member in members )
                 {
                     byMember.MemberKeys.Add( (member.Guid, member.PersonId) );
                 }
@@ -1158,11 +1259,12 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// Says how many rows of a push the platform passed over for a newer reading it holds.
         /// </summary>
         /// <param name="counts">The platform's counts by section, or null where it sent none.</param>
+        /// <returns>True where it passed any over.</returns>
         /// <remarks>
         /// Two saves that crossed on the way do this and need nothing. Many in a row mean the
         /// database's clock went back, when every change is passed over until it catches up.
         /// </remarks>
-        private static void WarnPassedOver( JObject counts )
+        private static bool WarnPassedOver( JObject counts )
         {
             var passedOver = ( counts?.Properties() ?? Enumerable.Empty<JProperty>() )
                 .Select( section => new { section.Name, Count = ( int? ) ( section.Value as JObject )?["skipped_stale"] ?? 0 } )
@@ -1174,6 +1276,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 Warn( string.Format( "The chat platform passed over rows of an immediate chat sync push, because it holds a newer reading of them: {0}. If this repeats, check that the database server's clock did not go back.", string.Join( ", ", passedOver ) ) );
             }
+
+            return passedOver.Count > 0;
         }
 
         /// <summary>
@@ -1327,6 +1431,64 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Reads whom the minimum age keeps out and gives the platform the list. One that could not
+        /// be read is never sent, since an empty list would let everyone in again.
+        /// </summary>
+        /// <param name="client">A signed-in client.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>Why the platform does not hold this list, or null where it does.</returns>
+        internal static string SendKeptOut( PlatformClient client, RockContext rockContext )
+        {
+            try
+            {
+                var keptOut = ChatSessionHelper.ReadKeptOutByAge( rockContext );
+
+                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids );
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( exception );
+
+                return "it could not be read, so none was sent";
+            }
+        }
+
+        /// <summary>
+        /// Tells the platform whom the minimum age keeps out after a save that may change it, without holding up the save.
+        /// Where it fails, the next full sync sends the list again.
+        /// </summary>
+        internal static void SendKeptOutInBackground()
+        {
+            var handler = Volatile.Read( ref _override )?.Handler;
+
+            Task.Run( () =>
+            {
+                try
+                {
+                    var configuration = ChatPlatformConfigurationService.Read();
+                    if ( !configuration.IsConfigured )
+                    {
+                        return;
+                    }
+
+                    using ( var rockContext = new RockContext() )
+                    using ( var client = new PlatformClient( configuration, handler ) )
+                    {
+                        var problem = client.SignIn( out var failure ) ? SendKeptOut( client, rockContext ) : failure;
+                        if ( problem != null )
+                        {
+                            ExceptionLogService.LogException( new Exception( "The list of people the minimum age keeps out of chat: " + problem ) );
+                        }
+                    }
+                }
+                catch ( Exception exception )
+                {
+                    ExceptionLogService.LogException( exception );
+                }
+            } );
+        }
+
+        /// <summary>
         /// Logs why a push did not land, at most once a minute, since every save made while the
         /// platform is unreachable fails the same way.
         /// </summary>
@@ -1351,8 +1513,12 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="rockContext">A context the save did not use.</param>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="changes">What the save touched.</param>
+        /// <param name="isToBeSent">
+        /// Whether the rows go to the platform. Where they do not, the projection's mark on a group
+        /// that is a channel for the first time is undone: it says chat was sent the room.
+        /// </param>
         /// <returns>The push body.</returns>
-        internal static PushBody ProjectChanges( RockContext rockContext, ChatPlatformConfiguration configuration, ImmediateChanges changes )
+        internal static PushBody ProjectChanges( RockContext rockContext, ChatPlatformConfiguration configuration, ImmediateChanges changes, bool isToBeSent = true )
         {
             if ( rockContext == null )
             {
@@ -1380,7 +1546,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             var contract = JObject.Parse( ChatWireContract.Json );
 
-            return ReadProjection( rockContext, parameters, PushProjectionTimeoutSeconds, reader => ReadPushBody( reader, contract ) );
+            return ReadProjection( rockContext, parameters, PushProjectionTimeoutSeconds, reader => ReadPushBody( reader, contract ), isToBeSent );
         }
 
         /// <summary>
@@ -1394,7 +1560,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         internal static ScopedProjection ReadScopedProjection( RockContext rockContext, ChatPlatformConfiguration configuration, ImmediateChanges changes )
         {
             // The push body itself, so a decision made here reads exactly what the platform is sent.
-            var body = ProjectChanges( rockContext, configuration, changes ).Body;
+            var body = ProjectChanges( rockContext, configuration, changes, false ).Body;
             var contract = JObject.Parse( ChatWireContract.Json );
             var read = new ScopedProjection();
             var aliases = new Dictionary<Guid, ProjectedAlias>();
@@ -1517,10 +1683,10 @@ namespace Rock.Communication.Chat.Platform.Sync
                 body = ( JObject ) writer.Token;
             }
 
-            // The badges left out, which only the whole restatement reports.
+            // What was left out, which only the whole restatement reports.
             if ( !reader.NextResult() )
             {
-                throw new InvalidOperationException( "the projection returned no result set for the badges it left out" );
+                throw new InvalidOperationException( "the projection returned no result set for what it left out" );
             }
 
             var absentCount = 0;

@@ -53,17 +53,16 @@ namespace Rock.Communication.Chat.Platform.Configuration
     ///         at the settings screen owns the church half; enabling chat owns the
     ///         credentials the platform issued and the signing key that came with them.
     ///         The jobs own the backoff and last points resend. Each writer reads inside the
-    ///         lock and overwrites only the fields it owns, so a save made from a
-    ///         reading taken minutes ago cannot carry back a stale copy of the other
-    ///         half.
+    ///         lock and overwrites only the fields it owns, and the settings screen only
+    ///         those an administrator changed on it, so a save made from a reading taken
+    ///         minutes ago cannot carry back a stale copy of the rest.
     ///     </para>
     ///     <para>
     ///         The lock is this process only. Rock runs on web farms and system settings
     ///         offer a whole-string write with no compare and set, so two nodes can still
     ///         read one snapshot and have the later write carry the earlier one's stale
-    ///         copy. Enabling happens once per church and the settings screen has one
-    ///         editor at a time, so a collision needs both in the same instant on
-    ///         different nodes; closing it properly needs a version column or a row lock.
+    ///         copy. A collision needs two saves in the same instant on different nodes;
+    ///         closing it properly needs a version column or a row lock.
     ///     </para>
     /// </remarks>
     internal static class ChatPlatformConfigurationService
@@ -73,6 +72,28 @@ namespace Rock.Communication.Chat.Platform.Configuration
         // Kept for the process, which cannot change its database without starting again. Only an
         // answer is kept, so a failed read is asked again.
         private static string _databaseIdentity;
+
+        /// <summary>
+        /// The settings an administrator owns, each under the name the screen sends it by, with how
+        /// it is stored. A name that is not here changes nothing, so no save from the screen can
+        /// reach what belongs to another writer.
+        /// </summary>
+        internal static readonly IReadOnlyDictionary<string, Action<ChatPlatformConfiguration, ChatPlatformConfiguration>> ChurchSettings
+            = new Dictionary<string, Action<ChatPlatformConfiguration, ChatPlatformConfiguration>>( StringComparer.OrdinalIgnoreCase )
+            {
+                [nameof( ChatConfigurationBag.AreChatProfilesVisible )] = ( stored, sent ) => stored.AreChatProfilesVisible = sent.AreChatProfilesVisible,
+                [nameof( ChatConfigurationBag.IsOpenDirectMessagingAllowed )] = ( stored, sent ) => stored.IsOpenDirectMessagingAllowed = sent.IsOpenDirectMessagingAllowed,
+                [nameof( ChatConfigurationBag.MinimumAge )] = ( stored, sent ) => stored.MinimumAge = sent.MinimumAge,
+                [nameof( ChatConfigurationBag.DirectMessageAccessDataView )] = ( stored, sent ) => stored.DirectMessageAccessDataViewGuid = sent.DirectMessageAccessDataViewGuid,
+                [nameof( ChatConfigurationBag.ChatBadgeDataViews )] = ( stored, sent ) => stored.ChatBadgeDataViewGuids = sent.ChatBadgeDataViewGuids,
+                [nameof( ChatConfigurationBag.ProfileCardLavaTemplate )] = ( stored, sent ) => stored.ProfileCardLavaTemplate = sent.ProfileCardLavaTemplate,
+                [nameof( ChatConfigurationBag.ProfileCardEnabledLavaCommands )] = ( stored, sent ) => stored.ProfileCardEnabledLavaCommands = sent.ProfileCardEnabledLavaCommands,
+                [nameof( ChatConfigurationBag.AreGifsEnabled )] = ( stored, sent ) => stored.AreGifsEnabled = sent.AreGifsEnabled,
+                [nameof( ChatConfigurationBag.IsMissedEmailEnabled )] = ( stored, sent ) => stored.IsMissedEmailEnabled = sent.IsMissedEmailEnabled,
+                [nameof( ChatConfigurationBag.ChatPage )] = ( stored, sent ) => stored.ChatPageGuid = sent.ChatPageGuid,
+                [nameof( ChatConfigurationBag.AreLinkPreviewsEnabled )] = ( stored, sent ) => stored.AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled,
+                [nameof( ChatConfigurationBag.IsAiConnectionAllowed )] = ( stored, sent ) => stored.IsAiConnectionAllowed = sent.IsAiConnectionAllowed
+            };
 
         /// <summary>
         /// The settings as stored, with the signing key decrypted. A church that has
@@ -202,37 +223,24 @@ SELECT COALESCE(
         }
 
         /// <summary>
-        /// Stores the settings an administrator owns. Everything the platform issued,
-        /// the signing key included, is left exactly as it sits in storage, so a save
-        /// from a screen opened before chat was enabled cannot undo the enabling.
+        /// Stores the settings an administrator changed. Every other one is left exactly as it
+        /// sits in storage, so a save from a screen opened earlier cannot undo what somebody
+        /// saved since, nor the enabling of chat.
         /// </summary>
-        /// <param name="configuration">The settings to store. Only the church-owned fields are read from it; null stores the defaults.</param>
-        /// <param name="isMissedEmailKept">Whether the stored missed message email switch and chat page are kept rather than taken from <paramref name="configuration"/>.</param>
-        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, bool isMissedEmailKept = false )
+        /// <param name="configuration">The settings to take the changed ones from.</param>
+        /// <param name="changed">The names of the changed settings, as <see cref="ChurchSettings"/> has them.</param>
+        public static void SaveChurchSettings( ChatPlatformConfiguration configuration, IEnumerable<string> changed )
         {
-            var source = configuration ?? new ChatPlatformConfiguration();
-
             lock ( _saveLock )
             {
                 var stored = ReadStored();
 
-                stored.AreChatProfilesVisible = source.AreChatProfilesVisible;
-                stored.IsOpenDirectMessagingAllowed = source.IsOpenDirectMessagingAllowed;
-                stored.MinimumAge = source.MinimumAge;
-                stored.DirectMessageAccessDataViewGuid = source.DirectMessageAccessDataViewGuid;
-                stored.ChatBadgeDataViewGuids = source.ChatBadgeDataViewGuids;
-                stored.ProfileCardLavaTemplate = source.ProfileCardLavaTemplate;
-                stored.ProfileCardEnabledLavaCommands = source.ProfileCardEnabledLavaCommands;
-                stored.AreGifsEnabled = source.AreGifsEnabled;
-                stored.AreLinkPreviewsEnabled = source.AreLinkPreviewsEnabled;
-                stored.IsAiConnectionAllowed = source.IsAiConnectionAllowed;
-
-                // The switch and the chat page arrived on the screen together, so a screen without
-                // the one has neither; both stay as stored, or its save would stop every email.
-                if ( !isMissedEmailKept )
+                foreach ( var name in changed )
                 {
-                    stored.IsMissedEmailEnabled = source.IsMissedEmailEnabled;
-                    stored.ChatPageGuid = source.ChatPageGuid;
+                    if ( ChurchSettings.TryGetValue( name, out var store ) )
+                    {
+                        store( stored, configuration );
+                    }
                 }
 
                 Write( stored );
@@ -257,6 +265,7 @@ SELECT COALESCE(
         /// key on the way. The church's own settings are left exactly as they are.
         /// </summary>
         /// <param name="entry">The credentials enabling chat returned.</param>
+        /// <exception cref="InvalidOperationException">The database could not be named. Stored without its name, a copy of it could not be told from the church's own.</exception>
         public static void SavePlatformCredentials( ConnectedServicesChatEntry entry )
         {
             if ( entry == null )
@@ -265,6 +274,10 @@ SELECT COALESCE(
             }
 
             var identity = ReadDatabaseIdentity();
+            if ( identity.IsNullOrWhiteSpace() )
+            {
+                throw new InvalidOperationException( "Rock could not read which database it runs on." );
+            }
 
             lock ( _saveLock )
             {
@@ -352,25 +365,30 @@ SELECT COALESCE(
         /// stores this reaches only the fields below, and so a bag that carries them
         /// changes nothing.
         /// </summary>
-        /// <param name="bag">What the screen sent back.</param>
+        /// <param name="box">What the screen sent back, with the names of the settings changed on it.</param>
         /// <param name="isAuthorizedToEdit">Whether the caller may change this block's settings.</param>
         /// <param name="isPersonDataView">Whether a Data View exists and is a Data View of people.</param>
-        /// <param name="setPoints">Sets the platform switch and returns its confirmed state.</param>
+        /// <param name="pointsSetting">Sets the platform's switch, or only reads it when given null, and returns its confirmed state.</param>
         /// <returns>The outcome, carrying the settings to store when the save is allowed.</returns>
-        public static ChatConfigurationSaveResult SaveConfiguration( ChatConfigurationBag bag, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
-            Func<bool, bool?> setPoints = null )
+        public static ChatConfigurationSaveResult SaveConfiguration( ValidPropertiesBox<ChatConfigurationBag> box, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
+            Func<bool?, bool?> pointsSetting = null )
         {
             if ( !isAuthorizedToEdit )
             {
                 return new ChatConfigurationSaveResult { IsSaved = false };
             }
 
-            var sent = bag ?? new ChatConfigurationBag();
+            var sent = box.Bag;
+
+            // A switch named without a value says nothing, and storing it as on or off would be a guess.
+            var changed = box.ValidProperties
+                .Where( name => name != null && ( sent.IsMissedEmailEnabled.HasValue || !name.Equals( nameof( sent.IsMissedEmailEnabled ), StringComparison.OrdinalIgnoreCase ) ) )
+                .ToList();
 
             var result = new ChatConfigurationSaveResult
             {
                 IsSaved = true,
-                IsMissedEmailKept = !sent.IsMissedEmailEnabled.HasValue,
+                Changed = changed,
                 Configuration = new ChatPlatformConfiguration
                 {
                     AreChatProfilesVisible = sent.AreChatProfilesVisible,
@@ -393,7 +411,6 @@ SELECT COALESCE(
                         .Distinct()
                         .ToList(),
                     AreGifsEnabled = sent.AreGifsEnabled,
-                    // Not sent reads as on here, and the save then keeps the stored switch and page instead.
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
                     ChatPageGuid = sent.ChatPage?.Page?.Value.AsGuidOrNull(),
                     AreLinkPreviewsEnabled = sent.AreLinkPreviewsEnabled,
@@ -401,8 +418,11 @@ SELECT COALESCE(
                 }
             };
 
+            var points = changed.Contains( nameof( sent.ArePointsEnabled ), StringComparer.OrdinalIgnoreCase ) ? sent.ArePointsEnabled : null;
+            result.ArePointsEnabled = pointsSetting?.Invoke( points );
+
             // A timeout can mean the answer was lost. Never infer a switch value from it.
-            if ( sent.ArePointsEnabled.HasValue && setPoints?.Invoke( sent.ArePointsEnabled.Value ) != sent.ArePointsEnabled )
+            if ( points.HasValue && result.ArePointsEnabled != points )
             {
                 return new ChatConfigurationSaveResult
                 {
@@ -410,7 +430,9 @@ SELECT COALESCE(
                 };
             }
 
-            if ( sent.ArePointsEnabled == true && !ChatPointsExtension.PersonAttributeGuid.HasValue && !EnsurePointsAttribute() )
+            // From the platform's answer, not the screen's, so any save restores a missing attribute
+            // while points are on and none turns them back on.
+            if ( result.ArePointsEnabled == true && !ChatPointsExtension.PersonAttributeGuid.HasValue && !EnsurePointsAttribute() )
             {
                 return new ChatConfigurationSaveResult
                 {
@@ -607,6 +629,21 @@ SELECT COALESCE(
             var json = SystemSettings.GetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION );
 
             return json.FromJsonOrNull<ChatPlatformConfiguration>() ?? new ChatPlatformConfiguration();
+        }
+
+        /// <summary>
+        /// The minimum age as the database holds it, for a caller that acts on it for everyone at
+        /// once: this server's cached settings may be older than a save made on another.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The minimum age, or null where the church has none.</returns>
+        /// <exception cref="InvalidOperationException">The settings are missing or unreadable, which is not the same as no minimum age.</exception>
+        internal static int? ReadSavedMinimumAge( RockContext rockContext )
+        {
+            var stored = new AttributeService( rockContext ).GetSystemSettingValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION )
+                .FromJsonOrNull<ChatPlatformConfiguration>();
+
+            return stored != null ? stored.MinimumAge : throw new InvalidOperationException( "The chat settings could not be read from the database." );
         }
 
         private static void Write( ChatPlatformConfiguration stored )

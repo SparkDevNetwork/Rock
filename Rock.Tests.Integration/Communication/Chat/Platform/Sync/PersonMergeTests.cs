@@ -17,6 +17,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -183,6 +185,98 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         #endregion Bans and mutes
+
+        #region Changes still owed
+
+        [TestMethod]
+        [DataRow( false, DisplayName = "merged once" )]
+        [DataRow( true, DisplayName = "and the survivor merged again" )]
+        public void ARemovalReadAfterTheMergeNamesThePersonTheyAreNow( bool isMergedAgain )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Lost before the merge" );
+                var loserId = fixture.AddPerson( "Merged" );
+                var nowId = fixture.AddPerson( "Survivor" );
+                fixture.AddMember( room, loserId );
+                fixture.DeleteMember( room, loserId );
+
+                // Something else keeps the survivor in chat, so chat is sent who they are.
+                fixture.AddMember( fixture.AddChannel( fixture.SharedGroupTypeId, "Lobby" ), nowId );
+
+                // The keys of a save chat did not take, held while the person is merged away.
+                var owed = new ChatPlatformSyncHelper.ImmediateChanges();
+                owed.PersonIds.Add( loserId );
+                owed.MemberKeys.Add( (room, loserId) );
+
+                Merge( loserId, nowId );
+
+                if ( isMergedAgain )
+                {
+                    var lastId = fixture.AddPerson( "Last" );
+                    Merge( nowId, lastId );
+                    nowId = lastId;
+                }
+
+                var push = fixture.ProjectChanges( owed ).Body;
+
+                Assert.AreEqual( 0, push["members"].Count() );
+                Assert.AreEqual( scene.Alias( nowId ), ( Guid ) push["absent"]["members"].Single()[1],
+                    "the removal is the survivor's now, and unsaid they go on reading the room under the alias they were given" );
+                Assert.IsTrue( push["aliases"].Any( r => ( Guid ) r[0] == scene.Alias( nowId ) ), "and the person asked about is read as who they are now" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( false, DisplayName = "the survivor is not in the room" )]
+        [DataRow( true, DisplayName = "the survivor is in the room themselves" )]
+        public void AMergeWhileTheRowsAreReadStillNamesWhoLostTheRoom( bool isSurvivorInRoom )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Lost during the merge" );
+                var loserId = fixture.AddPerson( "Merged" );
+                var survivorId = fixture.AddPerson( "Survivor" );
+                fixture.AddMember( fixture.AddChannel( fixture.SharedGroupTypeId, "Lobby" ), survivorId );
+                fixture.AddMember( room, loserId );
+                fixture.DeleteMember( room, loserId );
+
+                if ( isSurvivorInRoom )
+                {
+                    fixture.AddMember( room, survivorId );
+                }
+
+                var removal = new ChatPlatformSyncHelper.ImmediateChanges();
+                removal.MemberKeys.Add( (room, loserId) );
+                Task<ChatPlatformSyncHelper.PushBody> read = null;
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.WrapTransaction( () =>
+                    {
+                        // The room's row is held, so the read has taken in whom it is asked about and
+                        // waits there until the merge has committed.
+                        rockContext.Database.ExecuteSqlCommand( "UPDATE [Group] SET [Description] = [Description] WHERE [Guid] = @p0", room );
+                        read = Task.Run( () => fixture.ProjectChanges( removal ) );
+                        Assert.IsTrue( SpinWait.SpinUntil( () => rockContext.Database.SqlQuery<int>( "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE [blocking_session_id] = @@SPID" ).Single() > 0, TimeSpan.FromSeconds( 8 ) ),
+                            "the read waits on the room" );
+
+                        rockContext.Database.ExecuteSqlCommand( "EXEC dbo.spCrm_PersonMerge @p0, @p1", loserId, survivorId );
+                        ChatPlatformSyncHelper.RecordPersonMerge( rockContext, survivorId );
+                    } );
+                }
+
+                var absent = read.GetAwaiter().GetResult().Body["absent"]["members"].Select( k => ( Guid ) k[1] ).ToList();
+
+                CollectionAssert.AreEqual( isSurvivorInRoom ? new List<Guid>() : new List<Guid> { scene.Alias( survivorId ) }, absent,
+                    "the survivor holds the alias that read the room, so a removal that names nobody leaves them in it, unless the room is theirs too" );
+            }
+        }
+
+        #endregion Changes still owed
 
         #region Conversations
 

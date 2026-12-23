@@ -191,6 +191,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// The people the platform holds in a channel now.
+        /// </summary>
+        /// <param name="tenantId">The church.</param>
+        /// <param name="channelId">The channel, which is the chat group's Guid.</param>
+        /// <returns>Their alias Guids.</returns>
+        public List<Guid> LiveMembers( Guid tenantId, Guid channelId )
+        {
+            return ReadAll( $"chat_channel_members?select=person_alias_guid&tenant_id=eq.{tenantId}&channel_id=eq.{channelId}&absent_since=is.null" )
+                .Select( r => ( Guid ) r["person_alias_guid"] )
+                .ToList();
+        }
+
+        /// <summary>
         /// Reads an alias row until it satisfies a condition, or null when it never does.
         /// </summary>
         /// <param name="tenantId">The church.</param>
@@ -362,6 +375,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         /// <returns>The row, or null.</returns>
         private JObject Read( string query )
         {
+            return ReadAll( query ).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// The rows a query of the platform's data API answers under the service role.
+        /// </summary>
+        /// <param name="query">The data API path and query.</param>
+        /// <returns>The rows.</returns>
+        private List<JObject> ReadAll( string query )
+        {
             using ( var request = new HttpRequestMessage( HttpMethod.Get, _url + "/rest/v1/" + query ) )
             {
                 request.Headers.TryAddWithoutValidation( "apikey", _serviceRoleKey );
@@ -375,7 +398,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     // Dates stay text, so a test compares the platform's instant as written.
                     using ( var reader = new JsonTextReader( new StringReader( text ) ) { DateParseHandling = DateParseHandling.None } )
                     {
-                        return JArray.Load( reader ).OfType<JObject>().FirstOrDefault();
+                        return JArray.Load( reader ).OfType<JObject>().ToList();
                     }
                 }
             }

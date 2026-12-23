@@ -25,6 +25,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Contract;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
@@ -258,6 +259,72 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 Assert.IsNotNull( openRow );
                 Assert.IsTrue( ( bool ) payload.Value( "members", openRow, "is_banned" ), "an open-ended ban on the archived row bans too" );
                 Assert.AreEqual( JTokenType.Null, payload.Value( "members", openRow, "ban_expires_at" ).Type, "with no end" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "inactive" )]
+        [DataRow( "archived" )]
+        [DataRow( "chat off" )]
+        public void ABanInForceIsProjectedWithNoEndWhileItsRoomIsClosed( string how )
+        {
+            // Chat must hold the ban before the room opens again, whatever opens it: a job's save is
+            // not sent, and the next push of anybody else in the room opens it for the banned too.
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var leader = fixture.AddRole( fixture.SharedGroupTypeId, "Leader", true );
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Closed ban room" );
+                var open = fixture.AddPerson( "Open" );
+                var timed = fixture.AddPerson( "Timed" );
+                var ended = fixture.AddPerson( "Ended" );
+                var plain = fixture.AddPerson( "Plain" );
+                fixture.AddMember( room, open, m => { m.GroupRoleId = leader; m.IsChatBanned = true; } );
+                fixture.AddMember( room, timed, m => { m.IsChatBanned = true; m.ChatBannedUntil = RockDateTime.Now.AddDays( 3 ); } );
+                fixture.AddMember( room, ended, m => { m.IsChatBanned = true; m.ChatBannedUntil = RockDateTime.Now.AddHours( -1 ); } );
+                fixture.AddMember( room, plain );
+                fixture.MarkChannelDirectly( room );
+
+                // Written to the group alone, so the members stay as they were: chat turned off
+                // touches none of them, and Rock itself makes them inactive with an inactive group.
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [Group] SET " + ( how == "inactive" ? "[IsActive] = 0" : how == "archived" ? "[IsArchived] = 1" : "[IsChatEnabledOverride] = 0" ) + " WHERE [Guid] = @p0", room );
+                }
+
+                var payload = fixture.Project();
+
+                foreach ( var person in new[] { open, timed } )
+                {
+                    var row = MembershipOf( payload, room, fixture.PrimaryAliasGuid( person ) );
+                    Assert.IsNotNull( row, "chat forgets the ban when it is not told of it, person " + person );
+                    Assert.IsTrue( ( bool ) payload.Value( "members", row, "is_banned" ) );
+                    Assert.AreEqual( JTokenType.Null, payload.Value( "members", row, "ban_expires_at" ).Type, "past an end chat would read the row as a membership of a closed room" );
+                    Assert.IsFalse( ( bool ) payload.Value( "members", row, "is_leader" ), "nobody leads a closed room" );
+                }
+
+                Assert.IsNull( MembershipOf( payload, room, fixture.PrimaryAliasGuid( ended ) ), "an ended ban is no ban" );
+                Assert.IsNull( MembershipOf( payload, room, fixture.PrimaryAliasGuid( plain ) ), "and a closed room has no members" );
+
+                var bans = new[] { open, timed }.Select( fixture.PrimaryAliasGuid ).ToList();
+                var gone = new[] { ended, plain }.Select( fixture.PrimaryAliasGuid ).ToList();
+                var whole = new ChatPlatformSyncHelper.ImmediateChanges();
+                whole.GroupGuids.Add( room );
+                var single = new ChatPlatformSyncHelper.ImmediateChanges();
+                single.MemberKeys.UnionWith( new[] { open, timed, ended, plain }.Select( p => (room, p) ) );
+
+                foreach ( var push in new[] { whole, single }.Select( c => fixture.ProjectChanges( c ).Body ) )
+                {
+                    CollectionAssert.AreEquivalent( bans, push["members"].Select( r => ( Guid ) r[1] ).ToList(), "a save's push says the same" );
+                    CollectionAssert.AreEquivalent( gone, push["absent"]["members"].Select( k => ( Guid ) k[1] ).ToList(), "and takes everybody else out" );
+                }
+
+                // Staff lift one while the room is closed.
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [GroupMember] SET [IsChatBanned] = 0 WHERE [PersonId] = @p0", open );
+                }
+
+                Assert.AreEqual( fixture.PrimaryAliasGuid( timed ), ( Guid ) fixture.ProjectChanges( single ).Body["members"].Single()[1], "a lifted ban is no longer stated" );
             }
         }
 

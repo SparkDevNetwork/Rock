@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
@@ -52,6 +53,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         internal const string ExchangePath = "/functions/v1/token-exchange";
 
         internal const string SystemPostPath = "/rest/v1/rpc/chat_send_system_message";
+
+        internal const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
+
+        internal const string FindConversationPath = "/rest/v1/rpc/chat_find_dm";
+
+        internal const string RoomPath = "/rest/v1/rpc/chat_get_channel";
 
         internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
 
@@ -519,7 +526,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
     }
 
     /// <summary>
-    /// Answers the exchange and the push as the platform would, after a delay a test may set.
+    /// Answers the exchange and the push as the platform would, after a delay a test may set, and
+    /// remembers who each conversation holds from the pushes it took.
     /// </summary>
     internal sealed class PlatformStandIn : HttpMessageHandler
     {
@@ -528,6 +536,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         private readonly List<RecordedPush> _pushes = new List<RecordedPush>();
 
         private readonly List<PostedLine> _lines = new List<PostedLine>();
+
+        private readonly HashSet<Guid> _directMessages = new HashSet<Guid>();
+
+        private readonly HashSet<(Guid ChannelGuid, Guid AliasGuid)> _held = new HashSet<(Guid ChannelGuid, Guid AliasGuid)>();
+
+        private Guid? _foundConversation;
+
+        private bool _isFoundConversationSet;
 
         private readonly List<Newtonsoft.Json.Linq.JObject> _botPosts = new List<Newtonsoft.Json.Linq.JObject>();
 
@@ -550,6 +566,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public TimeSpan PushDelay { get; set; } = TimeSpan.Zero;
 
         /// <summary>
+        /// Whether every push is turned away, as by a platform that cannot take it now.
+        /// </summary>
+        public bool IsPushFailing { get; set; }
+
+        /// <summary>
+        /// Whether every push is passed over for a newer reading, as after the database's clock went
+        /// back: answered as taken, with nothing changed.
+        /// </summary>
+        public bool IsPushPassedOver { get; set; }
+
+        /// <summary>
         /// What the bot's timeline carries as coming up, as the platform writes it; null for none.
         /// </summary>
         public Newtonsoft.Json.Linq.JArray ComingUp { get; set; }
@@ -566,6 +593,56 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public (string Code, string Sentence)? BotRefusal { get; set; }
 
         /// <summary>
+        /// The conversation the platform names when asked which one some people have, or null for
+        /// none. Until a test sets it, the one that holds exactly those people is named.
+        /// </summary>
+        public Guid? FoundConversation
+        {
+            get => _foundConversation;
+            set
+            {
+                _foundConversation = value;
+                _isFoundConversationSet = true;
+            }
+        }
+
+        /// <summary>
+        /// Whether the platform gives no answer to which conversation some people have.
+        /// </summary>
+        public bool IsFindFailing { get; set; }
+
+        /// <summary>
+        /// How long that question goes unanswered.
+        /// </summary>
+        public TimeSpan FindDelay { get; set; } = TimeSpan.Zero;
+
+        /// <summary>
+        /// The people each such question named, in order.
+        /// </summary>
+        public List<List<Guid>> FindCalls { get; } = new List<List<Guid>>();
+
+        /// <summary>
+        /// Why the platform lets the person asking write nothing in a room, as its code and
+        /// sentence, or null where they may.
+        /// </summary>
+        public (string Code, string Sentence)? PostingRefusal { get; set; }
+
+        /// <summary>
+        /// Whether the platform gives no answer about a room.
+        /// </summary>
+        public bool IsRoomFailing { get; set; }
+
+        /// <summary>
+        /// Each whole list of people kept out of chat that Rock has sent, in order.
+        /// </summary>
+        public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
+
+        /// <summary>
+        /// Whether the platform answers that a newer list already stands.
+        /// </summary>
+        public bool IsKeptOutSuperseded { get; set; }
+
+        /// <summary>
         /// How many posts Rock has made through the system post.
         /// </summary>
         public int Posts { get; private set; }
@@ -574,6 +651,22 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         /// Whether the system post fails, as a platform that cannot take it would.
         /// </summary>
         public bool IsPostFailing { get; set; }
+
+        /// <summary>
+        /// How long a post that was taken goes unanswered.
+        /// </summary>
+        public TimeSpan PostDelay { get; set; } = TimeSpan.Zero;
+
+        /// <summary>
+        /// The people the platform holds in a room, by the pushes it took.
+        /// </summary>
+        public List<Guid> HeldIn( Guid channelGuid )
+        {
+            lock ( _sync )
+            {
+                return _held.Where( m => m.ChannelGuid == channelGuid ).Select( m => m.AliasGuid ).ToList();
+            }
+        }
 
         /// <summary>
         /// Each system line Rock has posted, in order.
@@ -606,7 +699,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
             if ( path == ChatDoorScene.ExchangePath )
             {
-                return Answer( "{\"access_token\":\"exchanged.platform.token\",\"token_type\":\"bearer\",\"expires_in\":300}" );
+                return Answer( "{\"access_token\":\"" + PersonOf( request.Headers.Authorization.Parameter ) + "\",\"token_type\":\"bearer\",\"expires_in\":300}" );
             }
 
             if ( path == ChatDoorScene.SystemPostPath )
@@ -629,7 +722,50 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     } );
                 }
 
+                await Task.Delay( PostDelay, cancellationToken );
+
                 return Answer( "{\"id\":1,\"created_at\":\"2026-10-06T00:00:00.000000+00:00\"}" );
+            }
+
+            if ( path == ChatDoorScene.KeptOutPath )
+            {
+                var list = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                KeptOut.Enqueue( list["p_people"].Select( g => ( Guid ) g ).ToList() );
+
+                return Answer( "{\"kept_out\":" + list["p_people"].Count() + ( IsKeptOutSuperseded ? ",\"superseded\":true}" : "}" ) );
+            }
+
+            if ( path == ChatDoorScene.FindConversationPath )
+            {
+                var question = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                var people = question["p_person_alias_guids"].Select( g => ( Guid ) g ).ToList();
+                lock ( _sync )
+                {
+                    FindCalls.Add( people );
+                }
+
+                await Task.Delay( FindDelay, cancellationToken );
+
+                return IsFindFailing
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
+                    : Answer( new Newtonsoft.Json.Linq.JObject { ["channel_id"] = _isFoundConversationSet ? _foundConversation : ConversationHolding( people.Concat( new[] { Guid.Parse( request.Headers.Authorization.Parameter ) } ) ) }.ToString( Newtonsoft.Json.Formatting.None ) );
+            }
+
+            if ( path == ChatDoorScene.RoomPath )
+            {
+                var room = ( Guid ) Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() )["p_channel_id"];
+                var reader = Guid.Parse( request.Headers.Authorization.Parameter );
+
+                return IsRoomFailing
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
+                    : Answer( new Newtonsoft.Json.Linq.JObject
+                    {
+                        ["channel_id"] = room,
+                        ["can_post"] = !PostingRefusal.HasValue,
+                        ["can_post_code"] = PostingRefusal?.Code,
+                        ["can_post_reason"] = PostingRefusal?.Sentence,
+                        ["people"] = new Newtonsoft.Json.Linq.JArray( HeldIn( room ).Where( g => g != reader ).Select( g => new Newtonsoft.Json.Linq.JObject { ["person_alias_guid"] = g } ) )
+                    }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path.StartsWith( ChatDoorScene.BotCallPrefix ) )
@@ -683,9 +819,58 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 await Task.Delay( PushDelay, cancellationToken );
             }
 
-            var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":0,\"absent\":0}";
+            if ( IsPushFailing )
+            {
+                return new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) };
+            }
+
+            var isPassedOver = IsPushPassedOver;
+            if ( !isPassedOver )
+            {
+                Hold( body );
+            }
+
+            var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":" + ( isPassedOver ? 1 : 0 ) + ",\"absent\":0}";
 
             return Answer( "{\"aliases\":" + counters + ",\"channels\":" + counters + ",\"members\":" + counters + "}" );
+        }
+
+        /// <summary>
+        /// Takes in who a push says is in each room, and who no longer is.
+        /// </summary>
+        private void Hold( Newtonsoft.Json.Linq.JObject push )
+        {
+            lock ( _sync )
+            {
+                _directMessages.UnionWith( push["channels"].Where( r => ( string ) r[3] == "dm" ).Select( r => ( Guid ) r[0] ) );
+                _held.UnionWith( push["members"].Select( r => (( Guid ) r[0], ( Guid ) r[1]) ) );
+                _held.ExceptWith( ( push["absent"]?["members"] ?? new Newtonsoft.Json.Linq.JArray() ).Select( k => (( Guid ) k[0], ( Guid ) k[1]) ) );
+            }
+        }
+
+        /// <summary>
+        /// The conversation that holds exactly these people, or null where none does.
+        /// </summary>
+        private Guid? ConversationHolding( IEnumerable<Guid> aliasGuids )
+        {
+            lock ( _sync )
+            {
+                var people = new HashSet<Guid>( aliasGuids );
+
+                return _directMessages.Where( c => people.SetEquals( HeldIn( c ) ) ).Select( c => ( Guid? ) c ).FirstOrDefault();
+            }
+        }
+
+        /// <summary>
+        /// The person a church token was signed for, which the exchanged token then names; the
+        /// sync's own token names nobody.
+        /// </summary>
+        private static string PersonOf( string churchToken )
+        {
+            var payload = churchToken.Split( '.' )[1].Replace( '-', '+' ).Replace( '_', '/' );
+            var json = Encoding.UTF8.GetString( Convert.FromBase64String( payload.PadRight( ( payload.Length + 3 ) / 4 * 4, '=' ) ) );
+
+            return ( string ) Newtonsoft.Json.Linq.JObject.Parse( json )["sub"] ?? "exchanged.platform.token";
         }
 
         /// <summary>

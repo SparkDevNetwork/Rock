@@ -66,6 +66,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             private const string SystemMessagePath = "/rest/v1/rpc/chat_send_system_message";
 
+            private const string KeptOutPath = "/rest/v1/rpc/chat_sync_kept_out";
+
             private const string ClaimEventsPath = "/rest/v1/rpc/chat_rock_events_claim";
 
             private const string AckEventsPath = "/rest/v1/rpc/chat_rock_events_ack";
@@ -102,6 +104,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             // Postgres's code for a statement cancelled by its timeout. The data API runs the call in
             // one transaction, so it rolled back whole and the same submission id may be sent again.
             private const string StatementTimeoutCode = "57014";
+
+            // Postgres's code for the call it ended to free another of a deadlock, rolled back whole too.
+            private const string DeadlockCode = "40P01";
 
             private readonly ChatPlatformConfiguration _configuration;
 
@@ -380,6 +385,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                     return "it was busy and cancelled the call at its statement timeout (" + StatementTimeoutCode + ")";
                 }
 
+                if ( statusCode == 500 && ( string ) body?["code"] == DeadlockCode )
+                {
+                    return "it ended the call to free a deadlock (" + DeadlockCode + ")";
+                }
+
                 return null;
             }
 
@@ -531,7 +541,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <param name="cancellationToken">Ends the push when its time is up.</param>
             /// <returns>
             /// Applied where the platform took the push, Refused where it refused the rows themselves,
-            /// RefusedWhole where it refused the push whatever its rows, and Pending otherwise. Never an exception.
+            /// RefusedWhole where it refused the push whatever its rows, OutOfReach where it would take
+            /// no push now, and Pending otherwise, a push it was too slow for included. Never an exception.
             /// </returns>
             /// <remarks>
             /// It sends once and does not wait. A push that did not land is owed by its caller, which
@@ -543,7 +554,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     if ( !await EnsureSignedInAsync( cancellationToken ).ConfigureAwait( false ) )
                     {
-                        return PushOutcome.Pending;
+                        return PushOutcome.OutOfReach;
                     }
 
                     // JSON, unlike a submission's raw text, because a push is a few rows and the
@@ -563,7 +574,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                             // holds a newer reading of them.
                             if ( response.StatusCode == HttpStatusCode.OK )
                             {
-                                WarnPassedOver( body );
+                                push.IsAnyPassedOver = WarnPassedOver( body );
                                 return PushOutcome.Applied;
                             }
 
@@ -577,38 +588,76 @@ namespace Rock.Communication.Chat.Platform.Sync
                                 return PushOutcome.RefusedWhole;
                             }
 
-                            return IsRowRefusal( response.StatusCode, code ) ? PushOutcome.Refused : PushOutcome.Pending;
+                            if ( IsOutOfReach( response.StatusCode, code ) )
+                            {
+                                return PushOutcome.OutOfReach;
+                            }
+
+                            return IsRowRefusal( response.StatusCode, code, ( string ) body?["code"] ) ? PushOutcome.Refused : PushOutcome.Pending;
                         }
                     }
                 }
+                catch ( HttpRequestException exception )
+                {
+                    LogPushFailure( exception );
+                    return PushOutcome.OutOfReach;
+                }
                 catch ( Exception exception )
                 {
+                    // Out of time included, which may be this push's size and says nothing of the next.
                     LogPushFailure( exception );
                     return PushOutcome.Pending;
                 }
             }
 
             /// <summary>
-            /// Whether a refusal is about the rows a push carries rather than about the church, the
-            /// time, the platform or another write under way, which can all come right without a row
-            /// changing.
+            /// Whether an answer says that no push would be taken now: nothing behind the gateway
+            /// answers, or the platform takes nothing from this church until a setting, a release or
+            /// a clock is put right.
             /// </summary>
             /// <param name="status">The response's status.</param>
             /// <param name="code">The code the platform named.</param>
-            /// <returns>True where the same rows would be refused again.</returns>
-            private static bool IsRowRefusal( HttpStatusCode status, string code )
+            /// <returns>True where sending anything else now would fail as well.</returns>
+            private static bool IsOutOfReach( HttpStatusCode status, string code )
             {
                 switch ( code )
                 {
                     case "sync.kill_switch":
                     case "sync.contract_mismatch":
                     case "sync.future_read":
-                        return false;
+                        return true;
                 }
 
-                return status == HttpStatusCode.BadRequest
-                    || status == HttpStatusCode.RequestEntityTooLarge
-                    || ( int ) status == 422;
+                return status == HttpStatusCode.BadGateway || status == HttpStatusCode.ServiceUnavailable;
+            }
+
+            /// <summary>
+            /// Whether a refusal is the platform's own word about the rows a push carries. A gateway
+            /// can answer with the same status and nothing said, which is about no row and comes
+            /// right without one changing.
+            /// </summary>
+            /// <param name="status">The response's status.</param>
+            /// <param name="code">The code the platform named.</param>
+            /// <param name="sqlState">The database's own code, or null where the answer is not the data API's.</param>
+            /// <returns>True where the same rows would be refused again, and fewer of them may not be.</returns>
+            private static bool IsRowRefusal( HttpStatusCode status, string code, string sqlState )
+            {
+                // Fewer rows are what cures a body that is too large, whoever says so.
+                if ( status == HttpStatusCode.RequestEntityTooLarge )
+                {
+                    return true;
+                }
+
+                if ( status != HttpStatusCode.BadRequest && ( int ) status != 422 )
+                {
+                    return false;
+                }
+
+                // The sync's own refusals, and the database's of a value or by a constraint, which
+                // are its classes 22 and 23.
+                return code.StartsWith( "sync.", StringComparison.Ordinal )
+                    || ( sqlState != null
+                        && ( sqlState.StartsWith( "22", StringComparison.Ordinal ) || sqlState.StartsWith( "23", StringComparison.Ordinal ) ) );
             }
 
             /// <summary>
@@ -700,6 +749,51 @@ namespace Rock.Communication.Chat.Platform.Sync
                 var value = ( answer.Body as JObject )?["enabled"];
 
                 return value?.Type == JTokenType.Boolean ? ( bool? ) value : null;
+            }
+
+            /// <summary>
+            /// Gives the platform everyone the church's own rules keep out of chat, the whole list
+            /// each time, so whoever is missing from it is let in again. Sent again, the same list
+            /// under the same read time, where the call did not complete.
+            /// </summary>
+            /// <param name="readAtUtc">When the list was read, so an older one arriving late changes nothing.</param>
+            /// <param name="personAliasGuids">Their primary aliases.</param>
+            /// <returns>Why the platform does not hold this whole list, or null where it does.</returns>
+            public string SendKeptOut( DateTime readAtUtc, IReadOnlyCollection<Guid> personAliasGuids )
+            {
+                var people = new JObject { ["p_people"] = new JArray( personAliasGuids.Select( g => g.ToString( "D" ) ) ) }.ToString( Formatting.None );
+                string problem = null;
+
+                var unreached = SendWithRetry(
+                    () =>
+                    {
+                        RefreshTokenIfExpiring();
+
+                        var request = BuildDataRequest( KeptOutPath, new StringContent( people, Encoding.UTF8, "application/json" ) );
+                        request.Headers.TryAddWithoutValidation( ReadTimeHeader, FormatReadTime( readAtUtc ) );
+
+                        return request;
+                    },
+                    ( response, statusCode, body ) =>
+                    {
+                        var held = body?["kept_out"]?.Type == JTokenType.Integer ? ( int? ) body["kept_out"] : null;
+
+                        if ( !response.IsSuccessStatusCode || !held.HasValue )
+                        {
+                            problem = "the chat platform refused the call: " + ( ( string ) body?["message"] ?? "HTTP " + statusCode );
+                        }
+                        else if ( body["superseded"]?.Type == JTokenType.Boolean && ( bool ) body["superseded"] )
+                        {
+                            // Right after a save this one should be the newest, so another server's clock may be ahead.
+                            problem = "a list with a later read time already stands, so this one changed nothing";
+                        }
+                        else if ( held.Value < personAliasGuids.Count )
+                        {
+                            problem = $"the chat platform keeps out {held.Value} of the {personAliasGuids.Count} people sent";
+                        }
+                    } );
+
+                return unreached == null ? problem : "the chat platform could not be reached: " + unreached;
             }
 
             /// <summary>

@@ -16,9 +16,12 @@
 //
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -113,7 +116,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 var off = fixture.Project();
                 AssertIsOpen( off, room, false );
-                Assert.AreEqual( 0, MembersOf( off, room ), "nobody is in a room whose chat is off, so nobody can read or post in it" );
+
+                // The one row left is the ban, which has no end, so it never becomes a membership.
+                var kept = off.Rows( "members" ).Single( r => ( Guid ) off.Value( "members", r, "channel_id" ) == room );
+                Assert.AreEqual( fixture.PrimaryAliasGuid( banned ), ( Guid ) off.Value( "members", kept, "person_alias_guid" ), "nobody is in a room whose chat is off, so nobody can read or post in it" );
+                Assert.IsTrue( ( bool ) off.Value( "members", kept, "is_banned" ) );
+                Assert.AreEqual( Newtonsoft.Json.Linq.JTokenType.Null, off.Value( "members", kept, "ban_expires_at" ).Type );
                 Assert.AreEqual( 1, MembersOf( off, other ), "and a room whose chat is on keeps its people" );
 
                 Switch( fixture, room, switchedAt, true );
@@ -122,6 +130,80 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 AssertIsOpen( on, room, true );
                 Assert.AreEqual( 2, MembersOf( on, room ), "turning chat on again brings the member and the ban back" );
             }
+        }
+
+        [TestMethod]
+        public void ASaveAddingMembersWhileADoorReadsANewRoomWaitsForItAndBothFinish()
+        {
+            using ( var fixture = new ChatSyncProjectionFixture() )
+            {
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Read while joined" );
+                var annId = fixture.AddPerson( "Ann" );
+                var benId = fixture.AddPerson( "Ben" );
+                fixture.AddMember( room, fixture.AddPerson( "Cara" ) );
+
+                ReadWhileAdding( fixture, room, annId, benId );
+
+                Assert.IsNull( fixture.ChannelMark( room ), "a read that sends nothing leaves no mark" );
+                Assert.AreEqual( 3, MembersOf( fixture.Project(), room ) );
+            }
+        }
+
+        /// <summary>
+        /// Adds two people in one transaction, with a door's read of the room begun after the first
+        /// is written and still open when the second is.
+        /// </summary>
+        internal static void ReadWhileAdding( ChatSyncProjectionFixture fixture, Guid room, int firstId, int secondId )
+        {
+            using ( var isFirstWritten = new ManualResetEventSlim() )
+            {
+                var save = Task.Run( () =>
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        rockContext.WrapTransaction( () =>
+                        {
+                            Add( rockContext, room, firstId );
+                            isFirstWritten.Set();
+                            Thread.Sleep( 1000 );
+                            Add( rockContext, room, secondId );
+                        } );
+                    }
+                } );
+
+                Assert.IsTrue( isFirstWritten.Wait( TimeSpan.FromSeconds( 30 ) ) );
+
+                var parameters = ChatPlatformSyncHelper.ProjectionParameters( fixture.Configuration() );
+                parameters["@ScopeGroupGuidsJson"] = "[\"" + room + "\"]";
+
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatPlatformSyncHelper.ReadProjection( rockContext, parameters, 30, reader =>
+                    {
+                        Thread.Sleep( 2000 );
+                        while ( reader.NextResult() )
+                        {
+                        }
+
+                        return true;
+                    }, false );
+                }
+
+                save.GetAwaiter().GetResult();
+            }
+        }
+
+        private static void Add( RockContext rockContext, Guid room, int personId )
+        {
+            var group = new GroupService( rockContext ).Get( room );
+            new GroupMemberService( rockContext ).Add( new GroupMember
+            {
+                GroupId = group.Id,
+                PersonId = personId,
+                GroupRoleId = group.GroupType.DefaultGroupRoleId.Value,
+                GroupMemberStatus = GroupMemberStatus.Active
+            } );
+            rockContext.SaveChanges();
         }
 
         private static void Switch( ChatSyncProjectionFixture fixture, Guid room, string switchedAt, bool isOn )

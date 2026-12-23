@@ -87,6 +87,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        public void ABotAWorkflowStopsIsNotAnsweredAsSaved()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Greeter", enrolled: true );
+                scene.Doors.Fixture.StopSaves<ChatBot>( "Id", bot.Id );
+
+                var saved = scene.AsPerson( scene.RockAdministratorId, bot, ( b, viewer, context, rockContext ) =>
+                    ChatDoorHelper.SaveBot( b, viewer, "Greeter", "New words", false, null, context, rockContext ) );
+                Assert.AreEqual( "The bot could not be saved.", saved.Refusal );
+
+                var turnedOff = scene.AsPerson( scene.RockAdministratorId, bot, ( b, viewer, context, rockContext ) =>
+                    ChatDoorHelper.SetBotActive( b, viewer, false, context, rockContext ) );
+                Assert.AreEqual( "The bot could not be saved.", turnedOff.Refusal );
+                Assert.IsTrue( scene.Load( bot.Id ).IsActive );
+            }
+        }
+
+        [TestMethod]
         public void ABotsPersonHoldsNoSession()
         {
             using ( var scene = new BotScene() )

@@ -21,6 +21,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 using Microsoft.Extensions.Logging;
@@ -55,6 +56,12 @@ namespace Rock.Communication.Chat.Platform.Session
         private const string CodePurpose = "Rock.Chat.Desktop.Code";
         private const string DesktopSettings = "{\"IsChatDesktop\":true}";
 
+        /// <summary>
+        /// How far apart the clocks of a church's web servers may be, since any of them may answer
+        /// any step. The chat platform allows as much for the tokens Rock signs.
+        /// </summary>
+        private static readonly TimeSpan ClockAllowance = TimeSpan.FromSeconds( 60 );
+
         // Separate encryption purposes keep the address, cookies, form and code non-interchangeable.
         private sealed class Grant
         {
@@ -71,6 +78,13 @@ namespace Rock.Communication.Chat.Platform.Session
             public string Challenge { get; set; }
             public bool IsTest { get; set; }
             public DateTime Expires { get; set; }
+
+            /// <summary>
+            /// When the grant ends for whoever reads it. <see cref="Expires"/> is by the clock of
+            /// the server that wrote it.
+            /// </summary>
+            [JsonIgnore]
+            public DateTime Deadline => Expires + ClockAllowance;
 
             public string Protect( string purpose )
             {
@@ -92,7 +106,7 @@ namespace Rock.Communication.Chat.Platform.Session
 
                 // An authentic but expired form still identifies the safe page to return to.
                 return grant != null && grant.Origin == Origin( request )
-                    && ( purpose == FormPurpose || grant.Expires > DateTime.UtcNow ) ? grant : null;
+                    && ( purpose == FormPurpose || grant.Deadline > DateTime.UtcNow ) ? grant : null;
             }
             catch ( Exception ex ) when ( ex is JsonException || ex is FormatException || ex is CryptographicException )
             {
@@ -253,7 +267,7 @@ namespace Rock.Communication.Chat.Platform.Session
         /// </summary>
         private static bool IsCurrent( Grant grant, RockRequestContext request )
         {
-            return grant.Expires > DateTime.UtcNow && grant.Session == request.PersonSession?.Guid
+            return grant.Deadline > DateTime.UtcNow && grant.Session == request.PersonSession?.Guid
                 && grant.Id == Read( request.GetCookieValue( CookieName ), RequestPurpose, request )?.Id
                 && HasLogin( request );
         }
@@ -300,7 +314,7 @@ namespace Rock.Communication.Chat.Platform.Session
             grant.Expires = DateTime.UtcNow.AddSeconds( 60 );
             var cookie = LaunchCookie();
             cookie.Value = grant.Protect( LaunchPurpose );
-            cookie.Expires = grant.Expires;
+            cookie.Expires = grant.Deadline;
             request.Response.AddCookie( cookie );
             return new Uri( grant.Origin + LaunchPath );
         }
@@ -389,7 +403,7 @@ namespace Rock.Communication.Chat.Platform.Session
         internal static bool SignIn( RockRequestContext request, RockContext context, string code, string verifier )
         {
             var grant = Read( code, CodePurpose, request );
-            if ( grant == null || !IsProofValid( verifier, grant.Challenge, grant.Expires ) )
+            if ( grant == null || !IsProofValid( verifier, grant.Challenge, grant.Deadline ) )
             {
                 return false;
             }
@@ -404,7 +418,7 @@ namespace Rock.Communication.Chat.Platform.Session
             var desktop = sessions.StartComponentSession( request, browser.PersonAliasId, browser.UserLoginId.Value,
                 browser.AuthenticationComponentId ?? browser.UserLogin.EntityTypeId.Value, isPersistent: true );
             ApplyGrant( desktop, browser, grant.Id );
-            if ( grant.Expires <= DateTime.UtcNow )
+            if ( grant.Deadline <= DateTime.UtcNow )
             {
                 return false;
             }

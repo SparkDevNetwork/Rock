@@ -65,6 +65,8 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         internal const string BotNameRequiredMessage = "A bot needs a name.";
 
+        internal const string BotNotSavedMessage = "The bot could not be saved.";
+
         // Said for any call that failed, so nothing but a refusal's own sentence reaches the screen.
         internal const string BotUnreachableMessage = "Chat could not be reached. Try again in a few minutes.";
 
@@ -670,7 +672,10 @@ WHERE av.[AttributeId] = @AttributeId
                 ApplyBotFacts( bot, name, description, isPhotoChanged, photoId );
             }
 
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return BotAnswer<ChatBotBag>.Refused( BotNotSavedMessage );
+            }
 
             PushPerson( bot.PersonId, rockContext );
 
@@ -718,7 +723,10 @@ WHERE av.[AttributeId] = @AttributeId
             }
 
             bot.IsActive = isActive;
-            rockContext.SaveChanges();
+            if ( !TrySave( rockContext ) )
+            {
+                return BotAnswer<ChatBotBag>.Refused( BotNotSavedMessage );
+            }
 
             PushPerson( bot.PersonId, rockContext );
 

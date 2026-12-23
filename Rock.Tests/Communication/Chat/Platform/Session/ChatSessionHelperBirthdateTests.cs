@@ -14,11 +14,18 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
 
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -44,11 +51,32 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         private RockMock<RockContext> _rockContextMock;
         private RockContext _rockContext;
 
+        // A saved birthdate tells chat in the background, which no unit test may send anywhere.
+        private IDisposable _platform;
+
         [TestInitialize]
         public void TestInitialize()
         {
             _rockContextMock = CreateRockContextMock();
             _rockContext = _rockContextMock.Object;
+
+            // Some tests start over halfway, and only one stand-in may be in place at a time.
+            _platform?.Dispose();
+            _platform = ChatPlatformSyncHelper.OverrideImmediateSync( new RefusingPlatform() );
+        }
+
+        [TestCleanup]
+        public void TestCleanup()
+        {
+            _platform.Dispose();
+        }
+
+        private sealed class RefusingPlatform : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+            {
+                return Task.FromResult( new HttpResponseMessage( HttpStatusCode.Unauthorized ) );
+            }
         }
 
         #region Saved

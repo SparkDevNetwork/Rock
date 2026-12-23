@@ -390,7 +390,7 @@ namespace Rock.Communication.Chat.Platform.Ai
 
         private static void LogFailure( string name, string failure )
         {
-            RockLogger.LoggerFactory.CreateLogger<ChatPersonClient>().LogWarning( "The chat platform gave a person's AI no answer to {Function}: {Failure}.", name, failure );
+            RockLogger.LoggerFactory.CreateLogger<ChatPersonClient>().LogWarning( "The chat platform gave no answer to {Function}, asked as a person: {Failure}.", name, failure );
         }
 
         private static ChatPersonAnswer Refuse( string code, int statusCode = 0 )
