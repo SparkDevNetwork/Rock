@@ -781,7 +781,7 @@ SELECT COALESCE(
                         .Distinct()
                         .ToList(),
                     AreGifsEnabled = sent.AreGifsEnabled,
-                    IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? true,
+                    IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? false,
                     IsAiConnectionAllowed = sent.IsAiConnectionAllowed
                 }
             };

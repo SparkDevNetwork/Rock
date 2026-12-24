@@ -310,6 +310,60 @@ UPDATE [AIAgent] SET [Instructions] = 'Ours', [ModifiedDateTime] = GETDATE() WHE
 
     #endregion Where chat runs
 
+    #region What the update may not start
+
+    private const string SettingsBeforeTheSwitch = "{\"MinimumAge\":13,\"TenantId\":\"" + TenantId + "\",\"PrivateKey\":\"it's encrypted\",\"SyncBackoffUntil\":\"2026-12-20T01:02:03.4567+00:00\",\"SomethingNewer\":\"kept\"";
+
+    [TestMethod]
+    [DataRow( "", ",\"IsMissedEmailEnabled\":false", DisplayName = "never chosen" )]
+    [DataRow( ",\"IsMissedEmailEnabled\":true", ",\"IsMissedEmailEnabled\":false", DisplayName = "on, which may only be the default an earlier update wrote down" )]
+    [DataRow( ",\"isMissedEmailEnabled\":true", ",\"isMissedEmailEnabled\":false", DisplayName = "on, in the case Rock reads just as well" )]
+    [DataRow( ",\"IsMissedEmailEnabled\":false", ",\"IsMissedEmailEnabled\":false", DisplayName = "off" )]
+    public void MissedMessageEmailsAreOffAfterTheUpdateAndNoOtherSettingChanges( string stored, string expected )
+    {
+        using var scene = new Scene();
+        scene.Store( SettingsBeforeTheSwitch + stored + "}" );
+        var before = scene.Everything();
+
+        scene.TurnMissedEmailsOff();
+        Assert.AreEqual( SettingsBeforeTheSwitch + expected + "}", scene.Stored() );
+        Assert.AreEqual( before, scene.Everything() );
+
+        scene.TurnMissedEmailsOff();
+        Assert.AreEqual( SettingsBeforeTheSwitch + expected + "}", scene.Stored(), "a second run changes nothing" );
+    }
+
+    [TestMethod]
+    public void TheUpdateOfARockWhereChatRunsStartsNoEmails()
+    {
+        using var scene = new Scene();
+        scene.MakeEarlierShape();
+        scene.Store( $@"{{""TenantId"":""{TenantId}""}}" );
+
+        scene.Correct();
+        scene.TurnMissedEmailsOff();
+
+        Assert.IsFalse( scene.Stored().FromJsonOrThrow<ChatPlatformConfiguration>().IsMissedEmailEnabled );
+    }
+
+    [TestMethod]
+    [DataRow( null, DisplayName = "no settings" )]
+    [DataRow( "{\"MinimumAge\":13,\"IsMissedEmailEnabled\":true}", DisplayName = "settings and no tenant" )]
+    [DataRow( "{ not json", DisplayName = "settings that cannot be read" )]
+    public void WhereChatIsNotKnownToBeSetUpNothingChanges( string stored )
+    {
+        using var scene = new Scene();
+        scene.Store( stored );
+        var before = scene.Everything();
+
+        scene.TurnMissedEmailsOff();
+
+        Assert.AreEqual( before, scene.Everything() );
+        Assert.AreEqual( stored ?? string.Empty, scene.Stored() ?? string.Empty );
+    }
+
+    #endregion What the update may not start
+
     #region Where an earlier preview left it awake
 
     [TestMethod]
@@ -386,6 +440,11 @@ UPDATE [AIAgent] SET [Instructions] = 'Ours', [ModifiedDateTime] = GETDATE() WHE
         public void Correct()
         {
             Migration.Up();
+        }
+
+        public void TurnMissedEmailsOff()
+        {
+            new TurnMissedChatEmailsOff { Connection = _connection, Transaction = _transaction }.Up();
         }
 
         public int Count( string from )

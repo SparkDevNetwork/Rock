@@ -243,10 +243,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
-        public void Read_SettingsStoredBeforeTheMissedEmailSwitch_ReadItOn()
+        public void Read_SettingsStoredBeforeTheMissedEmailSwitch_ReadItOff()
         {
-            // Every church that upgrades holds settings written before the switch existed, so its
-            // absence must read as on, the default the church turns off.
+            // An update must not start sending email by itself, so a switch nobody ever chose is off.
             using ( TestHelper.CreateScopedRockApp() )
             {
                 PrimeSettingKey();
@@ -256,13 +255,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                 var read = ChatPlatformConfigurationService.Read();
 
                 Assert.IsTrue( read.AreGifsEnabled, "the stored settings were read" );
-                Assert.IsTrue( read.IsMissedEmailEnabled, "an absent switch reads on" );
+                Assert.IsFalse( read.IsMissedEmailEnabled, "an absent switch reads off" );
                 Assert.IsNull( read.ChatPageGuid );
             }
         }
 
         [TestMethod]
-        public void Read_WhenNothingWasEverSaved_HasMissedEmailsOnAndNoChatPage()
+        public void Read_WhenNothingWasEverSaved_HasMissedEmailsOffAndNoChatPage()
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
@@ -270,7 +269,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
 
                 var read = ChatPlatformConfigurationService.Read();
 
-                Assert.IsTrue( read.IsMissedEmailEnabled );
+                Assert.IsFalse( read.IsMissedEmailEnabled );
                 Assert.IsNull( read.ChatPageGuid );
             }
         }
@@ -397,9 +396,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
             {
                 PrimeSettingKey();
 
-                SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = false } );
+                SaveChurchSettings( new ChatPlatformConfiguration { IsMissedEmailEnabled = true } );
 
-                Assert.IsFalse( ChatPlatformConfigurationService.Read().IsMissedEmailEnabled );
+                Assert.IsTrue( ChatPlatformConfigurationService.Read().IsMissedEmailEnabled );
             }
         }
 
@@ -750,7 +749,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                     ProfileCardLavaTemplate = "{{ Person.NickName }}",
                     ProfileCardEnabledLavaCommands = new List<string> { "RockEntity" },
                     AreGifsEnabled = true,
-                    IsMissedEmailEnabled = false,
+                    IsMissedEmailEnabled = true,
                     ChatPageGuid = Guid.NewGuid(),
                     AreLinkPreviewsEnabled = true,
                     IsAiConnectionAllowed = true

@@ -228,8 +228,7 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         profileCardEnabledLavaCommands: bag?.profileCardEnabledLavaCommands ?? [],
         arePointsEnabled: bag?.arePointsEnabled ?? null,
         areGifsEnabled: bag?.areGifsEnabled ?? false,
-        // On unless the organization turned it off, as the server reads settings stored before it existed.
-        isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? true,
+        isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? false,
         chatAddress: bag?.chatAddress ?? "",
         isAiConnectionAllowed: bag?.isAiConnectionAllowed ?? false
     };

@@ -383,14 +383,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         [TestMethod]
         public void SaveConfiguration_WithNoSwitchSent_KeepsTheStoredOne()
         {
-            // A screen opened before the upgrade sends no switch, and its save must not turn
-            // every person's missed chat email off.
+            // A screen opened before the upgrade sends no switch, and its save chooses nothing.
             var bag = ChatPlatformConfigurationService.ToConfigurationBag( Stored() );
             bag.IsMissedEmailEnabled = null;
 
             var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), isAuthorizedToEdit: true, EveryDataViewIsOfPeople );
 
             CollectionAssert.DoesNotContain( result.Changed, nameof( bag.IsMissedEmailEnabled ) );
+            Assert.IsFalse( result.Configuration.IsMissedEmailEnabled, "one never chosen is off" );
         }
 
         #endregion The missed chat email

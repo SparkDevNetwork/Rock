@@ -454,9 +454,9 @@ describe("chatConfiguration view model", () => {
         expect(toFormModel({ ...bag(), chatAddress: null }).chatAddress).toBe("");
     });
 
-    // The server sends the switch as stored, on unless the organization turned it off.
-    it("starts the missed chat email switch on where the box carried none", () => {
-        expect(toFormModel({ ...bag(), isMissedEmailEnabled: undefined }).isMissedEmailEnabled).toBe(true);
+    // The server sends the switch as stored, off until the organization turns it on.
+    it("starts the missed chat email switch off where the box carried none", () => {
+        expect(toFormModel({ ...bag(), isMissedEmailEnabled: undefined }).isMissedEmailEnabled).toBe(false);
     });
 
     it("sends the missed chat email switch and the chat address as edited", () => {
