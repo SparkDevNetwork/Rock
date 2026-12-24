@@ -18,6 +18,7 @@ import { ChatConfigurationAttentionBag } from "@Obsidian/ViewModels/Blocks/Commu
 import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
 import { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+import { asFormattedString } from "@Obsidian/Utility/numberUtils";
 
 /**
  * Said instead of the settings when the organization was enabled and this Rock server cannot read
@@ -144,6 +145,11 @@ export function toAttentionItems(
             action: screen.canAddAdministrator ? "Add Person" : null,
             url: null
         });
+    }
+
+    if (attention?.peopleKeptOutByPageCount) {
+        const people = attention.peopleKeptOutByPageCount === 1 ? "1 person" : `${asFormattedString(attention.peopleKeptOutByPageCount)} people`;
+        addLinked("keptOutByPage", `${people} can't open the chat page, so they are left out of chat.`, "View Page", attention.chatPageUrl);
     }
 
     if (attention?.isSyncLate) {

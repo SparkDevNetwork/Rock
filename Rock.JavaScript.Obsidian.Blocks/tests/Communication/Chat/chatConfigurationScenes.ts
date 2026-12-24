@@ -45,6 +45,7 @@ export const bannedPeople = people([
 /** What the block sends when nothing needs attention: every address is there and no cause is. */
 export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): ChatConfigurationAttentionBag {
     return {
+        chatPageUrl: "/admin/pages?Page=chat",
         endsOnText: null,
         eventsJobUrl: "/admin/jobs/2",
         isDatabaseTooOld: false,
@@ -55,6 +56,7 @@ export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): Ch
         isSyncLate: false,
         lastSyncedText: "today at 9:15 AM",
         missedEmailProblem: null,
+        peopleKeptOutByPageCount: null,
         publicAddressUrl: "/admin/global-attributes",
         renewUrl: "https://spark.example/renew",
         syncJobUrl: "/admin/jobs/1",
@@ -124,6 +126,7 @@ export const causes: Record<string, Partial<ChatConfigurationInitializationBox>>
     ended: { state: "Ended" },
     ends: { configuration: settings({ attention: attention({ endsOnText: "January 14" }) }) },
     noAdministrator: { administrators: people([]) },
+    keptOutByPage: { configuration: settings({ attention: attention({ peopleKeptOutByPageCount: 291 }) }) },
     syncLate: { configuration: settings({ attention: attention({ isSyncLate: true, lastSyncedText: "yesterday at 9:15 PM" }) }) },
     databaseTooOld: { configuration: settings({ attention: attention({ isDatabaseTooOld: true }) }) },
     jobEngineOff: { configuration: settings({ attention: attention({ isJobEngineOff: true }) }) },
@@ -167,10 +170,12 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
                 isSyncJobOff: true,
                 isEventsJobOff: true,
                 missedEmailProblem: "Rock could not reach the chat platform at 9:41 AM.",
+                peopleKeptOutByPageCount: 291,
                 isPublicAddressMissing: true
             })
         })
     }),
+    scene("config-20-kept-out-by-page", causes.keptOutByPage),
     scene("config-21-ended", { state: "Ended" }),
     scene("config-22-points-unread", { configuration: settings({ arePointsEnabled: null }) }),
     scene("config-23-view-only", {

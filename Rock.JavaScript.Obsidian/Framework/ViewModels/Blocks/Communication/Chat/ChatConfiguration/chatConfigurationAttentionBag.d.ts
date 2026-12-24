@@ -23,6 +23,9 @@
 
 /** What keeps part of chat from working, each cause by itself. */
 export type ChatConfigurationAttentionBag = {
+    /** Gets or sets where chat's page is found, and who may view it is set. */
+    chatPageUrl?: string | null;
+
     /** Gets or sets the day the subscription ends, as in "March 14", or null when no end is known. */
     endsOnText?: string | null;
 
@@ -55,6 +58,12 @@ export type ChatConfigurationAttentionBag = {
      * or they are off.
      */
     missedEmailProblem?: string | null;
+
+    /**
+     * Gets or sets how many people only chat's page keeps out of chat, or null when it keeps out
+     * nobody or that is not known yet.
+     */
+    peopleKeptOutByPageCount?: number | null;
 
     /** Gets or sets where Rock's public web address is set. */
     publicAddressUrl?: string | null;

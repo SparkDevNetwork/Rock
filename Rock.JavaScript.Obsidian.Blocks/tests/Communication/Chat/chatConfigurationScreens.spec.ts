@@ -120,14 +120,15 @@ describe("what needs attention", () => {
         const wrapper = await draw(all.config);
 
         expect(keys(wrapper)).toEqual(Object.keys(causes).filter(cause => cause !== "ended"));
-        expect(wrapper.get(".chat-configuration-attention").text()).toContain("10 things need attention");
-        expect(wrapper.findAll(".chat-configuration-attention ul > li")).toHaveLength(10);
+        expect(wrapper.get(".chat-configuration-attention").text()).toContain("11 things need attention");
+        expect(wrapper.findAll(".chat-configuration-attention ul > li")).toHaveLength(11);
         expect(wrapper.find(".chat-configuration-attention button, .chat-configuration-attention [style]").exists()).toBe(false);
     });
 
     it.each([
         ["ends", "Renew", "https://spark.example/renew"],
         ["ended", "Renew", "https://spark.example/renew"],
+        ["keptOutByPage", "View Page", "/admin/pages?Page=chat"],
         ["syncLate", "View Job", "/admin/jobs/1"],
         ["syncJobOff", "View Job", "/admin/jobs/1"],
         ["eventsJobOff", "View Job", "/admin/jobs/2"],
@@ -137,6 +138,16 @@ describe("what needs attention", () => {
         const link = (await draw(causes[cause])).get(".chat-configuration-attention-item a");
 
         expect([link.text(), link.attributes("href")]).toEqual([words, url]);
+    });
+
+    it.each([
+        [1, "1 person can't open the chat page, so they are left out of chat."],
+        [2, "2 people can't open the chat page, so they are left out of chat."],
+        [1291, "1,291 people can't open the chat page, so they are left out of chat."]
+    ])("says that chat's page alone keeps out %d", async (count, words) => {
+        const wrapper = await draw({ configuration: settings({ attention: attention({ peopleKeptOutByPageCount: count, chatPageUrl: null }) }) });
+
+        expect(wrapper.get(".chat-configuration-attention-item").text()).toBe(words);
     });
 
     it("shows no link that would lead nowhere", async () => {

@@ -24,6 +24,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Blocks;
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Model;
 using Rock.SystemKey;
@@ -228,6 +229,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.SyncFailure = "made up" ), () => Store( rockContext, s => s.SyncFailure = null )),
                     (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.SyncRequiredSince = now.AddHours( -2 ) ), () => Store( rockContext, s => s.SyncRequiredSince = null )),
                     (nameof( ChatConfigurationAttentionBag.IsSyncLate ), () => Store( rockContext, s => s.AppliedSyncCopy.BeganAt = now.AddHours( -4 ) ), () => Store( rockContext, s => s.AppliedSyncCopy.BeganAt = now )),
+                    (nameof( ChatConfigurationAttentionBag.PeopleKeptOutByPageCount ), () => Store( rockContext, s => s.PeopleKeptOutByPageCount = 1 ), () => Store( rockContext, s => s.PeopleKeptOutByPageCount = 0 )),
+                    (nameof( ChatConfigurationAttentionBag.PeopleKeptOutByPageCount ), () => Store( rockContext, s => s.PeopleKeptOutByPageCount = 291 ), () => Store( rockContext, s => s.PeopleKeptOutByPageCount = null )),
                     (nameof( ChatConfigurationAttentionBag.IsSyncJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 1" )),
                     (nameof( ChatConfigurationAttentionBag.IsEventsJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" )),
                     (nameof( ChatConfigurationAttentionBag.IsJobEngineOff ), () => SetPulse( rockContext, -20 ), () => SetPulse( rockContext, 0 )),
@@ -285,9 +288,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 Assert.IsNotNull( links.EventsJobUrl );
                 Assert.IsNotNull( links.PublicAddressUrl );
                 Assert.IsNotNull( links.RenewUrl );
+                StringAssert.EndsWith( links.ChatPageUrl, "?Page=" + PageCache.Get( ChatAddress.ChatPageGuid.AsGuid() ).IdKey, "Rock's list of pages, with chat's chosen" );
 
                 var stranger = new PersonService( rockContext ).Get( scene.AddChatPerson( "Stranger" ) );
-                Assert.IsNull( ChatAttention.Read( ChatPlatformConfigurationService.Read(), stranger, rockContext ).SyncJobUrl, "no link to a page they may not open" );
+                var linksOfStranger = ChatAttention.Read( ChatPlatformConfigurationService.Read(), stranger, rockContext );
+                Assert.IsNull( linksOfStranger.SyncJobUrl, "no link to a page they may not open" );
+                Assert.IsNull( linksOfStranger.ChatPageUrl );
             }
         }
 

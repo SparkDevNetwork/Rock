@@ -100,8 +100,11 @@ namespace Rock.Communication.Chat.Platform.Session
         /// minutes, and its list would otherwise undo one sent for a save made meanwhile.
         /// </remarks>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>Both lists whole, empty where the rules let everybody in, and when they were read.</returns>
-        internal static (DateTime ReadAtUtc, List<Guid> PersonAliasGuids, List<Guid> BirthDateOwedAliasGuids) Read( RockContext rockContext )
+        /// <returns>
+        /// Both lists whole, empty where the rules let everybody in, when they were read, and how many
+        /// people nothing but the page keeps out, or null where the ban list is gone and nobody can say.
+        /// </returns>
+        internal static (DateTime ReadAtUtc, List<Guid> PersonAliasGuids, List<Guid> BirthDateOwedAliasGuids, int? KeptOutByPageCount) Read( RockContext rockContext )
         {
             // The database's clock, since two web servers' clocks differ, and taken before anything
             // is read, so a list is never called newer than what it says.
@@ -110,14 +113,15 @@ namespace Rock.Communication.Chat.Platform.Session
 
             if ( !rules.MayKeepAnybodyOut )
             {
-                return (readAtUtc, new List<Guid>(), new List<Guid>());
+                return (readAtUtc, new List<Guid>(), new List<Guid>(), 0);
             }
 
             var refused = RefusedOf( MembershipsInChat( rockContext ).Select( m => m.Person ), rules );
 
             return (readAtUtc,
                 refused.Where( p => p.IsKeptOut ).Select( p => p.AliasGuid ).ToList(),
-                refused.Where( p => !p.IsKeptOut ).Select( p => p.AliasGuid ).ToList());
+                refused.Where( p => !p.IsKeptOut ).Select( p => p.AliasGuid ).ToList(),
+                CountKeptOutByPage( refused.Where( p => p.IsOnlyByPage ).Select( p => p.PersonId ).ToList(), rockContext ));
         }
 
         /// <summary>
@@ -196,18 +200,45 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// Whom of these people the rules do not let enter now, and whether that keeps them out.
+        /// How many of the people only the page refuses are not on the ban list either.
         /// </summary>
-        private static List<(Guid AliasGuid, bool IsKeptOut)> RefusedOf( IQueryable<Person> people, Rules rules )
+        private static int? CountKeptOutByPage( List<int> personIds, RockContext rockContext )
         {
+            // The page mostly keeps out nobody, and then the ban list is not read.
+            if ( !personIds.Any() )
+            {
+                return 0;
+            }
+
+            var bannedIds = ChatSessionHelper.GetBannedPersonIds( rockContext )?.ToList();
+
+            return bannedIds == null ? ( int? ) null : personIds.Except( bannedIds ).Count();
+        }
+
+        /// <summary>
+        /// Whom of these people the rules do not let enter now, whether that keeps them out, and
+        /// whether neither their age nor their record would without the page.
+        /// </summary>
+        private static List<(int PersonId, Guid AliasGuid, bool IsKeptOut, bool IsOnlyByPage)> RefusedOf( IQueryable<Person> people, Rules rules )
+        {
+            var inactiveId = DefinedValueCache.GetId( Rock.SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid() );
+
             return people
                 .Where( p => p.PrimaryAliasGuid.HasValue )
-                .Select( p => new { p.Id, p.Guid, p.PrimaryAliasGuid, p.Age, p.AgeClassification, p.IsLockedAsChild } )
+                .Select( p => new { p.Id, p.Guid, p.PrimaryAliasGuid, p.Age, p.AgeClassification, p.IsLockedAsChild, p.IsDeceased, p.RecordStatusValueId } )
                 .Distinct()
                 .ToList()
                 .Select( p => new { Person = p, Gate = rules.Evaluate( p.Id, p.Guid, p.Age ) } )
                 .Where( p => p.Gate != ChatMintGate.Ok )
-                .Select( p => (p.Person.PrimaryAliasGuid.Value, IsKeptOut( p.Gate, ChatSessionHelper.IsMarkedAsChild( p.Person.AgeClassification, p.Person.IsLockedAsChild ) )) )
+                .Select( p =>
+                {
+                    var isMarkedAsChild = ChatSessionHelper.IsMarkedAsChild( p.Person.AgeClassification, p.Person.IsLockedAsChild );
+                    var isOnlyByPage = p.Gate == ChatMintGate.NoPageAccess
+                        && !IsKeptOut( rules.EvaluateAge( p.Person.Age ), isMarkedAsChild )
+                        && ChatSessionHelper.RecordGate( new Person { IsDeceased = p.Person.IsDeceased, RecordStatusValueId = p.Person.RecordStatusValueId }, inactiveId ) == ChatMintGate.Ok;
+
+                    return (p.Person.Id, p.Person.PrimaryAliasGuid.Value, IsKeptOut( p.Gate, isMarkedAsChild ), isOnlyByPage);
+                } )
                 .ToList();
         }
 
@@ -305,7 +336,15 @@ namespace Rock.Communication.Chat.Platform.Session
             /// </summary>
             public ChatMintGate Evaluate( int personId, Guid personGuid, int? age )
             {
-                return MayViewPage( personId, personGuid ) ? ChatSessionHelper.EvaluateAge( age, _minimumAge ) : ChatMintGate.NoPageAccess;
+                return MayViewPage( personId, personGuid ) ? EvaluateAge( age ) : ChatMintGate.NoPageAccess;
+            }
+
+            /// <summary>
+            /// What the minimum age alone says.
+            /// </summary>
+            public ChatMintGate EvaluateAge( int? age )
+            {
+                return ChatSessionHelper.EvaluateAge( age, _minimumAge );
             }
 
             private bool MayViewPage( int personId, Guid personGuid )

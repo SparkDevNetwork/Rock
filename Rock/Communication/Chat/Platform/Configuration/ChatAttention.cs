@@ -84,6 +84,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
             var lastSyncedAt = configuration.AppliedSyncCopy?.BeganAt;
             var untilEnd = configuration.ServiceEndsAt - DateTimeOffset.UtcNow;
 
+            var chatPage = ChatAddress.Page( configuration, rockContext, out _ );
             var templateGuid = SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid();
 
             return new ChatConfigurationAttentionBag
@@ -109,7 +110,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 IsDatabaseTooOld = ReadCompatibilityLevel( rockContext ) < LowestCompatibilityLevel,
 
                 IsPublicAddressMissing = IsPublicAddressMissing(),
-                PublicAddressUrl = UrlOf( SystemGuid.Page.GLOBAL_ATTRIBUTES, person )
+                PublicAddressUrl = UrlOf( SystemGuid.Page.GLOBAL_ATTRIBUTES, person ),
+
+                PeopleKeptOutByPageCount = configuration.PeopleKeptOutByPageCount > 0 ? configuration.PeopleKeptOutByPageCount : null,
+                ChatPageUrl = chatPage == null ? null : UrlOf( SystemGuid.Page.PAGE_MAP, person, new Dictionary<string, string> { ["Page"] = chatPage.IdKey } )
             };
         }
 
@@ -126,6 +130,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             return attention.IsSyncLate || attention.IsSyncJobOff || attention.IsEventsJobOff || attention.IsJobEngineOff
                 || attention.IsDatabaseTooOld || attention.IsPublicAddressMissing || attention.MissedEmailProblem != null
+                || attention.PeopleKeptOutByPageCount != null
                 || ChatAddress.Read( configuration, rockContext ).IsNullOrWhiteSpace()
                 || !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == administrators && m.GroupMemberStatus == GroupMemberStatus.Active );
         }

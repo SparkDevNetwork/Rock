@@ -608,6 +608,15 @@ SELECT COALESCE(
         }
 
         /// <summary>
+        /// Stores how many people only chat's page keeps out, for Chat Configuration to warn of.
+        /// </summary>
+        /// <param name="count">How many, or null where that is not known.</param>
+        internal static void SavePeopleKeptOutByPage( int? count )
+        {
+            Change( stored => stored.PeopleKeptOutByPageCount = count );
+        }
+
+        /// <summary>
         /// Stores how a full sync ended. Nothing waits for a full copy any more once the newest one,
         /// read after the last request, is applied and the platform holds the age list that belongs to it.
         /// </summary>

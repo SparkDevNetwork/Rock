@@ -23,6 +23,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
     public class ChatConfigurationAttentionBag
     {
         /// <summary>
+        /// Gets or sets where chat's page is found, and who may view it is set.
+        /// </summary>
+        public string ChatPageUrl { get; set; }
+
+        /// <summary>
         /// Gets or sets the day the subscription ends, as in "March 14", or null when no end is known.
         /// </summary>
         public string EndsOnText { get; set; }
@@ -72,6 +77,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// are off.
         /// </summary>
         public string MissedEmailProblem { get; set; }
+
+        /// <summary>
+        /// Gets or sets how many people only chat's page keeps out of chat, or null when it keeps out
+        /// nobody or that is not known yet.
+        /// </summary>
+        public int? PeopleKeptOutByPageCount { get; set; }
 
         /// <summary>
         /// Gets or sets where Rock's public web address is set.

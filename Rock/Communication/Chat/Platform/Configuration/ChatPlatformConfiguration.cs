@@ -249,6 +249,12 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public string SyncFailure { get; set; }
 
         /// <summary>
+        /// How many people only chat's page kept out of chat when the list of people kept out was last
+        /// read, or null where that is not known.
+        /// </summary>
+        public int? PeopleKeptOutByPageCount { get; set; }
+
+        /// <summary>
         /// Whether the platform saw this Rock go back in time, as restoring a backup does, and
         /// nobody has yet said that chat may go on from it. Somebody removed from a room since the
         /// backup is in it again here.

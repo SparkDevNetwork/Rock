@@ -148,6 +148,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 settings.MinimumAge = 18;
                 SaveMinimumAge( settings );
                 WaitForKeptOut( scene, 1 );
+
+                // How many the page keeps out is stored after the list was sent, which empties the cache.
+                scene.WaitForPushes();
                 Assert.AreEqual( 18, ChatPlatformConfigurationService.Read().MinimumAge );
 
                 // Another server lowers the age, and this one's cache does not know it.

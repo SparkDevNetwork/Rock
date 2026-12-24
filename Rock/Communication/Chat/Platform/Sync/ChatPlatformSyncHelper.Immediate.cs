@@ -1739,6 +1739,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <summary>
         /// Reads whom the organization's own rules keep out, and who owes a birthdate, and gives the platform
         /// both lists. What could not be read is never sent, since an empty list would let everyone in again.
+        /// How many people only chat's page keeps out is stored, for Chat Configuration to say.
         /// </summary>
         /// <param name="client">A signed-in client.</param>
         /// <param name="rockContext">The context read in.</param>
@@ -1749,14 +1750,31 @@ namespace Rock.Communication.Chat.Platform.Sync
             try
             {
                 var keptOut = ChatKeptOut.Read( rockContext );
+                var sent = client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, keptOut.BirthDateOwedAliasGuids, afterSubmissionId );
+                KeepCountByPage( keptOut.KeptOutByPageCount );
 
-                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, keptOut.BirthDateOwedAliasGuids, afterSubmissionId );
+                return sent;
             }
             catch ( Exception exception )
             {
                 ExceptionLogService.LogException( exception );
 
                 return (KeptOutStatus.Failed, "it could not be read, so none was sent");
+            }
+        }
+
+        /// <summary>
+        /// Stores the count. Where that fails the list was still sent, and the next one stores it again.
+        /// </summary>
+        private static void KeepCountByPage( int? count )
+        {
+            try
+            {
+                ChatPlatformConfigurationService.SavePeopleKeptOutByPage( count );
+            }
+            catch ( Exception exception )
+            {
+                ExceptionLogService.LogException( exception );
             }
         }
 

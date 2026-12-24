@@ -22,6 +22,7 @@ using System.Threading;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
@@ -453,6 +454,106 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 {
                     Rock.Web.Cache.RoleCache.Remove( role.Id );
                 }
+            }
+        }
+
+        /// <summary>
+        /// Chat Configuration warns of whom only the page keeps out, so somebody chat refuses for
+        /// another reason as well is not counted. A missing birthdate is no such reason: others find
+        /// them and write to them like anybody.
+        /// </summary>
+        [TestMethod]
+        [DataRow( 13, "Adult, Unknown" )]
+        [DataRow( null, "Adult, Child, Marked, Unknown" )]
+        public void OnlyWhomThePageAloneKeepsOutAreCountedAndTheCountIsKeptWithTheList( int? minimumAge, string expected )
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: minimumAge ) )
+            using ( var rockContext = new RockContext() )
+            {
+                int? Kept()
+                {
+                    var before = scene.Platform.KeptOut.Count;
+                    ChatPlatformSyncHelper.SendKeptOutInBackground();
+                    Assert.IsTrue( Sent( scene ) > before );
+
+                    return ChatPlatformConfigurationService.ReadSaved( new RockContext() ).PeopleKeptOutByPageCount;
+                }
+
+                var people = new[] { "Adult", "Banned", "Child", "Deceased", "Inactive", "Marked", "Unknown" }.ToDictionary( n => n, n => scene.AddChatPerson( n ) );
+                foreach ( var person in people )
+                {
+                    scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), person.Value );
+                    scene.SetAge( person.Value, person.Key == "Child" ? 12 : person.Key == "Unknown" || person.Key == "Marked" ? ( int? ) null : 40 );
+                }
+
+                scene.MarkAsChild( people["Marked"] );
+                scene.AddToBanList( people["Banned"] );
+                scene.MakeDeceased( people["Deceased"] );
+                scene.MakeInactive( people["Inactive"] );
+                Sent( scene );
+
+                scene.Fixture.StoreConfiguration( scene.Configuration );
+                Assert.IsNull( ChatPlatformConfigurationService.ReadSaved( rockContext ).PeopleKeptOutByPageCount, "not known before a list was read" );
+                Assert.AreEqual( 0, Kept(), "the page keeps out nobody" );
+
+                var count = 0;
+                foreach ( var person in people )
+                {
+                    scene.Fixture.BarFromChatPage( person.Value );
+                    count += expected.Split( ',' ).Any( n => n.Trim() == person.Key ) ? 1 : 0;
+                    Assert.AreEqual( count, ChatKeptOut.Read( rockContext ).KeptOutByPageCount, person.Key );
+                }
+
+                Assert.AreEqual( count, Kept() );
+
+                scene.Fixture.AddChatPageRule( -9, "A" );
+                Assert.AreEqual( 0, Kept(), "the page is open again" );
+            }
+        }
+
+        /// <summary>
+        /// The page an earlier preview made closes itself only to whoever is not signed in, so the rules
+        /// over it decide for everybody else.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void ARuleOverChatsPageCountsLikeOneOfItsOwn()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddGrownUp( "Ada" );
+                scene.Fixture.AddMember( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), ada );
+                var layoutId = Rock.Web.Cache.PageCache.Get( Rock.SystemGuid.Page.EXTERNAL_HOMEPAGE.AsGuid() ).LayoutId;
+                Page AddPage( string name, int? parentId )
+                {
+                    var page = new Page { InternalName = name, PageTitle = name, BrowserTitle = name, LayoutId = layoutId, ParentPageId = parentId };
+                    new PageService( rockContext ).Add( page );
+                    rockContext.SaveChanges();
+                    return page;
+                }
+
+                void AddRule( Page page, string allowOrDeny, SpecialRole role )
+                {
+                    new AuthService( rockContext ).Add( new Auth { EntityTypeId = Rock.Web.Cache.EntityTypeCache.GetId<Page>().Value, EntityId = page.Id, Action = Rock.Security.Authorization.VIEW, AllowOrDeny = allowOrDeny, SpecialRole = role } );
+                    rockContext.SaveChanges();
+                    Rock.Security.Authorization.Clear();
+                }
+
+                var over = AddPage( "Over chat", null );
+                var chat = AddPage( "Talk with us", over.Id );
+                AddRule( chat, "D", SpecialRole.AllUnAuthenticatedUsers );
+                AddRule( over, "A", SpecialRole.AllAuthenticatedUsers );
+                scene.Configuration.ChatPageGuid = chat.Guid;
+                scene.Fixture.StoreConfiguration( scene.Configuration );
+                Assert.AreEqual( 0, ChatKeptOut.Read( rockContext ).KeptOutByPageCount );
+
+                rockContext.Database.ExecuteSqlCommand( "UPDATE [Auth] SET [AllowOrDeny] = 'D' WHERE [EntityId] = @p0 AND [EntityTypeId] = @p1", over.Id, Rock.Web.Cache.EntityTypeCache.GetId<Page>().Value );
+                Rock.Security.Authorization.Clear();
+
+                var list = ChatKeptOut.Read( rockContext );
+                CollectionAssert.Contains( list.PersonAliasGuids, scene.Alias( ada ) );
+                Assert.AreEqual( 1, list.KeptOutByPageCount );
             }
         }
 
