@@ -1771,7 +1771,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         openRoom: channelId => opener.open(channelId),
         sending: (channelId, rootId) => {
             presence.sent(channelId, rootId);
-            if (rootId === null) {
+            // the person may have gone on to another room while this one was opening
+            if (rootId === null && channelId === state.activeChannelId) {
                 marks.came(channelId);
             }
         },

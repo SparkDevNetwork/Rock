@@ -13400,8 +13400,8 @@ describe("Mark unread in the open conversation", () => {
     const answer = { channel_id: channelA, read_cursor: 9, last_message_id: 10, is_marked_unread: true, first_unread_id: 10, unread_count: 1, mention_count: 0, all_mention_count: 0 };
 
     /** The shell started on channel A, its row in the sidebar read up to message 10. */
-    async function startedOnRow(): Promise<ReturnType<typeof build>> {
-        const h = build();
+    async function startedOnRow(options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
+        const h = build(options);
         h.exchangeSettings.value = { limits: { ...platformLimits, mark_all_max: 2000 } };
         h.bootstrap.value = { channels: [{ channel_id: channelA, name: "a", room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10 }] };
         const starting = h.shell.start();
@@ -13859,6 +13859,53 @@ describe("Mark unread in the open conversation", () => {
             await settle();
 
             expect(savesOf(h, before)).toEqual([[channelA, 10, 1]]);
+        });
+
+        test.each(["before", "after"])("holds the room on screen while a message an AI prepared is sent to a room left as it opened (heard of %s the send)", async heard => {
+            const started = "c0000009-0000-4000-8000-000000000000";
+            const h = await startedOnRow({
+                aiState: "allowed",
+                startDirectMessage: async () => ({ code: "ok", channelGuid: started, isPending: false, message: null, personAliasGuid: null })
+            });
+            topicOf(h, personalTopic(tenant, person)).status?.("SUBSCRIBED");
+            const prepared = {
+                id: "a1000001-0000-4000-8000-000000000001", app_name: "Claude Code", name: "Bo", person_alias_guid: "a0000002-0000-4000-8000-000000000000",
+                audience: { kind: "person" }, prepared_at: "2026-12-21T15:00:00Z", expires_at: null, body: "From my AI"
+            };
+            h.listAnswers["chat_ai_get_message"] = { is_on: true, opened: prepared, waiting: null };
+            await h.shell.ai.message.refresh();
+            await settle();
+            (h.shell.ai.message.state as { isHeld: boolean }).isHeld = false;
+
+            const sending = h.shell.ai.message.send("From my AI", () => true);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(started);
+            const back = h.shell.selectChannel(channelA);
+            await settle();
+            answerHistory(h, channelA, 10);
+            await back;
+            const before = h.saves.length;
+            h.shell.seen(10);
+
+            if (heard === "before") {
+                personal(h, "channel.read", markOf(1));
+                await settle();
+                expect(h.shell.isReadHeld(channelA)).toBe(true);
+            }
+            answerHistory(h, started, 0);
+            await sending;
+            await settle();
+            expect(h.sent.map(s => s.channelId)).toEqual([started]);
+            if (heard === "after") {
+                personal(h, "channel.read", markOf(1));
+                await settle();
+            }
+
+            expect(h.shell.isReadHeld(channelA)).toBe(true);
+            h.shell.seen(10);
+            void h.shell.selectChannel(channelB);
+            await settle();
+            expect(savesOf(h, before)).toEqual([]);
         });
 
         test("the same message marked again in a room opened as marked holds it again", async () => {
