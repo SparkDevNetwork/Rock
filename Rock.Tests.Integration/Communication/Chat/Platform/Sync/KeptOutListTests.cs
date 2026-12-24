@@ -604,7 +604,7 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
             var platform = LocalChatPlatform.FromEnvironment();
 
             using ( var fixture = new ChatSyncProjectionFixture() )
-            using ( ChatPlatformSyncHelper.OverrideImmediateSync( new SharedRoad() ) )
+            using ( var sync = ChatPlatformSyncHelper.OverrideImmediateSync( new SharedRoad() ) )
             {
                 var configuration = platform.ProvisionChurch();
                 configuration.MinimumAge = 13;
@@ -638,11 +638,14 @@ UPDATE [Group] SET [ChatChannelFirstEnabledDateTime] = GETDATE() WHERE [Guid] = 
                         fixture.BarFromChatPage( barred );
                     }
 
+                    // The changed birthdate sends the list itself, and the later of the two stands.
+                    Assert.IsTrue( sync.WaitForPushes( ChatDoorScene.PushWait ) );
+
                     var list = ChatKeptOut.Read( rockContext );
                     using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration ) )
                     {
                         Assert.IsTrue( client.SignIn( out var failure ), failure );
-                        Assert.IsNull( client.SendKeptOut( list.ReadAtUtc, list.PersonAliasGuids, list.BirthDateOwedAliasGuids ).Problem );
+                        Assert.AreEqual( null, client.SendKeptOut( list.ReadAtUtc, list.PersonAliasGuids, list.BirthDateOwedAliasGuids ).Problem );
                     }
                 }
 
