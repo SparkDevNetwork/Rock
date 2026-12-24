@@ -1239,7 +1239,7 @@ namespace Rock.Communication.Chat.Platform.Events
             var recipient = ReadPeople( rockContext, new[] { payload.Person } ).TryGetValue( payload.Person, out var person ) ? person : null;
 
             var refusal = WhyNotSent( rockContext, recipient )
-                ?? ( ChatSessionHelper.EvaluateAge( recipient, options.MinimumAge ) == ChatMintGate.Ok ? null : "chat is not open to someone of the person's age" )
+                ?? ( ChatKeptOut.IsKeptOut( ChatSessionHelper.EvaluateAge( recipient, options.MinimumAge ), recipient ) ? "chat is not open to someone of the person's age" : null )
                 ?? ( options.MayOpenChatPage( recipient, rockContext ) ? null : "the person may not view the page that holds chat" );
             if ( refusal != null )
             {

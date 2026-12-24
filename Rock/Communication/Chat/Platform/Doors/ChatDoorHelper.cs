@@ -209,6 +209,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             var people = isNewStart ? new PersonService( rockContext ).Queryable( true ).Where( p => otherPersonIds.Contains( p.Id ) ).ToList() : null;
             var gateContext = new ChatSessionContext { Configuration = context.Configuration };
 
+            bool IsKeptOut( Person person ) => ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( person, gateContext, rockContext ).Gate, person );
+
             // Every reason is worked out for everybody, and then the first refused in the order asked is
             // named. Named by reason, one person beside another would tell why chat refuses them.
             var refused = others.Where( other =>
@@ -222,11 +224,12 @@ namespace Rock.Communication.Chat.Platform.Doors
                 }
 
                 // Nobody chat keeps out would see a new conversation, so none is started with them,
-                // whatever their own setting or a room they share says. It also needs each person's
-                // Open DM, or a private room they share.
+                // whatever their own setting or a room they share says. Somebody who has yet to give
+                // a birthdate reads it once they have. It also needs each person's Open DM, or a
+                // private room they share.
                 return isNewStart
                     && ( other.PersonId == keptBanPersonId
-                        || !ChatSessionHelper.Evaluate( people.First( p => p.Id == other.PersonId ), gateContext, rockContext ).Success
+                        || IsKeptOut( people.First( p => p.Id == other.PersonId ) )
                         || ( !person.IsOpenDmAllowed && !read.SharedPersonIds.Contains( other.PersonId ) ) );
             } ).ToList().FirstOrDefault();
 
@@ -554,13 +557,15 @@ namespace Rock.Communication.Chat.Platform.Doors
                 ? ReadDirectMessage( rockContext, context.Configuration, caller.Id, newcomerIds.Concat( new[] { caller.Id } ).ToList(), true )
                 : null;
 
+            bool IsKeptOut( Person person ) => ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( person, gateContext, rockContext ).Gate, person );
+
             // Every reason is worked out for everybody, and then the first refused in the order asked is
             // named. Named by reason, one person beside another would tell why chat refuses them.
             var refused = newcomers.Where( newcomer =>
             {
                 if ( room.BannedPersonIds.Contains( newcomer.PersonId )
                     || HoldsBannedRow( rockContext, room.GroupId, newcomer.PersonId )
-                    || !ChatSessionHelper.Evaluate( people.First( p => p.Id == newcomer.PersonId ), gateContext, rockContext ).Success )
+                    || IsKeptOut( people.First( p => p.Id == newcomer.PersonId ) ) )
                 {
                     return true;
                 }
@@ -586,8 +591,9 @@ namespace Rock.Communication.Chat.Platform.Doors
             // any of them, and a refusal leaves nobody added or enrolled.
             foreach ( var person in people )
             {
-                // Someone who has never opened chat is enrolled, and their own row goes with the push,
-                // since a membership needs its person on the platform.
+                // Someone who has never opened chat is enrolled, unless they have yet to give a
+                // birthdate, and their own row goes with the push, since a membership needs its
+                // person on the platform.
                 ChatSessionHelper.StageEnrollment( person, gateContext, rockContext );
                 ChatPlatformSyncHelper.RecordPersonChange( rockContext, person.Id );
                 AddOrRestoreMember( rockContext, room.GroupId, person.Id );
@@ -712,7 +718,8 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <summary>
         /// Sends a workflow's direct message from one person to another, the administrator's act:
         /// neither the recipient's Open DM nor the sender's direct message access is asked, both
-        /// people are enrolled, and the conversation is made when they have none. It is posted only
+        /// people are enrolled, a recipient who has yet to give a birthdate only once they do, and
+        /// the conversation is made when they have none. It is posted only
         /// where chat holds the same people as Rock, so nobody who has left still reads it.
         /// </summary>
         /// <param name="senderPersonId">The person the message is from.</param>
@@ -739,7 +746,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                         return Outcome( "door.not_found", "The sender or the recipient could not be found." );
                     }
 
-                    var refused = RefusedByGates( people, configuration, rockContext );
+                    var refused = RefusedByGates( people[0], people[1], configuration, rockContext );
                     if ( refused != null )
                     {
                         return refused;
@@ -852,7 +859,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                         return Outcome( "door.not_found", "The sender could not be found." );
                     }
 
-                    var refused = RefusedByGates( new[] { sender }, configuration, rockContext );
+                    var refused = RefusedByGates( sender, null, configuration, rockContext );
                     if ( refused != null )
                     {
                         return refused;
@@ -902,11 +909,18 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Refuses a sender or recipient chat's gates keep out of a session, and enrols the rest.
+        /// Refuses a sender chat would not let in now, and a recipient it keeps out, and enrols
+        /// whoever may enter.
         /// </summary>
-        /// <returns>The refusal, or null where everyone may be messaged.</returns>
-        private static ChatDoorOutcome RefusedByGates( IList<Person> people, ChatPlatformConfiguration configuration, RockContext rockContext )
+        /// <param name="sender">The person the message is from.</param>
+        /// <param name="recipient">The person it is to, or null for a channel's.</param>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context read and enrolled in.</param>
+        /// <returns>The refusal, or null where the message may be sent.</returns>
+        private static ChatDoorOutcome RefusedByGates( Person sender, Person recipient, ChatPlatformConfiguration configuration, RockContext rockContext )
         {
+            var people = new[] { sender, recipient }.Where( p => p != null ).ToList();
+
             // A workflow has no session of its own, so only the church's settings frame the gates.
             var context = new ChatSessionContext { Configuration = configuration };
 
@@ -916,8 +930,9 @@ namespace Rock.Communication.Chat.Platform.Doors
                 var gate = ChatSessionHelper.Evaluate( person, context, rockContext ).Gate;
 
                 // Every gate a session obeys, the minimum age included, or a workflow becomes the
-                // way around them: a person chat keeps out is neither written to nor written as.
-                if ( gate != ChatMintGate.Ok )
+                // way around them: a person chat keeps out is neither written to nor written as, and
+                // nobody is written as before they may write themselves.
+                if ( person == sender ? gate != ChatMintGate.Ok : ChatKeptOut.IsKeptOut( gate, person ) )
                 {
                     return Outcome( "door.target_not_eligible", string.Format( "{0} cannot be messaged in chat ({1}).", person.FullName, ChatSessionHelper.ToGateCode( gate ) ) );
                 }

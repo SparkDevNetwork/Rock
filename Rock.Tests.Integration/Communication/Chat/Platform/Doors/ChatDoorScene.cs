@@ -125,6 +125,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             return personId;
         }
 
+        /// <summary>
+        /// A person of 40 whom anybody in chat may write to.
+        /// </summary>
+        public int AddGrownUp( string lastName )
+        {
+            var personId = AddChatPerson( lastName, isOpenDmAllowed: true );
+            SetAge( personId, 40 );
+
+            return personId;
+        }
+
         public void SetOpenDm( int personId, bool isOpenDmAllowed )
         {
             using ( var rockContext = new RockContext() )
@@ -176,14 +187,38 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Gives a person a birthdate that makes them exactly this many years old today.
+        /// Gives a person a birthdate that makes them exactly this many years old today, or takes
+        /// away the one they have.
         /// </summary>
-        public void SetAge( int personId, int years )
+        public void SetAge( int personId, int? years )
         {
             using ( var rockContext = new RockContext() )
             {
                 var person = new PersonService( rockContext ).Get( personId );
-                person.SetBirthDate( RockDateTime.Today.AddYears( -years ) );
+                person.SetBirthDate( years.HasValue ? RockDateTime.Today.AddYears( -years.Value ) : ( DateTime? ) null );
+                rockContext.SaveChanges();
+            }
+        }
+
+        /// <summary>
+        /// Marks a person as a child, or no longer, as staff do on the person's record: by the
+        /// lock, or by their role in their family.
+        /// </summary>
+        public void MarkAsChild( int personId, bool isChild = true, bool isByRole = false )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                if ( isByRole )
+                {
+                    var family = GroupTypeCache.GetFamilyGroupType();
+                    var role = ( isChild ? Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_CHILD : Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT ).AsGuid();
+                    new GroupMemberService( rockContext ).Queryable().Single( m => m.PersonId == personId && m.GroupTypeId == family.Id ).GroupRoleId = family.Roles.Single( r => r.Guid == role ).Id;
+                }
+                else
+                {
+                    new PersonService( rockContext ).Get( personId ).IsLockedAsChild = isChild;
+                }
+
                 rockContext.SaveChanges();
             }
         }
@@ -680,6 +715,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
 
         /// <summary>
+        /// The people who owe a birthdate, as each of those lists named them beside it.
+        /// </summary>
+        public ConcurrentQueue<List<Guid>> BirthDateOwed { get; } = new ConcurrentQueue<List<Guid>>();
+
+        /// <summary>
         /// Whether the platform refuses every list of people kept out of chat.
         /// </summary>
         public bool IsKeptOutRefused { get; set; }
@@ -798,6 +838,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             if ( path == ChatDoorScene.KeptOutPath )
             {
                 var list = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                BirthDateOwed.Enqueue( list["p_owing"].Select( g => ( Guid ) g ).ToList() );
                 KeptOut.Enqueue( list["p_people"].Select( g => ( Guid ) g ).ToList() );
 
                 if ( IsKeptOutRefused )

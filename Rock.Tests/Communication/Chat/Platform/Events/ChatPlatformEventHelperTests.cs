@@ -365,13 +365,29 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
         [TestMethod]
         [DataRow( 13, 10, 0 )]
-        [DataRow( 13, null, 0 )]
+        [DataRow( 13, null, 1 )]
         [DataRow( 13, 13, 1 )]
         [DataRow( null, 10, 1 )]
-        public void Run_EmailsOnlySomeoneOldEnoughToOpenChat( int? minimumAge, int? age, int emails )
+        public void Run_EmailsNobodyKnownToBeUnderTheMinimumAge( int? minimumAge, int? age, int emails )
         {
             var world = new World { MinimumAge = minimumAge };
             world.Cindy.SetBirthDate( age.HasValue ? RockDateTime.Today.AddYears( -age.Value ) : ( DateTime? ) null );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( emails, world.Sent.Count );
+        }
+
+        [TestMethod]
+        [DataRow( AgeClassification.Child, 0 )]
+        [DataRow( AgeClassification.Adult, 1 )]
+        [DataRow( AgeClassification.Unknown, 1 )]
+        public void Run_EmailsNobodyMarkedAsAChildWhoseAgeIsNotKnown( AgeClassification mark, int emails )
+        {
+            var world = new World { MinimumAge = 13 };
+            world.Cindy.SetBirthDate( null );
+            world.Cindy.AgeClassification = mark;
             world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
 
             world.Run();

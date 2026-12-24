@@ -4614,7 +4614,15 @@ namespace Rock.Model
                 p => new Person { AgeClassification = AgeClassification.Child } );
 
             // NOTE: A person can't become 'AgeClassification.Unknown' if they have already bet set to Adult or Child so we don't have to recalculate for new AgeClassification.Unknown
-            return updatedAdultCount + updatedAdultCount + updatedLockedChildCount;
+            var updatedCount = updatedAdultCount + updatedLockedChildCount + updatedChildCount;
+
+            if ( updatedCount > 0 )
+            {
+                // Chat keeps out a child whose birthdate is not known, and no save hook sees these updates.
+                Rock.Communication.Chat.Platform.Sync.ChatPlatformSyncHelper.RecordAgeClassificationChange( rockContext, personId );
+            }
+
+            return updatedCount;
         }
 
         /// <summary>

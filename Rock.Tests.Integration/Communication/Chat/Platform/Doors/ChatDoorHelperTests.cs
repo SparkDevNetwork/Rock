@@ -24,6 +24,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Bus.Locking;
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Data;
@@ -777,9 +778,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        [DataRow( 12, DisplayName = "under the minimum age" )]
-        [DataRow( null, DisplayName = "no birthdate" )]
-        public void NobodyStartsAConversationWithSomebodyTheMinimumAgeKeepsOut( int? age )
+        [DataRow( false, DisplayName = "under the minimum age" )]
+        [DataRow( true, DisplayName = "marked as a child, with no birthdate" )]
+        public void NobodyStartsAConversationWithSomebodyTheMinimumAgeKeepsOut( bool isMarked )
         {
             using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
             {
@@ -788,10 +789,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var kept = scene.AddChatPerson( "Kept", isOpenDmAllowed: true );
                 scene.SetAge( ada, 40 );
                 scene.SetAge( bo, 40 );
-
-                if ( age.HasValue )
+                if ( isMarked )
                 {
-                    scene.SetAge( kept, age.Value );
+                    scene.MarkAsChild( kept );
+                }
+                else
+                {
+                    scene.SetAge( kept, 12 );
                 }
 
                 // Neither their own setting nor a private room the two share opens a way to them.
@@ -808,7 +812,65 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 }
 
                 Assert.AreEqual( 0, scene.DirectMessagesWithExactly( ada, kept ).Count + scene.DirectMessagesWithExactly( ada, bo, kept ).Count, "and nothing was made" );
-                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( bo ) ).Code );
+                Assert.AreEqual( "door.target_not_eligible", scene.SendWorkflowDirectMessage( ada, kept, "Hello" ).Code, "nor does a workflow" );
+                var held = scene.Start( ada, scene.Alias( bo ) );
+                Assert.AreEqual( "ok", held.Code );
+
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( scene.AddGrownUp( "Cy" ) ) ).ChannelGuid.Value;
+                Assert.AreNotEqual( "ok", scene.Add( ada, group, scene.Alias( kept ) ).Code, "nor are they added to one" );
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( group ), kept );
+            }
+        }
+
+        /// <summary>
+        /// Somebody whose birthdate Rock does not know is written to as anybody is, and gives the
+        /// birthdate before they read or write a word of it.
+        /// </summary>
+        [TestMethod]
+        public void SomebodyOfUnknownAgeIsWrittenToAndEntersOnlyWithABirthdate()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var unknown = scene.AddChatPerson( "Unknown", isOpenDmAllowed: true );
+                scene.SetAge( ada, 40 );
+                scene.SetAge( bo, 40 );
+                scene.SetAge( cy, 40 );
+
+                Assert.AreEqual( "ok", scene.Start( ada, scene.Alias( unknown ) ).Code, "a conversation of two" );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+                Assert.AreEqual( "ok", scene.Add( ada, group, scene.Alias( unknown ) ).Code, "one there is" );
+                CollectionAssert.Contains( scene.ActiveMembers( group ), unknown );
+
+                void AssertRefused( string gate )
+                {
+                    var session = scene.OpenSession( unknown );
+                    Assert.AreEqual( gate, session.Gate, "the page" );
+                    Assert.IsNull( session.ProjectUrl, "and it is not told where chat is" );
+                    Assert.IsFalse( scene.EnsurePerson( unknown ), "a page that asks to be known to chat" );
+
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var person = new PersonService( rockContext ).Get( unknown );
+                        Assert.IsNull( ChatSessionHelper.OpenMobileSession( person, rockContext ).Token, "the mobile app" );
+                        Assert.IsNull( ChatSessionHelper.MintToken( person, rockContext ).ChurchToken, "a page left open" );
+                    }
+
+                    Assert.AreEqual( gate, scene.Start( unknown, scene.Alias( bo ) ).Code, "starting a conversation" );
+                    Assert.AreEqual( gate, scene.Add( unknown, group, scene.Alias( bo ) ).Code, "adding somebody" );
+                    Assert.AreEqual( gate, scene.Leave( unknown, group ).Code, "leaving" );
+                }
+
+                AssertRefused( "age_verification_required" );
+                Assert.AreEqual( 0, scene.Memberships( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid(), unknown ).Count, "and nobody opened chat for them" );
+
+                scene.SetAge( unknown, 12 );
+                AssertRefused( "age_restricted" );
+
+                scene.SetAge( unknown, 13 );
+                Assert.AreEqual( "ok", scene.OpenSession( unknown ).Gate );
             }
         }
 
@@ -1498,7 +1560,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        public void AWorkflowCannotMessageSomeoneWithNoBirthdateWhenThereIsAMinimumAge()
+        public void AWorkflowMessagesSomeoneOfUnknownAgeAndNeverSendsAsThem()
         {
             using ( var scene = new ChatDoorScene( minimumAge: 18 ) )
             {
@@ -1508,9 +1570,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                 var outcome = scene.SendWorkflowDirectMessage( sender, unknown, "Hello" );
 
-                Assert.AreEqual( "door.target_not_eligible", outcome.Code, "an unknown age is refused, as chat refuses it" );
-                Assert.AreEqual( 0, scene.DirectMessagesWithExactly( sender, unknown ).Count );
-                Assert.AreEqual( 0, scene.Platform.Posts );
+                Assert.AreEqual( "ok", outcome.Code, outcome.Message );
+                Assert.AreEqual( 1, scene.Platform.Posts );
+
+                // Chat would not let them write themselves, so nothing is written under their name.
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                Assert.AreEqual( "door.target_not_eligible", scene.SendWorkflowDirectMessage( unknown, sender, "Hello" ).Code );
+                Assert.AreEqual( "door.target_not_eligible", scene.SendWorkflowChannelMessage( room, unknown, "Hello" ).Code );
+                Assert.AreEqual( 1, scene.Platform.Posts );
             }
         }
 

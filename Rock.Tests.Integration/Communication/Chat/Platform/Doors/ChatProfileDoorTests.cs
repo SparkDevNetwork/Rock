@@ -161,7 +161,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var young = AddReachablePerson( scene, "Young" );
                 scene.SetAge( young, 12 );
 
-                // Chat cannot tell how old someone with no birthdate is, so it shows them to nobody.
+                // Others find somebody with no birthdate, and still see none of their contact details:
+                // chat cannot tell how old they are.
                 var unknownAge = AddReachablePerson( scene, "UnknownAge" );
 
                 var adult = AddReachablePerson( scene, "Adult" );

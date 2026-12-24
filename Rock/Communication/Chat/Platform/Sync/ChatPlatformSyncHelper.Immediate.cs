@@ -535,15 +535,15 @@ namespace Rock.Communication.Chat.Platform.Sync
         #region Methods
 
         /// <summary>
-        /// Records a person's save when it changed something chat shows, or their birthdate. Called
-        /// at the end of the person save hook's pre-save, on every person save in Rock.
+        /// Records a person's save when it changed something chat shows, or their age. Called at the
+        /// end of the person save hook's pre-save, on every person save in Rock.
         /// </summary>
         /// <param name="entry">The save entry.</param>
         internal static void RecordPersonSave( IEntitySaveEntry entry )
         {
             // From a job or an import as well: unlike a name, a wrong list lets a child in, or keeps
             // out somebody who may come in.
-            if ( IsBirthDateChanged( entry ) )
+            if ( IsAgeChanged( entry ) )
             {
                 RecordKeptOutChange( entry.DataContext as RockContext, configuration => configuration.MinimumAge > 0 );
             }
@@ -879,12 +879,13 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Whether a save changed the birthdate of somebody Rock already held, read from the entry
-        /// alone so an ordinary save reads and allocates nothing. A new person is in no chat yet.
+        /// Whether a save changed the birthdate of somebody Rock already held, or locked their record
+        /// as a child's, read from the entry alone so an ordinary save reads and allocates nothing. A
+        /// new person is in no chat yet.
         /// </summary>
         /// <param name="entry">The save entry.</param>
-        /// <returns>True where their age may be another now.</returns>
-        private static bool IsBirthDateChanged( IEntitySaveEntry entry )
+        /// <returns>True where their age, or whether they are a child, may be another now.</returns>
+        private static bool IsAgeChanged( IEntitySaveEntry entry )
         {
             var person = entry?.Entity as Person;
             if ( person == null || entry.State != EntityContextState.Modified )
@@ -896,7 +897,51 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             return !IsUnchanged( original, nameof( Person.BirthYear ), person.BirthYear )
                 || !IsUnchanged( original, nameof( Person.BirthMonth ), person.BirthMonth )
-                || !IsUnchanged( original, nameof( Person.BirthDay ), person.BirthDay );
+                || !IsUnchanged( original, nameof( Person.BirthDay ), person.BirthDay )
+                || !IsUnchanged( original, nameof( Person.IsLockedAsChild ), person.IsLockedAsChild );
+        }
+
+        /// <summary>
+        /// Records that Rock classed people anew as adults or children, which it writes past Entity
+        /// Framework where no save hook sees it. Somebody of no known age is kept out while they are
+        /// a child.
+        /// </summary>
+        /// <param name="rockContext">The context it was written in.</param>
+        /// <param name="personId">The person whose save it was part of, or null where everybody was looked at.</param>
+        internal static void RecordAgeClassificationChange( RockContext rockContext, int? personId )
+        {
+            if ( personId.HasValue )
+            {
+                // Everybody new to Rock is classed, and hardly any of them are in chat.
+                RecordKeptOutChange( rockContext, configuration => configuration.MinimumAge > 0 && MayBeInChat( personId.Value, rockContext ) );
+                return;
+            }
+
+            // No save follows that would send it.
+            var saved = ChatPlatformConfigurationService.Read();
+            if ( saved.IsSyncKept && saved.MinimumAge > 0 )
+            {
+                SendKeptOutInBackground();
+            }
+        }
+
+        /// <summary>
+        /// Whether chat holds the person, or that could not be read. It is asked inside Rock's own save
+        /// of a person or a family, which a failure here may not break.
+        /// </summary>
+        private static bool MayBeInChat( int personId, RockContext rockContext )
+        {
+            try
+            {
+                return ChatKeptOut.IsInChat( personId, rockContext );
+            }
+            catch ( Exception exception )
+            {
+                // Whether the list is another is not known, so it goes to be sure.
+                ExceptionLogService.LogException( exception );
+
+                return true;
+            }
         }
 
         /// <summary>
@@ -1692,8 +1737,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Reads whom the organization's own rules keep out and gives the platform the list. One that could not
-        /// be read is never sent, since an empty list would let everyone in again.
+        /// Reads whom the organization's own rules keep out, and who owes a birthdate, and gives the platform
+        /// both lists. What could not be read is never sent, since an empty list would let everyone in again.
         /// </summary>
         /// <param name="client">A signed-in client.</param>
         /// <param name="rockContext">The context read in.</param>
@@ -1705,7 +1750,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 var keptOut = ChatKeptOut.Read( rockContext );
 
-                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, afterSubmissionId );
+                return client.SendKeptOut( keptOut.ReadAtUtc, keptOut.PersonAliasGuids, keptOut.BirthDateOwedAliasGuids, afterSubmissionId );
             }
             catch ( Exception exception )
             {
@@ -1725,8 +1770,8 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Sends the list where a push the platform took holds somebody who is kept out, as
-        /// when a child is added to a room: until then the platform has no reason to keep them out.
+        /// Sends the list where a push the platform took holds somebody who may not enter, as when
+        /// a child is added to a room: until then the platform does not know them to be refused.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="push">The push.</param>

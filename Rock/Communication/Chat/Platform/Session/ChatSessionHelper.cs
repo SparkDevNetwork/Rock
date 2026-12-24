@@ -162,15 +162,16 @@ namespace Rock.Communication.Chat.Platform.Session
                 return Fail( ChatMintGate.Banned );
             }
 
-            var keptOutGate = ChatKeptOut.Evaluate( person, configuration, rockContext );
-            if ( keptOutGate != ChatMintGate.Ok )
-            {
-                return Fail( keptOutGate );
-            }
-
             if ( !person.PrimaryAliasGuid.HasValue )
             {
                 return Fail( ChatMintGate.NoPrimaryAlias );
+            }
+
+            // Last, so somebody asked for a birthdate is refused for nothing else.
+            var rulesGate = ChatKeptOut.Evaluate( person, configuration, rockContext );
+            if ( rulesGate != ChatMintGate.Ok )
+            {
+                return Fail( rulesGate );
             }
 
             return new ChatMintResult
@@ -1166,11 +1167,12 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// The one age gate, for sign-in and for the email that invites a person to sign in.
+        /// The one age gate. Whether its answer also keeps the person out is
+        /// <see cref="ChatKeptOut.IsKeptOut(ChatMintGate, Person)"/>.
         /// </summary>
         /// <param name="person">The person.</param>
         /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
-        /// <returns>Ok, or why this person's age keeps them out.</returns>
+        /// <returns>Ok, or why this person's age does not let them enter now.</returns>
         internal static ChatMintGate EvaluateAge( Person person, int? minimumAge )
         {
             return EvaluateAge( person.Age, minimumAge );
@@ -1181,7 +1183,7 @@ namespace Rock.Communication.Chat.Platform.Session
         /// </summary>
         /// <param name="age">The age, or null where Rock does not know it.</param>
         /// <param name="minimumAge">The youngest age the church lets into chat, or null for any.</param>
-        /// <returns>Ok, or why this age keeps somebody out.</returns>
+        /// <returns>Ok, or why this age does not let somebody enter now.</returns>
         internal static ChatMintGate EvaluateAge( int? age, int? minimumAge )
         {
             if ( !minimumAge.HasValue || minimumAge.Value <= 0 )
@@ -1195,6 +1197,18 @@ namespace Rock.Communication.Chat.Platform.Session
             }
 
             return age.Value < minimumAge.Value ? ChatMintGate.AgeRestricted : ChatMintGate.Ok;
+        }
+
+        /// <summary>
+        /// Whether Rock marks somebody as a child, whatever their birthdate says: by what it makes of
+        /// their role in their family, or by the lock staff put on their record.
+        /// </summary>
+        /// <param name="ageClassification">What Rock classes them as.</param>
+        /// <param name="isLockedAsChild">Whether their record is locked as a child's.</param>
+        /// <returns>True where either says so.</returns>
+        internal static bool IsMarkedAsChild( AgeClassification ageClassification, bool isLockedAsChild )
+        {
+            return ageClassification == AgeClassification.Child || isLockedAsChild;
         }
 
         /// <summary>
@@ -1283,9 +1297,9 @@ namespace Rock.Communication.Chat.Platform.Session
 
         /// <summary>
         /// Whether the person may open Chat Reports through its page or block. They need View
-        /// and a confirmed absence from the Chat Ban List, and may not be known to be under the
-        /// minimum age, whatever their role. Somebody whose birthdate Rock does not hold may, since
-        /// most staff records have none. This is the whole question only where
+        /// and a confirmed absence from the Chat Ban List, and may not be kept out by the minimum age,
+        /// whatever their role. Somebody whose birthdate Rock does not hold may, since most staff
+        /// records have none, unless Rock marks them as a child. This is the whole question only where
         /// there is no request, as for report alerts: a page asks by its request, since whoever
         /// opened it may not be the person.
         /// </summary>
@@ -1298,7 +1312,7 @@ namespace Rock.Communication.Chat.Platform.Session
             return person != null
                 && entry != null
                 && entry.IsAuthorized( Rock.Security.Authorization.VIEW, person )
-                && EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ) != ChatMintGate.AgeRestricted
+                && !ChatKeptOut.IsKeptOut( EvaluateAge( person, ChatPlatformConfigurationService.Read().MinimumAge ), person )
                 && IsOnBanList( person, rockContext ) == false;
         }
 

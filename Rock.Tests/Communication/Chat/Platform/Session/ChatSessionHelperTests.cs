@@ -258,6 +258,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             var result = ChatSessionHelper.Evaluate( person, ValidConfig(), _rockContext );
 
             Assert.AreEqual( ChatMintGate.NoPrimaryAlias, result.Gate );
+
+            // Nor are they asked for a birthdate that would not let them in.
+            person.SetBirthDate( null );
+            var config = ValidConfig();
+            config.Configuration.MinimumAge = 13;
+
+            Assert.AreEqual( ChatMintGate.NoPrimaryAlias, ChatSessionHelper.Evaluate( person, config, _rockContext ).Gate );
             Assert.IsNull( result.ChurchToken );
         }
 
