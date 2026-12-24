@@ -30,7 +30,8 @@ import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.parti
 import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
-import { ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
+import type { UnreadMarks } from "./composables/useMarkRead.partial";
+import { ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
@@ -140,6 +141,9 @@ export type ShellLiveDependencies = {
      * Its save goes only as they leave, so the platform's sidebar may not hold it yet.
      */
     readHere: () => { channelId: string, readCursor: number } | null;
+
+    /** The rooms the person marked unread, which every signal and sidebar row is taken by. */
+    marks: Pick<UnreadMarks, "take" | "begin" | "numberOf">;
 };
 
 /** Keeping the client current, as the shell joins it to the rest. */
@@ -203,7 +207,7 @@ const recentSidebarMs = 5_000;
  * @returns The sidebar read, the live routes and the resync.
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
-    const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, isStopped } = dependencies;
+    const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, marks, isStopped } = dependencies;
     const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
@@ -537,16 +541,27 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
     }
 
+    /** The read of the conversation open here as the change it is to its row, under the newest mark it knew of. */
+    function readHere(): JournaledChange[] {
+        const here = dependencies.readHere();
+        // the signal's own key names
+        /* eslint-disable-next-line @typescript-eslint/naming-convention */
+        return here ? [{ event: "channel.read", payload: { channel_id: here.channelId, read_cursor: here.readCursor, mark_no: marks.numberOf(here.channelId) } }] : [];
+    }
+
+    /** Whether a read's signal is not older than what is known of the room, whose number it teaches. */
+    function takeRead(payload: unknown): boolean {
+        const read = payload as Partial<ChannelReadEvent> | null;
+        return typeof read?.channel_id !== "string" || marks.take(read.channel_id, read as ChannelReadEvent);
+    }
+
     /** One sidebar read, which lands unless a later ask overtook it, and then answers null. */
     async function readSidebar(): Promise<SidebarRow[] | null> {
         const generation = sidebarGeneration;
         // The read of the open conversation begins the journal: it is saved only as the person
         // leaves, so the answer may hold the room unread over messages they have seen, and the
         // row drawn plain while open would turn bold as they leave until that save answers.
-        const here = dependencies.readHere();
-        // the signal's own key names
-        /* eslint-disable-next-line @typescript-eslint/naming-convention */
-        sidebarJournal = here ? [{ event: "channel.read", payload: { channel_id: here.channelId, read_cursor: here.readCursor } }] : [];
+        sidebarJournal = readHere();
         // what each timeline held as the read was asked, so a row that live events have since
         // passed is not taken for a room whose history went backwards
         const heldAtAsk = timelines.revsHeld();
@@ -583,6 +598,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             channels.setLoadFailed();
             throw thrown(result);
         }
+        const isFirst = sidebarLandedAt === Number.NEGATIVE_INFINITY;
         sidebarLandedAt = Date.now();
         isStatusRead ||= asksStatus;
 
@@ -615,6 +631,20 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             && !rooms.factsOf(channelId) && !state.lostRooms.includes(channelId);
         // a conversation just started may not be on the platform yet
         new Set(sender.failedIn(isUnknown).filter(row => !row.isFirstMessage).map(row => row.channelId)).forEach(channelId => void askIfLost(channelId));
+        // The number of each room's mark, before the row that carries it. An open room marked since
+        // the last list is held; the first list's marks are older than this page, so what is read in
+        // it was read after them, and its reading is replayed under the number just learned.
+        for (const row of rows) {
+            if (isFirst) {
+                marks.begin(row.channel_id, row);
+            }
+            else {
+                marks.take(row.channel_id, row);
+            }
+        }
+        if (isFirst) {
+            journal.push(...readHere());
+        }
         channels.batchRows(() => {
             // through the settings, which keep any room setting whose save is still out
             const unreadMentions = answer?.me?.unread_mentions ?? [];
@@ -636,13 +666,16 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // answer already counted is not counted again.
             for (const change of journal) {
                 if ("event" in change) {
+                    if (change.event === "channel.read" && !takeRead(change.payload)) {
+                        continue;
+                    }
                     channels.applyPersonalEvent(change.event, change.payload, change.receivedAt);
                     mentions.applyPersonalEvent(change.event, change.payload);
                 }
                 else if ("last" in change) {
                     channels.applyChannelLast(change.channelId, change.last, change.withdrawnId);
                 }
-                else {
+                else if (marks.take(change.channelId, change.result)) {
                     applySave(change.channelId, change.result, change.sentAt);
                 }
             }
@@ -918,6 +951,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // Another page or device changed whom the person blocked; the set is read again.
             if (event === "blocks.changed") {
                 void blocks.changed();
+                return;
+            }
+            // A read older than a mark known here changes nothing.
+            if (event === "channel.read" && !takeRead(payload)) {
                 return;
             }
             // A preview's sender's status, written before the row moves so both draw in one pass;

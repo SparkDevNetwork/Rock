@@ -288,7 +288,7 @@ describe("rows seen in a window far back", () => {
 });
 
 describe("holding a position marked unread", () => {
-    test("waits for a save of the room still in flight, so the save cannot land over the mark; from the press, nothing seen is saved, nor is anything on leaving", async () => {
+    test("from the press, over a save still on its way, nothing seen is saved, nor is anything on leaving", async () => {
         const saves: string[] = [];
         const answers: Array<(answer: MarkReadResult | null) => void> = [];
         const t = createReadTracker({
@@ -302,17 +302,11 @@ describe("holding a position marked unread", () => {
         t.seen(14);
         void t.flush();
 
-        let isSettled = false;
-        const holding = t.hold(channel, 11).then(() => {
-            isSettled = true;
-        });
+        t.hold(channel, 11);
+        expect(t.isHeld(channel)).toBe(true);
+        answers[0]({ read_cursor: 14, last_message_id: 14 });
         await settle();
         expect(t.isHeld(channel)).toBe(true);
-        expect(isSettled).toBe(false);
-
-        answers[0]({ read_cursor: 14, last_message_id: 14 });
-        await holding;
-        expect(isSettled).toBe(true);
 
         t.seen(15);
         t.seen(16);
@@ -322,40 +316,28 @@ describe("holding a position marked unread", () => {
         expect(saves).toEqual([`${channel}:14`]);
     });
 
-    test("waits for every save of the room still in flight, not only the newest, whichever answers first", async () => {
+    // An outage fails both: the position the save had claimed is not taken for one the platform holds.
+    test("a refused mark over a save that failed too leaves the position to be saved again", async () => {
+        const saves: string[] = [];
         const answers: Array<(answer: MarkReadResult | null) => void> = [];
         const t = createReadTracker({
-            save: () => new Promise<MarkReadResult | null>(resolve => answers.push(resolve)),
+            save: (channelId, messageId) => {
+                saves.push(`${channelId}:${messageId}`);
+                return new Promise<MarkReadResult | null>(resolve => answers.push(resolve));
+            },
             onSaved: () => undefined
         });
         t.open(channel, 10);
-        t.seen(11);
+        t.seen(14);
         void t.flush();
-        t.seen(12);
-        void t.flush();
-        expect(answers).toHaveLength(2);
-
-        let isSettled = false;
-        const holding = t.hold(channel, 10).then(() => {
-            isSettled = true;
-        });
-        answers[1]({ read_cursor: 12, last_message_id: 12 });
+        const undo = t.hold(channel, 11);
+        answers[0](null);
         await settle();
-        expect(isSettled).toBe(false);
+        undo();
 
-        answers[0]({ read_cursor: 12, last_message_id: 12 });
-        await holding;
-        expect(isSettled).toBe(true);
-    });
+        void t.leave();
 
-    test("with nothing in flight it settles at once", async () => {
-        const { tracker: t, saves } = tracker();
-        t.open(channel, 10);
-
-        await t.hold(channel, 7);
-
-        expect(t.isHeld(channel)).toBe(true);
-        expect(saves).toEqual([]);
+        expect(saves).toEqual([`${channel}:14`, `${channel}:14`]);
     });
 
     // The sidebar's bold on the open room is drawn from this one answer, so it must be watched.
@@ -366,7 +348,7 @@ describe("holding a position marked unread", () => {
         const isOtherHeld = computed(() => t.isHeld(other));
         expect(isHeld.value).toBe(false);
 
-        void t.hold(channel, 7);
+        t.hold(channel, 7);
 
         expect(isHeld.value).toBe(true);
         expect(isOtherHeld.value).toBe(false);
@@ -375,7 +357,7 @@ describe("holding a position marked unread", () => {
     test("release ends it, as a send and Mark as read do: what is read after is saved as today", async () => {
         const { tracker: t, saves } = tracker();
         t.open(channel, 10);
-        await t.hold(channel, 7);
+        t.hold(channel, 7);
         t.seen(12);
 
         t.release();
@@ -386,25 +368,56 @@ describe("holding a position marked unread", () => {
         expect(saves).toEqual([`${channel}:14`]);
     });
 
-    test("a new show, a new open or leaving ends it, and leaving writes nothing", async () => {
+    test("a new show or leaving ends it, and leaving writes nothing", async () => {
         const { tracker: t, saves } = tracker();
 
         t.open(channel, 10);
-        await t.hold(channel, 7);
+        t.hold(channel, 7);
         t.show(other);
         expect(t.isHeld(channel)).toBe(false);
 
         t.open(channel, 10);
-        await t.hold(channel, 7);
-        t.open(channel, 7);
-        expect(t.isHeld(channel)).toBe(false);
-
-        t.open(channel, 10);
-        await t.hold(channel, 7);
+        t.hold(channel, 7);
         await t.leave();
         expect(t.isHeld(channel)).toBe(false);
 
         expect(saves).toEqual([]);
+    });
+
+    // The history of a room opened from what the page held lands in the same visit, and may have
+    // been read before the mark reached it.
+    test("its position learned again in the same visit keeps it, at the mark", async () => {
+        const { tracker: t, saves } = tracker();
+        t.show(channel);
+        t.hold(channel, 7);
+
+        t.open(channel, 10);
+        t.seen(12);
+        await t.flush();
+        expect(t.isHeld(channel)).toBe(true);
+        expect(t.readHere()).toEqual({ key: channel, messageId: 7 });
+        await t.leave();
+
+        expect(saves).toEqual([]);
+    });
+
+    // Mark all as read lets go of the hold before its call, which can fail.
+    test("let go and put back, it holds as before, unless the person has acted in the visit since", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+        t.hold(channel, 7);
+
+        const putBack = t.release();
+        t.seen(12);
+        putBack();
+        expect(t.isHeld(channel)).toBe(true);
+        await t.flush();
+        expect(saves).toEqual([]);
+
+        const putBackLate = t.release();
+        t.release();
+        putBackLate();
+        expect(t.isHeld(channel)).toBe(false);
     });
 
     // A refused mark changes nothing at the platform, so the visit goes back to what it had read,
@@ -414,7 +427,7 @@ describe("holding a position marked unread", () => {
         t.open(channel, 10);
         t.seen(14);
 
-        const undo = await t.hold(channel, 7);
+        const undo = t.hold(channel, 7);
         undo();
         expect(t.isHeld(channel)).toBe(false);
         await t.leave();
@@ -427,9 +440,9 @@ describe("holding a position marked unread", () => {
     test("a refused second mark keeps the first mark's hold, and nothing scrolled past is saved on leaving", async () => {
         const { tracker: t, saves } = tracker();
         t.open(channel, 10);
-        await t.hold(channel, 7);
+        t.hold(channel, 7);
 
-        const undoSecond = await t.hold(channel, 4);
+        const undoSecond = t.hold(channel, 4);
         undoSecond();
         expect(t.isHeld(channel)).toBe(true);
         t.seen(15);
@@ -443,7 +456,7 @@ describe("holding a position marked unread", () => {
         t.open(channel, 10);
         t.seen(14);
 
-        const undo = await t.hold(channel, 7);
+        const undo = t.hold(channel, 7);
         t.release();
         t.seen(15);
         undo();
@@ -591,7 +604,7 @@ describe("createTabReads", () => {
 
     function tab(b: ReturnType<typeof browser>, person: string): { reads: TabReads, heard: string[] } {
         const heard: string[] = [];
-        const reads = createTabReads({ channel: b.open, tenantId: tenant, personAliasGuid: person, onRead: (channelId, readCursor) => heard.push(`${channelId}:${readCursor}`) });
+        const reads = createTabReads({ channel: b.open, tenantId: tenant, personAliasGuid: person, onRead: (channelId, readCursor, markNo) => heard.push(`${channelId}:${readCursor}${markNo ? ` after mark ${markNo}` : ""}`) });
         return { reads, heard };
     }
 
@@ -601,11 +614,21 @@ describe("createTabReads", () => {
         const two = tab(b, anna);
         const three = tab(b, anna);
 
-        one.reads.tell(channel, 12);
+        one.reads.tell(channel, 12, 0);
 
         expect(one.heard).toEqual([]);
         expect(two.heard).toEqual([`${channel}:12`]);
         expect(three.heard).toEqual([`${channel}:12`]);
+    });
+
+    test("a read says the newest mark unread its tab knew of", () => {
+        const b = browser();
+        const one = tab(b, anna);
+        const two = tab(b, anna);
+
+        one.reads.tell(channel, 12, 3);
+
+        expect(two.heard).toEqual([`${channel}:12 after mark 3`]);
     });
 
     // The line's name holds no more than the page's own browser keys hold: the church and the
@@ -615,9 +638,9 @@ describe("createTabReads", () => {
         const annas = tab(b, anna);
         const bens = tab(b, ben);
 
-        annas.reads.tell(channel, 12);
+        annas.reads.tell(channel, 12, 0);
 
-        expect(b.names[0]).toBe("rock-chat:reads:v1:10000000-0000-4000-8000-00000000000a:a0000001-0000-4000-8000-00000000000b");
+        expect(b.names[0]).toBe("rock-chat:reads:v2:10000000-0000-4000-8000-00000000000a:a0000001-0000-4000-8000-00000000000b");
         expect(bens.heard).toEqual([]);
     });
 
@@ -626,11 +649,13 @@ describe("createTabReads", () => {
         const annas = tab(b, anna);
         const line = b.open(b.names[0]);
 
-        line.postMessage({ person_alias_guid: ben, channel_id: channel, read_cursor: 12 });
-        line.postMessage({ person_alias_guid: anna, channel_id: channel, read_cursor: "12" });
-        line.postMessage({ person_alias_guid: anna, read_cursor: 12 });
+        line.postMessage({ person_alias_guid: ben, channel_id: channel, read_cursor: 12, mark_no: 0 });
+        line.postMessage({ person_alias_guid: anna, channel_id: channel, read_cursor: "12", mark_no: 0 });
+        line.postMessage({ person_alias_guid: anna, read_cursor: 12, mark_no: 0 });
+        line.postMessage({ person_alias_guid: anna, channel_id: channel, read_cursor: 12 });
+        line.postMessage({ person_alias_guid: anna, channel_id: channel, read_cursor: 12, mark_no: -1 });
         line.postMessage(null);
-        line.postMessage({ person_alias_guid: anna.toLowerCase(), channel_id: channel, read_cursor: 12 });
+        line.postMessage({ person_alias_guid: anna.toLowerCase(), channel_id: channel, read_cursor: 12, mark_no: 0 });
 
         expect(annas.heard).toEqual([`${channel}:12`]);
     });
@@ -649,7 +674,7 @@ describe("createTabReads", () => {
         });
 
         for (const position of [Number.NaN, Number.POSITIVE_INFINITY, -1, 0, 12.5, Number.MAX_SAFE_INTEGER + 2, 12]) {
-            (line as StatusChannel | null)?.onmessage?.({ data: { person_alias_guid: anna, channel_id: channel, read_cursor: position } } as MessageEvent);
+            (line as StatusChannel | null)?.onmessage?.({ data: { person_alias_guid: anna, channel_id: channel, read_cursor: position, mark_no: 0 } } as MessageEvent);
         }
 
         expect(heard).toEqual([12]);
@@ -667,7 +692,7 @@ describe("createTabReads", () => {
         };
         const reads = createTabReads({ channel: () => closed, tenantId: tenant, personAliasGuid: anna, onRead: () => undefined });
 
-        expect(() => reads.tell(channel, 12)).not.toThrow();
+        expect(() => reads.tell(channel, 12, 0)).not.toThrow();
     });
 
     test("closed at sign-out, a tab neither hears nor tells", () => {
@@ -676,8 +701,8 @@ describe("createTabReads", () => {
         const two = tab(b, anna);
 
         two.reads.close();
-        one.reads.tell(channel, 12);
-        two.reads.tell(channel, 13);
+        one.reads.tell(channel, 12, 0);
+        two.reads.tell(channel, 13, 0);
 
         expect(two.heard).toEqual([]);
         expect(one.heard).toEqual([]);
@@ -692,7 +717,7 @@ describe("createTabReads", () => {
         }, tenantId: tenant, personAliasGuid: anna, onRead: () => heard.push("read") });
 
         for (const reads of [without, refusing]) {
-            reads.tell(channel, 12);
+            reads.tell(channel, 12, 0);
             reads.close();
         }
 
@@ -710,7 +735,8 @@ describe("createKeepaliveSave", () => {
             },
             projectUrl: "http://127.0.0.1:54321",
             publishableKey: "sb_publishable_test",
-            currentToken: () => "platform-token"
+            currentToken: () => "platform-token",
+            markNo: () => 2
         });
 
         const result = await save(channel, 7);
@@ -724,20 +750,21 @@ describe("createKeepaliveSave", () => {
         expect(headers["Authorization"]).toBe("Bearer platform-token");
         expect(headers["apikey"]).toBe("sb_publishable_test");
         expect(headers["Content-Type"]).toBe("application/json");
-        expect(JSON.parse(calls[0].init.body as string)).toEqual({ p_channel_id: channel, p_message_id: 7 });
+        expect(JSON.parse(calls[0].init.body as string)).toEqual({ p_channel_id: channel, p_message_id: 7, p_mark_no: 2 });
     });
 
     // A save that moves the position clears a mark unread, and says so, so the row's own-last rule
     // reads again.
-    test("hands back whether the room is still marked unread", async () => {
+    test("hands back whether the room is still marked unread, by which mark and whose", async () => {
         const save = createKeepaliveSave({
-            fetch: async () => fakeResponse(200, { read_cursor: 12, last_message_id: 12, is_marked_unread: false }),
+            fetch: async () => fakeResponse(200, { read_cursor: 12, last_message_id: 12, is_marked_unread: false, mark_no: 2, is_kept_by_schedule: false }),
             projectUrl: "http://127.0.0.1:54321",
             publishableKey: "k",
-            currentToken: () => "t"
+            currentToken: () => "t",
+            markNo: () => 2
         });
 
-        expect(await save(channel, 12)).toEqual({ read_cursor: 12, last_message_id: 12, is_marked_unread: false });
+        expect(await save(channel, 12)).toEqual({ read_cursor: 12, last_message_id: 12, is_marked_unread: false, mark_no: 2, is_kept_by_schedule: false });
     });
 
     test("a refused save resolves null rather than throwing", async () => {
@@ -745,7 +772,8 @@ describe("createKeepaliveSave", () => {
             fetch: async () => fakeResponse(403, { message: "authz.not_readable" }),
             projectUrl: "http://127.0.0.1:54321",
             publishableKey: "k",
-            currentToken: () => "t"
+            currentToken: () => "t",
+            markNo: () => 2
         });
 
         expect(await save(channel, 7)).toBeNull();
@@ -760,7 +788,8 @@ describe("createKeepaliveSave", () => {
             },
             projectUrl: "http://127.0.0.1:54321",
             publishableKey: "k",
-            currentToken: () => null
+            currentToken: () => null,
+            markNo: () => 2
         });
 
         expect(await save(channel, 7)).toBeNull();

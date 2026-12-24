@@ -1419,45 +1419,34 @@ describe("pinning a message", () => {
 });
 
 // Mark unread moves the person's place back above another's message. The line and the bold show at
-// once and the visit holds the position; the call waits for any save of the visit still in flight,
-// so that save cannot land over the mark. Success says nothing more; a refusal puts it all back.
+// once and the visit holds the position, and the call goes out in the same turn: a save still in
+// flight names an older mark, so it cannot land over this one. Success says nothing more; a refusal
+// puts it all back.
 describe("marking a message unread", () => {
     const answer = { channel_id: channel, read_cursor: 41, last_message_id: 50, is_marked_unread: true, first_unread_id: 42, unread_count: 9, mention_count: 1, all_mention_count: 0 };
 
-    /** The visit's read position as the shell hands it over, settling when the test says. */
-    function position(settles?: Deferred<void>): { log: string[], unread: { mark: jest.Mock, answered: jest.Mock } } {
+    /** The visit's read position as the shell hands it over. */
+    function position(): { log: string[], markUnread: jest.Mock } {
         const log: string[] = [];
         return {
             log,
-            unread: {
-                mark: jest.fn(async (_channelId: string, target: TimelineMessage) => {
-                    log.push(`mark ${target.id}`);
-                    if (settles) {
-                        await settles.promise;
-                    }
-                    return { undo: () => log.push("undo"), sentAt: 7 };
-                }),
-                answered: jest.fn((_channelId: string, given: { unread_count: number }) => log.push(`answered ${given.unread_count}`))
-            }
+            markUnread: jest.fn((_channelId: string, target: TimelineMessage) => {
+                log.push(`mark ${target.id}`);
+                return (given: { unread_count: number } | null) => log.push(given ? `answered ${given.unread_count}` : "undo");
+            })
         };
     }
 
-    test("shows the mark at once, calls chat_mark_unread once the visit's save in flight has settled, lays the answer on and toasts nothing", async () => {
-        const settles = deferred<void>();
-        const { log, unread } = position(settles);
+    test("shows the mark and calls chat_mark_unread at once, lays the answer on and toasts nothing", async () => {
+        const { log, markUnread } = position();
         const target = message(42);
-        const { actions, calls, notices } = await setup([target], [ok(answer)], { unread } as never);
+        const { actions, calls, notices } = await setup([target], [ok(answer)], { markUnread } as never);
 
         const marking = actions.markUnread(channel, target);
         expect(log).toEqual(["mark 42"]);
-        await flush();
-        expect(calls).toEqual([]);
-
-        settles.resolve();
+        expect(calls).toEqual([{ name: "chat_mark_unread", args: { p_channel_id: channel, p_message_id: 42 } }]);
         expect(await marking).toBe(true);
 
-        expect(calls).toEqual([{ name: "chat_mark_unread", args: { p_channel_id: channel, p_message_id: 42 } }]);
-        expect(unread.answered).toHaveBeenCalledWith(channel, answer, 7);
         expect(log).toEqual(["mark 42", "answered 9"]);
         expect(notices).not.toHaveBeenCalled();
     });
@@ -1468,14 +1457,13 @@ describe("marking a message unread", () => {
         ["over the cap", { ok: false, status: 429, error: { code: "rpc.rate_limited", severity: "failed", text: "Too many requests." }, retryAfterSeconds: 30 } as CallResult, "Couldn't mark unread. Try again in a moment."],
         ["refused for good", refused("rpc.not_markable", "This message can't be marked unread."), "This message can't be marked unread."]
     ])("refused (%s), puts the line, the position and the bold back and toasts why", async (_case, refusal, words) => {
-        const { log, unread } = position();
+        const { log, markUnread } = position();
         const target = message(42);
-        const { actions, notices } = await setup([target], [refusal], { unread } as never);
+        const { actions, notices } = await setup([target], [refusal], { markUnread } as never);
 
         expect(await actions.markUnread(channel, target)).toBe(false);
 
         expect(log).toEqual(["mark 42", "undo"]);
-        expect(unread.answered).not.toHaveBeenCalled();
         expect(noticeTexts(notices)).toEqual([words]);
         expect(notices.mock.calls).toEqual([[expect.objectContaining({ tone: "failure" })]]);
     });
@@ -1485,10 +1473,10 @@ describe("marking a message unread", () => {
     test.each([
         ["once", "Couldn't mark unread. Try again in a moment."]
     ])("a call that reached nothing toasts Mark unread's own words %s, never that the person is offline", async (_case, words) => {
-        const { unread } = position();
+        const { markUnread } = position();
         const target = message(42);
         const unreached = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null } as CallResult;
-        const { actions, notices } = await setup([target], [unreached], { unread } as never);
+        const { actions, notices } = await setup([target], [unreached], { markUnread } as never);
 
         expect(await actions.markUnread(channel, target)).toBe(false);
 
@@ -1496,9 +1484,9 @@ describe("marking a message unread", () => {
     });
 
     test("after stop, shows and calls nothing", async () => {
-        const { log, unread } = position();
+        const { log, markUnread } = position();
         const target = message(42);
-        const { actions, calls } = await setup([target], [], { unread } as never);
+        const { actions, calls } = await setup([target], [], { markUnread } as never);
         actions.stop();
 
         expect(await actions.markUnread(channel, target)).toBe(false);

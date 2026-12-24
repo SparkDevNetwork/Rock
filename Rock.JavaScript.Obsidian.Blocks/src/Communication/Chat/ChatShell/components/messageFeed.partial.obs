@@ -678,8 +678,7 @@
     import { ThreadPlace } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { isInConversation, useSentHold, useSlowSend } from "../composables/useSend.partial";
-    import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, timeLabel, unreadStripText, useLayoutAgain } from "../feedLayout.partial";
-    import { messageDisplay } from "../heldMessage.partial";
+    import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, newsPast, timeLabel, unreadStripText, useLayoutAgain } from "../feedLayout.partial";
     import { isReadByOwnLast } from "../stores/channelStore.partial";
     import { ChannelFacts, ChatError, PendingMessage, SidebarRow, TimelineMessage } from "../types.partial";
 
@@ -1111,10 +1110,7 @@
     /** The look the conversation's kind picks: a channel's flat rows, a direct message's bubbles. */
     const layout = computed((): FeedLayout => props.isChannel ? "community" : "conversational");
 
-    function newsAfter(cursor: number): TimelineMessage[] {
-        const me = session.me.value.personAliasGuid;
-        return props.timeline.messages.filter(m => m.id > cursor && messageDisplay(m).kind === "message" && !isOwnMessage(m, me));
-    }
+    const newsAfter = (cursor: number): TimelineMessage[] => newsPast(props.timeline.messages, cursor, session.me.value.personAliasGuid);
 
     // Only messages held on entry can replace a missing or spent line from an earlier page.
     const unread = computed(() => {

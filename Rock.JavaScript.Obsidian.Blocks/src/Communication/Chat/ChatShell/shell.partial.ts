@@ -25,6 +25,7 @@
 // chat:join, chat:sidebar, chat:first-message), so the time from opening the page to the first
 // message on screen can be split into the steps that make it up.
 import { computed, reactive } from "vue";
+import { newsPast } from "./feedLayout.partial";
 import { classifyPlatformError, errorKey, isConnectionCause, isReportedRefusal, messageForError } from "./errors.partial";
 import { Connection, ConnectionState, createConnection, probeRock } from "./connection.partial";
 import type { CallKind, CallResult } from "./platformCall.partial";
@@ -32,7 +33,7 @@ import { computeBackoff } from "./platformCall.partial";
 import { createDirectMessages, DirectMessages, DoorResult, isNewMessageShown } from "./composables/useDirectMessage.partial";
 import { createTimelines, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
-import { createKeepaliveSave, createMarkAll, createReadTracker, createTabReads, MarkAll, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
+import { createKeepaliveSave, createMarkAll, createReadTracker, createTabReads, createUnreadMarks, MarkAll, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
 import { createRealtimeHub, RealtimeClientLike, RealtimeHub, realtimeOptions } from "./composables/useRealtimeHub.partial";
 import { PushDependencies, PushSound, PushState, SoundAudio } from "./composables/usePush.partial";
 import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./composables/usePrefs.partial";
@@ -872,7 +873,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         }
     }
 
-    const keepaliveSave = createKeepaliveSave({ fetch: options.fetch, projectUrl, publishableKey, currentToken: session.currentToken, observe: (result, kind) => observeCall(result, kind) });
+    const keepaliveSave = createKeepaliveSave({ fetch: options.fetch, projectUrl, publishableKey, currentToken: session.currentToken, markNo: channelId => marks.numberOf(channelId), observe: (result, kind) => observeCall(result, kind) });
     // When each save set out, by its answer, so the row can tell a message that reached it since
     // from one the save already ran past
     const savesSentAt = new WeakMap<MarkReadResult, number>();
@@ -893,19 +894,48 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onSaved: (channelId, result) => {
             const sentAt = savesSentAt.get(result);
+            const isMarkNews = result.is_marked_unread === true && (result.mark_no ?? 0) > marks.numberOf(channelId);
+            if (!marks.take(channelId, result)) {
+                return;
+            }
             // noted first, so a sidebar the answer asks for is not then told the answer again
             live.noteSave(channelId, result, sentAt);
             applySave(channelId, result, sentAt);
+            // a save says that the room was marked meanwhile, not how many mentions wait there again
+            if (isMarkNews) {
+                live.reloadSidebar();
+            }
         },
+        storedOf: result => result.read_cursor,
         // The newest message on the person's screen, told once a turn: the one word that a message
         // was read here. The other tabs take it, and so does this tab's sidebar, by the same route
         // as another tab's read, so the row, the Mentions inbox and a sidebar read in flight move
         // only from what was seen, never from what merely arrived.
         tell: (channelId, messageId) => {
-            tabReads?.tell(channelId, messageId);
-            // the signal's own key names
-            /* eslint-disable-next-line @typescript-eslint/naming-convention */
-            onPersonalEvent("channel.read", { channel_id: channelId, read_cursor: messageId });
+            tabReads?.tell(channelId, messageId, marks.numberOf(channelId));
+            tellRead(channelId, messageId, marks.numberOf(channelId));
+        }
+    });
+
+    /** A read of the person's in one of their tabs, this one too, that the platform has not been sent yet. */
+    function tellRead(channelId: string, readCursor: number, markNo: number): void {
+        // the signal's own key names
+        /* eslint-disable-next-line @typescript-eslint/naming-convention */
+        onPersonalEvent("channel.read", { channel_id: channelId, read_cursor: readCursor, mark_no: markNo });
+    }
+
+    // The rooms the person marked unread, by number: the one gate for every word of how a room stands.
+    const marks = createUnreadMarks({
+        tracker,
+        activeChannelId: () => state.activeChannelId,
+        draw: (channelId, mark) => {
+            const cursor = mark.read_cursor ?? 0;
+            // The person's own press counts nothing until its answer, and only the platform's fuller
+            // word names the first unread and how many; by the others it is what the page holds.
+            const isPress = mark.last_message_id === null;
+            return timelines.markUnread(channelId, mark.first_unread_id ?? cursor + 1, cursor,
+                isPress ? undefined : mark.unread_count ?? newsPast(timelines.state(channelId).messages, cursor, personAliasGuid).length,
+                mark.last_message_id);
         }
     });
 
@@ -923,10 +953,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
         max: () => session.settings().limits.mark_all_max,
         call,
         saved: (saves, sentAt) => {
-            for (const save of saves) {
+            const fresh = saves.filter(save => marks.take(save.channelId, save.result));
+            for (const save of fresh) {
                 live.noteSave(save.channelId, save.result, sentAt);
             }
-            applySaves(saves, sentAt);
+            applySaves(fresh, sentAt);
         },
         reload: () => live.reloadSidebar(),
         release: () => tracker.release(),
@@ -1022,26 +1053,16 @@ export function createChatShell(options: ShellOptions): ChatShell {
         mask: message => blocks.mask(message),
         // Mark unread moves the visit's place back to just before the message: the line at once,
         // the visit holding the position, which bolds the row; undone together for a refusal.
-        unread: {
-            mark: async (channelId, message) => {
-                const undoLine = timelines.markUnread(channelId, message.id, message.id - 1);
-                const undoHold = await tracker.hold(channelId, message.id - 1);
-                return {
-                    undo: () => {
-                        undoHold();
-                        undoLine();
-                    },
-                    sentAt: channels.saveSent()
-                };
-            },
-            // The answer is a save's, laid on the row as one; the open room's strip takes its count.
-            answered: (channelId, answer, sentAt) => {
-                live.noteSave(channelId, answer, sentAt);
-                applySave(channelId, answer, sentAt);
-                if (channelId === state.activeChannelId && answer.first_unread_id !== null && answer.read_cursor !== null) {
-                    timelines.markUnread(channelId, answer.first_unread_id, answer.read_cursor, answer.unread_count, answer.last_message_id);
+        // The answer is a save's, laid on the row as one; the open room's strip takes its count.
+        markUnread: (channelId, message) => {
+            const settle = marks.press(channelId, message.id);
+            const sentAt = channels.saveSent();
+            return answer => {
+                if (settle(answer) && answer) {
+                    live.noteSave(channelId, answer, sentAt);
+                    applySave(channelId, answer, sentAt);
                 }
-            }
+            };
         }
     });
 
@@ -1649,6 +1670,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             const read = tracker.readHere();
             return read ? { channelId: read.key, readCursor: read.messageId } : null;
         },
+        marks,
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
         mark: options.mark,
         // the hub is made at start, before the first sidebar read lands
@@ -1695,7 +1717,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const opener = createRoomOpener({
         state,
         modules: { reveal, channels, timelines, messageActions, rooms, directMessages },
-        tracker,
+        // a visit marked unread while its history was on its way has its line drawn over what lands
+        tracker: {
+            ...tracker,
+            open: (channelId, storedCursor) => {
+                tracker.open(channelId, storedCursor);
+                marks.landed(channelId);
+            }
+        },
         storage: options.storage,
         storageKey,
         linkedChannelId: options.linkedChannelId,
@@ -1838,9 +1867,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 channel: options.channel,
                 tenantId,
                 personAliasGuid,
-                // the signal's own key names
-                /* eslint-disable-next-line @typescript-eslint/naming-convention */
-                onRead: (channelId, readCursor) => onPersonalEvent("channel.read", { channel_id: channelId, read_cursor: readCursor })
+                onRead: tellRead
             });
 
             // The token is on the socket before the first join, which the hub does first.
@@ -1887,7 +1914,13 @@ export function createChatShell(options: ShellOptions): ChatShell {
         relink: (channelId: string): void => opener.relink(channelId),
         openingRoom: (): string | null => opener.openingRoom(),
 
-        selectChannel: (channelId: string): Promise<OpenOutcome> => opener.select(channelId),
+        selectChannel: (channelId: string): Promise<OpenOutcome> => {
+            // choosing the room already open is coming back to it
+            if (channelId === state.activeChannelId) {
+                tracker.release();
+            }
+            return opener.select(channelId);
+        },
 
         reloadChannel: (channelId: string): Promise<OpenOutcome> => opener.ensureOpen(channelId),
 

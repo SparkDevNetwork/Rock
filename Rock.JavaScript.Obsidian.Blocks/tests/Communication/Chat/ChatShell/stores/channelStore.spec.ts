@@ -1037,6 +1037,48 @@ describe("a save's answer after a signal that came while it was out", () => {
         expect(reloads()).toBe(0);
     });
 
+    // The older of two numbered words never reaches the store, so the one that does is the later.
+    test("a mark with a number, after the signal of a read from before it, is taken and reads no sidebar", () => {
+        const { store: s, reloads } = store();
+        s.setSidebar([row(one, { read_cursor: 10, last_message_id: 10, mark_no: null })]);
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, ...read, mark_no: null, is_kept_by_schedule: false });
+        s.applyMarkRead(one, { ...marked, mark_no: 1, is_kept_by_schedule: false }, sentAt);
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 8, is_marked_unread: true, is_unread: true, mark_no: 1 }));
+        expect(reloads()).toBe(0);
+    });
+
+    test("a room a scheduled message keeps unread takes no number, so where it differs from a read the sidebar still tells", () => {
+        const { store: s, reloads } = store();
+        s.setSidebar([row(one, { read_cursor: 10, last_message_id: 10, mark_no: 1 })]);
+        const sentAt = s.saveSent();
+
+        s.applyPersonalEvent("channel.read", { ...marked, mark_no: 1, is_kept_by_schedule: true });
+        s.applyMarkRead(one, { ...read, mark_no: 1, is_kept_by_schedule: false }, sentAt);
+
+        expect(reloads()).toBe(1);
+    });
+
+    test("a mark's signal the row already holds, from a sidebar read after it, keeps the mentions counted since", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { read_cursor: 8, last_message_id: 12, is_unread: true, is_marked_unread: true, mark_no: 1, mention_count: 2 })]);
+
+        s.applyPersonalEvent("channel.read", { ...marked, mark_no: 1, is_kept_by_schedule: false });
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 8, is_unread: true, mention_count: 2 }));
+    });
+
+    test("a read after a mark the row never heard of moves its position back to where the platform holds it", () => {
+        const { store: s } = store();
+        s.setSidebar([row(one, { read_cursor: 10, last_message_id: 10, mark_no: null })]);
+
+        s.applyPersonalEvent("channel.read", { channel_id: one, read_cursor: 9, last_message_id: 10, is_marked_unread: false, mark_no: 1, is_kept_by_schedule: false });
+
+        expect(s.rowOf(one)).toEqual(expect.objectContaining({ read_cursor: 9, is_unread: true, is_marked_unread: false }));
+    });
+
     test("a signal from before the save set out is no question", () => {
         const { store: s, reloads } = store();
 

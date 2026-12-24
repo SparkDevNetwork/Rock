@@ -158,6 +158,20 @@ export function isOwnMessage(message: Pick<TimelineMessage, "is_own" | "person_a
 }
 
 /**
+ * The messages past a read position that are news to the reader, as the New line's strip counts
+ * them: not their own, and nothing drawn as a line of its own, such as one deleted.
+ *
+ * @param messages The messages held.
+ * @param cursor The read position.
+ * @param personAliasGuid The reader, as the session knows them.
+ *
+ * @returns The news, in the order held.
+ */
+export function newsPast(messages: readonly TimelineMessage[], cursor: number, personAliasGuid: string): TimelineMessage[] {
+    return messages.filter(m => m.id > cursor && messageDisplay(m).kind === "message" && !isOwnMessage(m, personAliasGuid));
+}
+
+/**
  * Lays the feed out in day sections of groups, system lines, block posts and the New divider.
  * The person's pending and failed sends go after the newest stored message, today, as their own
  * rows, so a send settles in place. A send refused for good is the one exception: it can never

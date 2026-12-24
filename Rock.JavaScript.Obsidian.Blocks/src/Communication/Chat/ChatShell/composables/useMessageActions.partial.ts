@@ -154,15 +154,11 @@ export type MessageActionsDependencies = {
     pins?: { applyEvent: (channelId: string, event: string, payload: unknown) => void };
 
     /**
-     * The open visit's read position, which Mark unread moves back. The mark shows at once (the
-     * line, the bold) and the visit holds it; the promise settles once any save of the visit still
-     * in flight has, with what puts it all back for a refused mark and the moment the mark sets out,
-     * which goes back with its answer.
+     * Moves the open visit's read position back to before a message. The mark shows at once (the
+     * line, the bold) and the visit holds it. Answers what settles it: with the platform's answer,
+     * or with null for a refused mark, which puts it all back.
      */
-    unread?: {
-        mark: (channelId: string, message: TimelineMessage) => Promise<{ undo: () => void, sentAt: number }>;
-        answered: (channelId: string, answer: MarkUnreadAnswer, sentAt: number) => void;
-    };
+    markUnread?: (channelId: string, message: TimelineMessage) => (answer: MarkUnreadAnswer | null) => void;
 };
 
 /** What the actions hold. */
@@ -1141,23 +1137,23 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         },
 
         markUnread: async (channelId: string, message: TimelineMessage): Promise<boolean> => {
-            if (isStopped || !dependencies.unread) {
+            if (isStopped || !dependencies.markUnread) {
                 return false;
             }
 
-            const { undo, sentAt } = await dependencies.unread.mark(channelId, message);
+            const settle = dependencies.markUnread(channelId, message);
             const result = await dependencies.call("chat_mark_unread", { p_channel_id: channelId, p_message_id: message.id });
             if (isStopped) {
                 return false;
             }
 
             if (!result.ok) {
-                undo();
+                settle(null);
                 dependencies.notify({ code: result.error.code, text: markUnreadRefusal(channelId, result.error), icon: "alert", tone: "failure", error: result.error });
                 return false;
             }
 
-            dependencies.unread.answered(channelId, result.data as MarkUnreadAnswer, sentAt);
+            settle(result.data as MarkUnreadAnswer);
             return true;
         },
 
