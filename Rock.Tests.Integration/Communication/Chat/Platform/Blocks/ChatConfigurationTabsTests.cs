@@ -291,6 +291,37 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// Rock answers with the setting's default where no value is stored, and an organization may have
+        /// put its address there. Only the one Rock ships there is nobody's.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        [DataRow( "http://www.organization.com/", null, true, DisplayName = "as Rock ships it" )]
+        [DataRow( "http://www.organization.com/", "http://www.organization.com/", true, DisplayName = "Rock's own, saved" )]
+        [DataRow( "", null, true, DisplayName = "none at all" )]
+        [DataRow( "https://rock.example.org/", null, false, DisplayName = "in the default" )]
+        [DataRow( "https://rock.example.org/", "https://rock.example.org/", false, DisplayName = "in both" )]
+        [DataRow( "http://www.organization.com/", "https://rock.example.org/", false, DisplayName = "in the value" )]
+        public void ThePublicAddressIsReadAsRockReadsIt( string byDefault, string stored, bool isMissing )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                const string whichOne = "[Key] = 'PublicApplicationRoot' AND [EntityTypeId] IS NULL";
+                rockContext.Database.ExecuteSqlCommand( "DELETE v FROM [AttributeValue] v JOIN [Attribute] a ON a.[Id] = v.[AttributeId] WHERE a." + whichOne );
+                Assert.AreEqual( 1, rockContext.Database.ExecuteSqlCommand( "UPDATE [Attribute] SET [DefaultValue] = @p0 WHERE " + whichOne, byDefault ) );
+                RockCache.ClearAllCachedItems( false );
+
+                if ( stored != null )
+                {
+                    SetPublicAddress( stored );
+                }
+
+                Assert.AreEqual( isMissing, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsPublicAddressMissing );
+            }
+        }
+
         [TestMethod]
         [IsolatedTestDatabase]
         public void TheFirstCopyIsLateOnceItWasWaitedForAsLong()

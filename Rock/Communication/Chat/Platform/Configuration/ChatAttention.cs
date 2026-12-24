@@ -36,6 +36,11 @@ namespace Rock.Communication.Chat.Platform.Configuration
     internal static class ChatAttention
     {
         /// <summary>
+        /// The public address Rock ships as its setting's default, which is no organization's own.
+        /// </summary>
+        private const string ShippedPublicAddress = "http://www.organization.com/";
+
+        /// <summary>
         /// The database compatibility level the full copy's queries need.
         /// </summary>
         private const int LowestCompatibilityLevel = 130;
@@ -126,17 +131,15 @@ namespace Rock.Communication.Chat.Platform.Configuration
         }
 
         /// <summary>
-        /// Whether nobody gave Rock its public address. Where nothing is stored Rock answers with the
-        /// address it ships, which is no organization's own and which every link in an email would open.
+        /// Whether nobody gave Rock its public address. It is read as every link is written: the value
+        /// stored, else the setting's default, where an organization may have put its own.
         /// </summary>
         /// <returns>True where links in emails and notifications cannot work.</returns>
         private static bool IsPublicAddressMissing()
         {
-            var attributes = GlobalAttributesCache.Get();
-            var address = attributes.GetValue( "PublicApplicationRoot" );
+            var address = GlobalAttributesCache.Value( "PublicApplicationRoot" );
 
-            return address.IsNullOrWhiteSpace()
-                || address == attributes.Attributes.FirstOrDefault( a => a.Key == "PublicApplicationRoot" )?.DefaultValue;
+            return address.IsNullOrWhiteSpace() || address == ShippedPublicAddress;
         }
 
         /// <summary>
