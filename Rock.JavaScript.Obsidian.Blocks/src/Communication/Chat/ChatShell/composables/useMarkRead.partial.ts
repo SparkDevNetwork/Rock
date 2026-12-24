@@ -28,6 +28,11 @@
 // as it is read, over the browser's own line between tabs, and apply it as a read saved on another
 // device: a room read in one tab is read in the others at once, with nothing added at the
 // platform. Another device learns at the save, as before.
+//
+// Every mark unread a person makes has a number, one higher than their last in the room, and a read
+// counts only when it had heard of the newest. So the save names the newest number heard here, and
+// everything that says how a room stands is taken by its number: the higher wins, and at one number
+// that the mark has ended does, whatever order they arrive in.
 import { reactive, shallowRef } from "vue";
 import { CallResult, createPlatformCall, PlatformCallOptions } from "../platformCall.partial";
 import type { ChannelStore, ReadSave, RowView } from "../stores/channelStore.partial";
@@ -46,6 +51,9 @@ export type ReadTrackerDependencies<K = string, A = MarkReadResult> = {
 
     /** A save came back with its answer: the position as stored, and what it says of the unread. */
     onSaved: (key: K, answer: A) => void;
+
+    /** The position the answer says is stored; without it, a save answered is one that counted. */
+    storedOf?: (answer: A) => number | null;
 
     /**
      * A message newer than the position the platform holds was read in what is open; told once per
@@ -107,15 +115,22 @@ export type ReadTracker<K = string> = {
 
     /**
      * Mark unread moved the open position back: from now the visit holds it, seeing nothing and
-     * saving nothing, until a new show, open or leave, or release. Held at once; resolves once
-     * any save of it still in flight has settled, so a call that moves the position back made
-     * after it cannot be overtaken by that save, with what puts the visit back as it was, for a
-     * refused mark.
+     * saving nothing, until it is left or released. Its position learned again in the same visit,
+     * as its history lands, keeps the hold. Answers what puts the visit back as it was, for a
+     * refused mark, which does nothing once the hold has ended.
      */
-    hold: (key: K, cursor: number) => Promise<() => void>;
+    hold: (key: K, cursor: number) => () => void;
 
     /** Ends the hold, keeping the held position as saved: a send, or Mark as read, which then saves as before. */
     release: () => void;
+
+    /**
+     * Ends the hold for a call that may yet fail, as Mark all as read: what is seen from now is
+     * kept, and neither saved nor told until the call is answered. Answers what settles it, given
+     * whether the visit is to be held again; it does nothing once the visit has been held or
+     * released since.
+     */
+    letGo: () => (isHeldAgain: boolean) => void;
 
     /** Whether the visit holds this position marked unread; reactive, the one source of the open row's bold. */
     isHeld: (key: K) => boolean;
@@ -140,6 +155,9 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
     let newestSeen: number | null = null;
     let lastSaved: number | null = null;
 
+    // The position the platform is known to hold, which a save it did not take goes back to.
+    let stored: number | null = null;
+
     // How far the other tabs know this was read: the stored position once it is known, then each
     // message told. Null until the open has learned the stored position, since a message seen
     // before then may be one already read, which would tell them nothing true.
@@ -147,32 +165,32 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
     let isTellQueued = false;
 
     // The open visit's mark unread, by its turn, so an undo that comes after the hold ended takes
-    // nothing back; a ref, since the open row's bold is drawn from it.
+    // nothing back; a ref, since the open row's bold is drawn from it. Every hold and every end of
+    // one takes a turn.
     const held = shallowRef<{ key: K, turn: number } | null>(null);
     let holdTurn = 0;
 
-    // The end of every save on its way, by key, so a hold waits for all of its room's: each blur
-    // can send one, and an older one may reach the platform after a newer one was answered.
-    const inFlight = new Map<K, Promise<unknown>>();
-
-    /** Sends a save, kept as in flight for its key, with those before it, until all have settled. */
-    function send(key: K, messageId: number): Promise<A | null> {
-        const saving = dependencies.save(key, messageId);
-        const settled = Promise.all([inFlight.get(key), saving.catch(() => undefined)]);
-        inFlight.set(key, settled);
-        void settled.then(() => {
-            if (inFlight.get(key) === settled) {
-                inFlight.delete(key);
-            }
-        });
-        return saving;
-    }
+    // The turn that let a hold go for a call still out, whose reading waits for the answer.
+    let waitingTurn: number | null = null;
+    const isWaiting = (): boolean => waitingTurn === holdTurn;
 
     /** Lets go of a hold, whatever ended it. */
     function endHold(): void {
+        holdTurn++;
         if (held.value !== null) {
             held.value = null;
         }
+    }
+
+    /** Keeps the visit as it stands, for what may have to put it back. A save it had out is not counted on. */
+    function keep(): () => void {
+        const before = { held: held.value, newestSeen, stored, told };
+        return () => {
+            held.value = before.held;
+            newestSeen = before.newestSeen;
+            lastSaved = stored = before.stored;
+            told = before.told;
+        };
     }
 
     /**
@@ -188,7 +206,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         isTellQueued = true;
         queueMicrotask(() => {
             isTellQueued = false;
-            if (activeKey !== null && told !== null && newestSeen !== null && newestSeen > told) {
+            if (!isWaiting() && activeKey !== null && told !== null && newestSeen !== null && newestSeen > told) {
                 told = newestSeen;
                 dependencies.tell?.(activeKey, newestSeen);
             }
@@ -200,26 +218,31 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         const key = activeKey;
         const messageId = newestSeen;
 
-        if (key === null || messageId === null || (lastSaved !== null && messageId <= lastSaved)) {
+        if (isWaiting() || key === null || messageId === null || (lastSaved !== null && messageId <= lastSaved)) {
             return;
         }
 
         // Taken as saved before the answer, so a second event while this save is in flight,
         // a close right after losing focus for one, sends nothing more.
-        const previous = lastSaved;
         lastSaved = messageId;
 
-        const result = await send(key, messageId);
+        const result = await dependencies.save(key, messageId);
 
-        if (!result) {
-            // The next event tries again, unless the person has moved on since.
-            if (activeKey === key && lastSaved === messageId) {
-                lastSaved = previous;
+        // Unless the person has moved on or marked it unread since. A save that failed, or that the
+        // platform left because the person had marked the room unread meanwhile, was not taken, and
+        // the next event tries again.
+        if (activeKey === key && held.value === null) {
+            if (result) {
+                stored = dependencies.storedOf ? dependencies.storedOf(result) : messageId;
             }
-            return;
+            if (lastSaved === messageId) {
+                lastSaved = stored;
+            }
         }
 
-        dependencies.onSaved(key, result);
+        if (result) {
+            dependencies.onSaved(key, result);
+        }
     }
 
     /** The larger of two positions, either of which may be unknown. */
@@ -234,14 +257,20 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             endHold();
             activeKey = key;
             newestSeen = null;
-            lastSaved = null;
+            lastSaved = stored = null;
             told = null;
         },
 
         open: (key: K, storedCursor: number | null): void => {
+            // the position may have been read before the mark reached it
+            if (held.value?.key === key || (activeKey === key && isWaiting())) {
+                return;
+            }
+
             endHold();
             const isShown = activeKey === key;
             activeKey = key;
+            stored = isShown ? newer(stored, storedCursor) : storedCursor;
             lastSaved = isShown ? newer(lastSaved, storedCursor) : storedCursor;
             newestSeen = isShown ? newer(newestSeen, storedCursor) : storedCursor;
             // a room with no stored position is told from its first message
@@ -277,58 +306,70 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             const key = activeKey;
             const messageId = newestSeen;
             const saved = lastSaved;
+            const isUnsure = isWaiting();
 
             // Let go at once, so what is opened while this save is in flight is tracked from its
             // own position and nothing seen in it is taken for what was left.
             endHold();
             activeKey = null;
             newestSeen = null;
-            lastSaved = null;
+            lastSaved = stored = null;
             told = null;
 
-            if (key === null || messageId === null || (saved !== null && messageId <= saved)) {
+            if (isUnsure || key === null || messageId === null || (saved !== null && messageId <= saved)) {
                 return;
             }
 
-            const result = await send(key, messageId);
+            const result = await dependencies.save(key, messageId);
             if (result) {
                 dependencies.onSaved(key, result);
             }
         },
 
-        hold: (key: K, cursor: number): Promise<() => void> => {
+        hold: (key: K, cursor: number): (() => void) => {
             // Only the open visit holds; a mark of a room left meanwhile has no visit to keep.
             if (activeKey !== key) {
-                return Promise.resolve(() => undefined);
+                return () => undefined;
             }
 
             // Taken as both saved and seen, so nothing at or below it is sent and the leave sends
             // nothing; the platform's position is the mark's from its answer on. The hold before it
             // is kept too: a refused second mark leaves the first standing at the platform, so the
             // visit goes on holding it.
-            const before = { held: held.value, newestSeen, lastSaved, told };
+            const putBack = keep();
             const turn = ++holdTurn;
             held.value = { key, turn };
             newestSeen = cursor;
-            lastSaved = cursor;
+            lastSaved = stored = cursor;
             told = cursor;
 
-            const undo = (): void => {
-                if (held.value?.turn !== turn) {
-                    return;
+            return () => {
+                if (held.value?.turn === turn) {
+                    putBack();
                 }
-
-                held.value = before.held;
-                newestSeen = before.newestSeen;
-                lastSaved = before.lastSaved;
-                told = before.told;
             };
-
-            const saving = inFlight.get(key);
-            return saving ? saving.then(() => undo) : Promise.resolve(undo);
         },
 
         release: endHold,
+
+        letGo: (): ((isHeldAgain: boolean) => void) => {
+            const putBack = keep();
+            endHold();
+            const turn = waitingTurn = holdTurn;
+            return isHeldAgain => {
+                if (holdTurn !== turn) {
+                    return;
+                }
+
+                waitingTurn = null;
+                if (isHeldAgain) {
+                    putBack();
+                }
+                else {
+                    queueTell();
+                }
+            };
+        },
 
         isHeld: (key: K): boolean => held.value?.key === key,
 
@@ -365,14 +406,14 @@ export type TabReadsOptions = {
     tenantId: string;
     personAliasGuid: string;
 
-    /** Another of the person's tabs read the room up to this message. */
-    onRead: (channelId: string, readCursor: number) => void;
+    /** Another of the person's tabs read the room up to this message, knowing of the mark unread of this number, 0 for none. */
+    onRead: (channelId: string, readCursor: number, markNo: number) => void;
 };
 
 /** The person's other tabs in this browser, told of each read. */
 export type TabReads = {
-    /** Tells the other tabs the room was read up to this message. */
-    tell: (channelId: string, readCursor: number) => void;
+    /** Tells the other tabs the room was read up to this message, by a tab that knew of the mark unread of this number. */
+    tell: (channelId: string, readCursor: number, markNo: number) => void;
 
     /** Stops telling and hearing, at sign-out. */
     close: () => void;
@@ -381,8 +422,8 @@ export type TabReads = {
 /**
  * Opens the line the person's tabs in this browser share their reads on. It is named for the
  * church and the person, as the page's own browser keys are, so only their tabs hear it; a word
- * names the room, how far it was read and the person, and a tab drops any word that is not a read
- * of its own person's, whatever line it came on.
+ * names the room, how far it was read, the newest mark unread its tab knew of and the person, and a
+ * tab drops any word that is not a read of its own person's, whatever line it came on.
  *
  * @param options The line, the person, and what a read from another tab is handed to.
  *
@@ -393,7 +434,7 @@ export function createTabReads(options: TabReadsOptions): TabReads {
     let line: StatusChannel | null = null;
     try {
         // the version of its words is in its name, so a release that changes them talks on another
-        line = options.channel?.(`rock-chat:reads:v1:${options.tenantId.toLowerCase()}:${person}`) ?? null;
+        line = options.channel?.(`rock-chat:reads:v2:${options.tenantId.toLowerCase()}:${person}`) ?? null;
     }
     catch {
         // a browser that refuses the channel leaves this tab alone, as one without it
@@ -404,29 +445,30 @@ export function createTabReads(options: TabReadsOptions): TabReads {
         line.onmessage = event => {
             // the word's own key names
             /* eslint-disable-next-line @typescript-eslint/naming-convention */
-            const read = event.data as { person_alias_guid?: unknown, channel_id?: unknown, read_cursor?: unknown } | null;
+            const read = event.data as { person_alias_guid?: unknown, channel_id?: unknown, read_cursor?: unknown, mark_no?: unknown } | null;
             // A position is a message id: NaN or Infinity would pin the row read, since a row's
             // position only moves forward, until the sidebar is read again.
             if (typeof read?.person_alias_guid !== "string" || read.person_alias_guid.toLowerCase() !== person
-                || typeof read.channel_id !== "string" || !Number.isSafeInteger(read.read_cursor) || (read.read_cursor as number) <= 0) {
+                || typeof read.channel_id !== "string" || !Number.isSafeInteger(read.read_cursor) || (read.read_cursor as number) <= 0
+                || !Number.isSafeInteger(read.mark_no) || (read.mark_no as number) < 0) {
                 return;
             }
 
-            options.onRead(read.channel_id, read.read_cursor as number);
+            options.onRead(read.channel_id, read.read_cursor as number, read.mark_no as number);
         };
     }
 
     let isClosed = false;
 
     return {
-        tell: (channelId: string, readCursor: number): void => {
+        tell: (channelId: string, readCursor: number, markNo: number): void => {
             if (isClosed) {
                 return;
             }
             try {
                 // the word's own key names, as the platform's read signal spells them
                 /* eslint-disable-next-line @typescript-eslint/naming-convention */
-                line?.postMessage({ person_alias_guid: person, channel_id: channelId, read_cursor: readCursor });
+                line?.postMessage({ person_alias_guid: person, channel_id: channelId, read_cursor: readCursor, mark_no: markNo });
             }
             catch {
                 // A line the browser closed, as a page being torn down can, throws InvalidStateError;
@@ -453,6 +495,9 @@ export type KeepaliveSaveOptions = {
     /** The current platform token, read at the moment of the save. */
     currentToken: () => string | null;
 
+    /** The newest mark unread of the room heard of here, by its number, 0 for none, read at the moment of the save. */
+    markNo: (channelId: string) => number;
+
     /** Shown every answer, for the connection owner, as every other call path's are. */
     observe?: PlatformCallOptions["observe"];
 };
@@ -473,7 +518,7 @@ export function createKeepaliveSave(options: KeepaliveSaveOptions): ReadTrackerD
             return null;
         }
 
-        const result = await platform.call("chat_mark_read", { p_channel_id: channelId, p_message_id: messageId }, { keepalive: true });
+        const result = await platform.call("chat_mark_read", { p_channel_id: channelId, p_message_id: messageId, p_mark_no: options.markNo(channelId) }, { keepalive: true });
 
         // A save that never arrived, or was refused, is tried again by the next event; nothing
         // to show.
@@ -481,15 +526,261 @@ export function createKeepaliveSave(options: KeepaliveSaveOptions): ReadTrackerD
             return null;
         }
 
-        const body = result.data as Partial<MarkReadResult>;
-        // A save that moves the position clears a mark unread and says so; an older platform says nothing.
-        return {
-            read_cursor: body.read_cursor ?? null,
-            last_message_id: body.last_message_id ?? null,
-            ...(typeof body.is_marked_unread === "boolean" ? { is_marked_unread: body.is_marked_unread } : {})
-        };
+        return savedOf(result.data as Partial<MarkReadResult>);
     };
 }
+
+/**
+ * A save's answer as it is taken. A save that moves the position clears a mark unread and says so;
+ * an older platform says nothing of marks.
+ */
+function savedOf(body: Partial<MarkReadResult>): MarkReadResult {
+    return {
+        read_cursor: body.read_cursor ?? null,
+        last_message_id: body.last_message_id ?? null,
+        ...(typeof body.is_marked_unread === "boolean" ? { is_marked_unread: body.is_marked_unread } : {}),
+        ...(body.mark_no !== undefined ? { mark_no: body.mark_no } : {}),
+        ...(typeof body.is_kept_by_schedule === "boolean" ? { is_kept_by_schedule: body.is_kept_by_schedule } : {})
+    };
+}
+
+// #region Marks unread
+
+/** What the marks unread reach outside themselves. */
+export type UnreadMarksDependencies = {
+    /** The visit's read tracker, which holds a room marked unread. */
+    tracker: Pick<ReadTracker, "hold" | "release" | "letGo" | "isHeld">;
+
+    /** The room open on screen, or null. */
+    activeChannelId: () => string | null;
+
+    /**
+     * Draws the New line of the open room where this mark puts it. Answers what puts the line back
+     * as it stood, for a refused mark.
+     */
+    draw: (channelId: string, mark: MarkReadResult) => () => void;
+};
+
+/** The rooms the person marked unread, as this page has heard of them. */
+export type UnreadMarks = {
+    /** The number of the newest mark heard of in the room, 0 for none: what a save names. */
+    numberOf: (channelId: string) => number;
+
+    /**
+     * The one gate for whatever says how a room stands: an answer, a signal, a sidebar's row.
+     * Learns its number and, in the same step, holds the open room at a mark made since the person
+     * came to it, or lets it go at the end of one. Answers false for a word older than what is known,
+     * which changes nothing.
+     */
+    take: (channelId: string, word: MarkReadResult) => boolean;
+
+    /**
+     * Takes a row of the sidebar asked for as the page loads, which belongs to the opening of the
+     * room on screen: a mark it is the first to name was made before the person came to it.
+     */
+    begin: (channelId: string, word: MarkReadResult) => void;
+
+    /**
+     * The person came to a room: opened it, chose it again, sent in it or marked it read. Every
+     * mark known here is behind them, and so is one they pressed whose answer is still out.
+     */
+    came: (channelId: string) => void;
+
+    /**
+     * Lets the open room go for a call that may fail, as Mark all as read. Answers what settles it
+     * once the call is answered: the room is held again where its mark still stands.
+     */
+    letGo: () => () => void;
+
+    /**
+     * The person marks a message unread in the open room: its line and the hold, at once. Answers
+     * what settles it with the platform's answer, null for a refusal, and whether the answer is to
+     * be applied.
+     */
+    press: (channelId: string, messageId: number) => (answer: MarkReadResult | null) => boolean;
+
+    /** The open room's history landed, which may have been read before the mark: a visit held draws its line again. */
+    landed: (channelId: string) => void;
+};
+
+/**
+ * Creates the page's record of the person's marks unread: for each room the highest number heard
+ * and whether that mark still stands. A higher number wins, and at one number that it has ended
+ * does, since an ended mark never returns; so no order of arrival matters and no clock is asked.
+ * Only the platform ends a mark: what a tab says it read before its save names a number and no
+ * flag, so it shows as read, and teaches nothing.
+ *
+ * @param dependencies What it reaches outside itself.
+ *
+ * @returns The marks.
+ */
+export function createUnreadMarks(dependencies: UnreadMarksDependencies): UnreadMarks {
+    const { tracker, draw } = dependencies;
+
+    // each room's highest number, with the platform's word of that mark while it stands
+    const heard = new Map<string, { no: number, standing: MarkReadResult | null }>();
+
+    /**
+     * The visit to the room on screen. One rule holds it: a mark that stands with a higher number
+     * than the visit is under was made since the person came to the room, whoever learns of it and
+     * whatever else is on its way. A press holds it too, until its answer says its number.
+     */
+    let visit: {
+        channelId: string,
+
+        /** The newest mark that was made before the person came to the room. */
+        under: number,
+
+        /** The mark it is held at, by its number, or null. */
+        at: number | null,
+
+        /** The person's own mark whose answer is out, made since they came and the newest of them. */
+        press: MarkReadResult | null,
+
+        /** Whether a press, rather than coming to the room, is the last thing the person did in it. */
+        isPressedLast: boolean
+    } | null = null;
+
+    const numberOf = (channelId: string): number => heard.get(channelId)?.no ?? 0;
+
+    /** Takes a word by its number: what it changes, or that it is older than what is known. */
+    function hear(channelId: string, word: MarkReadResult): "marked" | "ended" | "same" | "stale" {
+        // a platform older than the numbers
+        if (word.mark_no === undefined) {
+            return "same";
+        }
+
+        const known = heard.get(channelId) ?? { no: 0, standing: null };
+        const no = word.mark_no ?? 0;
+        if (word.is_marked_unread === undefined) {
+            return no < known.no ? "stale" : "same";
+        }
+
+        // a scheduled message that keeps the room unread is no mark of the person's
+        const isStanding = word.is_marked_unread && word.is_kept_by_schedule !== true;
+        if (no < known.no || (no === known.no && isStanding && known.standing === null)) {
+            return "stale";
+        }
+
+        const isNews = no > known.no || isStanding !== (known.standing !== null);
+        // the fuller word is kept, since a sidebar's row and a save's answer name no first unread
+        if (isNews || typeof word.first_unread_id === "number") {
+            heard.set(channelId, { no, standing: isStanding ? word : null });
+        }
+        return !isNews ? "same" : isStanding ? "marked" : "ended";
+    }
+
+    /** The visit to this room, where it is the one on screen. */
+    const visitTo = (channelId: string): typeof visit => visit?.channelId === channelId && dependencies.activeChannelId() === channelId ? visit : null;
+
+    /** The mark that holds a visit: one that stands, made since the person came to the room. */
+    function markOver(room: NonNullable<typeof visit>): MarkReadResult | null {
+        const known = heard.get(room.channelId);
+        return known?.standing && known.no > room.under ? known.standing : null;
+    }
+
+    /** Holds the room on screen by the rule, or lets it go. */
+    function follow(channelId: string): void {
+        const room = visitTo(channelId);
+        if (!room || room.press) {
+            return;
+        }
+
+        const mark = markOver(room);
+        if (mark && room.at !== numberOf(channelId)) {
+            room.at = numberOf(channelId);
+            tracker.hold(channelId, mark.read_cursor ?? 0);
+            draw(channelId, mark);
+        }
+        else if (!mark && room.at !== null) {
+            room.at = null;
+            tracker.release();
+        }
+    }
+
+    function take(channelId: string, word: MarkReadResult): boolean {
+        const isFresh = hear(channelId, word) !== "stale";
+        follow(channelId);
+        return isFresh;
+    }
+
+    function came(channelId: string): void {
+        visit = { channelId, under: numberOf(channelId), at: null, press: null, isPressedLast: false };
+        tracker.release();
+    }
+
+    return {
+        numberOf,
+        take,
+        came,
+
+        begin: (channelId, word): void => {
+            const isNews = hear(channelId, word) === "marked";
+            if (isNews && visit?.channelId === channelId) {
+                visit.under = numberOf(channelId);
+            }
+            follow(channelId);
+        },
+
+        letGo: () => {
+            const room = visit;
+            const settle = tracker.letGo();
+            return () => settle(room !== null && (room.press !== null || markOver(room) !== null));
+        },
+
+        press: (channelId, messageId) => {
+            /* eslint-disable-next-line @typescript-eslint/naming-convention */
+            const mark: MarkReadResult = { read_cursor: messageId - 1, last_message_id: null, first_unread_id: messageId };
+            const pressedIn = visitTo(channelId);
+            if (pressedIn) {
+                pressedIn.press = mark;
+                pressedIn.isPressedLast = true;
+            }
+            const undraw = draw(channelId, mark);
+            const undoHold = tracker.hold(channelId, messageId - 1);
+
+            return answer => {
+                const isFresh = answer !== null && hear(channelId, answer) !== "stale";
+                const room = visitTo(channelId);
+                const isHolding = room?.press === mark;
+                if (room && isHolding) {
+                    room.press = null;
+                    if (answer === null) {
+                        undraw();
+                        undoHold();
+                    }
+                }
+
+                // Its number falls on the side of the visit the person put it: past where they came
+                // in, or behind it where they have come to the room since.
+                const no = answer?.mark_no;
+                if (room && typeof no === "number") {
+                    room.under = room.isPressedLast ? Math.min(room.under, no - 1) : Math.max(room.under, no);
+                    if (isHolding) {
+                        room.at = no;
+                    }
+                }
+                follow(channelId);
+
+                // the answer's count, on the line the press drew
+                if (room && answer && isFresh && (no === undefined || numberOf(channelId) === no)) {
+                    draw(channelId, answer);
+                }
+                return isFresh;
+            };
+        },
+
+        landed: (channelId): void => {
+            const room = visitTo(channelId);
+            const mark = room && (room.press ?? markOver(room));
+            if (mark && tracker.isHeld(channelId)) {
+                draw(channelId, mark);
+            }
+        }
+    };
+}
+
+// #endregion Marks unread
 
 // #region Mark all read
 
@@ -515,8 +806,11 @@ export type MarkAllDependencies = {
     /** Reads the sidebar again, the platform's own reading of every row. */
     reload: () => void;
 
-    /** Ends the open visit's Mark unread hold, as Mark as read does. */
-    release: () => void;
+    /**
+     * Lets go of the open visit's Mark unread hold, with nothing read there saved until the call is
+     * answered. Answers what settles it then: held again where the mark still stands.
+     */
+    letGo: () => () => void;
 
     notify: (notice: ActionNotice) => void;
 };
@@ -614,11 +908,12 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             return;
         }
         const view = dependencies.view();
+        let settleVisit = (): void => undefined;
 
         // The open room's Mark unread ends first, as Mark as read ends it, so every row leaves its
         // place in the one pass that clears them.
         if (view.isActiveHeld && rows.some(row => row.channel_id === view.activeChannelId)) {
-            dependencies.release();
+            settleVisit = dependencies.letGo();
         }
         // Under Unread on top the room open stays among the unread while it is read; this is the
         // person asking every row to its place, so it goes with the rows the clear below sorts.
@@ -639,6 +934,7 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             // What the rows showed before the clear may be older than a reload that landed while
             // the call was out, and the platform may hold the mark though its answer was lost, so
             // the sidebar is read again rather than a snapshot put back over either.
+            settleVisit();
             dependencies.reload();
             const ids = new Set(rows.map(row => row.channel_id));
             dependencies.notify({
@@ -659,13 +955,10 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             .filter(answer => typeof answer?.channel_id === "string")
             .map(answer => ({
                 channelId: answer.channel_id as string,
-                result: {
-                    read_cursor: answer.read_cursor ?? null,
-                    last_message_id: answer.last_message_id ?? null,
-                    ...(typeof answer.is_marked_unread === "boolean" ? { is_marked_unread: answer.is_marked_unread } : {})
-                }
+                result: savedOf(answer)
             }));
         dependencies.saved(saves, sentAt);
+        settleVisit();
         const count = saves.length;
 
         dependencies.notify({

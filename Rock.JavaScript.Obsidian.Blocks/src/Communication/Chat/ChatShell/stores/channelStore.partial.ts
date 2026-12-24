@@ -417,7 +417,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     const movedAt = new Map<string, number>();
     // What the platform's latest signal said of each room's read state, and when by the same count,
     // so a save's answer can tell whether one that came while it was out agrees with it.
-    const stated = new Map<string, { at: number, cursor: number | null, isMark: boolean }>();
+    const stated = new Map<string, { at: number, cursor: number | null, isMark: boolean, isNumbered: boolean }>();
 
     // The mentions each row counted live since its last fresh sidebar or mark, by message, so a
     // read short of the newest drops those it passed; the platform's own counts name no message,
@@ -793,6 +793,12 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         sortUnreadFirst();
     }
 
+    /**
+     * Whether the word's place among the others is told by its mark's number, by which the older is
+     * dropped before it comes here. A scheduled message that keeps a room unread takes none.
+     */
+    const isNumbered = (word: MarkReadResult): boolean => word.mark_no !== undefined && word.is_kept_by_schedule !== true;
+
     /** One save's answer on its row, leaving the rows' order to the caller, which sorts once. */
     function settleSave(channelId: string, result: MarkReadResult, sentAt?: number): void {
         const row = find(channelId);
@@ -800,19 +806,34 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
+        // a mark the row had not heard of, standing or ended since
+        const isMarkNews = isNumbered(result) && typeof result.is_marked_unread === "boolean" && (result.mark_no ?? 0) > (row.mark_no ?? 0);
+        // The signal of a mark the row holds already, from a sidebar or the mark's own answer: what
+        // was counted since stays.
+        if (sentAt === undefined && !isMarkNews && isNumbered(result) && result.mark_no === row.mark_no && result.is_marked_unread === true
+            && row.is_marked_unread === true && row.is_kept_by_schedule !== true && result.read_cursor === row.read_cursor) {
+            return;
+        }
+
         // A signal that came while the save was out may be from before it or after. One that says the
         // same has been applied, so the answer gives neither position, mark nor counts again. Where
-        // a mark is one of two that differ, neither is known to be the later: the person's act here
-        // stands until the sidebar, read again, tells. Two reads need no telling: the furthest wins.
+        // a mark is one of two that differ and either has no number, neither is known to be the
+        // later: the person's act here stands until the sidebar, read again, tells. Two reads need
+        // no telling: the furthest wins.
         const signal = stated.get(channelId);
         const heard = signal && sentAt !== undefined && signal.at > sentAt ? signal : undefined;
         const isRepeat = heard?.isMark === (result.is_marked_unread === true) && heard.cursor === result.read_cursor;
-        let isUnsettled = !!heard && !isRepeat && (heard.isMark || result.is_marked_unread === true);
+        let isUnsettled = !!heard && !isRepeat && (heard.isMark || result.is_marked_unread === true)
+            && !(heard.isNumbered && isNumbered(result));
         // The flag says whether the room is marked unread now; a word without it, as another
         // tab's, changes nothing of it.
         const isMark = result.is_marked_unread === true && !isRepeat;
         if (typeof result.is_marked_unread === "boolean" && !isRepeat) {
             row.is_marked_unread = result.is_marked_unread;
+            row.is_kept_by_schedule = result.is_kept_by_schedule;
+        }
+        if (isMarkNews) {
+            row.mark_no = result.mark_no;
         }
 
         // An answer that comes back after a newer message reached the row carries the pointer as
@@ -835,8 +856,8 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         }
         // A read position only ever moves forward, so one behind what the row holds, from a tab
         // that saw less or an answer overtaken on its way, takes nothing back. A mark unread moves
-        // it back on purpose, and is taken as stated.
-        if (!isRepeat && (row.read_cursor === null || (result.read_cursor !== null && (isMark || result.read_cursor > row.read_cursor)))) {
+        // it back on purpose, and is taken as stated; so is a read after a mark the row never heard of.
+        if (!isRepeat && (row.read_cursor === null || (result.read_cursor !== null && (isMark || isMarkNews || result.read_cursor > row.read_cursor)))) {
             row.read_cursor = result.read_cursor;
         }
         const saved: MarkReadResult = { read_cursor: row.read_cursor, last_message_id: row.last_message_id };
@@ -893,18 +914,21 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         // A mark's fields ride on the same signal; each is taken only where it is sent.
         const counted = (value: unknown): number | undefined => typeof value === "number" ? value : undefined;
-        applyMarkRead(signal.channel_id, {
+        const read: MarkReadResult = {
             read_cursor: typeof signal.read_cursor === "number" ? signal.read_cursor : null,
             last_message_id: typeof signal.last_message_id === "number" ? signal.last_message_id : null,
             is_marked_unread: typeof signal.is_marked_unread === "boolean" ? signal.is_marked_unread : undefined,
+            mark_no: typeof signal.mark_no === "number" || signal.mark_no === null ? signal.mark_no : undefined,
+            is_kept_by_schedule: typeof signal.is_kept_by_schedule === "boolean" ? signal.is_kept_by_schedule : undefined,
             first_unread_id: counted(signal.first_unread_id),
             unread_count: counted(signal.unread_count),
             mention_count: counted(signal.mention_count),
             all_mention_count: counted(signal.all_mention_count)
-        });
+        };
+        applyMarkRead(signal.channel_id, read);
         // a tab's own word names a position the platform has not stored yet, and no pointer
         if ("last_message_id" in signal) {
-            stated.set(signal.channel_id, { at: ++moves, cursor: typeof signal.read_cursor === "number" ? signal.read_cursor : null, isMark: signal.is_marked_unread === true });
+            stated.set(signal.channel_id, { at: ++moves, cursor: read.read_cursor, isMark: read.is_marked_unread === true, isNumbered: isNumbered(read) });
         }
     }
 

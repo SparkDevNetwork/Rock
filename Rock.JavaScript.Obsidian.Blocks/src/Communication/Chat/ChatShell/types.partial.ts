@@ -177,6 +177,12 @@ export type SidebarRow = {
      */
     is_marked_unread?: boolean;
 
+    /** The number of the person's newest mark unread of the room, standing or ended; null before their first. */
+    mark_no?: number | null;
+
+    /** Whether a scheduled message of theirs keeps the room unread, rather than a mark they made. */
+    is_kept_by_schedule?: boolean;
+
     /** Whether the @ picker lists people here: the reader may see the roster, or leads the room. */
     can_mention: boolean;
 
@@ -815,6 +821,15 @@ export type MarkReadResult = {
      * moves the position answers false. Absent from a platform older than mark unread.
      */
     is_marked_unread?: boolean;
+
+    /**
+     * The number of the person's newest mark unread of the room, standing or ended, one higher at
+     * each; null before their first. What says it is ordered by it, never by when it arrived.
+     */
+    mark_no?: number | null;
+
+    /** Whether a scheduled message of theirs keeps the room unread, rather than a mark they made. */
+    is_kept_by_schedule?: boolean;
 
     /** A mark unread's first unread message, the one marked; absent from a save. */
     first_unread_id?: number | null;
