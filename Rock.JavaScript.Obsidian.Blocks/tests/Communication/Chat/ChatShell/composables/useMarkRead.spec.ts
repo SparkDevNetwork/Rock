@@ -402,22 +402,57 @@ describe("holding a position marked unread", () => {
     });
 
     // Mark all as read lets go of the hold before its call, which can fail.
-    test("let go and put back, it holds as before, unless the person has acted in the visit since", async () => {
-        const { tracker: t, saves } = tracker();
+    test("let go for a call still out, what is seen is neither saved nor told until the answer; held again, it never is", async () => {
+        const saves: string[] = [];
+        const told: number[] = [];
+        const t = createReadTracker({
+            save: async (channelId, messageId) => {
+                saves.push(`${channelId}:${messageId}`);
+                return { read_cursor: messageId, last_message_id: messageId };
+            },
+            onSaved: () => undefined,
+            tell: (_channelId, messageId) => told.push(messageId)
+        });
         t.open(channel, 10);
         t.hold(channel, 7);
 
-        const putBack = t.release();
+        const failed = t.letGo();
+        expect(t.isHeld(channel)).toBe(false);
         t.seen(12);
-        putBack();
+        t.open(channel, 7);
+        await t.flush();
+        failed(true);
         expect(t.isHeld(channel)).toBe(true);
         await t.flush();
+        expect([saves, told]).toEqual([[], []]);
+
+        const answered = t.letGo();
+        t.seen(12);
+        await t.flush();
+        expect(saves).toEqual([]);
+        answered(false);
+        await t.flush();
+        expect([saves, told]).toEqual([[`${channel}:12`], [12]]);
+    });
+
+    test("let go for a call still out and left, nothing is saved; released by the person meanwhile, the answer changes nothing", async () => {
+        const { tracker: t, saves } = tracker();
+        t.open(channel, 10);
+        t.hold(channel, 7);
+        t.letGo();
+        t.seen(12);
+        await t.leave();
         expect(saves).toEqual([]);
 
-        const putBackLate = t.release();
+        t.open(channel, 7);
+        t.hold(channel, 7);
+        const settleLate = t.letGo();
         t.release();
-        putBackLate();
+        t.seen(12);
+        settleLate(true);
         expect(t.isHeld(channel)).toBe(false);
+        await t.flush();
+        expect(saves).toEqual([`${channel}:12`]);
     });
 
     // A refused mark changes nothing at the platform, so the visit goes back to what it had read,
@@ -884,7 +919,10 @@ describe("mark all read", () => {
                 channels.applyMarkReads(saves, sentAt);
             },
             reload: () => reloads++,
-            release: () => releases++,
+            letGo: () => {
+                releases++;
+                return () => undefined;
+            },
             notify: notice => notices.push(notice)
         });
         return {
@@ -1104,7 +1142,7 @@ describe("mark all read", () => {
         const markAll = createMarkAll({
             channels, view: () => ({ activeChannelId: null, isActiveHidden: false, isActiveHeld: false }), isConnectionDown: () => false,
             max: () => 2000, call: async () => ({ ok: true, data: { rows: [] } }), saved: () => undefined, reload: () => undefined,
-            release: () => undefined, notify: notice => notices.push(notice)
+            letGo: () => () => undefined, notify: notice => notices.push(notice)
         });
         markAll.ask();
 

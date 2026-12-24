@@ -960,7 +960,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             applySaves(fresh, sentAt);
         },
         reload: () => live.reloadSidebar(),
-        release: () => tracker.release(),
+        letGo: () => marks.letGo(),
         notify: notice => options.notify?.(notice)
     });
 
@@ -1720,6 +1720,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // a visit marked unread while its history was on its way has its line drawn over what lands
         tracker: {
             ...tracker,
+            show: channelId => {
+                tracker.show(channelId);
+                marks.came(channelId);
+            },
             open: (channelId, storedCursor) => {
                 tracker.open(channelId, storedCursor);
                 marks.landed(channelId);
@@ -1768,7 +1772,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         sending: (channelId, rootId) => {
             presence.sent(channelId, rootId);
             if (rootId === null) {
-                tracker.release();
+                marks.came(channelId);
             }
         },
         post: async ({ id, rootId }, channelId, body) => posted(
@@ -1917,7 +1921,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         selectChannel: (channelId: string): Promise<OpenOutcome> => {
             // choosing the room already open is coming back to it
             if (channelId === state.activeChannelId) {
-                tracker.release();
+                marks.came(channelId);
             }
             return opener.select(channelId);
         },
@@ -1939,7 +1943,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         // The same save as reading the message on screen, sent now rather than when the page
         // next loses focus, because the person asked for it; it ends a Mark unread's hold first.
         markRead: (messageId: number): void => {
-            tracker.release();
+            if (state.activeChannelId) {
+                marks.came(state.activeChannelId);
+            }
             tracker.seen(messageId);
             void tracker.flush();
         },
@@ -1948,7 +1954,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
         cameBack: (channelId: string): void => {
             if (channelId === state.activeChannelId) {
-                tracker.release();
+                marks.came(channelId);
             }
         },
 
@@ -1969,7 +1975,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 // a send ends the person's typing turn here, so their next message's shows at once
                 presence.sent(state.activeChannelId, null);
                 // and a Mark unread's hold: sending means they have caught up, as the feed's line says
-                tracker.release();
+                marks.came(state.activeChannelId);
                 await sendFromBox(state.activeChannelId, body);
             }
         },

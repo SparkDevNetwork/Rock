@@ -13757,6 +13757,123 @@ describe("Mark unread in the open conversation", () => {
             expect(h.shell.channels.rowOf(channelA)?.is_unread).toBe(false);
         });
 
+        // The room the browser remembers opens without the sidebar. Only the read asked for as the page
+        // loads belongs to that opening; one asked for later can name a mark made since.
+        test("while the first sidebar had failed holds once a later one tells of it", async () => {
+            const h = build();
+            h.bootstrapRefusal.value = sidebarRefused;
+            const starting = h.shell.start();
+            await settle();
+            answerHistory(h, channelA, 10);
+            await starting;
+            await settle();
+            h.shell.seen(10);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.channels.loadState).toBe("failed");
+
+            h.bootstrapRefusal.value = null;
+            h.bootstrap.value = listMarked(1);
+            h.shell.channels.retryLoad();
+            await settle();
+            h.fireBlur();
+            await settle();
+
+            expect(savesOf(h, 0)).toEqual([]);
+            expectHeld(h);
+        });
+
+        test("a sidebar asked for before the first has answered still belongs to the page's load", async () => {
+            const h = build();
+            h.heldBootstraps.value = [];
+            const starting = h.shell.start();
+            await settle();
+            personal(h, "channel.updated", { channel_id: channelA });
+            await settle();
+            for (let n = 0; n < h.heldBootstraps.value.length; n++) {
+                h.heldBootstraps.value[n].resolve(fakeResponse(200, listMarked(3)));
+                await settle();
+            }
+            expect(h.heldBootstraps.value.length).toBeGreaterThan(1);
+            answerHistory(h, channelA, 10);
+            await starting;
+            await settle();
+
+            expect(h.shell.isReadHeld(channelA)).toBe(false);
+        });
+
+        /** Message 10 marked here with its answer held, and the room left and come back to meanwhile. */
+        async function backBeforeAnswer(newest: number): Promise<{ h: Harness, answered: (word: Record<string, unknown>) => Promise<void> }> {
+            const h = await readThrough(true);
+            h.bootstrap.value = newest === 1 ? listMarked(1) : listMarked(2, { read_cursor: 8 });
+            const held = deferred<unknown>();
+            h.listAnswers.chat_mark_unread = () => held.promise;
+            const marking = markHere(h);
+            await settle();
+            void h.shell.selectChannel(channelB);
+            await settle();
+            const back = h.shell.selectChannel(channelA);
+            await settle();
+            answerHistory(h, channelA, 10);
+            await back;
+            await settle();
+            h.shell.seen(10);
+            return {
+                h,
+                answered: async word => {
+                    held.resolve(word);
+                    await marking;
+                    await settle();
+                }
+            };
+        }
+
+        test("holds at once in a room come back to before a mark made here was answered, and through that answer", async () => {
+            const { h, answered } = await backBeforeAnswer(2);
+            const before = h.saves.length;
+
+            personal(h, "channel.read", { ...markOf(2), read_cursor: 8, first_unread_id: 9, unread_count: 2 });
+            h.fireBlur();
+            await settle();
+            expect(savesOf(h, before)).toEqual([]);
+            expect(h.shell.isReadHeld(channelA)).toBe(true);
+
+            await answered(markOf(1));
+            h.fireBlur();
+            await settle();
+            expect(savesOf(h, before)).toEqual([]);
+            expect(h.shell.isReadHeld(channelA)).toBe(true);
+            expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 8, is_unread: true }));
+        });
+
+        test("a room come back to before the mark made here was answered is read, once the answer says the mark was that one", async () => {
+            const { h, answered } = await backBeforeAnswer(1);
+            const before = h.saves.length;
+
+            personal(h, "channel.read", markOf(1));
+            await settle();
+            await answered(markOf(1));
+            expect(h.shell.isReadHeld(channelA)).toBe(false);
+            h.shell.seen(10);
+            h.fireBlur();
+            await settle();
+
+            expect(savesOf(h, before)).toEqual([[channelA, 10, 1]]);
+        });
+
+        test("the same message marked again in a room opened as marked holds it again", async () => {
+            const h = await readThrough(true);
+            personal(h, "channel.read", markOf(1));
+            await settle();
+            h.shell.cameBack(channelA);
+            expect(h.shell.isReadHeld(channelA)).toBe(false);
+
+            h.listAnswers.chat_mark_unread = markOf(1);
+            await markHere(h);
+
+            expect(h.shell.isReadHeld(channelA)).toBe(true);
+        });
+
         test.each([
             ["the room is read there", (h: Harness) => personal(h, "channel.read", readOf(1))],
             ["all is marked read there", (h: Harness) => personal(h, "channel.read_all", { id: "x" })],
@@ -14226,6 +14343,78 @@ describe("an answer that arrives after the person has gone on", () => {
             }
         };
     }
+
+    // Mark all as read lets the room go before its answer, and the feed at once tells the rows on
+    // screen again: until the answer they are not the person's to have read.
+    test.each([
+        ["failed, puts the room back as it was marked", false],
+        ["answered, reads what is on screen from then", true]
+    ])("Mark all as read over a room held unread saves nothing until its answer: %s", async (_name, isAnswered) => {
+        const observers: Array<{ callback: IntersectionObserverCallback, rows: Element[] }> = [];
+        const Original = window.IntersectionObserver;
+        window.IntersectionObserver = class {
+            private readonly held: { callback: IntersectionObserverCallback, rows: Element[] };
+            constructor(callback: IntersectionObserverCallback) {
+                this.held = { callback, rows: [] };
+                observers.push(this.held);
+            }
+            observe(row: Element): void {
+                this.held.rows.push(row);
+            }
+            unobserve(): void { /* Every row stays on screen. */ }
+            disconnect(): void {
+                this.held.rows = [];
+            }
+            takeRecords(): IntersectionObserverEntry[] {
+                return [];
+            }
+        } as unknown as typeof IntersectionObserver;
+        const showRows = (): void => observers.forEach(o => o.callback(o.rows.map(row => ({ target: row, isIntersecting: true }) as unknown as IntersectionObserverEntry), null as unknown as IntersectionObserver));
+        try {
+            const h = await mountChat({}, h => {
+                h.exchangeSettings.value = { limits: { ...platformLimits, mark_all_max: 2000 } };
+                Object.assign((h.bootstrap.value as { channels: object[] }).channels[0], { read_cursor: 10, last_message_id: 10, is_unread: false, mention_count: 0, all_mention_count: 0, mark_no: null, is_marked_unread: false });
+            });
+            showRows();
+            await flush();
+            const mark = { channel_id: channelA, read_cursor: 9, last_message_id: 10, is_marked_unread: true, mark_no: 1, is_kept_by_schedule: false, first_unread_id: 10, unread_count: 1, mention_count: 0, all_mention_count: 0 };
+            personal(h, "channel.read", mark);
+            await flush();
+            expect(h.shell.isReadHeld(channelA)).toBe(true);
+            // its rows made anew at each read, since the page writes on what it is given
+            const [team, ...others] = (h.bootstrap.value as { channels: object[] }).channels.map(row => ({ ...row }));
+            h.bootstrap.value = {
+                get channels() {
+                    return [{ ...team, read_cursor: 9, is_unread: true, is_marked_unread: true, mark_no: 1 }, ...others];
+                }
+            };
+            const seen = jest.spyOn(h.shell, "seen");
+            const before = h.saves.length;
+
+            const held = deferred<unknown>();
+            h.listAnswers.chat_mark_all_read = () => held.promise;
+            h.shell.markAll.ask();
+            const marking = h.shell.markAll.confirm();
+            await flush();
+            expect(seen).toHaveBeenCalledWith(10);
+            h.fireBlur();
+            await flush();
+            expect(h.saves.length).toBe(before);
+
+            held.resolve(isAnswered
+                ? { rows: [{ ...mark, read_cursor: 10, is_marked_unread: false }] }
+                : fakeResponse(429, { code: "PT429", message: "rpc.rate_limited", details: "1", hint: "Too many requests." }));
+            await marking;
+            await flush();
+            expect(h.shell.isReadHeld(channelA)).toBe(!isAnswered);
+            h.fireBlur();
+            await flush();
+            expect(h.saves.slice(before).every(save => isAnswered && save.markNo === 1)).toBe(true);
+        }
+        finally {
+            window.IntersectionObserver = Original;
+        }
+    });
 
     test("Reply in direct message opens it with the quote and the caret in its box, before its history is read, for a person who waited", async () => {
         const { h, answer } = await replyingToTed();

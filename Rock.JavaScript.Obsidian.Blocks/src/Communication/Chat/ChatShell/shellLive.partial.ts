@@ -247,6 +247,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** When a sidebar read last landed, for recovery to take it rather than read again. */
     let sidebarLandedAt = Number.NEGATIVE_INFINITY;
 
+    /** Whether the next sidebar read to be answered is the one the page asked for as it loaded. */
+    let isPageLoadRead = true;
+
     /** The changes that arrived while a read is out, replayed over its answer; null while none is out. */
     let sidebarJournal: JournaledChange[] | null = null;
 
@@ -572,6 +575,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (isStopped()) {
             return channels.rows;
         }
+        // A read that took the first one's place while it was out is asked for as the page loads too;
+        // one asked for once a read has answered, or failed, can name a mark made since.
+        const isPageLoad = isPageLoadRead;
+        isPageLoadRead &&= generation !== sidebarGeneration && result.ok;
         if (generation !== sidebarGeneration) {
             return null;
         }
@@ -598,7 +605,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             channels.setLoadFailed();
             throw thrown(result);
         }
-        const isFirst = sidebarLandedAt === Number.NEGATIVE_INFINITY;
         sidebarLandedAt = Date.now();
         isStatusRead ||= asksStatus;
 
@@ -631,18 +637,18 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             && !rooms.factsOf(channelId) && !state.lostRooms.includes(channelId);
         // a conversation just started may not be on the platform yet
         new Set(sender.failedIn(isUnknown).filter(row => !row.isFirstMessage).map(row => row.channelId)).forEach(channelId => void askIfLost(channelId));
-        // The number of each room's mark, before the row that carries it. An open room marked since
-        // the last list is held; the first list's marks are older than this page, so what is read in
-        // it was read after them, and its reading is replayed under the number just learned.
+        // The number of each room's mark, before the row that carries it. The list asked for as the
+        // page loads belongs to the opening of its room, so what is read there was read after the
+        // marks it names, and that reading is replayed under the number just learned.
         for (const row of rows) {
-            if (isFirst) {
+            if (isPageLoad) {
                 marks.begin(row.channel_id, row);
             }
             else {
                 marks.take(row.channel_id, row);
             }
         }
-        if (isFirst) {
+        if (isPageLoad) {
             journal.push(...readHere());
         }
         channels.batchRows(() => {
