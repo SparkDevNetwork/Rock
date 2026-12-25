@@ -163,11 +163,6 @@ namespace Rock.Tests.Integration.Engagement.Achievements
         [ClassCleanup]
         public static void ClassCleanup()
         {
-            if ( !IsContainersEnabled )
-            {
-                DeleteTestData();
-            }
-
             _rockContext = null;
             _interactionService = null;
         }

@@ -11,7 +11,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
     /// <summary>
     /// All unit tests that require database access should inherit from
     /// this class. It will abstract how away how a database is provided
-    /// to each test. Currently this is done with docker images.
+    /// to each test. This is done with docker images.
     /// </summary>
     public abstract class DatabaseTestsBase
     {
@@ -19,19 +19,10 @@ namespace Rock.Tests.Integration.TestFramework.Database
         /// Initialize the test database container.
         /// </summary>
         /// <param name="container"></param>
-        public static void InitializeContainer( ITestDatabaseContainer container )
+        public static void InitializeContainer( TestDatabaseContainer container )
         {
             _container = container;
-
-            IsContainersEnabled = ( _container != null );
         }
-
-        /// <summary>
-        /// <c>true</c> if running the database in a docker container
-        /// is enabled; otherwise the RockContext connection string
-        /// defined in the app settings will be used instead.
-        /// </summary>
-        public static bool IsContainersEnabled { get; set; } = true;
 
         /// <summary>
         /// <c>true</c> if we need to destroy the test container after the
@@ -42,7 +33,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
         /// <summary>
         /// The current container providing the database.
         /// </summary>
-        private static ITestDatabaseContainer _container;
+        private static TestDatabaseContainer _container;
 
         /// <summary>
         /// <c>true</c> if the container has been used by a test already.
@@ -63,15 +54,10 @@ namespace Rock.Tests.Integration.TestFramework.Database
         /// <returns>A task that indicates when the operation has completed.</returns>
         private static async Task StartNewContainer()
         {
-            if ( !IsContainersEnabled )
-            {
-                return;
-            }
-
             await DisposeDatabaseInstanceAsync();
 
             // Initialize a new database instance in the container.
-            LogHelper.Log( $"Starting Database Instance... [Container={_container.GetType().Name}]" );
+            LogHelper.Log( $"Starting Database Instance..." );
 
             try
             {
@@ -129,11 +115,6 @@ namespace Rock.Tests.Integration.TestFramework.Database
         [TestInitialize]
         public async Task ContainerTestInitialize()
         {
-            if ( !IsContainersEnabled )
-            {
-                return;
-            }
-
             var method = GetType().GetMethod( TestContext.TestName );
 
             _testWantsIsolatedDatabase = method.GetCustomAttribute<IsolatedTestDatabaseAttribute>() != null
@@ -164,11 +145,6 @@ namespace Rock.Tests.Integration.TestFramework.Database
 
         private static async Task DisposeDatabaseInstanceAsync()
         {
-            if ( _container == null )
-            {
-                return;
-            }
-
             if ( _container.HasCurrentInstance )
             {
                 // Dispose the current database instance held in the container.

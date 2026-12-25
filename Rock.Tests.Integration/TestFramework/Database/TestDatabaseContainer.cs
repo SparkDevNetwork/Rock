@@ -20,7 +20,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
     /// for unit tests. It will automatically build a new docker image if required
     /// before starting up the first time.
     /// </summary>
-    public partial class TestDatabaseContainer : ITestDatabaseContainer
+    public partial class TestDatabaseContainer
     {
         private static bool? _hasValidImage;
 
@@ -30,6 +30,9 @@ namespace Rock.Tests.Integration.TestFramework.Database
         private MsSqlContainer _databaseContainer;
         private bool _containerIsInitialized = false;
 
+        /// <summary>
+        /// <c>true</c> if the container has a current database instance.
+        /// </summary>
         public bool HasCurrentInstance => _hasValidImage.GetValueOrDefault();
 
         /// <summary>

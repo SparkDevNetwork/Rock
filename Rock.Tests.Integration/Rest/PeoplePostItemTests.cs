@@ -66,13 +66,6 @@ public class PeoplePostItemTests : DatabaseTestsBase
     {
         _originalApp = RockApp.Current;
 
-        // These tests change the API key of the admin login and add people, so
-        // never run them against a database that is kept afterward.
-        if ( !IsContainersEnabled )
-        {
-            Assert.Inconclusive( "These tests require a test database that can be replaced." );
-        }
-
         RockApp.Current = CreateRequestApp( _originalApp );
 
         _simulator = new RockHttpSimulator( "/", AppDomain.CurrentDomain.BaseDirectory );

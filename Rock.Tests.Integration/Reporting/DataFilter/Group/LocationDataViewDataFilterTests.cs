@@ -39,17 +39,6 @@ namespace Rock.Tests.Integration.Reporting.DataFilter.Group
             TestDataHelper.Reporting.AddDataViewsForGroupsModule();
         }
 
-        [ClassCleanup]
-        public static void Cleanup()
-        {
-            if ( IsContainersEnabled )
-            {
-                return;
-            }
-
-            TestDataHelper.Reporting.DeleteDataViewsByRecordTag( RockApp.Current.CreateRockContext(), "TestData" );
-        }
-
         /// <summary>
         /// Verify that the settings can be correctly serialized to a string and deserialized from the same string.
         /// </summary>

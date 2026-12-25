@@ -6,9 +6,8 @@ The goal of this project is to be a permanent place to store tests that require 
 # Configuring the Test Environment
 Settings for the test environment are configured in local `*.config` files.
 The `app.TestSettings.config` file stores file locations, test account details, and other configuration parameters relevant to executing tests.
-The `app.ConnectionStrings.config` file stores connection strings for the test databases.
 
-These files are not subject to source control, but they will automatically be created from the example files when the project is first built. You do not need to modify these files unless you need to target your local database.
+This file is not subject to source control, but it will automatically be created from the example file when the project is first built.
 
 ## Test Environment Configuration
 
@@ -22,17 +21,8 @@ The key must match the value used to create the database.
 
 ## Test Database Configuration
 
-### DatabaseHost Setting
-This setting determines the type of container that will be used for the test database.
-1. **docker** - (default) uses a Docker container hosting a SQL Server image.
-   Configure and manage Docker containers using the Docker Desktop application.
-   Docker images provide a reliable means of testing against different database versions.
-   The docker image is best suited to executing a full suite of tests.
-2. **localdb** - uses an MSSQLLocalDB instance to host the test database.
-   Database images are stored in local file archives.
-   Configure and manage LocalDB databases from Visual Studio or SQL Server Management Studio.
-   This type of container supports multiple databases, each with its own dataset. The database for the current test run can be specified.
-3. **remote** - uses a remote database server; these databases are not created or replaced automatically.
+The test database always runs in a Docker container hosting a SQL Server image.
+There is no connection string to configure.
 
 ### SampleDataPackagePath
 Optional. The path of a local Rock Sample Data package (.zip) to load instead of the pinned one.
@@ -40,58 +30,21 @@ This is for people working on the sample data itself. Without it, the test datab
 `TestFramework/Database/TestSampleDataPackage.cs`, which is downloaded from Spark's package storage once and then cached
 in `%TEMP%\RockUnitTests\SampleData`.
 
-### DatabaseInitializer
-This setting specifies a `System.Type` name of a class that is capable of initializing the data for a new test database instance.
-The initializer is executed once when a new test database image is built, and the database image is then archived and reused for each test run.
-This eliminates the need to repopulate large test datasets for each test execution.
-
-These initializers are currently available:
-1. **BasicDataset** - an empty initializer that results in a new Rock database containing only basic configuration data.
-2. **SampleDataset (default)** - adds the Rock Sample Data package, the same data the Docker image is built with.
-
-The intention is that other initializers will be added in the future, targeted toward testing specific Rock feature sets.
-For example, a CommunicationDataset could provide a variety of email and SMS communications for testing communication features.
-
-Note that the testing framework also provides methods for creating specific bulk data, and these can be executed at any time during the testing process.
-However, if these operations are expensive they should be packaged into an initializer so that the test data is included
-in the base snapshot and does not need to be recreated for each test run.
-
 ### ExternalIntegrationsEnabled
 This flag specifies if tests that depend on external resources should be executed or ignored.
 The option should only be enabled when testing features that require correctly configured resources or services that are external to Rock.
 If not specified or set to "false", tests that require external resources will return a result of Inconclusive.
 
-### UtilityTestActionsEnabled
-This flag specifies if tests that are intended to be perform utility actions should be available for execution or ignored.
-These tests are intended for manual execution during development, and the flag should be disabled for automated test runs.
-If not specified or set to "false", tests that perform utility actions will return a result of Inconclusive.
-
-## Test Database Configuration (LocalDb Only)
-
-###  DatabaseCreatorId
-A name that is embedded in databases created by the integration tests project, to distinguish them from other LocalDB databases on your system.
-The name is stored in the Rock System Settings Key `com.rockrms.test.DatabaseCreator`.
-
-### LocalDbArchiveRetentionDays
-This setting specifies the number of days after which a database image will be deleted from the local file system.
-If not specified or set to "0", database images will be retained indefinitely.
-
-### LocalDbResetDatabaseName
-This setting specifies the name of the database that can be reset to a default image during test executions.
-If a different target name is specified in the database connection string, database resets will be disabled.
-This operates as a safety mechanism to prevent accidental database overwrites, and it may be useful for testing during the development process
-to prevent the loss of test data that has been manually added.
-
 # Managing the Test Database
 The majority of tests in the integration test project require a Rock database populated with the Rock sample data.
 The sample data is the Core 3 dataset from Rock Sample Data, loaded by the same loader Rock's Sample Data Installer block uses.
 Its people (the Deckers, Marbles, Joneses and the rest of the Cast) keep the Guids in `TestGuids.TestPeople`.
-The currently configured database container manages the process of creating, archiving and restoring snapshots of the test database.
+The test framework manages the process of creating and restoring snapshots of the test database.
 
 In order for tests to run in a predictable environment, the initial database state is restored for each set of tests.
-When a test set is executed, the container locates a snapshot matching the current configuration in which the tests are executing.
-The snapshot is named `{newestMigrationId}-{hash}`, for example the Docker image `rockrms/tests-integration:20261110221328-3fa9c01e`.
-The hash covers every migration Id and the sample data (or the `DatabaseInitializer` dataset for LocalDB), so any change to either,
+When a test set is executed, the framework locates the snapshot that matches the current code.
+The snapshot is a Docker image tagged `{newestMigrationId}-{hash}`, for example `rockrms/tests-integration:20261110221328-3fa9c01e`.
+The hash covers every migration Id and the sample data, so any change to either,
 including a merge that brings in an older migration, builds a new snapshot.
 If the snapshot exists, it is restored and testing proceeds.
 If the snapshot is not found, it is automatically created from an empty database. This takes about 2 minutes, including the sample data.
@@ -133,20 +86,6 @@ able to reach those ports directly - an SSH tunnel to the daemon alone is not en
 Set `CONTAINER_POOL_SIZE` when using a remote host. The pool otherwise sizes itself
 from the memory of the machine running the tests, which is not the machine the
 containers run on.
-
-## Configuring LocalDb
-LocalDB is a minimal instance of SQL Server Express that is specifically targeted for local development and testing.
-This database container is best suited to managing non-standard database configurations, such as when testing a feature
-that requires a specific dataset or a very large number of randomized records.
-
-For more information about installing and configuring LocalDB, refer to the documentation [here](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/sql-server-express-localdb?view=sql-server-ver16).
-
-The LocalDb instance can be managed through the SQL Server Object Explorer window in Visual Studio.
-Select "Add SQL Server" and open the "Local" node of the server browser to view LocalDB instances on your machine.
-
-## Using a Development Database
-There may be times when it is necessary or desirable to preserve your test data from one test run to another. This is particularly true during the initial development of a new feature where test data is being added throughout the development process.
-In that case, be sure to set the DatabaseRefreshStrategy configuration option to "never", to prevent your database from being replaced by a new sample database at the start of each test run.
 
 ## Test LifeCycle
 The following decorators can give you more control over setup and cleanup for your test suite:

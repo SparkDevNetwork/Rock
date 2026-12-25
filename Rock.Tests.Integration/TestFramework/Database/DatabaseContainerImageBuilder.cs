@@ -228,7 +228,7 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
         /// same way Rock does on startup.
         /// </summary>
         /// <param name="connectionString">The connection string of the empty database.</param>
-        internal static void MigrateDatabase( string connectionString )
+        private static void MigrateDatabase( string connectionString )
         {
             LogHelper.Log( $"Migrate Database: running... [Migrations={GetNewestMigrationId()}, Count={TestMigrationRunner.GetMigrations().Count}]" );
 
@@ -268,7 +268,7 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
         /// </summary>
         /// <param name="sampleDataIdentity">The text that identifies the sample data loaded into the database.</param>
         /// <returns>The database identity.</returns>
-        internal static string GetDatabaseIdentity( string sampleDataIdentity )
+        private static string GetDatabaseIdentity( string sampleDataIdentity )
         {
             /*
                 12/1/26 - CLAUDE
@@ -311,11 +311,10 @@ ALTER DATABASE [{dbName}] SET READ_COMMITTED_SNAPSHOT ON";
         /// Finishes a newly migrated database the way Rock does on startup:
         /// syncs the database time zone function with Rock's time zone and runs
         /// the data migration run-once jobs, such as the post-install job that
-        /// fills the analytics date table. Both the Docker image and the LocalDB
-        /// archive run this before loading sample data, so the sample data
-        /// loads into the same kind of database either way.
+        /// fills the analytics date table. This runs before the sample data is
+        /// loaded.
         /// </summary>
-        internal static void PrepareMigratedDatabase()
+        private static void PrepareMigratedDatabase()
         {
             RockDateTimeHelper.SynchronizeTimeZoneConfiguration( RockDateTime.OrgTimeZoneInfo.Id );
 

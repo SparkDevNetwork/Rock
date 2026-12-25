@@ -236,7 +236,7 @@ END" );
             {
                 // The loader uses Microsoft.Data.SqlClient, which requires a
                 // trusted server certificate by default. The test containers
-                // and LocalDB use certificates this machine does not trust.
+                // use certificates this machine does not trust.
                 TrustServerCertificate = true
             };
 

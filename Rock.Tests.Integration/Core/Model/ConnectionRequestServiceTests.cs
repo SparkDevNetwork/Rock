@@ -696,20 +696,6 @@ namespace Rock.Tests.Integration.Modes.Core.Model
             CreateTestData();
         }
 
-        /// <summary>
-        /// Runs after all tests in this class is executed.
-        /// </summary>
-        [ClassCleanup]
-        public static void ClassCleanup()
-        {
-            if ( IsContainersEnabled )
-            {
-                return;
-            }
-
-            DeleteTestData();
-        }
-
         #endregion Setup Methods
 
         #region CanConnect

@@ -26,7 +26,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
-using Rock.Tests.Integration.TestData;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Utility;
 using Rock.Web.Cache;
@@ -45,17 +44,6 @@ namespace Rock.Tests.Integration.Core.Model
         public static void TestInitialize( TestContext context )
         {
             CreateCommunicationsTestData( _expirationDays, _delayMinutes );
-        }
-
-        [ClassCleanup]
-        public static void TestCleanup()
-        {
-            if ( IsContainersEnabled )
-            {
-                return;
-            }
-
-            RemoveTestData();
         }
 
         [TestMethod]
@@ -240,11 +228,6 @@ namespace Rock.Tests.Integration.Core.Model
             }
 
             LogHelper.Log( "Create Communications test data: complete." );
-        }
-
-        private static void RemoveTestData()
-        {
-            TestDataHelper.DeleteCommunicationsByForeignKey( _testRecordForeignKey );
         }
 
         private static int GetNewPersonAlias()

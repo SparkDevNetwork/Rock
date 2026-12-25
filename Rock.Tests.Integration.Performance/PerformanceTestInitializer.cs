@@ -26,7 +26,6 @@ namespace Rock.Tests.Integration.Performance
 {
     [TestClass]
     [DeploymentItem( "app.TestSettings.config" )]
-    [DeploymentItem( "app.ConnectionStrings.config" )]
     public sealed class PerformanceTestInitializer
     {
         [TestMethod]
