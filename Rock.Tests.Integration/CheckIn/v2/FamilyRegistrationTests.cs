@@ -6,9 +6,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Moq;
 
+using Rock.Address;
 using Rock.CheckIn.v2;
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Extension;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared;
@@ -43,6 +45,26 @@ namespace Rock.Tests.Integration.CheckIn.v2
             Reason: Match tests need a person that matching is allowed to find.
         */
         private static readonly string MatchablePersonGuid = TestGuids.TestPeople.CraigLowe;
+
+        /// <summary>
+        /// The original "Active" values of the location services that were
+        /// disabled by the current test.
+        /// </summary>
+        private readonly Dictionary<VerificationComponent, string> _disabledLocationServices = new Dictionary<VerificationComponent, string>();
+
+        /// <summary>
+        /// Restores any location services that were disabled by the test.
+        /// </summary>
+        [TestCleanup]
+        public void RestoreLocationServices()
+        {
+            foreach ( var service in _disabledLocationServices )
+            {
+                service.Key.SetAttributeValue( Component.BaseAttributeKey.Active, service.Value );
+            }
+
+            _disabledLocationServices.Clear();
+        }
 
         #region GetPersonBag
 
@@ -661,17 +683,7 @@ namespace Rock.Tests.Integration.CheckIn.v2
         [IsolatedTestDatabase]
         public void CreatePrimaryFamily_WithAddress_CreatesFamilyAddress()
         {
-            // Disable location services.
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                rockContext.Database.ExecuteSqlCommand( @"
-DELETE [AV]
-    FROM [AttributeValue] AS [AV]
-    INNER JOIN [Attribute] AS [A] ON [A].[Id] = [AV].[AttributeId]
-    INNER JOIN [EntityType] AS [ET] ON [ET].[Id] = [A].[EntityTypeId]
-    WHERE [ET].[Name] = 'Rock.Address.SmartyStreets'
-      AND [A].[Key] = 'Active'" );
-            }
+            DisableLocationServices();
 
             int familyId;
             var expectedStreet = "1234 Elm St";
@@ -727,17 +739,7 @@ DELETE [AV]
         [IsolatedTestDatabase]
         public void CreatePrimaryFamily_WithAddressUnavailableInTemplate_DoesNotCreateFamilyAddress()
         {
-            // Disable location services.
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                rockContext.Database.ExecuteSqlCommand( @"
-DELETE [AV]
-    FROM [AttributeValue] AS [AV]
-    INNER JOIN [Attribute] AS [A] ON [A].[Id] = [AV].[AttributeId]
-    INNER JOIN [EntityType] AS [ET] ON [ET].[Id] = [A].[EntityTypeId]
-    WHERE [ET].[Name] = 'Rock.Address.SmartyStreets'
-      AND [A].[Key] = 'Active'" );
-            }
+            DisableLocationServices();
 
             int familyId;
             var expectedStreet = "1234 Elm Street";
@@ -855,17 +857,11 @@ DELETE [AV]
         [IsolatedTestDatabase]
         public void UpdatePrimaryFamily_WithAddress_UpdatesExistingFamilyAddress()
         {
-            // Disable location services and ensure Ted has a home address.
+            DisableLocationServices();
+
+            // Ensure Ted has a home address.
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                rockContext.Database.ExecuteSqlCommand( @"
-DELETE [AV]
-    FROM [AttributeValue] AS [AV]
-    INNER JOIN [Attribute] AS [A] ON [A].[Id] = [AV].[AttributeId]
-    INNER JOIN [EntityType] AS [ET] ON [ET].[Id] = [A].[EntityTypeId]
-    WHERE [ET].[Name] = 'Rock.Address.SmartyStreets'
-      AND [A].[Key] = 'Active'" );
-
                 var deckerFamily = new PersonService( rockContext ).Get( TestGuids.TestPeople.TedDecker ).PrimaryFamily;
                 var homeLocationTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.GROUP_LOCATION_TYPE_HOME.AsGuid(), rockContext ).Id;
 
@@ -925,17 +921,11 @@ DELETE [AV]
         [IsolatedTestDatabase]
         public void UpdatePrimaryFamily_WithEmptyAddress_RemovesFamilyAddress()
         {
-            // Disable location services and ensure Ted has a home address.
+            DisableLocationServices();
+
+            // Ensure Ted has a home address.
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                rockContext.Database.ExecuteSqlCommand( @"
-DELETE [AV]
-    FROM [AttributeValue] AS [AV]
-    INNER JOIN [Attribute] AS [A] ON [A].[Id] = [AV].[AttributeId]
-    INNER JOIN [EntityType] AS [ET] ON [ET].[Id] = [A].[EntityTypeId]
-    WHERE [ET].[Name] = 'Rock.Address.SmartyStreets'
-      AND [A].[Key] = 'Active'" );
-
                 var deckerFamily = new PersonService( rockContext ).Get( TestGuids.TestPeople.TedDecker ).PrimaryFamily;
                 var homeLocationTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.GROUP_LOCATION_TYPE_HOME.AsGuid(), rockContext ).Id;
 
@@ -983,17 +973,11 @@ DELETE [AV]
             string expectedPostalCode;
             string expectedCountry;
 
-            // Disable location services and ensure Ted has a home address.
+            DisableLocationServices();
+
+            // Ensure Ted has a home address.
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                rockContext.Database.ExecuteSqlCommand( @"
-DELETE [AV]
-    FROM [AttributeValue] AS [AV]
-    INNER JOIN [Attribute] AS [A] ON [A].[Id] = [AV].[AttributeId]
-    INNER JOIN [EntityType] AS [ET] ON [ET].[Id] = [A].[EntityTypeId]
-    WHERE [ET].[Name] = 'Rock.Address.SmartyStreets'
-      AND [A].[Key] = 'Active'" );
-
                 var deckerFamily = new PersonService( rockContext ).Get( TestGuids.TestPeople.TedDecker ).PrimaryFamily;
                 var homeLocationTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.GROUP_LOCATION_TYPE_HOME.AsGuid(), rockContext ).Id;
 
@@ -4153,6 +4137,33 @@ DELETE [AV]
         #endregion
 
         #region Support Methods
+
+        /// <summary>
+        /// Disables all location services so that addresses are saved exactly
+        /// as they were entered. They are restored when the test finishes.
+        /// </summary>
+        private void DisableLocationServices()
+        {
+            /*
+                12/25/2026 - CLAUDE
+
+                The components are created once per process and keep the attribute
+                values they loaded at that time. Changing the values in the database
+                does nothing if another test class already caused them to be loaded,
+                so the values are changed on the components instead.
+
+                Reason: These tests must not depend on which tests ran before them.
+            */
+            foreach ( var service in VerificationContainer.Instance.Components.Values )
+            {
+                var component = service.Value;
+
+                _disabledLocationServices[component] = component.GetAttributeValue( Component.BaseAttributeKey.Active );
+                component.SetAttributeValue( Component.BaseAttributeKey.Active, "False" );
+
+                Assert.IsFalse( component.IsActive );
+            }
+        }
 
         private Mock<TemplateConfigurationData> GetTemplateConfigurationDataMock()
         {

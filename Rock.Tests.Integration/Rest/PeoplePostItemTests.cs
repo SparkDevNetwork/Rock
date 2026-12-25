@@ -23,6 +23,7 @@ using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web;
 using System.Web.Http;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -94,7 +95,7 @@ public class PeoplePostItemTests : DatabaseTestsBase
         */
         Assert.ThrowsExactly<InvalidOperationException>( () => Rock.Rest.WebApiConfig.Register( _configuration ) );
         _configuration.MapHttpAttributeRoutes();
-        _configuration.MessageHandlers.Insert( 0, new RouteDataHandler( _configuration ) );
+        _configuration.MessageHandlers.Insert( 0, new RequestSetupHandler( _configuration, HttpContext.Current ) );
 
         _client = new HttpClient( new HttpServer( _configuration ) );
         _client.DefaultRequestHeaders.Add( "Authorization-Token", ApiKey );
@@ -118,8 +119,8 @@ public class PeoplePostItemTests : DatabaseTestsBase
         Assert.AreEqual( HttpStatusCode.Created, created.StatusCode );
 
         using var rockContext = new RockContext();
-        var phoneNumber = new PhoneNumberService( rockContext ).Queryable().Single( n => n.Number == "6025550142" );
-        Assert.AreEqual( created.Id, phoneNumber.PersonId );
+        var phoneNumber = new PhoneNumberService( rockContext ).Queryable().Single( n => n.PersonId == created.Id );
+        Assert.AreEqual( "6025550142", phoneNumber.Number );
         Assert.AreEqual( "1", phoneNumber.CountryCode );
         Assert.AreEqual( MobileTypeId, phoneNumber.NumberTypeValueId );
         Assert.IsTrue( phoneNumber.IsMessagingEnabled );
@@ -300,23 +301,37 @@ public class PeoplePostItemTests : DatabaseTestsBase
     }
 
     /// <summary>
-    /// Finds the route before the other handlers run, which is what IIS does.
+    /// Prepares each request before the other handlers run. This finds the
+    /// route, which is what IIS does, and attaches the request context, which
+    /// is what Application_BeginRequest and Application_EndRequest do.
     /// </summary>
-    private sealed class RouteDataHandler : DelegatingHandler
+    private sealed class RequestSetupHandler : DelegatingHandler
     {
         private readonly HttpConfiguration _configuration;
 
-        public RouteDataHandler( HttpConfiguration configuration )
+        // HttpContext.Current is lost after an await, so keep our own reference.
+        private readonly HttpContext _httpContext;
+
+        public RequestSetupHandler( HttpConfiguration configuration, HttpContext httpContext )
         {
             _configuration = configuration;
+            _httpContext = httpContext;
         }
 
         /// <inheritdoc/>
-        protected override Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
+        protected override async Task<HttpResponseMessage> SendAsync( HttpRequestMessage request, CancellationToken cancellationToken )
         {
             request.SetRouteData( _configuration.Routes.GetRouteData( request ) );
+            RockRequestContext.AttachToCurrentRequest( _httpContext );
 
-            return base.SendAsync( request, cancellationToken );
+            try
+            {
+                return await base.SendAsync( request, cancellationToken );
+            }
+            finally
+            {
+                RockRequestContext.DetachFromCurrentRequest( _httpContext );
+            }
         }
     }
 
