@@ -3938,9 +3938,6 @@ namespace Rock.Lava
         /// <returns>The updated URL, or the unmodified input string if it cannot be parsed as a URL.</returns>
         public static string SetUrlParameter( object inputUrl, object parameterName, object parameterValue, object outputUrlFormat )
         {
-#if REVIEW_NET
-            throw new NotImplementedException();
-#else
             // Determine the input URL.
             var inputUrlString = inputUrl.ToStringSafe();
             if ( string.IsNullOrWhiteSpace( inputUrlString ) )
@@ -3951,7 +3948,11 @@ namespace Rock.Lava
             Uri inputUri = null;
             if ( inputUrlString.Trim().ToLower() == "current" )
             {
+#if REVIEW_NETFRAMEWORK
                 inputUri = HttpContext.Current?.Request?.Url;
+#else
+                inputUri = RockRequestContextAccessor.Current?.RequestUri;
+#endif
             }
             else
             {
@@ -4077,7 +4078,6 @@ namespace Rock.Lava
             }
 
             return url;
-#endif
         }
 
         /// <summary>
@@ -6119,9 +6119,6 @@ namespace Rock.Lava
         /// ]]></example>
         public static string PageRoute( object input, object parameters = null )
         {
-#if REVIEW_NET
-            throw new NotImplementedException();
-#else
             int pageId = 0;
             int routeId = 0;
             var parms = new Dictionary<string, string>();
@@ -6223,7 +6220,6 @@ namespace Rock.Lava
             var pageReference = new Rock.Web.PageReference( pageId, routeId, parms );
 
             return pageReference.BuildUrl();
-#endif
         }
 
         #region POCOs

@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -442,3 +443,4 @@ namespace Rock.Tests.Integration.Finance.CheckScanner
         #endregion Support Methods
     }
 }
+#endif

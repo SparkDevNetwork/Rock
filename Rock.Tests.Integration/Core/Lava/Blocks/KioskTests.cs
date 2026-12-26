@@ -1,3 +1,5 @@
+#if REVIEW_NETFRAMEWORK
+// KioskDevice is legacy check-in, which is not built on .NET Core.
 using System.Collections.Generic;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -56,3 +58,4 @@ namespace Rock.Tests.Integration.Core.Lava.Blocks
         }
     }
 }
+#endif

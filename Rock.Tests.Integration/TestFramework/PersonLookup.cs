@@ -19,6 +19,10 @@ using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
+
 using Rock;
 using Rock.Data;
 using Rock.Model;

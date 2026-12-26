@@ -26,6 +26,9 @@ using Moq;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Group;
+#endif
 using Rock.Enums.Security;
 using Rock.Model;
 using Rock.Net;

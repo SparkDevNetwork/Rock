@@ -20,6 +20,12 @@ using System.Linq;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Crm;
+#endif
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Personalization;
 using Rock.Tests.Shared.Constants;

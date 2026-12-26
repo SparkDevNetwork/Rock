@@ -31,6 +31,7 @@ using Rock.Model;
 using Rock.Tests.Integration.Communications.Transport;
 using Rock.Tests.Integration.TestData;
 using Rock.Tests.Integration.TestData.Communications;
+using Rock.Tests.Integration.TestFramework;
 using Rock.Tests.Lava.Shared;
 using Rock.Tests.Shared;
 using Rock.Tests.Shared.Constants;
@@ -48,11 +49,14 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestInitialize]
         public void TestInitialize()
         {
+#if NETFRAMEWORK
             Rock.Web.RockRouteHandler.ReregisterRoutes();
+#endif
         }
 
         #region AddResponseHeader
 
+#if REVIEW_NETFRAMEWORK
         [TestMethod]
         [Ignore( "This test is invalid. The HttpResponse.Headers collection is not available to be read when using HttpSimulator (v2.3.0)." )]
         public void AddResponseHeader_ForExistingCookie_RendersCookieValue()
@@ -70,6 +74,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
                 Assert.AreEqual( "public, max-age=120", header );
             }
         }
+#endif
 
         #endregion
 
@@ -153,6 +158,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
             } );
         }
 
+#if REVIEW_NETFRAMEWORK
         [TestMethod]
         public void PageRoute_WithActiveHttpRequest_EmitsUrlForApplicationRoot()
         {
@@ -167,6 +173,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
                 } );
             }
         }
+#endif
 
         [TestMethod]
         public void PageRoute_WithNoActiveHttpRequest_EmitsUrlWithDefaultApplicationRoot()
@@ -185,9 +192,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         public void PageRoute_ForPageNumberWithAssociatedRoute_EmitsUrlWithRoute()
         {
             var pageId = GetPageIdFromRouteName( "Admin" );
-            var simulator = new Http.TestLibrary.HttpSimulator( "" );
-
-            using ( simulator.SimulateRequest() )
+            using ( new SimulatedWebRequest( "http://localhost/" ) )
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
@@ -202,9 +207,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         public void PageRoute_ForPageNumberWithAssociatedRouteParameters_EmitsUrlWithRouteParameters()
         {
             var pageId = GetPageIdFromRouteName( "reporting/dataviews" );
-            var simulator = new Http.TestLibrary.HttpSimulator();
-
-            using ( simulator.SimulateRequest() )
+            using ( new SimulatedWebRequest( "http://localhost/" ) )
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
@@ -218,9 +221,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void PageRoute_WithQueryParameter_EmitsUrlWithQueryString()
         {
-            var simulator = new Http.TestLibrary.HttpSimulator();
-
-            using ( simulator.SimulateRequest() )
+            using ( new SimulatedWebRequest( "http://localhost/" ) )
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
@@ -490,18 +491,54 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void SetUrlParameter_WithCurrentInputString_RendersCurrentUrl()
         {
-            var inputUrl = "http://www.mysite.com";
-            var simulator = new Http.TestLibrary.HttpSimulator();
-            using ( simulator.SimulateRequest( new Uri( inputUrl ) ) )
+            // Other host names are replaced with the public address on .NET
+            // unless they are the domain of a site.
+            var inputUrl = "http://localhost";
+            using ( new SimulatedWebRequest( inputUrl ) )
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
                     var output = LavaRenderTestHelper.Render( engine, "{{ 'current' | SetUrlParameter }}" );
 
-                    Assert.AreEqual( "http://www.mysite.com/", output );
+                    Assert.AreEqual( "http://localhost/", output );
                 } );
             }
         }
+
+        [TestMethod]
+        public void PageReference_FromUrl_FindsPageRouteAndParameters()
+        {
+            var pageId = GetPageIdFromRouteName( "person/{PersonId}/groups" );
+
+            var pageReference = new Rock.Web.PageReference( new Uri( "http://prealpha.rocksolidchurchdemo.com/Person/12/groups/?Tab=2" ), "/" );
+
+            Assert.AreEqual( pageId, pageReference.PageId );
+            Assert.AreNotEqual( 0, pageReference.RouteId );
+            Assert.AreEqual( "12", pageReference.Parameters["PersonId"] );
+            Assert.AreEqual( "2", pageReference.QueryString["Tab"] );
+        }
+
+        [TestMethod]
+        public void PageReference_FromUrlWithPageId_FindsPage()
+        {
+            var pageReference = new Rock.Web.PageReference( new Uri( "http://prealpha.rocksolidchurchdemo.com/page/12?Tab=2" ), "/" );
+
+            Assert.AreEqual( 12, pageReference.PageId );
+            Assert.AreEqual( 0, pageReference.RouteId );
+            Assert.IsEmpty( pageReference.Parameters );
+        }
+
+#if NET
+        // WebForms throws an exception for a URL that does not match any route.
+        [TestMethod]
+        public void PageReference_FromUrlWithoutPage_HasNoPage()
+        {
+            var pageReference = new Rock.Web.PageReference( new Uri( "http://prealpha.rocksolidchurchdemo.com/no/such/page/here" ), "/" );
+
+            Assert.AreEqual( 0, pageReference.PageId );
+            Assert.AreEqual( 0, pageReference.RouteId );
+        }
+#endif
 
         [TestMethod]
         public void SetUrlParameter_WithInvalidInputString_RendersInputUnchanged()
@@ -516,8 +553,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
 
         private static void SetUrlParameterRenderTemplateAssert( string inputUrl, string parameterName, string newValue, string outputUrlFormat, string expectedOutput )
         {
-            var simulator = new Http.TestLibrary.HttpSimulator();
-            using ( simulator.SimulateRequest( new Uri( inputUrl ) ) )
+            using ( new SimulatedWebRequest( inputUrl ) )
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
@@ -548,9 +584,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
         [TestMethod]
         public void SetCache_WithQueryParameter_EmitsUrlWithQueryString()
         {
-            var simulator = new Http.TestLibrary.HttpSimulator();
-
-            using ( simulator.SimulateRequest() )
+            using ( new SimulatedWebRequest( "http://localhost/" ) )
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
@@ -574,6 +608,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
             public string ApplicationPath { get; set; } = "/";
             public string ThemeName { get; set; } = "Rock";
 
+#if REVIEW_NETFRAMEWORK
             internal override HttpRequest GetCurrentRequest()
             {
                 if ( HasActiveHttpRequest )
@@ -585,6 +620,12 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
                 }
                 return null;
             }
+#else
+            internal override bool HasCurrentRequest()
+            {
+                return HasActiveHttpRequest;
+            }
+#endif
 
             protected override string GetCurrentThemeName()
             {

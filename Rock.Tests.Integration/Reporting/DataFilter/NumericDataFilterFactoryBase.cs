@@ -17,6 +17,9 @@
 using System;
 using System.Collections.Generic;
 
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Web.Cache;
 

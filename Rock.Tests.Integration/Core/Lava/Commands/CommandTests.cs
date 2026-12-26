@@ -167,6 +167,8 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
         #endregion
 
         #region Execute
+#if NETFRAMEWORK
+        // {% execute %} is retiring in v21 and is only built for .NET Framework.
 
         [TestMethod]
         public void ExecuteBlock_CommandNotEnabled_ReturnsConfigurationErrorMessage()
@@ -308,6 +310,7 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
                 Assert.AreEqual( expectedOutput, output );
             } );
         }
+#endif
         #endregion
 
         #region InteractionWrite

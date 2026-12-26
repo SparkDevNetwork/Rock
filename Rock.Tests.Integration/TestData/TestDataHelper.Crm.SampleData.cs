@@ -21,6 +21,12 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Group;
+#endif
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.Reporting.DataFilter;
 using Rock.Tests.Shared.Constants;

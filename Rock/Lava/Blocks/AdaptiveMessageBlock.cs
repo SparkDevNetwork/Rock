@@ -225,12 +225,8 @@ namespace Rock.Lava.Blocks
                 // Only retrieve segments if at least one adaptation has SegmentIds.
                 if ( requiresSegments )
                 {
-#if REVIEW_NETFRAMEWORK
                     personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie(
-                        context, System.Web.HttpContext.Current, person );
-#else
-                    throw new NotImplementedException();
-#endif
+                        context, LavaPersonalizationHelper.GetCurrentRequest(), person );
                 }
 
                 var adaptationQry = adaptiveMessages

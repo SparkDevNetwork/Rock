@@ -18,7 +18,9 @@ using System;
 using System.IO;
 using System.Linq;
 
+#if NETFRAMEWORK
 using Http.TestLibrary;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -58,7 +60,9 @@ namespace Rock.Tests.Integration.Core.Storage
                 Type = AssetType.Folder
             };
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var items = storageComponent.ListObjects( assetStorageProvider, unitTestFolder );
                 foreach ( var item in items )
@@ -108,7 +112,9 @@ namespace Rock.Tests.Integration.Core.Storage
             assetStorageProvider.LoadAttributes();
             var assetStorageComponent = assetStorageProvider.GetAssetStorageComponent();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var rootAsset = new Asset
                 {
@@ -164,7 +170,9 @@ namespace Rock.Tests.Integration.Core.Storage
 
 
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var expectedAsset = new Asset
                 {
@@ -204,7 +212,9 @@ namespace Rock.Tests.Integration.Core.Storage
             var expectedFileName = "TestFile-1.txt";
             var expectedFilePath = $"{assetStorageProvider.GetAttributeValue( "RootFolder" )}/ParentFolder/TestFolder-1/{expectedFileName}";
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var expectedAsset = new Asset
                 {
@@ -253,7 +263,9 @@ namespace Rock.Tests.Integration.Core.Storage
                 Type = AssetType.Folder
             };
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var isFolderCreated = assetStorageComponent.CreateFolder( assetStorageProvider, expectedAsset );
                 Assert.IsTrue( isFolderCreated );
@@ -279,7 +291,9 @@ namespace Rock.Tests.Integration.Core.Storage
                 Type = AssetType.Folder
             };
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var isFolderCreated = assetStorageComponent.CreateFolder( assetStorageProvider, expectedAsset );
                 Assert.IsTrue( isFolderCreated );
@@ -296,7 +310,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void UploadObjectByNameShouldUploadCorrectly()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var assetStorageComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -324,7 +340,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void UploadObjectByKeyShouldUploadCorrectly()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var assetStorageComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -352,7 +370,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void ListObjectsShouldReturnAllObjectsFroRootFolderIfNoNameOrKeyIsPassed()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var assetStorageComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -368,7 +388,9 @@ namespace Rock.Tests.Integration.Core.Storage
         public void ListObjectsUsingAssetNameShouldReturnCorrectData()
         {
             var expectedCount = 10;
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var assetStorageComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -384,7 +406,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void ListObjectsUsingAssetKeyShouldReturnCorrectData()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var assetStorageComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -505,7 +529,9 @@ namespace Rock.Tests.Integration.Core.Storage
             var newFilename = $"{Guid.NewGuid().ToString()}.jpg";
             var parentFolder = "ParentFolder";
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetToRename = new Asset
                 {
@@ -544,7 +570,9 @@ namespace Rock.Tests.Integration.Core.Storage
             var newFilename = $"{Guid.NewGuid().ToString()}.jpg";
             var parentFolder = $"{assetStorageProvider.GetAttributeValue( "RootFolder" )}/ParentFolder";
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetToRename = new Asset
                 {
@@ -594,7 +622,9 @@ namespace Rock.Tests.Integration.Core.Storage
                 Type = AssetType.Folder
             };
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 Assert.IsTrue( assetStorageComponent.CreateFolder( assetStorageProvider, expectedAsset ) );
 
@@ -641,7 +671,9 @@ namespace Rock.Tests.Integration.Core.Storage
                 Type = AssetType.Folder
             };
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 Assert.IsTrue( assetStorageComponent.CreateFolder( assetStorageProvider, expectedAsset ) );
 
@@ -695,7 +727,9 @@ namespace Rock.Tests.Integration.Core.Storage
             };
 
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 Assert.IsTrue( assetStorageComponent.CreateFolder( assetStorageProvider, expectedAsset ) );
                 Assert.IsTrue( assetStorageComponent.CreateFolder( assetStorageProvider, subfolderAsset ) );
@@ -738,7 +772,9 @@ namespace Rock.Tests.Integration.Core.Storage
             var expectedFolderCount = 10;
             var expectedFileCount = 2000;
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var subFolder = new Asset
                 {
@@ -806,7 +842,9 @@ namespace Rock.Tests.Integration.Core.Storage
             var folderPath = $"{assetStorageProvider.GetAttributeValue( "RootFolder" )}/";
             var filename = $"{Guid.NewGuid().ToString()}.jpg";
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 Asset expectedAsset = new Asset
                 {
@@ -870,7 +908,9 @@ namespace Rock.Tests.Integration.Core.Storage
             var folderPath = $"/";
             var filename = $"{Guid.NewGuid().ToString()}.jpg";
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 Asset expectedAsset = new Asset
                 {

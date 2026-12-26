@@ -2,8 +2,16 @@
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <IsPackable>False</IsPackable>
+
+    <!-- Run one target framework at a time, because each of them starts several
+         SQL Server containers. -->
+    <TestTfmsInParallel>false</TestTfmsInParallel>
+
+    <!-- Test runs leave copies of the output folder here. Without this, the build for one
+         target framework can use assemblies left behind by a test run for the other. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);TestResults\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -41,7 +49,7 @@
 
   <ItemGroup>
     <PackageReference Include="CsvHelper" Version="2.16.3" />
-    <PackageReference Include="HttpSimulator" Version="2.3.0" />
+    <PackageReference Condition="'$(TargetFramework)' == 'net472'" Include="HttpSimulator" Version="2.3.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
     <PackageReference Include="MimeKit" Version="4.17.0" />
     <PackageReference Include="Moq" Version="4.20.72" />
@@ -84,11 +92,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Reference Include="Quartz">
-      <HintPath>..\libs\Quartz\Quartz.dll</HintPath>
-    </Reference>
     <Reference Include="Rock.Common.Mobile">
       <HintPath>..\RockWeb\Bin\Rock.Common.Mobile.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <Reference Include="Quartz">
+      <HintPath>..\libs\Quartz\Quartz.dll</HintPath>
     </Reference>
     <Reference Include="System.ServiceModel" />
     <Reference Include="System.Web" />

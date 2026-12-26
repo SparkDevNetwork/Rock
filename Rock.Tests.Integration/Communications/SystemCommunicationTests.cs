@@ -23,7 +23,14 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Communication;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Communication;
+#endif
 using Rock.Model;
+#if NET
+// Communication.CommunicationType is still the Rock.Model enum.
+using CommunicationType = Rock.Model.CommunicationType;
+#endif
 using Rock.Tests.Integration.Communications.Transport;
 using Rock.Tests.Integration.TestData;
 using Rock.Tests.Integration.TestData.Communications;

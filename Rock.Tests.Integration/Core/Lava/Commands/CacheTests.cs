@@ -22,6 +22,9 @@ using System.Data.Entity;
 using System.Linq;
 using System.Text.RegularExpressions;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;

@@ -24,6 +24,9 @@ using Rock.Communication;
 using Rock.Communication.SmsActions;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Connection;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Constants;

@@ -18,8 +18,10 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+#if REVIEW_NETFRAMEWORK
 using System.Web;
 using System.Web.Routing;
+#endif
 
 namespace Rock.Web.UI
 {
@@ -28,6 +30,7 @@ namespace Rock.Web.UI
     /// </summary>
     public static class RouteUtils
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the route data by URI.
         /// </summary>
@@ -38,6 +41,7 @@ namespace Rock.Web.UI
         {
             return RouteTable.Routes.GetRouteData( new MyHttpContextBase( uri, applicationPath ) );
         }
+#endif
 
         private static Regex _routeParametersRegEx = new Regex( @"{([A-Za-z0-9\-]+)}", RegexOptions.Compiled );
 
@@ -60,6 +64,7 @@ namespace Rock.Web.UI
             return routeParms;
         }
 
+#if REVIEW_NETFRAMEWORK
         #region Support classes
 
         /// <summary>
@@ -139,5 +144,6 @@ namespace Rock.Web.UI
         }
 
         #endregion
+#endif
     }
 }

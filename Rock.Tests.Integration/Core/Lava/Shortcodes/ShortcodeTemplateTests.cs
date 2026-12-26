@@ -21,6 +21,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Cms;
+#else
+using TagType = Rock.Model.TagType;
+#endif
 using Rock.Lava;
 using Rock.Tests.Integration.TestData.Cms.Shortcodes;
 using Rock.Tests.Lava.Shared;
@@ -394,6 +399,8 @@ Font Bold: true
 
         private const string _testShortcodeGuid = "AD29F25D-8E7E-45DF-AC93-6CD0D0058401";
 
+#if NETFRAMEWORK
+        // {% execute %} is retiring in v21 and is only built for .NET Framework.
         /// <summary>
         /// A shortcode that enables a specific command should not cause that command to be enabled outside the scope of the shortcode.
         /// </summary>
@@ -420,7 +427,7 @@ Font Bold: true
                 .NewDynamicShortcode( _testShortcodeGuid.AsGuid(),
                     $"Test ({_testShortcodeGuid})",
                     "shortcode_execute",
-                     Rock.Model.TagType.Block,
+                     TagType.Block,
                      shortcodeTemplate )
                 .WithEnabledCommands( "execute" );
 
@@ -471,9 +478,12 @@ The Lava command 'execute' is not configured for this template.
                 Assert.AreEqual( expectedOutput, output );
             } );
         }
+#endif
 
         private const string _testChildItemShortcodeGuid = "C5B1E6A2-3D4F-4E8A-9B7C-1F2E3D4C5B6A";
 
+#if NETFRAMEWORK
+        // {% execute %} is retiring in v21 and is only built for .NET Framework.
         /// <summary>
         /// A command enabled for a shortcode should not be available to the content of a child element supplied by the caller.
         /// </summary>
@@ -495,7 +505,7 @@ The Lava command 'execute' is not configured for this template.
                 .NewDynamicShortcode( _testChildItemShortcodeGuid.AsGuid(),
                     $"Test ({_testChildItemShortcodeGuid})",
                     "shortcode_execute_item",
-                     Rock.Model.TagType.Block,
+                     TagType.Block,
                      shortcodeTemplate )
                 .WithEnabledCommands( "execute" );
 
@@ -532,6 +542,7 @@ The Lava command 'execute' is not configured for this template.
                 Assert.AreEqual( expectedOutput, output );
             } );
         }
+#endif
 
         #region Accordion
 

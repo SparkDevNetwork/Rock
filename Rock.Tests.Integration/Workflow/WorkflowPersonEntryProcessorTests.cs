@@ -5,6 +5,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Workflow;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Constants;

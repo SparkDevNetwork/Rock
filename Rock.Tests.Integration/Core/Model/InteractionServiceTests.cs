@@ -25,11 +25,14 @@ using Rock.Data;
 using Rock.Enums.Security;
 using Rock.Model;
 using Rock.Net;
-using Rock.Rest.Controllers;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Constants;
 using Rock.Transactions;
 using Rock.Web.Cache;
+
+#if REVIEW_NETFRAMEWORK
+using Rock.Rest.Controllers;
+#endif
 
 namespace Rock.Tests.Integration.Core.Model
 {
@@ -199,6 +202,7 @@ namespace Rock.Tests.Integration.Core.Model
             Assert.AreEqual( personSession.Id, GetLinkedPersonSessionId( deviceSessionGuid ) );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// <c>WriteInteractions</c> links the interaction to the session of the
         /// request, not to the session the caller posted.
@@ -250,6 +254,7 @@ namespace Rock.Tests.Integration.Core.Model
 
             Assert.AreEqual( requestSession.Id, GetLinkedPersonSessionId( browserSessionId ) );
         }
+#endif
 
         /// <summary>
         /// Reads the linked person session in a new database context.

@@ -1,3 +1,4 @@
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -157,3 +158,4 @@ namespace Rock.Tests.Integration.Rest.ControllersTests
         }
     }
 }
+#endif

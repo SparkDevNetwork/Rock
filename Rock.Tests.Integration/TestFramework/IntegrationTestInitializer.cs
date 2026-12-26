@@ -95,7 +95,11 @@ namespace Rock.Tests.Integration.TestFramework
 
                 Reason: CS-Script's assembly resolver made every later test class start slowly.
             */
+#if NETFRAMEWORK
+            // Rock does not use CS-Script on .NET Core, where {% execute %} is
+            // not built.
             CSScriptLibrary.CSScript.AssemblyResolvingEnabled = false;
+#endif
 
             LogHelper.Log( "Initializing Save Hooks..." );
             RockApplicationStartupHelper.ConfigureEntitySaveHooks();

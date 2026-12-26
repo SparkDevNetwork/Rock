@@ -26,6 +26,12 @@ using Rock;
 using Rock.Configuration;
 using Rock.Crm.BulkUpdate;
 using Rock.Data;
+#if NET
+#if NET
+using Rock.Enums.Crm;
+#endif
+using Rock.Enums.Group;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.Core;
 using Rock.Tests.Integration.TestFramework.Database;

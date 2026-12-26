@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 
 using System;
 using System.Linq;
@@ -330,3 +331,4 @@ public class PeoplePostItemTests : DatabaseTestsBase
 
     #endregion
 }
+#endif

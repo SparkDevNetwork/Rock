@@ -72,7 +72,11 @@ public class MigratedDatabaseSchemaChecksTests : DatabaseTestsBase
         RockApplicationStartupHelper.InitializeQueryableAttributeValues();
 
         var connectionString = GetConnectionString();
+#if NET
+        var expected = EfCoreModelAdapter.Build( connectionString );
+#else
         var expected = Ef6ModelAdapter.Build( connectionString );
+#endif
         var catalog = SchemaCatalogReader.Read( connectionString );
 
         var findings = Rock.Data.SchemaChecks.CheckMapping( expected, catalog );

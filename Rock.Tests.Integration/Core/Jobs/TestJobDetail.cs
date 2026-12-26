@@ -69,7 +69,11 @@ namespace Rock.Tests.Integration.Core.Jobs
         ///   <c>true</c> if [concurrent exection disallowed]; otherwise, <c>false</c>.
         /// </value>
         /// <exception cref="NotImplementedException"></exception>
+#if NET
+        public bool ConcurrentExecutionDisallowed => throw new NotImplementedException();
+#else
         public bool ConcurrentExectionDisallowed => throw new NotImplementedException();
+#endif
 
         /// <summary>
         /// Gets a value indicating whether [requests recovery].
@@ -87,7 +91,11 @@ namespace Rock.Tests.Integration.Core.Jobs
         /// A new object that is a copy of this instance.
         /// </returns>
         /// <exception cref="NotImplementedException"></exception>
+#if NET
+        public IJobDetail Clone()
+#else
         public object Clone()
+#endif
         {
             throw new NotImplementedException();
         }

@@ -24,6 +24,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Cms;
+#endif
 using Rock.Lava;
 using Rock.Lava.Fluid;
 using Rock.Model;

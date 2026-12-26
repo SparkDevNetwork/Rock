@@ -23,6 +23,12 @@ using System.Web;
 #if REVIEW_NETFRAMEWORK
 using System.Web.Routing;
 using System.Web.Security.AntiXss;
+#else
+using System.Collections.Concurrent;
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Template;
 #endif
 
 using Microsoft.Extensions.DependencyInjection;
@@ -138,6 +144,14 @@ namespace Rock.Web
         /// known identifier name with an alternate of "PersonGuid".
         /// </summary>
         private static readonly Lazy<Dictionary<string, (int EntityTypeId, List<string> Names)>> _allEntityParameterNames = new Lazy<Dictionary<string, (int EntityTypeId, List<string> Names)>>( BuildEntityParameterNames );
+
+#if REVIEW_NET
+        /// <summary>
+        /// The matchers for each route, since parsing a route is much slower
+        /// than matching it. The value is <c>null</c> if the route is not valid.
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, TemplateMatcher> _routeMatchers = new ConcurrentDictionary<string, TemplateMatcher>( StringComparer.OrdinalIgnoreCase );
+#endif
 
         #endregion
 
@@ -271,7 +285,7 @@ namespace Rock.Web
             Parameters = new Dictionary<string, string>();
 
 #if REVIEW_NET
-            throw new NotImplementedException();
+            SetPageFromUri( uri, applicationPath );
 #else
             var routeInfo = new Rock.Web.RouteInfo( uri, applicationPath );
             if ( routeInfo != null )
@@ -323,6 +337,120 @@ namespace Rock.Web
         }
 
         #endregion
+
+#if REVIEW_NET
+        #region Private Methods
+
+        /// <summary>
+        /// Finds the page and route that a URL refers to and sets the page,
+        /// route and route parameters of this reference.
+        /// </summary>
+        /// <param name="uri">The full URL.</param>
+        /// <param name="applicationPath">The path that Rock runs from, such as <c>/</c>.</param>
+        private void SetPageFromUri( Uri uri, string applicationPath )
+        {
+            // Only web addresses have a path that starts with a slash.
+            if ( !uri.AbsolutePath.StartsWith( "/" ) )
+            {
+                return;
+            }
+
+            var path = new PathString( uri.AbsolutePath );
+            var basePath = applicationPath.IsNotNullOrWhiteSpace() ? applicationPath.TrimEnd( '/' ) : string.Empty;
+
+            if ( basePath.StartsWith( "/" ) && path.StartsWithSegments( basePath, out var remainingPath ) )
+            {
+                path = remainingPath;
+            }
+
+            /*
+                12/25/2026 - CLAUDE
+
+                WebForms adds the page routes to the route table in this order
+                and uses the first one that matches. A brace sorts after letters
+                and digits, so "person/new" is found before "person/{PersonId}".
+
+                Reason: Find the same page that WebForms does.
+            */
+            var matchingRoutes = PageCache.All()
+                .SelectMany( p => p.PageRoutes )
+                .Where( r => TryMatchRoute( r.Route, path, out _ ) )
+                .Where( r => PageCache.Get( r.PageId )?.Layout?.Site?.SiteType == SiteType.Web )
+                .OrderBy( r => r.Route, StringComparer.OrdinalIgnoreCase )
+                .ToList();
+
+            var routeTemplate = matchingRoutes.FirstOrDefault()?.Route ?? "page/{PageId}";
+
+            if ( !TryMatchRoute( routeTemplate, path, out var routeValues ) )
+            {
+                return;
+            }
+
+            if ( routeValues.TryGetValue( "PageId", out var pageId ) )
+            {
+                PageId = pageId.ToStringSafe().AsInteger();
+                return;
+            }
+
+            // The same route can exist on more than one site.
+            var candidateRoutes = matchingRoutes
+                .Where( r => r.Route.Equals( routeTemplate, StringComparison.OrdinalIgnoreCase ) )
+                .ToList();
+
+            if ( candidateRoutes.Count > 1 )
+            {
+                var siteId = SiteCache.GetSiteByDomain( uri.Host )?.Id;
+
+                candidateRoutes = candidateRoutes
+                    .Where( r => siteId.HasValue && PageCache.Get( r.PageId )?.Layout?.SiteId == siteId )
+                    .ToList();
+            }
+
+            var pageRoute = candidateRoutes.FirstOrDefault();
+
+            if ( pageRoute != null )
+            {
+                PageId = pageRoute.PageId;
+                RouteId = pageRoute.Id;
+            }
+
+            foreach ( var routeValue in routeValues )
+            {
+                Parameters.Add( routeValue.Key, ( string ) routeValue.Value );
+            }
+        }
+
+        /// <summary>
+        /// Determines if a path matches a route and gets the values of its
+        /// parameters.
+        /// </summary>
+        /// <param name="route">The route, such as <c>person/{PersonId}</c>.</param>
+        /// <param name="path">The path of the URL.</param>
+        /// <param name="values">On return, contains the values of the route parameters.</param>
+        /// <returns><c>true</c> if the path matches the route; otherwise, <c>false</c>.</returns>
+        private static bool TryMatchRoute( string route, PathString path, out RouteValueDictionary values )
+        {
+            values = new RouteValueDictionary();
+
+            var matcher = _routeMatchers.GetOrAdd( route ?? string.Empty, r =>
+            {
+                try
+                {
+                    return new TemplateMatcher( TemplateParser.Parse( r ), new RouteValueDictionary() );
+                }
+                catch ( ArgumentException )
+                {
+                    // Routes are typed in by people. One that is not valid can
+                    // never match and must not stop the others from working.
+                    return null;
+                }
+            } );
+
+            return matcher?.TryMatch( path, values ) == true;
+        }
+
+        #endregion
+#endif
 
         #region Public Methods
 

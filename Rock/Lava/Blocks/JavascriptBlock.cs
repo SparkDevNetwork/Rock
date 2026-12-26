@@ -64,15 +64,6 @@ namespace Rock.Lava.Blocks
         /// <param name="result">The result.</param>
         public override void OnRender( ILavaRenderContext context, TextWriter result )
         {
-#if REVIEW_NETFRAMEWORK
-            // Get the current page object if it is available.
-            RockPage page = null;
-
-            if ( HttpContext.Current != null )
-            {
-                page = HttpContext.Current.Handler as RockPage;
-            }
-
             var settings = GetAttributesFromMarkup( _markup, context );
             var parms = settings.Attributes;
 
@@ -95,91 +86,59 @@ namespace Rock.Lava.Blocks
                         javascript = twJavascript.ToString();
                     }
 
-                    var scriptText = $"{Environment.NewLine}<script>{javascript}</script>{Environment.NewLine}";
-
-                    if ( parms.ContainsKey( "id" ) )
-                    {
-                        var identifier = parms["id"];
-                        if ( identifier.IsNotNullOrWhiteSpace() )
-                        {
-                            var controlId = "js-" + identifier;
-                            System.Web.UI.Control scriptControl = null;
-
-                            if ( page != null )
-                            {
-                                scriptControl = page.Header.FindControl( controlId );
-
-                                if ( scriptControl == null )
-                                {
-                                    scriptControl = new System.Web.UI.LiteralControl( scriptText );
-                                    scriptControl.ID = controlId;
-                                    page.Header.Controls.Add( scriptControl );
-                                }
-                            }
-                            else
-                            {
-                                result.Write( scriptText );
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if ( page != null )
-                        {
-                            page.Header.Controls.Add( new System.Web.UI.LiteralControl( scriptText ) );
-                        }
-                        else
-                        {
-                            result.Write( scriptText );
-                        }
-                    }
+                    WriteScript( $"{Environment.NewLine}<script>{javascript}</script>{Environment.NewLine}", parms, result );
                 }
                 else
                 {
                     var url = ResolveRockUrl( context, parms["url"] );
 
-                    var scriptText = $"{Environment.NewLine}<script src='{url}' type='text/javascript'></script>{Environment.NewLine}";
-                    if ( parms.ContainsKey( "id" ) )
-                    {
-                        var identifier = parms["id"];
-                        if ( identifier.IsNotNullOrWhiteSpace() )
-                        {
-                            var controlId = "js-" + identifier;
-                            System.Web.UI.Control scriptControl = null;
-
-                            if ( page != null )
-                            {
-                                scriptControl = page.Header.FindControl( controlId );
-
-                                if ( scriptControl == null )
-                                {
-                                    scriptControl = new System.Web.UI.LiteralControl( scriptText );
-                                    scriptControl.ID = controlId;
-                                    page.Header.Controls.Add( scriptControl );
-                                }
-                            }
-                            else
-                            {
-                                result.Write( scriptText );
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if ( page != null )
-                        {
-                            page.Header.Controls.Add( new System.Web.UI.LiteralControl( scriptText ) );
-                        }
-                        else
-                        {
-                            result.Write( scriptText );
-                        }
-                    }
+                    WriteScript( $"{Environment.NewLine}<script src='{url}' type='text/javascript'></script>{Environment.NewLine}", parms, result );
                 }
             }
-#else
-            throw new NotImplementedException( "JavascriptBlock is not implemented in .NET Core." );
+        }
+
+        /// <summary>
+        /// Writes the script to the header of the current page, or to the
+        /// result if there is no page. A script with an identifier is only
+        /// added to the page once.
+        /// </summary>
+        /// <param name="scriptText">The HTML of the script element.</param>
+        /// <param name="parms">The parameters of the block.</param>
+        /// <param name="result">The writer to use when there is no page.</param>
+        private static void WriteScript( string scriptText, Dictionary<string, string> parms, TextWriter result )
+        {
+            var hasIdentifier = parms.ContainsKey( "id" );
+
+            // An empty identifier has never written anything.
+            if ( hasIdentifier && parms["id"].IsNullOrWhiteSpace() )
+            {
+                return;
+            }
+
+#if REVIEW_NETFRAMEWORK
+            if ( HttpContext.Current?.Handler is RockPage page )
+            {
+                if ( !hasIdentifier )
+                {
+                    page.Header.Controls.Add( new System.Web.UI.LiteralControl( scriptText ) );
+
+                    return;
+                }
+
+                var controlId = "js-" + parms["id"];
+
+                if ( page.Header.FindControl( controlId ) == null )
+                {
+                    page.Header.Controls.Add( new System.Web.UI.LiteralControl( scriptText ) { ID = controlId } );
+                }
+
+                return;
+            }
 #endif
+
+            // The .NET Core page can't add to its header yet, so it always
+            // ends up here, the same as the stylesheet block.
+            result.Write( scriptText );
         }
 
         /// <summary>

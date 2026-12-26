@@ -14,7 +14,14 @@ using Rock.Communication;
 using Rock.Communication.Transport;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Communication;
+#endif
 using Rock.Model;
+#if NET
+// Communication.CommunicationType is still the Rock.Model enum.
+using CommunicationType = Rock.Model.CommunicationType;
+#endif
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Constants;
 using Rock.Web.Cache;
@@ -62,7 +69,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -134,7 +141,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -200,7 +207,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -264,7 +271,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -328,7 +335,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -390,7 +397,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -452,7 +459,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -502,7 +509,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -545,7 +552,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -620,7 +627,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -773,7 +780,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -860,7 +867,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -926,7 +933,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -993,7 +1000,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1060,7 +1067,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1128,7 +1135,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1183,7 +1190,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1240,7 +1247,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1293,7 +1300,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1344,7 +1351,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1395,7 +1402,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1444,7 +1451,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1493,7 +1500,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1530,7 +1537,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1563,7 +1570,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1583,7 +1590,12 @@ namespace Rock.Tests.Integration.Communications
 
             var actualReciepent = new CommunicationRecipientService( RockApp.Current.CreateRockContext() ).Get( actualCommunication.Recipients.FirstOrDefault().Id );
             Assert.AreEqual( CommunicationRecipientStatus.Failed, actualReciepent.Status );
+#if NET
+            // MailAddress words the same error differently on .NET Core.
+            Assert.Contains( "Exception: The value cannot be an empty string. (Parameter 'address')", actualReciepent.StatusNote );
+#else
             Assert.Contains( "Exception: The parameter 'address' cannot be an empty string.", actualReciepent.StatusNote );
+#endif
         }
 
         [TestMethod]
@@ -1615,7 +1627,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1684,7 +1696,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 
@@ -1803,7 +1815,7 @@ namespace Rock.Tests.Integration.Communications
 
             var emailSendResponse = new EmailSendResponse
             {
-                Status = Rock.Model.CommunicationRecipientStatus.Delivered,
+                Status = CommunicationRecipientStatus.Delivered,
                 StatusNote = "Email Sent."
             };
 

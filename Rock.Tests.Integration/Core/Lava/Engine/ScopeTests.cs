@@ -30,6 +30,8 @@ namespace Rock.Tests.Integration.Core.Lava.Engine
     public class ScopeTests : LavaIntegrationTestBase
     {
         // TODO: This is the observed behavior, but is it correct?
+#if NETFRAMEWORK
+        // {% execute %} is retiring in v21 and is only built for .NET Framework.
         [TestMethod]
         public void Scope_LocalVariableWithSameNameAsContainerVariable_ContainerVariableIsReturned()
         {
@@ -87,5 +89,6 @@ namespace Rock.Tests.Integration.Core.Lava.Engine
                 Assert.AreEqual( expectedOutput, output );
             } );
         }
+#endif
     }
 }

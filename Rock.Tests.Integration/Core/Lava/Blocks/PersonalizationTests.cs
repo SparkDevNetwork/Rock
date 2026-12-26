@@ -19,8 +19,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-using Http.TestLibrary;
-
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
@@ -644,8 +642,7 @@ Block 2.
                 RemoveSegmentForPerson( TestGuids.TestPeople.AlishaMarble, "IN_SMALL_GROUP" );
                 RemoveSegmentForPerson( TestGuids.TestPeople.AlishaMarble, "ALL_MEN" );
 
-                var simulator = new RockHttpSimulator();
-                using ( var request = simulator.SimulateRequest( new Uri( "http://rock.rocksolidchurchdemo.com" ) ) )
+                using ( var request = new SimulatedWebRequest( "http://rock.rocksolidchurchdemo.com" ) )
                 {
                     AssertOutputForPerson( engine,
                         template1 + template2,
@@ -653,9 +650,11 @@ Block 2.
                         TestGuids.TestPeople.AlishaMarble );
 
                     // Verify that the personalization cookie exists in the response.
-                    var cookies = simulator.Context.Response.Cookies;
-                    var segmentCookie = cookies[".ROCK_SEGMENT_FILTERS"];
-                    Assert.IsNotNull( segmentCookie, "Cookie not created" );
+                    Assert.IsTrue( request.HasResponseCookie( ".ROCK_SEGMENT_FILTERS" ), "Cookie not created" );
+
+                    // Remove the segments from the database, so that only the cookie still has them.
+                    RemoveSegmentForPerson( TestGuids.TestPeople.AlishaMarble, "IN_SMALL_GROUP" );
+                    RemoveSegmentForPerson( TestGuids.TestPeople.AlishaMarble, "ALL_MEN" );
 
                     // Test that the new segment is available when the second template is rendered
                     // in the same HttpContext. Cookies are preserved because we are using the same simulated HttpRequest.
@@ -787,6 +786,59 @@ Block 2.
 
         #endregion
 
+        #region Adaptive Message Block
+
+        [TestMethod]
+        public void AdaptiveMessageBlock_WithSegments_ShowsAdaptationForPersonInSegment()
+        {
+            AddAdaptiveMessageForSegment( "TEST_SEGMENT_MESSAGE", "IN_SMALL_GROUP" );
+            RemoveSegmentForPerson( TestGuids.TestPeople.AlishaMarble, "IN_SMALL_GROUP" );
+
+            var input = "{% adaptivemessage messagekey:'TEST_SEGMENT_MESSAGE' trackviews:'false' %}"
+                + "[{% for item in messageAdaptations %}{{ item.Name }}{% endfor %}]"
+                + "{% endadaptivemessage %}";
+
+            AssertOutputForPersonAndRequest( input, "[Small Group Adaptation]", TestGuids.TestPeople.TedDecker, options: new LavaRenderOptions { EnabledCommands = "adaptivemessage" } );
+            AssertOutputForPersonAndRequest( input, "[]", TestGuids.TestPeople.AlishaMarble, options: new LavaRenderOptions { EnabledCommands = "adaptivemessage" } );
+        }
+
+        /// <summary>
+        /// Adds an adaptive message with one adaptation that is only for people
+        /// in a segment.
+        /// </summary>
+        /// <param name="messageKey">The key of the adaptive message.</param>
+        /// <param name="segmentKey">The key of the segment.</param>
+        private static void AddAdaptiveMessageForSegment( string messageKey, string segmentKey )
+        {
+            var rockContext = RockApp.Current.CreateRockContext();
+            var messageService = new AdaptiveMessageService( rockContext );
+
+            if ( messageService.Queryable().Any( m => m.Key == messageKey ) )
+            {
+                return;
+            }
+
+            var message = new AdaptiveMessage { Name = messageKey, Key = messageKey };
+            messageService.Add( message );
+            rockContext.SaveChanges();
+
+            var adaptation = new AdaptiveMessageAdaptation { Name = "Small Group Adaptation", AdaptiveMessageId = message.Id };
+            new AdaptiveMessageAdaptationService( rockContext ).Add( adaptation );
+            rockContext.SaveChanges();
+
+            new AdaptiveMessageAdaptationSegmentService( rockContext ).Add( new AdaptiveMessageAdaptationSegment
+            {
+                AdaptiveMessageAdaptationId = adaptation.Id,
+                PersonalizationSegmentId = new PersonalizationSegmentService( rockContext ).Queryable().Single( s => s.SegmentKey == segmentKey ).Id
+            } );
+            rockContext.SaveChanges();
+
+            Rock.Web.Cache.AdaptiveMessageCache.Clear();
+            Rock.Web.Cache.Entities.AdaptiveMessageAdaptationCache.Clear();
+        }
+
+        #endregion
+
         private void AssertOutputForPersonAndRequest( string inputTemplate, string expectedOutput, string personGuid = "", string inputUrl = "", LavaRenderOptions options = null )
         {
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
@@ -799,8 +851,7 @@ Block 2.
         {
             if ( !string.IsNullOrWhiteSpace( inputUrl ) )
             {
-                var simulator = new HttpSimulator();
-                using ( var request = simulator.SimulateRequest( new Uri( inputUrl ) ) )
+                using ( new SimulatedWebRequest( inputUrl ) )
                 {
                     AssertOutputForPerson( engine, inputTemplate, expectedOutput, personGuid, options );
                 }

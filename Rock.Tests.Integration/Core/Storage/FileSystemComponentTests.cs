@@ -18,13 +18,22 @@ using System;
 using System.IO;
 using System.Linq;
 
+#if NETFRAMEWORK
 using Http.TestLibrary;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+#if NET
+using Moq;
+#endif
 
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+#if NET
+using Rock.Net;
+#endif
 using Rock.Storage.AssetStorage;
 using Rock.Tests.Integration.TestFramework.Database;
 
@@ -103,7 +112,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestCreateFolder()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -119,7 +130,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestCreateFoldersInTestFolder()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -140,7 +153,9 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             TestCreateFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -159,7 +174,9 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             TestCreateFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -178,7 +195,9 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             TestCreateFoldersInTestFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -203,7 +222,9 @@ namespace Rock.Tests.Integration.Core.Storage
             EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
             TestUploadObjectByName();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -213,6 +234,10 @@ namespace Rock.Tests.Integration.Core.Storage
                 Assert.IsTrue( assets.Any( a => a.Name == "TestUploadObjectByName.jpg" ) );
                 Assert.IsTrue( assets.Any( a => a.Name == "TestUploadObjectByKey.jpg" || a.Name == "TestUploadObjectByKeyRenamed.jpg" ) );
                 Assert.IsFalse( assets.Any( a => a.Name == "A1" ) );
+
+                var uri = new Uri( assets.Single( a => a.Name == "TestUploadObjectByName.jpg" ).Uri );
+
+                Assert.AreEqual( $"/{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg", uri.AbsolutePath );
             }
         }
 
@@ -223,7 +248,9 @@ namespace Rock.Tests.Integration.Core.Storage
             EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
             TestCreateFoldersInTestFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -254,7 +281,9 @@ namespace Rock.Tests.Integration.Core.Storage
             EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
             EnsureFolder( $"{_rootFolder}/TestFolderA/A1" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -273,7 +302,9 @@ namespace Rock.Tests.Integration.Core.Storage
             EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
             EnsureFileNotExists( $"{_rootFolder}/TestFolderA/TestUploadObjectByKeyRenamed.jpg" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -291,7 +322,9 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKeyRenamed.jpg" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -313,7 +346,9 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestCreateDownloadLink()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -331,12 +366,42 @@ namespace Rock.Tests.Integration.Core.Storage
             }
         }
 
+#if NET
+        [TestMethod]
+        public void TestUrlsUseAddressOfCurrentRequest()
+        {
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg" );
+
+            var requestContextMock = new Mock<RockRequestContext>( MockBehavior.Loose );
+            requestContextMock.Setup( c => c.RootUrlPath ).Returns( "https://rock.example.com" );
+
+            var accessor = new RockRequestContextAccessor { RockRequestContext = requestContextMock.Object };
+
+            try
+            {
+                var assetStorageProvider = GetAssetStorageProvider();
+                var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
+                var asset = new Asset { Key = $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg", Type = AssetType.File };
+                var expectedUrl = $"https://rock.example.com/{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg";
+
+                Assert.AreEqual( expectedUrl, fileSystemComponent.CreateDownloadLink( assetStorageProvider, asset ) );
+                Assert.AreEqual( expectedUrl, fileSystemComponent.GetObject( assetStorageProvider, asset, false ).Uri );
+            }
+            finally
+            {
+                accessor.RockRequestContext = null;
+            }
+        }
+#endif
+
         [TestMethod]
         public void TestDeleteAssetFile()
         {
             EnsureFile( $"{_rootFolder}/DELETEFILE.jpg" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -354,7 +419,9 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             EnsureFolder( $"{_rootFolder}/TestFolderDELETEME" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();

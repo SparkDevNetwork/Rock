@@ -1,3 +1,4 @@
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Spatial;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -129,3 +130,4 @@ namespace Rock.Tests.Integration.Core.Model
         }
     }
 }
+#endif

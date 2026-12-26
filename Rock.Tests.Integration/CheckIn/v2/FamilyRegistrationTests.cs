@@ -10,6 +10,9 @@ using Rock.Address;
 using Rock.CheckIn.v2;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Extension;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -3736,8 +3739,16 @@ namespace Rock.Tests.Integration.CheckIn.v2
         [TestMethod]
         public void EnsurePeopleInPrimaryFamilyAreMembersOfGroup_WithExistingFamilyMember_DoesNotAddToFamily()
         {
+            /*
+                12/3/26 - CLAUDE
+
+                No SetupAllProperties on this mock. It stubs every virtual
+                property, and on EF Core DbContext.Model is virtual, so it
+                returned null and the first query threw a NullReferenceException.
+
+                Reason: SetupAllProperties breaks an EF Core DbContext mock.
+            */
             var rockContextMock = CreateRockContextWithoutSaveChanges();
-            rockContextMock.SetupAllProperties();
 
             var expectedRole = GroupTypeCache
                 .Get( SystemGuid.GroupType.GROUPTYPE_FAMILY.AsGuid(), rockContextMock.Object )
@@ -3779,7 +3790,6 @@ namespace Rock.Tests.Integration.CheckIn.v2
         public void EnsurePeopleNotInPrimaryFamilyHaveAFamily_WithPersonInFamily_DoesNotCreateFamily()
         {
             var rockContextMock = CreateRockContextWithoutSaveChanges();
-            rockContextMock.SetupAllProperties();
 
             var templateConfigurationDataMock = GetTemplateConfigurationDataMock();
             var registration = new FamilyRegistration( rockContextMock.Object, null, templateConfigurationDataMock.Object );

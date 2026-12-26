@@ -1,3 +1,4 @@
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Diagnostics;
 using System.Text;
@@ -58,3 +59,4 @@ namespace Rock.Tests.Integration.Core
         }
     }
 }
+#endif

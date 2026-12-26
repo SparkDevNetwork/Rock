@@ -25,6 +25,7 @@ using System.Text.RegularExpressions;
 using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Model;
+using Rock.Web.Cache;
 
 namespace Rock.Storage.AssetStorage
 {
@@ -104,13 +105,8 @@ namespace Rock.Storage.AssetStorage
             {
                 string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, "RootFolder" ) );
                 asset.Key = FixKey( asset, rootFolder );
-#if REVIEW_NETFRAMEWORK
-                string domainName = FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority );
-#else
-                var domainName = Net.RockRequestContextAccessor.Current.RequestUri.GetLeftPart( UriPartial.Authority );
-#endif
                 string uriKey = asset.Key.TrimStart( '~' );
-                return domainName + uriKey;
+                return GetRootUrl() + uriKey;
             }
             catch ( Exception ex )
             {
@@ -906,17 +902,35 @@ namespace Rock.Storage.AssetStorage
             {
                 Name = fileInfo.Name,
                 Key = relativePath,
-#if REVIEW_NETFRAMEWORK
-                Uri = $"{FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority ).EnsureTrailingForwardslash()}{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
-#else
-                Uri = $"{Net.RockRequestContextAccessor.Current.RequestUri.GetLeftPart( UriPartial.Authority ).EnsureTrailingForwardslash()}/{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
-#endif
+                Uri = $"{GetRootUrl()}/{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
                 Type = AssetType.File,
                 IconPath = createThumbnail ? GetThumbnail( assetStorageProvider, relativePath, fileInfo.LastWriteTime ) : string.Empty,
                 FileSize = fileInfo.Length,
                 LastModifiedDateTime = fileInfo.LastWriteTime,
                 Description = string.Empty
             };
+        }
+
+        /// <summary>
+        /// Gets the scheme and host used to build links to files, without a
+        /// trailing slash.
+        /// </summary>
+        /// <returns>The root of the web site, such as <c>https://rock.example.com</c>.</returns>
+        private string GetRootUrl()
+        {
+#if REVIEW_NETFRAMEWORK
+            return FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority );
+#else
+            var rootUrl = Net.RockRequestContextAccessor.Current?.RootUrlPath;
+
+            // There is no request when this runs in a job or other background task.
+            if ( rootUrl.IsNullOrWhiteSpace() )
+            {
+                rootUrl = GlobalAttributesCache.Value( "PublicApplicationRoot" ).RemoveTrailingForwardslash();
+            }
+
+            return rootUrl;
+#endif
         }
 
         /// <summary>

@@ -17,10 +17,16 @@
 using System;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Finance;
+#endif
 using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Integration.TestData;
@@ -225,7 +231,11 @@ namespace Rock.Tests.Integration.Finance.CheckScanner
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+#if NET
+                var proxyModel = rockContext.Set<T>().CreateProxy();
+#else
                 var proxyModel = rockContext.Set<T>().Create();
+#endif
 
                 rockContext.Set<T>().Add( proxyModel );
                 setValues( proxyModel );

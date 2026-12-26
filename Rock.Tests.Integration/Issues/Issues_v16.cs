@@ -89,6 +89,7 @@ namespace Rock.Tests.Integration.Issues
             } );
         }
 
+#if REVIEW_NETFRAMEWORK
         public void Issue3760_PhoneNumberFieldTypeWithCountryCode_PreservesCountryCode()
         {
             /*
@@ -132,6 +133,7 @@ namespace Rock.Tests.Integration.Issues
 
             Assert.AreEqual( "(112) 222-3333", textValue );
         }
+#endif
 
         /// <summary>
         /// Verifies the resolution of a specific Issue.

@@ -47,6 +47,7 @@
     <Compile Include="Web\UI\IDisallowReturnUrlBlock.cs" />
     <Compile Include="Web\UI\CustomColumnConfig.cs" />
     <Compile Include="Web\UI\RockTheme.cs" />
+    <Compile Include="Web\UI\RouteUtils.cs" />
     <!-- Exclude all legacy check-in workflow actions. -->
     <Compile Remove="Workflow\Action\CheckIn\CalculateLastAttended.cs" />
     <Compile Remove="Workflow\Action\CheckIn\CheckInActionComponent.cs" />

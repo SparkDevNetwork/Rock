@@ -21,11 +21,21 @@ using System.Data.Entity;
 using System.Diagnostics;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Communication;
+#endif
 using Rock.Model;
+#if NET
+// Communication.CommunicationType is still the Rock.Model enum.
+using CommunicationType = Rock.Model.CommunicationType;
+#endif
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Utility;
 using Rock.Web.Cache;

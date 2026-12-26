@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Net;
 using System.Net.Http;
@@ -169,3 +170,4 @@ namespace Rock.Tests.Integration.Rest.Filters
         }
     }
 }
+#endif

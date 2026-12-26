@@ -1,5 +1,12 @@
 using System;
+#if !NET
 using System.Data.SqlClient;
+#endif
+
+#if NET
+// Core throws the Microsoft.Data.SqlClient exception type.
+using Microsoft.Data.SqlClient;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 

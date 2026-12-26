@@ -8,6 +8,12 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Bus;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+#if NET
+using Rock.Enums.Crm;
+#endif
+using Rock.Enums.Security;
+#endif
 using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Integration.TestFramework.Database;

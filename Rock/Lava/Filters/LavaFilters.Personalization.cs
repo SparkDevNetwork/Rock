@@ -53,11 +53,7 @@ namespace Rock.Lava
             List<int> personSegmentIdList;
             dynamic resultDataObject;
 
-#if REVIEW_NET
-            personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, null, person );
-#else
-            personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, System.Web.HttpContext.Current, person );
-#endif
+            personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, LavaPersonalizationHelper.GetCurrentRequest(), person );
 
             var isValidObject = TryGetDynamicOutputObjectFromInput( dataObject, out resultDataObject );
             if ( !isValidObject )
@@ -329,11 +325,7 @@ namespace Rock.Lava
                 if ( !personalizationTypes.Any() || personalizationTypes.Contains( "segments" ) )
                 {
                     var rockContext = LavaHelper.GetRockContextFromLavaContext( context );
-#if REVIEW_NET
-                    var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, null, person );
-#else
-                    var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, System.Web.HttpContext.Current, person );
-#endif
+                    var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, LavaPersonalizationHelper.GetCurrentRequest(), person );
 
                     var segments = PersonalizationSegmentCache.All()
                         .Where( ps => personSegmentIdList.Contains( ps.Id ) )
@@ -413,15 +405,11 @@ namespace Rock.Lava
 
             // Try to get the current segment list from the Lava context.
             // The scope of the context is only a single template render, so if the segment list exists we can reuse it.
-#if REVIEW_NET
-            object httpContext = null;
-#else
-            var httpContext = System.Web.HttpContext.Current;
-#endif
+            var currentRequest = LavaPersonalizationHelper.GetCurrentRequest();
             var rockContext = LavaHelper.GetRockContextFromLavaContext( context );
 
             var key = $"PersonalizationSegmentIdList_{ person.Guid }";
-            var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, httpContext, person );
+            var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context, currentRequest, person );
             var addSegmentIdList = newSegmentIdList.Except( personSegmentIdList ).ToList();
 
             // Add the new Personalization Segments.
@@ -435,9 +423,9 @@ namespace Rock.Lava
                 rockContext.SaveChanges();
 
                 // If this is a HttpRequest, set the personalization cookie in the response.
-                if ( httpContext != null )
+                if ( currentRequest != null )
                 {
-                    LavaPersonalizationHelper.SetPersonalizationSegmentsForContext( personSegmentIdList, context, httpContext, person );
+                    LavaPersonalizationHelper.SetPersonalizationSegmentsForContext( personSegmentIdList, context, currentRequest, person );
                 }
             }
         }

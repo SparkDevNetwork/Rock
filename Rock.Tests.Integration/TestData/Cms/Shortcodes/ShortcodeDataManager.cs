@@ -18,6 +18,9 @@ using System;
 using System.Linq;
 
 using Rock.Data;
+#if NET
+using Rock.Enums.Cms;
+#endif
 using Rock.Lava;
 using Rock.Lava.Fluid;
 using Rock.Model;

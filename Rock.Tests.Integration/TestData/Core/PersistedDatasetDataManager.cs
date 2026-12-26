@@ -19,6 +19,9 @@ using System.Collections.Generic;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Cms;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.Constants;
 using Rock.Web.Cache;

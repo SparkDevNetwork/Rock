@@ -18,6 +18,9 @@ using Quartz.Impl.Matchers;
 using Rock.Communication.Transport;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Jobs;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -303,7 +306,11 @@ namespace Rock.Tests.Integration.Core.Jobs
                     var runNowSchedulerName = ( "RunNow:" + job.Guid.ToString( "N" ) ).Truncate( 40 );
                     scheduleConfig.Add( StdSchedulerFactory.PropertySchedulerInstanceName, runNowSchedulerName );
                     var schedulerFactory = new StdSchedulerFactory( scheduleConfig );
+#if NET
+                    var sched = await new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#else
                     var sched = new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#endif
                     if ( sched.IsStarted )
                     {
                         // the job is currently running as a RunNow job
@@ -313,13 +320,25 @@ namespace Rock.Tests.Integration.Core.Jobs
                     // Check if another scheduler is running this job
                     try
                     {
+#if NET
+                        var otherSchedulers = ( await new Quartz.Impl.StdSchedulerFactory().GetAllSchedulers() )
+                            .Where( s => s.SchedulerName != runNowSchedulerName );
+#else
                         var otherSchedulers = new Quartz.Impl.StdSchedulerFactory().AllSchedulers
                             .Where( s => s.SchedulerName != runNowSchedulerName );
+#endif
 
                         foreach ( var scheduler in otherSchedulers )
                         {
-                            if ( scheduler.GetCurrentlyExecutingJobs().Where( j => j.JobDetail.Description == job.Id.ToString() &&
-                                j.JobDetail.ConcurrentExectionDisallowed ).Any() )
+#if NET
+                            var executingJobs = await scheduler.GetCurrentlyExecutingJobs();
+                            var isAlreadyRunning = executingJobs.Any( j => j.JobDetail.Description == job.Id.ToString() &&
+                                j.JobDetail.ConcurrentExecutionDisallowed );
+#else
+                            var isAlreadyRunning = scheduler.GetCurrentlyExecutingJobs().Where( j => j.JobDetail.Description == job.Id.ToString() &&
+                                j.JobDetail.ConcurrentExectionDisallowed ).Any();
+#endif
+                            if ( isAlreadyRunning )
                             {
                                 // A job with that Id is already running and ConcurrentExectionDisallowed is true
                                 System.Diagnostics.Debug.WriteLine( RockDateTime.Now.ToString() + $" Scheduler '{scheduler.SchedulerName}' is already executing job Id '{job.Id}' (name: {job.Name})" );
@@ -338,7 +357,11 @@ namespace Rock.Tests.Integration.Core.Jobs
                         .Build();
 
                     // schedule the job
+#if NET
+                    await sched.ScheduleJob( jobDetail, jobTrigger );
+#else
                     sched.ScheduleJob( jobDetail, jobTrigger );
+#endif
 
                     // Use the RunNow listener. It inherits from RockJobListener
                     // and the things we are testing are not affected by that. This
@@ -347,14 +370,22 @@ namespace Rock.Tests.Integration.Core.Jobs
                     sched.ListenerManager.AddJobListener( listener, EverythingMatcher<JobKey>.AllJobs() );
 
                     // start the scheduler
+#if NET
+                    await sched.Start();
+#else
                     sched.Start();
+#endif
 
                     // Wait up to 10 seconds for the job to complete. If the job
                     // hasn't completed yet, the Shutdown call below will wait.
                     await Task.WhenAny( listener.JobCompletedTask, Task.Delay( 10 * 1000 ) );
 
                     // stop the scheduler when done with job
+#if NET
+                    await sched.Shutdown( true );
+#else
                     sched.Shutdown( true );
+#endif
                 }
             }
         }

@@ -1545,7 +1545,7 @@ namespace Rock.Net
             if ( _siteCache?.EnablePersonalization == true )
             {
                 PersonalizationSegmentIds = LoadPersonalizationSegments();
-                PersonalizationRequestFilterIds = LoadPersonalizationRequestFilters();
+                PersonalizationRequestFilterIds = LoadPersonalizationRequestFilters( _siteCache );
             }
 
             if ( _siteCache?.EnableVisitorTracking == false )
@@ -2273,7 +2273,6 @@ namespace Rock.Net
         /// </summary>
         private IEnumerable<int> LoadPersonalizationSegments()
         {
-            var cookieValueJson = GetCookieValue( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS );
             var personalizationPersonAliasId = CurrentVisitorId ?? CurrentPerson?.PrimaryAliasId;
 
             if ( !personalizationPersonAliasId.HasValue )
@@ -2282,6 +2281,19 @@ namespace Rock.Net
                 return Array.Empty<int>();
             }
 
+            return GetPersonalizationSegmentIds( personalizationPersonAliasId.Value );
+        }
+
+        /// <summary>
+        /// Gets the personalization segments for a person or visitor. They
+        /// come from the request cookie when it is for the same person alias
+        /// and is not stale, otherwise from the database.
+        /// </summary>
+        /// <param name="personAliasId">The person alias identifier.</param>
+        /// <returns>The personalization segment identifiers.</returns>
+        internal IEnumerable<int> GetPersonalizationSegmentIds( int personAliasId )
+        {
+            var cookieValueJson = GetCookieValue( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS );
             Personalization.SegmentFilterCookieData segmentFilterCookieData = null;
             if ( cookieValueJson != null )
             {
@@ -2289,7 +2301,7 @@ namespace Rock.Net
                 bool isCookieDataValid = false;
                 if ( segmentFilterCookieData != null )
                 {
-                    if ( segmentFilterCookieData.IsSamePersonAlias( personalizationPersonAliasId.Value ) && segmentFilterCookieData.SegmentIdKeys != null )
+                    if ( segmentFilterCookieData.IsSamePersonAlias( personAliasId ) && segmentFilterCookieData.SegmentIdKeys != null )
                     {
                         isCookieDataValid = true;
                     }
@@ -2309,9 +2321,9 @@ namespace Rock.Net
             if ( segmentFilterCookieData == null )
             {
                 segmentFilterCookieData = new Personalization.SegmentFilterCookieData();
-                segmentFilterCookieData.PersonAliasIdKey = IdHasher.Instance.GetHash( personalizationPersonAliasId.Value );
+                segmentFilterCookieData.PersonAliasIdKey = IdHasher.Instance.GetHash( personAliasId );
                 segmentFilterCookieData.LastUpdateDateTime = RockDateTime.Now;
-                var segmentIdKeys = new PersonalizationSegmentService( RockApp.Current.CreateRockContext() ).GetPersonalizationSegmentIdKeysForPersonAliasId( personalizationPersonAliasId.Value );
+                var segmentIdKeys = new PersonalizationSegmentService( RockApp.Current.CreateRockContext() ).GetPersonalizationSegmentIdKeysForPersonAliasId( personAliasId );
                 segmentFilterCookieData.SegmentIdKeys = segmentIdKeys;
             }
 
@@ -2321,10 +2333,59 @@ namespace Rock.Net
         }
 
         /// <summary>
+        /// Stores the personalization segments for a person or visitor in the
+        /// cookie, so that they apply to the rest of this request and to later
+        /// requests until the cookie is stale.
+        /// </summary>
+        /// <param name="personAliasId">The person alias identifier.</param>
+        /// <param name="segmentIds">The personalization segment identifiers.</param>
+        internal void SetPersonalizationSegmentIds( int personAliasId, IEnumerable<int> segmentIds )
+        {
+            var segmentFilterCookieData = new Personalization.SegmentFilterCookieData
+            {
+                PersonAliasIdKey = IdHasher.Instance.GetHash( personAliasId ),
+                LastUpdateDateTime = RockDateTime.Now,
+                SegmentIdKeys = segmentIds.Select( id => IdHasher.Instance.GetHash( id ) ).ToArray()
+            };
+
+            var cookieName = Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS;
+            var cookieValue = segmentFilterCookieData.ToCookieValue();
+
+            // The new cookie value is URL encoded, but this request's cookies
+            // may already be decoded.
+            Cookies.AddOrReplace( cookieName, _cookieValuesAreUrlDecoded ? System.Net.WebUtility.UrlDecode( cookieValue ) : cookieValue );
+
+            Response.AddCookie( new BrowserCookie
+            {
+                Name = cookieName,
+                Value = cookieValue,
+                Path = "/",
+                HttpOnly = true
+            } );
+        }
+
+        /// <summary>
+        /// Gets the personalization request filters that match this request,
+        /// even if it is not for a page on a site with personalization enabled.
+        /// </summary>
+        /// <returns>The personalization request filter identifiers.</returns>
+        internal IEnumerable<int> GetMatchingPersonalizationRequestFilterIds()
+        {
+            // These were already matched when the request was prepared for the page.
+            if ( _siteCache?.EnablePersonalization == true )
+            {
+                return PersonalizationRequestFilterIds;
+            }
+
+            return LoadPersonalizationRequestFilters( null );
+        }
+
+        /// <summary>
         /// Loads the matching personalization request filter ids for
         /// the current request.
         /// </summary>
-        private IEnumerable<int> LoadPersonalizationRequestFilters()
+        /// <param name="site">The site to match, or <c>null</c> to include the filters of every site.</param>
+        private IEnumerable<int> LoadPersonalizationRequestFilters( SiteCache site )
         {
             var requestFilters = RequestFilterCache.All().Where( a => a.IsActive );
             var requestFilterIds = new List<int>();
@@ -2333,7 +2394,7 @@ namespace Rock.Net
             {
                 try
                 {
-                    if ( requestFilter.RequestMeetsCriteria( this, _siteCache ) )
+                    if ( requestFilter.RequestMeetsCriteria( this, site ) )
                     {
                         requestFilterIds.Add( requestFilter.Id );
                     }
