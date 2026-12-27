@@ -19,6 +19,8 @@ Run them whenever you add or change a migration, the migration runner, the basel
 dotnet test --project Rock.Data.Migrations.Tests.Integration/Rock.Data.Migrations.Tests.Integration.csproj
 ```
 
+The `Integration Tests` workflow on GitHub (`.github/workflows/integration-tests.yml`) also runs them every night on Linux, for .NET only.
+
 ## Parallel Runs
 
 Test classes run in parallel (`[assembly: Parallelize]` at class level). To keep that safe:

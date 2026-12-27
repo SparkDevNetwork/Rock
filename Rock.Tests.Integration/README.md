@@ -1,5 +1,5 @@
 # The Integration Tests Project
-The goal of this project is to be a permanent place to store tests that require things such as a database context to fetch data, configuration settings, save data, etc.  At the moment, you (the developer) will run these tests when needed, but ultimately our automated build system (AppVeyor) will automatically run all these tests after every commit (or push to a particular branch). 
+The goal of this project is to be a permanent place to store tests that require things such as a database context to fetch data, configuration settings, save data, etc.  The `Integration Tests` workflow on GitHub (`.github/workflows/integration-tests.yml`) runs them every night on Linux, for .NET only. It can also be started by hand for any branch. You (the developer) still need to run them for .NET Framework, and whenever your change could affect them. 
 
 **For general information about the Rock Test projects, refer to the README file in the Rock.Tests project.**
 
