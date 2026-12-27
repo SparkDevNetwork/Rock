@@ -39,7 +39,7 @@ namespace Rock.Configuration
         /// of invalid file name characters (without the separators), used on every
         /// platform so a path that works on one host works on all of them.
         /// </summary>
-        private static readonly char[] InvalidPathSegmentChars = new[] { '"', '<', '>', '|', ':', '*', '?' }
+        internal static readonly char[] InvalidPathSegmentChars = new[] { '"', '<', '>', '|', ':', '*', '?' }
             .Concat( Enumerable.Range( 0, 32 ).Select( c => ( char ) c ) )
             .ToArray();
 

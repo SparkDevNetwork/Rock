@@ -26,7 +26,7 @@ namespace Rock.Tests.Core.Logging
     [TestClass]
     public class RockSerilogReaderTests
     {
-        private readonly string LogFolder = $"TestData\\logs\\{Guid.NewGuid()}";
+        private readonly string LogFolder = System.IO.Path.Combine( "TestData", "logs", Guid.NewGuid().ToString() );
 
         private const string TestCategory = "TestCategory";
 
@@ -43,7 +43,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var rockReader = new RockSerilogReader( config );
@@ -62,7 +62,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var logger = RockLogger.CreateSerilogLogger( config );
@@ -88,7 +88,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var logger = RockLogger.CreateSerilogLogger( config );
@@ -107,7 +107,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var logger = RockLogger.CreateSerilogLogger( config );
@@ -144,7 +144,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var logger = RockLogger.CreateSerilogLogger( config );
@@ -167,7 +167,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var logger = RockLogger.CreateSerilogLogger( config );
@@ -190,7 +190,7 @@ namespace Rock.Tests.Core.Logging
             {
                 MaxFileSize = 1,
                 NumberOfLogFiles = 3,
-                LogPath = $"{LogFolder}\\{Guid.NewGuid()}.log"
+                LogPath = System.IO.Path.Combine( LogFolder, $"{Guid.NewGuid()}.log" )
             };
 
             var logger = RockLogger.CreateSerilogLogger( config );

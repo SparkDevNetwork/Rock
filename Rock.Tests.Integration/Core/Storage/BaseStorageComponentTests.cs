@@ -37,8 +37,8 @@ namespace Rock.Tests.Integration.Core.Storage
         protected static System.Guid _assetStorageProviderServiceGuid;
 
         private static string webContentFolder = string.Empty;
-        private static byte[] _testTextFileBytes = File.ReadAllBytes( @"TestData\TextDoc.txt" );
-        private static byte[] _testJpgFileBytes = File.ReadAllBytes( @"TestData\test.jpg" );
+        private static byte[] _testTextFileBytes = File.ReadAllBytes( "TestData/TextDoc.txt" );
+        private static byte[] _testJpgFileBytes = File.ReadAllBytes( "TestData/test.jpg" );
 
         protected static void ClassInitialize( TestContext context )
         {

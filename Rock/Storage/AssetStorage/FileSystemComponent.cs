@@ -705,7 +705,8 @@ namespace Rock.Storage.AssetStorage
         }
 
         /// <summary>
-        /// Gets the fully resolved path relative to the website root.
+        /// Gets the fully resolved path relative to the website root. It uses
+        /// backslashes on every platform, because the callers check for them.
         /// </summary>
         /// <param name="physicalPath">The physical path.</param>
         /// <returns>The relative path, an empty string for the website root, or <c>null</c> if it is outside the website root or can't be resolved.</returns>
@@ -721,12 +722,12 @@ namespace Rock.Storage.AssetStorage
                     return string.Empty;
                 }
 
-                if ( !fullPath.StartsWith( physicalWebRoot + "\\", StringComparison.OrdinalIgnoreCase ) )
+                if ( !fullPath.StartsWith( physicalWebRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase ) )
                 {
                     return null;
                 }
 
-                return fullPath.Substring( physicalWebRoot.Length + 1 );
+                return fullPath.Substring( physicalWebRoot.Length + 1 ).Replace( '/', '\\' );
             }
             catch
             {

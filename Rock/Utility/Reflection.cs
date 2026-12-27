@@ -1125,13 +1125,14 @@ namespace Rock
 
             // Add executing assembly's directory
 #if REVIEW_NET
-            string codeBase = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            // Location is a file path, not a URL like CodeBase, so it must not be parsed as one.
+            string binDirectory = Path.GetDirectoryName( System.Reflection.Assembly.GetExecutingAssembly().Location );
 #else
             string codeBase = System.Reflection.Assembly.GetExecutingAssembly().CodeBase;
-#endif
             UriBuilder uri = new UriBuilder( codeBase );
             string path = Uri.UnescapeDataString( uri.Path );
             string binDirectory = Path.GetDirectoryName( path );
+#endif
 
             // Add all the assemblies in the 'Plugins' subdirectory
             string pluginsFolder = Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "Plugins" );

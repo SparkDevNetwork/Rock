@@ -41,7 +41,7 @@ namespace Rock.Tests.Field.Types
         {
             var structureContentEditorField = new StructureContentEditorFieldType();
             var value = "{\"time\": 1652107072869, \"blocks\": [{\"id\": \"1\", \"type\": \"paragraph\", \"data\": {\"text\": \"hello world.\"}}], \"version\": \"2.24.3\"}";
-            var expectedResult = "<p>hello world.</p>\r\n";
+            var expectedResult = "<p>hello world.</p>" + System.Environment.NewLine;
 
             Assert.AreEqual( expectedResult, structureContentEditorField.FormatValue( value, new Dictionary<string, string>(), false ) );
         }

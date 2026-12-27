@@ -23,6 +23,8 @@ using Rock.Data;
 using Rock.Lava;
 using Rock.Web;
 
+using TimeZoneConverter;
+
 using static Rock.Web.UI.Controls.SlidingDateRangePicker;
 
 namespace Rock
@@ -32,6 +34,22 @@ namespace Rock
     /// </summary>
     public class RockDateTimeHelper
     {
+        /// <summary>
+        /// Gets the Internet Assigned Numbers Authority (IANA) identifier of a time zone.
+        /// </summary>
+        /// <remarks>
+        /// Time zones have a Windows identifier on Windows. On Linux they can have
+        /// either kind, and the local time zone always has an IANA identifier.
+        /// </remarks>
+        /// <param name="timeZone">The time zone.</param>
+        /// <returns>The IANA identifier.</returns>
+        internal static string GetIanaTimeZoneId( TimeZoneInfo timeZone )
+        {
+            return TZConvert.TryWindowsToIana( timeZone.Id, out var ianaTimeZoneId )
+                ? ianaTimeZoneId
+                : timeZone.Id;
+        }
+
         /// <summary>
         /// CodeGens the SQL and updates the [dbo].[ufnUtility_GetSundayDate] database function after the FirstDayOfWeek setting is modified
         /// </summary>
@@ -407,6 +425,12 @@ WHERE SundayDate IS NULL
         {
             // Get the new timezone configuration value.
             applicationTimeZoneId = applicationTimeZoneId?.Trim();
+
+            // SQL Server only knows the Windows identifiers, but on Linux the time zone can have an IANA identifier.
+            if ( applicationTimeZoneId.IsNotNullOrWhiteSpace() && TZConvert.TryIanaToWindows( applicationTimeZoneId, out var windowsTimeZoneId ) )
+            {
+                applicationTimeZoneId = windowsTimeZoneId;
+            }
 
             // Check that the requested timezone is available on the target database server.
             // The comparison uses an inefficient case conversion, but the number of rows is small so query performance

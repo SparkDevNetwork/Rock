@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 
+// Rock.Oidc only targets .NET Framework, so there is nothing to test on .NET yet.
+#if REVIEW_NETFRAMEWORK
 using System;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -222,3 +224,4 @@ namespace Rock.Tests.Integration.Security
         }
     }
 }
+#endif

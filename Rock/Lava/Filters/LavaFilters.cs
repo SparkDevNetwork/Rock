@@ -1166,7 +1166,7 @@ namespace Rock.Lava
 
             // The calendar has no specified timezone, so event dates and times are interpreted
             // for the current Rock timezone.
-            var timeZoneId = TZConvert.WindowsToIana( RockDateTime.OrgTimeZoneInfo.Id );
+            var timeZoneId = RockDateTimeHelper.GetIanaTimeZoneId( RockDateTime.OrgTimeZoneInfo );
             calendar.AddTimeZone( new VTimeZone( timeZoneId ) );
 
             foreach ( var ev in calendar.Events )

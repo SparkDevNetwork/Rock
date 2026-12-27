@@ -126,7 +126,7 @@ AS SNAPSHOT OF [{DatabaseName}];" );
 
         // Pooled connections still hold sessions in the Rock database,
         // which would block the revert, so close them first.
-        SqlConnection.ClearAllPools();
+        ClearConnectionPools();
 
         await RestoreSnapshotWithRetryAsync();
 
@@ -143,7 +143,7 @@ AS SNAPSHOT OF [{DatabaseName}];" );
 
             Reason: Stale pool errors from the revert must not reach the next test.
         */
-        SqlConnection.ClearAllPools();
+        ClearConnectionPools();
 
         // Do what a new container would: nothing cached from before the
         // revert can be trusted.
@@ -164,6 +164,17 @@ AS SNAPSHOT OF [{DatabaseName}];" );
         }
 
         return BackgroundWorkRecorder.Instance.RecordAsync( _masterConnectionString, point, lastTest );
+    }
+
+    /// <summary>
+    /// Closes the idle pooled connections of both SQL client libraries. Rock
+    /// uses System.Data.SqlClient on .NET Framework and Microsoft.Data.SqlClient
+    /// on .NET, and each one has its own pools.
+    /// </summary>
+    internal static void ClearConnectionPools()
+    {
+        SqlConnection.ClearAllPools();
+        Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
     }
 
     /// <summary>

@@ -74,6 +74,8 @@ namespace Rock.Tests.Integration.TestFramework
         /// <returns>A task that indicates when the operation has completed.</returns>
         public static async Task InitializeTestEnvironment( TestContext context )
         {
+            TestConfigurationHelper.SetDefaultCulture();
+
             AddTestContextSettingsFromConfigurationFile( context );
 
             TestHelper.ConfigureRockApp( null );

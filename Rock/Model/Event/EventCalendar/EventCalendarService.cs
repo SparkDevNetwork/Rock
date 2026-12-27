@@ -67,7 +67,7 @@ namespace Rock.Model
 
             // Specify the calendar time zone using the Internet Assigned Numbers Authority (IANA) identifier, because
             // most third-party applications require this to interpret event times correctly.
-            var timeZoneId = TZConvert.WindowsToIana( RockDateTime.OrgTimeZoneInfo.Id );
+            var timeZoneId = RockDateTimeHelper.GetIanaTimeZoneId( RockDateTime.OrgTimeZoneInfo );
 
             // If the client is Outlook, do not set the basic event description property.
             var setEventDescription = ( args.ClientDeviceType != "Outlook" );

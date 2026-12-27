@@ -677,7 +677,8 @@ namespace Rock.Security
                 return false;
             }
 
-            return segments.Skip( 1 ).All( s => s.Length > 0 && s.Trim( '.', ' ' ).Length > 0 && s.IndexOfAny( Path.GetInvalidFileNameChars() ) < 0 );
+            // Path.GetInvalidFileNameChars() allows almost everything on Linux, so use the list that is the same on every platform.
+            return segments.Skip( 1 ).All( s => s.Length > 0 && s.Trim( '.', ' ' ).Length > 0 && s.IndexOfAny( Rock.Configuration.RockAppExtensions.InvalidPathSegmentChars ) < 0 );
         }
 
         /// <summary>

@@ -17,8 +17,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using TimeZoneConverter;
 
 namespace Rock.Tests.Shared.Utility
 {
@@ -102,6 +105,32 @@ namespace Rock.Tests.Shared.Utility
         }
 
         /// <summary>
+        /// Determines whether the time zone is the local one. On Linux the
+        /// local time zone has an IANA identifier, so the identifiers of the
+        /// same time zone can be different.
+        /// </summary>
+        /// <param name="tz">The time zone to check.</param>
+        /// <returns><c>true</c> if the time zone is the local one; otherwise <c>false</c>.</returns>
+        internal static bool IsLocalTimeZone( TimeZoneInfo tz )
+        {
+            return tz.Id == TimeZoneInfo.Local.Id || tz.HasSameRules( TimeZoneInfo.Local );
+        }
+
+        /// <summary>
+        /// Determines whether the time zone has used Daylight Saving Time since
+        /// the year 2000. On Linux the time zone data goes back to before 1900, so
+        /// <see cref="TimeZoneInfo.SupportsDaylightSavingTime"/> is <c>true</c> even
+        /// for time zones that stopped using it a long time ago.
+        /// </summary>
+        /// <param name="tz">The time zone to check.</param>
+        /// <returns><c>true</c> if the time zone uses Daylight Saving Time; otherwise <c>false</c>.</returns>
+        internal static bool ObservesDaylightSavingTime( TimeZoneInfo tz )
+        {
+            return tz.SupportsDaylightSavingTime
+                && tz.GetAdjustmentRules().Any( r => r.DateEnd.Year >= 2000 && r.DaylightDelta != TimeSpan.Zero );
+        }
+
+        /// <summary>
         /// Gets a timezone that is different from the local timezone, suitable for testing an operating environment
         /// in which the organization timezone does not match the local system timezone.
         /// </summary>
@@ -110,11 +139,11 @@ namespace Rock.Tests.Shared.Utility
             TimeZoneInfo tz;
 
             // Set to India Standard Time (UTC+05:30), or an alternative if that is the local timezone in the current environment.
-            tz = TimeZoneInfo.FindSystemTimeZoneById( "India Standard Time" );
+            tz = TZConvert.GetTimeZoneInfo( "India Standard Time" );
 
             Assert.IsNotNull( tz, "Timezone 'IST' is not available in this environment." );
 
-            if ( tz.Id == TimeZoneInfo.Local.Id )
+            if ( IsLocalTimeZone( tz ) )
             {
                 // Set to Tokyo Standard Time aka Japan Standard Time (UTC+09:00)
                 try
@@ -131,7 +160,7 @@ namespace Rock.Tests.Shared.Utility
 
             // To simplify the process of testing date/time differences, we need to ensure that the selected timezone is not subject to Daylight Saving Time.
             // If a DST-affected timezone is used, some tests will fail when executed across DST boundary dates.
-            Assert.IsFalse( tz.SupportsDaylightSavingTime, "Test Timezone should not be configured for Daylight Saving Time (DST)." );
+            Assert.IsFalse( ObservesDaylightSavingTime( tz ), "Test Timezone should not be configured for Daylight Saving Time (DST)." );
 
             return tz;
         }
@@ -149,7 +178,7 @@ namespace Rock.Tests.Shared.Utility
 
             Assert.IsNotNull( tz, "Timezone 'MST' is not available in this environment." );
 
-            if ( tz.Id == TimeZoneInfo.Local.Id )
+            if ( IsLocalTimeZone( tz ) )
             {
                 // Set to UCT-07:00.
                 tz = TimeZoneInfo.FindSystemTimeZoneById( "Hawaiian Standard Time" );
@@ -158,7 +187,7 @@ namespace Rock.Tests.Shared.Utility
 
             // To simplify the process of testing date/time differences, we need to ensure that the selected timezone is not subject to Daylight Saving Time.
             // If a DST-affected timezone is used, some tests will fail when executed across DST boundary dates.
-            Assert.IsFalse( tz.SupportsDaylightSavingTime, "Test Timezone should not be configured for Daylight Saving Time (DST)." );
+            Assert.IsFalse( ObservesDaylightSavingTime( tz ), "Test Timezone should not be configured for Daylight Saving Time (DST)." );
 
             return tz;
         }

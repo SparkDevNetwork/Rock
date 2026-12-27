@@ -469,10 +469,10 @@ namespace Rock.Model
                 }
             }
 
-            // Remove blank lines
-            while ( result.Contains( Environment.NewLine + Environment.NewLine ) )
+            // Remove blank lines. The format can have either kind of line ending, no matter what platform this is.
+            while ( result.Contains( "\r\n\r\n" ) )
             {
-                result = result.Replace( Environment.NewLine + Environment.NewLine, Environment.NewLine );
+                result = result.Replace( "\r\n\r\n", "\r\n" );
             }
 
             while ( result.Contains( "\x0A\x0A" ) )

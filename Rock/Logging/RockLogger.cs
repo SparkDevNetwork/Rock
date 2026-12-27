@@ -176,7 +176,7 @@ namespace Rock.Logging
                 serilogConfiguration.MaxFileSize = Math.Max( configuration.MaxFileSize, 1 );
             }
 
-            serilogConfiguration.LogPath = System.IO.Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "App_Data\\Logs\\Rock.log" );
+            serilogConfiguration.LogPath = System.IO.Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "App_Data", "Logs", "Rock.log" );
 
             return serilogConfiguration;
         }

@@ -61,7 +61,7 @@ namespace Rock.Tests.Integration.Core.Model
         [TestMethod]
         public void AddANewFileFromAStream()
         {
-            using ( var stream = new FileStream( @"TestData\test.jpg", FileMode.Open ) )
+            using ( var stream = new FileStream( "TestData/test.jpg", FileMode.Open ) )
             {
                 string mimeType = "image/jpeg";
                 long contentLength = stream.Length;// 59007
@@ -93,7 +93,7 @@ namespace Rock.Tests.Integration.Core.Model
         [TestMethod]
         public void AddANewFileFromAStreamWithMaxWidthSet()
         {
-            var stream = new FileStream( @"TestData\BinaryFileWidthTests\test_mW.jpg", FileMode.Open );
+            var stream = new FileStream( "TestData/BinaryFileWidthTests/test_mW.jpg", FileMode.Open );
             string mimeType = "image/jpeg";
             long contentLength = stream.Length;// 59007
             Guid? imageGuid = _fileGuids[nameof( AddANewFileFromAStreamWithMaxWidthSet )];
@@ -130,7 +130,7 @@ namespace Rock.Tests.Integration.Core.Model
         [TestMethod]
         public void AddANewFileFromAStreamWithMaxHeightSet()
         {
-            var stream = new FileStream( @"TestData\BinaryFileWidthTests\test_mH.jpg", FileMode.Open );
+            var stream = new FileStream( "TestData/BinaryFileWidthTests/test_mH.jpg", FileMode.Open );
             string mimeType = "image/jpeg";
             long contentLength = stream.Length;// 59007
             Guid? imageGuid = _fileGuids[nameof( AddANewFileFromAStreamWithMaxHeightSet )];
@@ -167,7 +167,7 @@ namespace Rock.Tests.Integration.Core.Model
         [TestMethod]
         public void AddANewFileFromAStreamWithMaxHeightGreaterThanWidthSet()
         {
-            var stream = new FileStream( @"TestData\BinaryFileWidthTests\test_mHgtMw.jpg", FileMode.Open );
+            var stream = new FileStream( "TestData/BinaryFileWidthTests/test_mHgtMw.jpg", FileMode.Open );
             string mimeType = "image/jpeg";
             long contentLength = stream.Length;// 59007
             Guid? imageGuid = _fileGuids[nameof( AddANewFileFromAStreamWithMaxHeightGreaterThanWidthSet )];
@@ -207,7 +207,7 @@ namespace Rock.Tests.Integration.Core.Model
         [TestMethod]
         public void AddANewFileFromAStreamWithMaxWidthGreaterThanHeightSet()
         {
-            var stream = new FileStream( @"TestData\BinaryFileWidthTests\test_mWgtMh.jpg", FileMode.Open );
+            var stream = new FileStream( "TestData/BinaryFileWidthTests/test_mWgtMh.jpg", FileMode.Open );
             string mimeType = "image/jpeg";
             long contentLength = stream.Length;// 59007
             Guid? imageGuid = _fileGuids[nameof( AddANewFileFromAStreamWithMaxWidthGreaterThanHeightSet )];

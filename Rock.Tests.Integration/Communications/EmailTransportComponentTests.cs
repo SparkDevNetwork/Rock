@@ -32,8 +32,8 @@ namespace Rock.Tests.Integration.Communications
     [TestCategory( TestFeatures.Communications )]
     public class EmailTransportComponentTests : DatabaseTestsBase
     {
-        private static readonly byte[] _testTextFileBytes = File.ReadAllBytes( @"TestData\TextDoc.txt" );
-        private static readonly byte[] _testJpgFileBytes = File.ReadAllBytes( @"TestData\test.jpg" );
+        private static readonly byte[] _testTextFileBytes = File.ReadAllBytes( "TestData/TextDoc.txt" );
+        private static readonly byte[] _testJpgFileBytes = File.ReadAllBytes( "TestData/test.jpg" );
 
         #region Rock Email Message Test
 

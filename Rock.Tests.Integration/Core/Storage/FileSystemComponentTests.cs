@@ -81,7 +81,7 @@ namespace Rock.Tests.Integration.Core.Storage
         public static void CleanupFolder()
         {
             // WARNING: Only delete if this is the TestFolder/Content folder we setup.
-            if ( webContentFolder.EndsWith( "\\TestData\\Content" ) )
+            if ( webContentFolder.EndsWith( Path.DirectorySeparatorChar + Path.Combine( "TestData", "Content" ) ) )
             {
                 Directory.Delete( webContentFolder, recursive: true );
             }
@@ -163,7 +163,7 @@ namespace Rock.Tests.Integration.Core.Storage
                 Asset asset = new Asset();
                 asset.Type = AssetType.File;
                 asset.Key = ( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
-                asset.AssetStream = new FileStream( @"TestData\test.jpg", FileMode.Open );
+                asset.AssetStream = new FileStream( "TestData/test.jpg", FileMode.Open );
 
                 Assert.IsTrue( fileSystemComponent.UploadObject( assetStorageProvider, asset ) );
             }
@@ -184,7 +184,7 @@ namespace Rock.Tests.Integration.Core.Storage
                 Asset asset = new Asset();
                 asset.Type = AssetType.File;
                 asset.Name = ( "TestFolderA/TestUploadObjectByName.jpg" );
-                asset.AssetStream = new FileStream( @"TestData\test.jpg", FileMode.Open );
+                asset.AssetStream = new FileStream( "TestData/test.jpg", FileMode.Open );
 
                 Assert.IsTrue( fileSystemComponent.UploadObject( assetStorageProvider, asset ) );
             }
@@ -448,7 +448,7 @@ namespace Rock.Tests.Integration.Core.Storage
             Directory.CreateDirectory( path );
             if ( !string.IsNullOrEmpty( filename ) )
             {
-                File.Copy( @"TestData\test.jpg", pathAndFile, true );
+                File.Copy( "TestData/test.jpg", pathAndFile, true );
             }
         }
 

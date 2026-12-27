@@ -230,6 +230,20 @@ namespace Rock.Tests.Configuration
 
         #region MapPath
 
+        /// <summary>
+        /// Converts an expected Windows path to the one that MapPath returns on
+        /// the current platform. The root is used the way it was configured, but
+        /// everything after it uses the separator of the platform.
+        /// </summary>
+        /// <param name="windowsPath">The expected path on Windows.</param>
+        /// <returns>The expected path on the current platform.</returns>
+        private static string ToPlatformPath( string windowsPath )
+        {
+            var root = @"D:\RockWeb";
+
+            return root + windowsPath.Substring( root.Length ).Replace( '\\', System.IO.Path.DirectorySeparatorChar );
+        }
+
         [TestMethod]
         [DataRow( "~", @"D:\RockWeb\" )]
         [DataRow( "~/", @"D:\RockWeb\" )]
@@ -272,7 +286,7 @@ namespace Rock.Tests.Configuration
             {
                 var actual = appScope.App.MapPath( source, "Rock" );
 
-                Assert.AreEqual( expected, actual );
+                Assert.AreEqual( ToPlatformPath( expected ), actual );
             }
         }
 
@@ -400,7 +414,7 @@ namespace Rock.Tests.Configuration
             {
                 var actual = appScope.App.MapPath( "~~/test", "Rock" );
 
-                Assert.AreEqual( @"D:\RockWeb\Themes\Rock\test", actual );
+                Assert.AreEqual( ToPlatformPath( @"D:\RockWeb\Themes\Rock\test" ), actual );
             }
         }
 
@@ -421,7 +435,7 @@ namespace Rock.Tests.Configuration
             {
                 var actual = appScope.App.MapPath( "~~/test", "TestTheme" );
 
-                Assert.AreEqual( @"D:\RockWeb\Themes\TestTheme\test", actual );
+                Assert.AreEqual( ToPlatformPath( @"D:\RockWeb\Themes\TestTheme\test" ), actual );
             }
         }
 

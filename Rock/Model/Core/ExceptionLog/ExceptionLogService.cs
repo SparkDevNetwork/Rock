@@ -425,7 +425,8 @@ namespace Rock.Model
         }
 
         // A mutex to synchronise log file write operations for this Rock instance.
-        private static EventWaitHandle _logWriterWaitHandle = new EventWaitHandle( true, EventResetMode.AutoReset, $"ROCK_EXCEPTION_LOG_{Guid.NewGuid()}" );
+        // It has no name because named wait handles are only supported on Windows.
+        private static EventWaitHandle _logWriterWaitHandle = new EventWaitHandle( true, EventResetMode.AutoReset );
 
         #endregion Operations
 

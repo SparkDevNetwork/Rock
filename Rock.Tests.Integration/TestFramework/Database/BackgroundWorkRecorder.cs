@@ -139,7 +139,7 @@ internal sealed class BackgroundWorkRecorder : EventListener
 
         // Close the idle pooled connections, so the sessions that stay are
         // the ones something is still using.
-        SqlConnection.ClearAllPools();
+        TestDatabaseContainer.ClearConnectionPools();
 
         using ( var connection = new SqlConnection( masterConnectionString ) )
         {
