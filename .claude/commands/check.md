@@ -5,7 +5,7 @@ description: Pre-commit verification (build + test + diff review). Use before co
 Pre-commit verification. Run these checks in order and stop at the first failure:
 
 1. **Build** — `dotnet build Rock.sln` (must succeed)
-2. **Tests** — `dotnet test Rock.Tests/Rock.Tests.csproj --no-build` (must pass)
+2. **Tests** — `dotnet test --project Rock.Tests/Rock.Tests.csproj --no-build` (must pass)
 3. **Diff review** — Run `git diff --cached` (or `git diff` if nothing is staged) and scan for:
    - Missing copyright headers on new files
    - `DateTime` usage instead of `RockDateTime`

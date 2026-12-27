@@ -1377,7 +1377,7 @@ public class RockRequestContextTests
 #endif
 
     /// <summary>
-    /// Runs <paramref name="action"/> on a thread-pool thread without
+    /// Runs <paramref name="action"/> on a separate thread without
     /// flowing the current execution context, the way a pipeline step can
     /// resume without the AsyncLocal value set in BeginRequest.
     /// </summary>
@@ -1387,12 +1387,14 @@ public class RockRequestContextTests
 
         using ( ExecutionContext.SuppressFlow() )
         {
-            task = Task.Run( () =>
+            // LongRunning gives the task its own thread. On .NET Framework a
+            // pool thread can still hold the value an earlier test left on it.
+            task = Task.Factory.StartNew( () =>
             {
                 Assert.IsNull( RockRequestContextAccessor.Current, "The flow should start without a context." );
 
                 return action();
-            } );
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default );
         }
 
         return task.GetAwaiter().GetResult();

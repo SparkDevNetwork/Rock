@@ -16,7 +16,7 @@ Docker must be running. Every test runs against SQL Server containers started by
 Run them whenever you add or change a migration, the migration runner, the baseline or the baseline tool:
 
 ```powershell
-dotnet test Rock.Data.Migrations.Tests.Integration/Rock.Data.Migrations.Tests.Integration.csproj
+dotnet test --project Rock.Data.Migrations.Tests.Integration/Rock.Data.Migrations.Tests.Integration.csproj
 ```
 
 ## Parallel Runs

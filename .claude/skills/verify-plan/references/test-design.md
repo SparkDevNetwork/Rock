@@ -94,7 +94,7 @@ There is no screen for a service method, so tests go through the features that c
 
 ### Automated tests
 
-- One `Automated` test per test project touched, with the filter that runs the relevant tests: `dotnet test Rock.Tests/Rock.Tests.csproj --filter "FullyQualifiedName~<Namespace or class>"`. Integration tests need their own database configured in `Rock.Tests.Integration/app.ConnectionStrings.config`; add `Needs: integration test database` to those.
+- One `Automated` test per test project touched, with the filter that runs the relevant tests: `dotnet test --project Rock.Tests/Rock.Tests.csproj --filter "FullyQualifiedName~<Namespace or class>"`. A filter that matches no tests fails with exit code 8. Integration tests need their own database configured in `Rock.Tests.Integration/app.ConnectionStrings.config`; add `Needs: integration test database` to those.
 
 ## Dependencies (`Needs:`)
 

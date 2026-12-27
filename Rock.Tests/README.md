@@ -53,6 +53,20 @@ If you don't see a Test Explorer tab next to your Solution Explorer, select the 
       you build the test project, each test method should appear in the
       explorer. Test methods must be annotated with the [TestMethod] Attribute, and must exist in a class with a [TestClass] Attribute.
 
+## Running from the Command Line
+
+The test projects run on [Microsoft.Testing.Platform](https://learn.microsoft.com/en-us/dotnet/core/testing/microsoft-testing-platform-intro) (MTP) instead of VSTest. The `global.json` file in the root of the repository switches `dotnet test` to it, which needs the .NET 10 SDK or later.
+
+```powershell
+dotnet test --project Rock.Tests/Rock.Tests.csproj -f net472 --filter "FullyQualifiedName~StringExtensionsTest"
+```
+
+Leave out `-f` to run every target framework. A few things differ from VSTest:
+
+* A run where no tests match the filter fails with exit code 8.
+* Use `--report-trx` instead of `--logger trx`.
+* Every test project in the repository must use MTP. A new one needs `OutputType` set to `Exe`, plus the `EnableMSTestRunner` and `PlatformTarget` settings the other test projects have.
+
 ## MS Test
 
 ### Test Methods

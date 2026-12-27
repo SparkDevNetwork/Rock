@@ -6,13 +6,13 @@ param (
     [string]$include = "Rock.AI.Agent"
 )
 
-coverlet bin\Debug\net472\Rock.AI.Agent.Tests.dll `
-    --target dotnet `
-    --targetargs "vstest bin\Debug\net472\Rock.AI.Agent.Tests.dll /Tests:$tests"`
+coverlet bin\Debug\net472\Rock.AI.Agent.Tests.exe `
+    --target bin\Debug\net472\Rock.AI.Agent.Tests.exe `
+    --targetargs "--filter FullyQualifiedName~$tests" `
     --include "[Rock.AI.Agent]$include.*" `
     --skipautoprops `
     --format opencover `
-    --exclude-assemblies-without-sources=none `
+    --exclude-assemblies-without-sources=None `
     --output bin\Debug\net472\opencover.xml
 
 reportgenerator -reports:bin\Debug\net472\opencover.xml `

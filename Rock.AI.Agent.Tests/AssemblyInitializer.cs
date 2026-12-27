@@ -42,6 +42,20 @@ namespace Rock.AI.Agent.Tests
         [AssemblyInitialize]
         public static void Initialize( TestContext context )
         {
+#if NETFRAMEWORK
+            /*
+                12/26/26 - CLAUDE
+
+                Rock finds plugin types by scanning the output folder for *.dll
+                files. On .NET Framework this test project builds as an .exe, so
+                the types it defines have to be registered here. On .NET it still
+                builds a .dll, which the scan finds.
+
+                Reason: Let Rock find the types defined in this test project.
+            */
+            Rock.Reflection.SetAppCodeAssembly( System.Reflection.Assembly.GetExecutingAssembly() );
+#endif
+
             SqlServerSpatialSupport.EnsureNativeAssembliesLoaded();
 
 #if NET

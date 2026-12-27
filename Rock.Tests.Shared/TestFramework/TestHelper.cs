@@ -316,10 +316,11 @@ namespace Rock.Tests.Shared.TestFramework
                     11/17/26 - CLAUDE
 
                     On .NET Core, ConfigurationManager reads the config file of
-                    the process, which for tests is the test host
-                    (testhost.dll.config), not the test assembly's
-                    Rock.Tests.dll.config. So the test assembly's config file is
-                    read explicitly from the output folder.
+                    the process. Rock's own test projects run as their own
+                    process, but a plugin test project may still use VSTest,
+                    where that is the test host (testhost.dll.config) and not
+                    the test assembly's config file. So the test assembly's
+                    config file is read explicitly from the output folder.
 
                     Reason: Give tests their app.config settings on .NET Core.
                 */

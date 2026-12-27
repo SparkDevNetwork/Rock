@@ -115,9 +115,9 @@ jobs:
 
           foreach ( $project in "Rock.Tests", "Rock.Blocks.Tests", "Rock.AI.Agent.Tests" ) {
               Write-Host "::group::$project"
-              dotnet test "$project/$project.csproj" --no-build -c Release `
-                  --logger "console;verbosity=normal" `
-                  --logger "trx;LogFilePrefix=$project" `
+              dotnet test --project "$project/$project.csproj" --no-build -c Release `
+                  --output Detailed `
+                  --report-trx `
                   --results-directory TestResults
               if ( $LASTEXITCODE -ne 0 ) {
                   $failed += $project
@@ -132,7 +132,7 @@ jobs:
 
       # Shows "x passed, y failed" per project and target framework on the run's
       # summary page, with the failed tests and their messages below the table.
-      # Each framework writes its own file, named "<project>_<framework>_<time>.trx".
+      # Each framework writes its own file, named "<project>_<framework>_<arch>.trx".
       - name: Write test summary
         if: ${{ !cancelled() }}
         shell: pwsh
