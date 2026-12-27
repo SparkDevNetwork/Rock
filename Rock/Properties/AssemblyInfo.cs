@@ -31,7 +31,6 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo( "Rock.Tests.Shared" )]
 [assembly: InternalsVisibleTo( "Rock.Tests" )]
 [assembly: InternalsVisibleTo( "Rock.Tests.Integration" )]
-[assembly: InternalsVisibleTo( "Rock.Tests.Integration.Performance" )]
 [assembly: InternalsVisibleTo( "Rock.Tests.Performance" )]
 [assembly: InternalsVisibleTo( "Rock.Update" )]
 [assembly: InternalsVisibleTo( "Rock.WebStartup" )]

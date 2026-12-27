@@ -15,7 +15,6 @@
 // </copyright>
 //
 using System;
-using System.Diagnostics;
 using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -25,7 +24,6 @@ using Rock.Crm.ConnectionStatusChangeReport;
 using Rock.Data;
 using Rock.Tests.Integration.TestData.Crm;
 using Rock.Tests.Integration.TestFramework.Database;
-using Rock.Tests.Shared.Constants;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Integration.Crm
@@ -215,49 +213,6 @@ namespace Rock.Tests.Integration.Crm
 
             // The report should include events for new people, represented by a change from (null) --> (some status).
             Assert.IsTrue( report.ChangeEvents.Any( x => string.IsNullOrEmpty( x.OldConnectionStatusName ) ), "Status expected but not found. [OldStatus=(empty)]" );
-        }
-
-        /// <summary>
-        /// Verify the correct result when a Status Filter is set for Original Value only.
-        /// </summary>
-        [TestMethod]
-        [TestProperty( "Purpose", TestPurposes.Performance )]
-        public void Performance_LargeHistoryDataSet_ShouldNotTimeout()
-        {
-            int monthsToInclude = 2;
-
-            var periodStart = new DateTime( RockDateTime.Now.Year, RockDateTime.Now.Month, 1 );
-
-            // Run a series of monthly reports throughout the year to test performance for various time periods.
-            for ( int i = 1; i <= 12; i++ )
-            {
-                var dataContext = RockApp.Current.CreateRockContext();
-
-                periodStart = periodStart.AddMonths( monthsToInclude * -1 );
-
-                var nextPeriodEnd = periodStart.AddMonths( monthsToInclude ).AddDays( -1 );
-
-                var settings = new ConnectionStatusChangeReportSettings();
-
-                settings.ReportPeriod.SetToSpecificDateRange( periodStart, nextPeriodEnd );
-
-                ConnectionStatusChangeReportBuilder reportBuilder;
-                ConnectionStatusChangeReportData report;
-
-                // Get an unfiltered report.
-                // The unfiltered data should contain at least one record that is a transition from Visitor.
-                reportBuilder = new ConnectionStatusChangeReportBuilder( dataContext, settings );
-
-                var watch = new Stopwatch();
-
-                watch.Start();
-
-                report = reportBuilder.CreateReport();
-
-                watch.Stop();
-
-                Debug.Print( $"Pass {i:00}: Period={report.StartDate:dd-MMM-yy} - {report.EndDate:dd-MMM-yy}, Events={report.ChangeEvents.Count}, Execution Time={watch.Elapsed.TotalSeconds}s" );
-            }
         }
 
         #endregion

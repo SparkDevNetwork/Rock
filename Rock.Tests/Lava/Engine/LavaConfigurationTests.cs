@@ -19,6 +19,7 @@ using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Lava;
+using Rock.Model;
 using Rock.Tests.Lava.Shared;
 using Rock.Tests.Shared.Constants;
 
@@ -51,6 +52,44 @@ namespace Rock.Tests.Lava.Engine
             var enabledCommands = context.GetEnabledCommands();
 
             Assert.Contains( "Execute", enabledCommands );
+        }
+
+        /// <summary>
+        /// Creating a second engine must not change the configuration of the
+        /// first, because some Fluid settings could be shared between instances.
+        /// </summary>
+        [TestMethod]
+        public void Configuration_CreateSecondEngine_FirstEngineIsUnaffected()
+        {
+            var template = "{{ CurrentPerson.NickName }}: {{ CurrentPerson.PhoneNumbers | Where:'NumberTypeValueId', 12, 'notequal' | Select:'NumberFormatted' | Join:', ' }}";
+            var expectedOutput = "Ted: (623) 555-3322, (623) 555-2444";
+
+            var person = new Person
+            {
+                NickName = "Ted",
+                PhoneNumbers = new List<PhoneNumber>
+                {
+                    new PhoneNumber { NumberTypeValueId = 13, NumberFormatted = "(623) 555-3322" },
+                    new PhoneNumber { NumberTypeValueId = 12, NumberFormatted = "(623) 555-1111" },
+                    new PhoneNumber { NumberTypeValueId = 136, NumberFormatted = "(623) 555-2444" }
+                }
+            };
+
+            var options = new LavaRenderOptions
+            {
+                MergeFields = new Dictionary<string, object> { { "CurrentPerson", person } }
+            };
+
+            LavaRenderTestHelper.ExecuteForActiveEngines( firstEngine =>
+            {
+                var secondEngine = LavaTestEngineFactory.CreateFluidEngine( new LavaEngineConfigurationOptions
+                {
+                    FileSystem = new MockFileProvider()
+                } );
+
+                Assert.AreEqual( expectedOutput, LavaRenderTestHelper.Render( firstEngine, template, options ) );
+                Assert.AreEqual( expectedOutput, LavaRenderTestHelper.Render( secondEngine, template, options ) );
+            } );
         }
     }
 }

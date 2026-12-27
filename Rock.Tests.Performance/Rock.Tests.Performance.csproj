@@ -16,8 +16,4 @@
     <ProjectReference Include="..\Rock\Rock.csproj" />
   </ItemGroup>
 
-  <Target Name="CopyAppConnectionStrings" AfterTargets="CopyFilesToOutputDirectory">
-    <Copy SourceFiles="$(MSBuildProjectDirectory)\app.ConnectionStrings.config" DestinationFolder="$(TargetDir)" Condition="Exists('$(MSBuildProjectDirectory)\app.ConnectionStrings.config')" />
-  </Target>
-
 </Project>
