@@ -111,7 +111,7 @@ namespace Rock.Rest.v2
 #if REVIEW_NETFRAMEWORK
                 using ( var contentStream = await Request.Content.ReadAsStreamAsync() )
 #else
-                var contentStream = Request.Body;
+                using ( var contentStream = await ReadRequestBodyAsync( cancellationToken ) )
 #endif
                 {
                     var mcpRequest = new McpRequest
@@ -194,7 +194,7 @@ namespace Rock.Rest.v2
 #if REVIEW_NETFRAMEWORK
                         Content = contentStream
 #else
-                        Content = Request.Body
+                        Content = await ReadRequestBodyAsync( cancellationToken )
 #endif
                     };
 
@@ -224,5 +224,32 @@ namespace Rock.Rest.v2
                 }
             }
         }
+
+#if REVIEW_NET
+        /*
+            12/28/26 - CLAUDE
+
+            The MCP server deserializes the request synchronously. Kestrel does
+            not allow synchronous reads of the request body, so without this
+            every MCP request throws an InvalidOperationException.
+
+            Reason: Kestrel only allows the request body to be read asynchronously.
+        */
+
+        /// <summary>
+        /// Reads the request body into memory so it can be read synchronously.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token to cancel the read.</param>
+        /// <returns>A stream with the content of the request body.</returns>
+        private async Task<System.IO.Stream> ReadRequestBodyAsync( CancellationToken cancellationToken )
+        {
+            var content = new System.IO.MemoryStream();
+
+            await Request.Body.CopyToAsync( content, cancellationToken );
+            content.Position = 0;
+
+            return content;
+        }
+#endif
     }
 }
