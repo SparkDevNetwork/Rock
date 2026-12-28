@@ -81,7 +81,7 @@ namespace Rock.Model
                 {
                     case "GeoPoint":
                         {
-#if REVIEW_NET
+#if NET
                             if ( GeoPoint != null && Latitude.HasValue && Longitude.HasValue )
                             {
                                 return string.Format( "{0},{1}", Latitude.Value, Longitude.Value );
@@ -100,7 +100,7 @@ namespace Rock.Model
                         {
                             if ( GeoFence != null )
                             {
-#if REVIEW_NET
+#if NET
                                 return GeoFenceCoordinates
                                     .Select( c => c[0].ToString() + "," + c[1].ToString() )
                                     .ToList()
@@ -167,8 +167,7 @@ namespace Rock.Model
             {
                 if ( GeoFence != null )
                 {
-#if REVIEW_NET
-                    // NET5: Not sure this is correct, need testing.
+#if NET
                     return GeoFence.Coordinates
                         .Select( c => new double[] { c.Y, c.X } )
                         .ToList();
@@ -195,7 +194,7 @@ namespace Rock.Model
         {
             get
             {
-#if REVIEW_NET
+#if NET
                 return GeoPoint?.Coordinate?.Y;
 #else
                 return GeoPoint != null ? GeoPoint.Latitude : null;
@@ -214,7 +213,7 @@ namespace Rock.Model
         {
             get
             {
-#if REVIEW_NET
+#if NET
                 return GeoPoint?.Coordinate?.X;
 #else
                 return GeoPoint != null ? GeoPoint.Longitude : null;
@@ -274,7 +273,7 @@ namespace Rock.Model
         {
             try
             {
-#if REVIEW_NET
+#if NET
                 this.GeoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
                 {
                     SRID = 4326,
@@ -342,7 +341,7 @@ namespace Rock.Model
                 return this.Name;
             }
 
-#if REVIEW_NET
+#if NET
             if ( Latitude.HasValue && Longitude.HasValue )
             {
                 return string.Format( "A point at {0}, {1}", Latitude, Longitude );
@@ -394,7 +393,7 @@ namespace Rock.Model
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
         /// <returns></returns>
-#if REVIEW_NET
+#if NET
         public static NetTopologySuite.Geometries.Point GetGeoPoint( double latitude, double longitude )
         {
             return new NetTopologySuite.Geometries.Point( longitude, latitude )
@@ -434,7 +433,7 @@ namespace Rock.Model
             return new SqlParameter
             {
                 ParameterName = parameterName,
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 Value = SqlGeography.Parse( geography.AsText() ),
 #else
                 Value = new System.Data.SqlTypes.SqlBytes( new NetTopologySuite.IO.SqlServerBytesWriter { IsGeography = true }.Write( geography ) ),
@@ -520,8 +519,7 @@ namespace Rock.Model
                 int lastLat = 0;
                 int lastLng = 0;
 
-#if REVIEW_NET
-                // NET5: Not sure this is correct, needs testing.
+#if NET
                 foreach ( var coordinate in this.GeoFence.Coordinates )
                 {
                     {

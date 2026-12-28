@@ -15,6 +15,8 @@
 // </copyright>
 //
 #if NET
+using System;
+
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Core.Geography;
@@ -23,7 +25,7 @@ using Rock.Model;
 namespace Rock.Tests.Core.Geography;
 
 /// <summary>
-/// Tests the distance between two points that are already in memory.
+/// Tests the geography helpers that only exist on .NET.
 /// </summary>
 [TestClass]
 public class GeographyHelpersTests
@@ -44,6 +46,43 @@ public class GeographyHelpersTests
         var destination = Location.GetGeoPoint( latitude2, longitude2 );
 
         Assert.AreEqual( expectedMeters, GeographyHelpers.GetDistanceInMeters( origin, destination ), ( expectedMeters * 0.006 ) + 0.001 );
+    }
+
+    [TestMethod]
+    public void ParsePoint_SetsCoordinateSystem()
+    {
+        var point = GeographyHelpers.ParsePoint( "POINT(-112.2 33.7)" );
+
+        Assert.AreEqual( 4326, point.SRID );
+        Assert.AreEqual( -112.2, point.X );
+        Assert.AreEqual( 33.7, point.Y );
+    }
+
+    [TestMethod]
+    [DataRow( "POLYGON((-112 33, -111 33, -111 34, -112 34, -112 33))" )]
+    [DataRow( "POLYGON((-112 33, -112 34, -111 34, -111 33, -112 33))" )]
+    public void ParsePolygon_SetsCoordinateSystemAndDirection( string wellKnownText )
+    {
+        var polygon = GeographyHelpers.ParsePolygon( wellKnownText );
+
+        Assert.AreEqual( 4326, polygon.SRID );
+        Assert.IsTrue( polygon.Shell.IsCCW );
+        Assert.AreEqual( 1, polygon.Area );
+    }
+
+    [TestMethod]
+    public void Parse_WithOtherShape_Throws()
+    {
+        Assert.ThrowsExactly<FormatException>( () => GeographyHelpers.ParsePoint( "LINESTRING(0 0, 1 1)" ) );
+        Assert.ThrowsExactly<FormatException>( () => GeographyHelpers.ParsePolygon( "POINT(-112.2 33.7)" ) );
+    }
+
+    [TestMethod]
+    public void PrepareForDatabase_KeepsExistingCoordinateSystem()
+    {
+        var point = new NetTopologySuite.Geometries.Point( 1, 2 ) { SRID = 4269 };
+
+        Assert.AreEqual( 4269, GeographyHelpers.PrepareForDatabase( point ).SRID );
     }
 }
 #endif

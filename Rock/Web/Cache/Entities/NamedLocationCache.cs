@@ -23,7 +23,7 @@ using System.Runtime.Serialization;
 using Rock.Data;
 using Rock.Model;
 
-#if REVIEW_NET
+#if NET
 using DbGeography = NetTopologySuite.Geometries.Geometry;
 #endif
 

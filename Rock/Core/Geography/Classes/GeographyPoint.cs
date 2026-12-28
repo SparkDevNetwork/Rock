@@ -16,7 +16,7 @@
 //
 
 using System;
-#if REVIEW_NET
+#if NET
 using DbGeography = NetTopologySuite.Geometries.Geometry;
 #else
 using System.Data.Entity.Spatial;
@@ -115,7 +115,7 @@ namespace Rock.Core.Geography.Classes
                 throw new ArgumentNullException( nameof( dbGeography ) );
             }
 
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
             if ( !dbGeography.Latitude.HasValue || !dbGeography.Longitude.HasValue )
             {
                 throw new ArgumentException( "The DbGeography must have both Latitude and Longitude values." );
@@ -262,7 +262,7 @@ namespace Rock.Core.Geography.Classes
                 throw new ArgumentOutOfRangeException( "Latitude or Longitude are out of valid range." );
             }
 
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
             string wkt = $"POINT({Longitude} {Latitude})";
             return DbGeography.PointFromText( wkt, 4326 );
 #else

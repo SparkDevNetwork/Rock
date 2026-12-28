@@ -393,7 +393,7 @@ namespace Rock.Blocks.Core
 #if REVIEW_NETFRAMEWORK
                 entity.Location.GeoFence = bag.GeoFence.IsNullOrWhiteSpace() ? null : DbGeography.PolygonFromText( bag.GeoFence, DbGeography.DefaultCoordinateSystemId );
 #else
-                throw new NotImplementedException();
+                entity.Location.GeoFence = bag.GeoFence.IsNullOrWhiteSpace() ? null : Rock.Core.Geography.GeographyHelpers.ParsePolygon( bag.GeoFence );
 #endif
             }
         }
@@ -410,7 +410,7 @@ namespace Rock.Blocks.Core
 #if REVIEW_NETFRAMEWORK
                 entity.Location.GeoPoint = bag.GeoPoint.IsNullOrWhiteSpace() ? null : DbGeography.FromText( bag.GeoPoint );
 #else
-                throw new NotImplementedException();
+                entity.Location.GeoPoint = bag.GeoPoint.IsNullOrWhiteSpace() ? null : Rock.Core.Geography.GeographyHelpers.ParsePoint( bag.GeoPoint );
 #endif
             }
         }
@@ -550,7 +550,8 @@ namespace Rock.Blocks.Core
             entity.Location.GeoPoint = bag.GeoPoint.IsNotNullOrWhiteSpace() ? DbGeography.FromText( bag.GeoPoint ) : null;
             entity.Location.GeoFence = bag.GeoFence.IsNotNullOrWhiteSpace() ? DbGeography.PolygonFromText( bag.GeoFence, DbGeography.DefaultCoordinateSystemId ) : null;
 #else
-            throw new NotImplementedException();
+            entity.Location.GeoPoint = bag.GeoPoint.IsNotNullOrWhiteSpace() ? Rock.Core.Geography.GeographyHelpers.ParsePoint( bag.GeoPoint ) : null;
+            entity.Location.GeoFence = bag.GeoFence.IsNotNullOrWhiteSpace() ? Rock.Core.Geography.GeographyHelpers.ParsePolygon( bag.GeoFence ) : null;
 #endif
 
             var locationGuids = bag.Locations.ConvertAll( l => l.Value.AsGuid() );

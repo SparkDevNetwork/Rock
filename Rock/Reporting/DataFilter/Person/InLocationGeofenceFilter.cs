@@ -155,11 +155,12 @@ namespace Rock.Reporting.DataFilter.Person
 
                     if ( geoString.IsNotNullOrWhiteSpace() && geoString.StartsWith( "POLYGON" ) )
                     {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
                         locationGuid = location.Guid;
 #else
-                        throw new NotImplementedException();
+                        var location = locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( geoString ) );
+                        locationGuid = location.Guid;
 #endif
                     }
                 }
@@ -342,7 +343,7 @@ function() {
 
             RockContext rockContext = ( RockContext ) serviceInstance.Context;
 
-#if REVIEW_NET
+#if NET
             var geoFence = new LocationService( rockContext )
 #else
             DbGeography geoFence = new LocationService( rockContext )
@@ -353,7 +354,7 @@ function() {
             int familyGroupTypeId = new GroupTypeService( rockContext ).Get( familyGroupTypeGuid ).Id;
 
             var groupLocationQry = new GroupLocationService( rockContext )
-#if REVIEW_NET
+#if NET
                 .GetMappedLocationsByGeofences( new List<NetTopologySuite.Geometries.Polygon> { geoFence } )
 #else
                 .GetMappedLocationsByGeofences( new List<DbGeography> { geoFence } )

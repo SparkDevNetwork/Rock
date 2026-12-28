@@ -470,7 +470,11 @@ namespace Rock.Blocks.Core
             box.IfValidProperty( nameof( box.Bag.GeoFence_WellKnownText ),
                 () => entity.GeoFence = box.Bag.GeoFence_WellKnownText.IsNullOrWhiteSpace() ? null : DbGeography.PolygonFromText( box.Bag.GeoFence_WellKnownText, DbGeography.DefaultCoordinateSystemId ) );
 #else
-            throw new System.NotImplementedException();
+            box.IfValidProperty( nameof( box.Bag.GeoPoint_WellKnownText ),
+                () => entity.GeoPoint = box.Bag.GeoPoint_WellKnownText.IsNullOrWhiteSpace() ? null : Rock.Core.Geography.GeographyHelpers.ParsePoint( box.Bag.GeoPoint_WellKnownText ) );
+
+            box.IfValidProperty( nameof( box.Bag.GeoFence_WellKnownText ),
+                () => entity.GeoFence = box.Bag.GeoFence_WellKnownText.IsNullOrWhiteSpace() ? null : Rock.Core.Geography.GeographyHelpers.ParsePolygon( box.Bag.GeoFence_WellKnownText ) );
 #endif
 
             box.IfValidProperty( nameof( box.Bag.AttributeValues ),

@@ -15,14 +15,15 @@
 // </copyright>
 //
 
-#if REVIEW_NET
+#if NET
 using System;
 #endif
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
-#if REVIEW_NET
+#if NET
 using NetTopologySuite.Geometries;
+using NetTopologySuite.IO;
 
 using Rock.Attribute;
 #endif
@@ -37,7 +38,7 @@ namespace Rock.Core.Geography
     /// </summary>
     public static class GeographyHelpers
     {
-#if REVIEW_NET
+#if NET
         /// <summary>
         /// Gets the straight-line distance between two points that are already
         /// in memory.
@@ -73,6 +74,105 @@ namespace Rock.Core.Geography
                 + ( Math.Cos( originLatitude ) * Math.Cos( destinationLatitude ) * halfLongitudeSine * halfLongitudeSine );
 
             return earthRadiusMeters * 2 * Math.Asin( Math.Min( 1, Math.Sqrt( haversine ) ) );
+        }
+
+        /// <summary>
+        /// The coordinate system used by all geography values in the database,
+        /// which is WGS 84. This matches <c>DbGeography.DefaultCoordinateSystemId</c>.
+        /// </summary>
+        internal const int DefaultCoordinateSystemId = 4326;
+
+        /// <summary>
+        /// Creates a point from Well Known Text that can be saved to a geography column.
+        /// </summary>
+        /// <param name="wellKnownText">The text, such as <c>POINT(-112.2 33.7)</c>. Longitude is first.</param>
+        /// <returns>The point, with its coordinate system set.</returns>
+        /// <exception cref="FormatException">The text is valid but is not a point.</exception>
+        internal static Point ParsePoint( string wellKnownText )
+        {
+            if ( !( new WKTReader().Read( wellKnownText ) is Point point ) )
+            {
+                throw new FormatException( "The text does not describe a point." );
+            }
+
+            return PrepareForDatabase( point );
+        }
+
+        /// <summary>
+        /// Creates a polygon from Well Known Text that can be saved to a geography column.
+        /// </summary>
+        /// <param name="wellKnownText">The text, such as <c>POLYGON((-112 33, -111 33, -111 34, -112 33))</c>. Longitude is first.</param>
+        /// <returns>The polygon, with its coordinate system and direction set.</returns>
+        /// <exception cref="FormatException">The text is valid but is not a polygon.</exception>
+        internal static Polygon ParsePolygon( string wellKnownText )
+        {
+            if ( !( new WKTReader().Read( wellKnownText ) is Polygon polygon ) )
+            {
+                throw new FormatException( "The text does not describe a polygon." );
+            }
+
+            return PrepareForDatabase( polygon );
+        }
+
+        /// <summary>
+        /// Makes sure a point can be saved to, or compared with, a geography column.
+        /// </summary>
+        /// <param name="point">The point to prepare.</param>
+        /// <returns>The same point, or <c>null</c> if <paramref name="point"/> is <c>null</c>.</returns>
+        internal static Point PrepareForDatabase( Point point )
+        {
+            /*
+                12/28/26 - CLAUDE
+
+                NetTopologySuite leaves the SRID at 0 unless it is told otherwise. SQL
+                Server rejects a geography with an SRID of 0. DbGeography on .NET
+                Framework uses 4326 by default.
+
+                Reason: SQL Server needs a valid SRID on geography values.
+            */
+            if ( point != null && point.SRID <= 0 )
+            {
+                point.SRID = DefaultCoordinateSystemId;
+            }
+
+            return point;
+        }
+
+        /// <summary>
+        /// Makes sure a polygon can be saved to, or compared with, a geography column.
+        /// </summary>
+        /// <param name="polygon">The polygon to prepare.</param>
+        /// <returns>
+        /// The polygon, or a reversed copy if its outer ring was clockwise.
+        /// <c>null</c> if <paramref name="polygon"/> is <c>null</c>.
+        /// </returns>
+        internal static Polygon PrepareForDatabase( Polygon polygon )
+        {
+            if ( polygon == null )
+            {
+                return null;
+            }
+
+            /*
+                12/28/26 - CLAUDE
+
+                The direction of the outer ring tells SQL Server which side is the
+                inside. A clockwise ring means everything on earth except the area that
+                was drawn, which is never what a person drawing a fence wants. EF Core
+                throws an exception instead of saving one.
+
+                Reason: Clockwise fences could not be saved.
+            */
+            var srid = polygon.SRID > 0 ? polygon.SRID : DefaultCoordinateSystemId;
+
+            if ( !polygon.IsEmpty && !polygon.Shell.IsCCW )
+            {
+                polygon = ( Polygon ) polygon.Reverse();
+            }
+
+            polygon.SRID = srid;
+
+            return polygon;
         }
 
 #endif

@@ -4453,7 +4453,7 @@ namespace Rock.Blocks.Group
                     NetTopologySuite.Geometries.Point point;
                     try
                     {
-                        point = new NetTopologySuite.IO.WKTReader().Read( wkt ) as NetTopologySuite.Geometries.Point;
+                        point = Rock.Core.Geography.GeographyHelpers.ParsePoint( wkt );
                     }
 #endif
                     catch
@@ -4489,7 +4489,7 @@ namespace Rock.Blocks.Group
                     NetTopologySuite.Geometries.Polygon fence;
                     try
                     {
-                        fence = new NetTopologySuite.IO.WKTReader().Read( wkt ) as NetTopologySuite.Geometries.Polygon;
+                        fence = Rock.Core.Geography.GeographyHelpers.ParsePolygon( wkt );
                     }
 #endif
                     catch

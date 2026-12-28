@@ -393,7 +393,7 @@ namespace Rock.Web.Cache
         /// <returns><c>true</c> if the campus has a geofence and it contains the point; otherwise <c>false</c>.</returns>
         internal bool ContainsGeoPoint( double latitude, double longitude )
         {
-#if REVIEW_NET
+#if NET
             var geoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
             {
                 SRID = 4326,
@@ -410,7 +410,7 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="geoPoint">The point to be checked.</param>
         /// <returns><c>true</c> if the campus has a geofence and it contains the point; otherwise <c>false</c>.</returns>
-#if REVIEW_NET
+#if NET
         internal bool ContainsGeoPoint( NetTopologySuite.Geometries.Point geoPoint )
 #else
         internal bool ContainsGeoPoint( DbGeography geoPoint )
@@ -670,7 +670,7 @@ namespace Rock.Web.Cache
             /// <value>
             /// The geofence defined for the campuses location.
             /// </value>
-#if REVIEW_NET
+#if NET
             internal NetTopologySuite.Geometries.Polygon GeoFence { get; }
 #else
             internal System.Data.Entity.Spatial.DbGeography GeoFence { get; }
@@ -710,7 +710,7 @@ namespace Rock.Web.Cache
 
                 if ( locationModel.GeoPoint != null )
                 {
-#if REVIEW_NET
+#if NET
                     Latitude = locationModel.Latitude;
                     Longitude = locationModel.Longitude;
 #else

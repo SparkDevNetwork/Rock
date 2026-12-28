@@ -1117,7 +1117,7 @@ namespace Rock.Blocks.Engagement.SignUp
                     NetTopologySuite.Geometries.Point point;
                     try
                     {
-                        point = new NetTopologySuite.IO.WKTReader().Read( wellKnownText ) as NetTopologySuite.Geometries.Point;
+                        point = Rock.Core.Geography.GeographyHelpers.ParsePoint( wellKnownText );
                     }
                     catch
                     {
@@ -1154,7 +1154,7 @@ namespace Rock.Blocks.Engagement.SignUp
                     NetTopologySuite.Geometries.Polygon fence;
                     try
                     {
-                        fence = new NetTopologySuite.IO.WKTReader().Read( wellKnownText ) as NetTopologySuite.Geometries.Polygon;
+                        fence = Rock.Core.Geography.GeographyHelpers.ParsePolygon( wellKnownText );
                     }
                     catch
                     {

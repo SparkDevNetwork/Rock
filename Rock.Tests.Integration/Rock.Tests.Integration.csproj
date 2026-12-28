@@ -58,6 +58,16 @@
     <PackageReference Include="Testcontainers.MsSql" Version="4.9.0" />
   </ItemGroup>
 
+  <!-- DbGeography needs the SQL Server spatial native libraries to create fences. Rock.WebStartup loads the same files. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net472'">
+    <None Include="..\RockWeb\SqlServerTypes\x64\SqlServerSpatial110.dll" Link="SqlServerTypes\x64\SqlServerSpatial110.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\RockWeb\SqlServerTypes\x64\msvcr100.dll" Link="SqlServerTypes\x64\msvcr100.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
   <!--
     The Lava test framework under Rock.Tests\Lava\Shared is compiled into both test
     projects from a single copy of the source. It is linked rather than referenced

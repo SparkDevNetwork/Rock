@@ -195,22 +195,26 @@ namespace Rock.Reporting.DataFilter.Group
                     var geoString = locationRaw.FromJsonOrNull<string>();
                     var locationService = new LocationService( rockContext );
 
-#if REVIEW_NETFRAMEWORK
                     if ( geoString.StartsWith( "POLYGON" ) )
                     {
                         // GeoFence
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                     else if ( geoString.StartsWith( "POINT" ) )
                     {
                         // GeoPoint
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoPoint( DbGeography.FromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoPoint( Rock.Core.Geography.GeographyHelpers.ParsePoint( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
-#else
-                    throw new NotImplementedException();
-#endif
                 }
             }
 

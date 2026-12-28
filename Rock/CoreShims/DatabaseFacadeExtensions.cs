@@ -346,6 +346,7 @@ public static class DatabaseFacadeExtensions
             Scale = legacyParameter.Scale,
             IsNullable = legacyParameter.IsNullable,
             TypeName = legacyParameter.TypeName,
+            UdtTypeName = legacyParameter.UdtTypeName,
             Value = ToProviderValue( legacyParameter.Value, legacyParameter.Direction )
         };
     }

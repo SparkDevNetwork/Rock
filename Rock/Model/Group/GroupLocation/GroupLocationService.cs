@@ -89,7 +89,7 @@ namespace Rock.Model
         /// </summary>
         /// <param name="geofences">The geofences.</param>
         /// <returns></returns>
-#if REVIEW_NET
+#if NET
         public IQueryable<GroupLocation> GetMappedLocationsByGeofences( List<NetTopologySuite.Geometries.Polygon> geofences )
 #else
         public IQueryable<GroupLocation> GetMappedLocationsByGeofences( List<DbGeography> geofences )

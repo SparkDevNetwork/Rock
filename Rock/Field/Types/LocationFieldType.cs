@@ -169,18 +169,26 @@ namespace Rock.Field.Types
             }
             else if ( publicValue.IsNotNullOrWhiteSpace() )
             {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 if ( publicValue.Contains( "POINT" ) || publicValue.Contains( "POLYGON" ) )
                 {
                     DbGeography geoPoint = DbGeography.FromText( publicValue.FromJsonOrNull<string>() );
-#else
-                if ( publicValue.Contains( "POINT" ) )
-                {
-                    var geoPoint = new NetTopologySuite.IO.WKTReader().Read( publicValue.FromJsonOrNull<string>() ) as NetTopologySuite.Geometries.Point;
-#endif
                     var location = new LocationService( RockApp.Current.CreateRockContext() ).GetByGeoPoint( geoPoint );
                     return location.Guid.ToString();
                 }
+#else
+                var wellKnownText = publicValue.FromJsonOrNull<string>();
+                var locationService = new LocationService( RockApp.Current.CreateRockContext() );
+
+                if ( publicValue.Contains( "POINT" ) )
+                {
+                    return locationService.GetByGeoPoint( Rock.Core.Geography.GeographyHelpers.ParsePoint( wellKnownText ) ).Guid.ToString();
+                }
+                else if ( publicValue.Contains( "POLYGON" ) )
+                {
+                    return locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( wellKnownText ) ).Guid.ToString();
+                }
+#endif
             }
 
             return string.Empty;

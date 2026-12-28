@@ -147,7 +147,7 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [Newtonsoft.Json.JsonConverter( typeof( DbGeographyConverter ) )]
-#if REVIEW_NET
+#if NET
         public Point GeoPoint { get; set; }
 #else
         public DbGeography GeoPoint { get; set; }

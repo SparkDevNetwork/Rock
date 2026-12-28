@@ -96,7 +96,7 @@ namespace Rock.Model
                 LocationId = location.Id;
                 if ( location.GeoPoint != null )
                 {
-#if REVIEW_NET
+#if NET
                     Point = new MapCoordinate( location.Latitude, location.Longitude );
 #else
                     Point = new MapCoordinate( location.GeoPoint.Latitude, location.GeoPoint.Longitude );
@@ -105,7 +105,7 @@ namespace Rock.Model
 
                 if ( location.GeoFence != null )
                 {
-#if REVIEW_NET
+#if NET
                     PolygonPoints = location.GeoFence.Coordinates
                         .Select( c => new MapCoordinate( c.Y, c.X ) )
                         .ToList();

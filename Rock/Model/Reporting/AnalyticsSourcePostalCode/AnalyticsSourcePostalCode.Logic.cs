@@ -342,9 +342,8 @@ namespace Rock.Model
                     } ).ToList();
 
 #if REVIEW_NET
-                    // TODO: Not sure the order is correct.
                     var ring = new NetTopologySuite.Geometries.LinearRing( points.Select( p => new NetTopologySuite.Geometries.Coordinate( p.Item2, p.Item1 ) ).ToArray() );
-                    return new NetTopologySuite.Geometries.Polygon( ring );
+                    return Rock.Core.Geography.GeographyHelpers.PrepareForDatabase( new NetTopologySuite.Geometries.Polygon( ring ) );
 #else
                     // Create the WKT representation of the polygon
                     var wkt = $"POLYGON(({string.Join( ", ", points.Select( p => $"{p.Item2} {p.Item1}" ) )}))";
