@@ -421,7 +421,11 @@ namespace Rock.Web.Cache
                 return false;
             }
 
+#if NET
+            return Rock.Core.Geography.GeographyHelpers.IsPointInFence( Location.GeoFence, geoPoint );
+#else
             return geoPoint.Intersects( Location.GeoFence );
+#endif
         }
 
         /// <summary>

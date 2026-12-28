@@ -84,5 +84,48 @@ public class GeographyHelpersTests
 
         Assert.AreEqual( 4269, GeographyHelpers.PrepareForDatabase( point ).SRID );
     }
+
+    /// <summary>
+    /// A fence with no area must not be mistaken for one that is inside out,
+    /// because that would match every other point on earth.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "POLYGON((-112 33, -112 34, -112 35, -112 33))" )]
+    [DataRow( "POLYGON((-112 33, -111 34, -110 35, -112 33))" )]
+    [DataRow( "POLYGON((-112.1 33.1, -111.8 33.4, -111.4 33.8, -112.1 33.1))" )]
+    [DataRow( "POLYGON((-112.1 33.1, -111.4 33.8, -111.8 33.4, -112.1 33.1))" )]
+    public void IsPointInFence_WithNoArea_DoesNotMatchOtherPoints( string wellKnownText )
+    {
+        var fence = GeographyHelpers.ParsePolygon( wellKnownText );
+
+        Assert.IsFalse( GeographyHelpers.IsPointInFence( fence, Location.GetGeoPoint( 52.5, 13.4 ) ) );
+    }
+
+    /// <summary>
+    /// The highest point of these fences is the tip of a line that goes up and
+    /// comes back along itself. Both draw the same area in opposite directions.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "POLYGON((-112 33, -111 33, -111 34, -111 36, -111 34, -112 34, -112 33))" )]
+    [DataRow( "POLYGON((-112 33, -112 34, -111 34, -111 36, -111 34, -111 33, -112 33))" )]
+    public void ParsePolygon_WithSpikeAtTop_CoversOnlyDrawnArea( string wellKnownText )
+    {
+        var fence = GeographyHelpers.ParsePolygon( wellKnownText );
+
+        // The second point must be to the east for the fence to be counter-clockwise.
+        Assert.AreEqual( -111, fence.Coordinates[1].X );
+        Assert.AreEqual( 33, fence.Coordinates[1].Y );
+        Assert.IsTrue( GeographyHelpers.IsPointInFence( fence, Location.GetGeoPoint( 33.5, -111.5 ) ) );
+        Assert.IsFalse( GeographyHelpers.IsPointInFence( fence, Location.GetGeoPoint( 52.5, 13.4 ) ) );
+    }
+
+    [TestMethod]
+    public void IsPointInFence_WithInsideOutSpike_MatchesOutsideDrawnArea()
+    {
+        var fence = GeographyHelpers.ParsePolygon( "POLYGON((-112 33, -111 33, -111 34, -111 36, -111 34, -112 34, -112 33))" ).Reverse();
+
+        Assert.IsFalse( GeographyHelpers.IsPointInFence( fence, Location.GetGeoPoint( 33.5, -111.5 ) ) );
+        Assert.IsTrue( GeographyHelpers.IsPointInFence( fence, Location.GetGeoPoint( 52.5, 13.4 ) ) );
+    }
 }
 #endif

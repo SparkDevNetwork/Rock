@@ -971,15 +971,30 @@ if ($('#{1}').length > 0)
         /// Thank you dominoc!
         /// http://dominoc925.blogspot.com/2012/03/c-code-to-determine-if-polygon-vertices.html
         /// </summary>
-        /// <param name="polygon"></param>
-        /// <returns></returns>
+        /// <remarks>
+        /// The TypeScript version is isClockwisePolygon in geo.ts. Make any change in both places.
+        /// </remarks>
+        /// <param name="polygon">The points of the polygon, with the latitude in X and the longitude in Y. The last point must be the same as the first.</param>
+        /// <returns><c>true</c> if the points are in clockwise order; otherwise, <c>false</c>.</returns>
         public static bool IsClockwisePolygon( PointF[] polygon )
         {
             bool isClockwise = false;
             double sum = 0;
             for ( int i = 0; i < polygon.Length - 1; i++ )
             {
-                sum += ( Math.Abs(polygon[i + 1].X) - Math.Abs(polygon[i].X) ) * ( Math.Abs(polygon[i + 1].Y) + Math.Abs(polygon[i].Y) );
+                double longitudeChange = polygon[i + 1].Y - polygon[i].Y;
+
+                // An edge that crosses the 180 degree line goes the short way around.
+                if ( longitudeChange > 180 )
+                {
+                    longitudeChange -= 360;
+                }
+                else if ( longitudeChange < -180 )
+                {
+                    longitudeChange += 360;
+                }
+
+                sum += longitudeChange * ( polygon[i + 1].X + polygon[i].X );
             }
             isClockwise = ( sum > 0 ) ? true : false;
             return isClockwise;

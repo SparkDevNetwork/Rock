@@ -225,7 +225,8 @@ namespace Rock.Data
 #pragma warning disable EF1001 // Internal EF Core API usage.
             optionsBuilder.UseSqlServer( connectionString, a => a.UseNetTopologySuite() )
                 .UseLazyLoadingProxies()
-                .ReplaceService<Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory, Rock.CoreShims.RockProxyFactory>();
+                .ReplaceService<Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory, Rock.CoreShims.RockProxyFactory>()
+                .ReplaceService<Microsoft.EntityFrameworkCore.Storage.IRelationalTypeMappingSourcePlugin, Microsoft.EntityFrameworkCore.SqlServer.Storage.Internal.SqlServerNetTopologySuiteTypeMappingSourcePlugin, Rock.CoreShims.RockGeographyTypeMappingSourcePlugin>();
 #pragma warning restore EF1001 // Internal EF Core API usage.
         }
 #endif

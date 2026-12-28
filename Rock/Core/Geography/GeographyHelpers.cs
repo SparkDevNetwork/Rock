@@ -19,6 +19,9 @@
 using System;
 #endif
 using System.Collections.Generic;
+#if NET
+using System.Linq;
+#endif
 using System.Threading.Tasks;
 
 #if NET
@@ -165,7 +168,8 @@ namespace Rock.Core.Geography
             */
             var srid = polygon.SRID > 0 ? polygon.SRID : DefaultCoordinateSystemId;
 
-            if ( !polygon.IsEmpty && !polygon.Shell.IsCCW )
+            // Only use the unwrapped copy to find the direction. .NET Framework saves the longitudes as they are.
+            if ( !polygon.IsEmpty && IsClockwise( UnwrapLongitudes( polygon ).Shell ) )
             {
                 polygon = ( Polygon ) polygon.Reverse();
             }
@@ -173,6 +177,136 @@ namespace Rock.Core.Geography
             polygon.SRID = srid;
 
             return polygon;
+        }
+
+        /// <summary>
+        /// Determines whether a fence that is already in memory contains a point.
+        /// </summary>
+        /// <param name="fence">The fence to look in.</param>
+        /// <param name="point">The point to look for.</param>
+        /// <returns><c>true</c> if the point is inside the fence or on its edge; otherwise, <c>false</c>.</returns>
+        internal static bool IsPointInFence( Geometry fence, Point point )
+        {
+            /*
+                12/28/26 - CLAUDE
+
+                Older versions of Rock saved some fences inside out. The isInsideOut check
+                makes them match the same points as on .NET Framework. It can be removed once
+                no database has any of these fences.
+
+                UnwrapLongitudes and the 360 degree offsets must stay. Every fence that
+                crosses the 180 degree line needs them, including new ones.
+
+                Reason: Fences must match the same points as on .NET Framework.
+            */
+            var isInsideOut = false;
+
+            if ( fence is Polygon polygon && !polygon.IsEmpty )
+            {
+                polygon = UnwrapLongitudes( polygon );
+                isInsideOut = IsClockwise( polygon.Shell );
+                fence = polygon;
+            }
+
+            // The unwrapped fence can use longitudes past 180, so look for the point there too.
+            var points = new[] { 0, 360, -360 }
+                .Select( offset => new Point( point.X + offset, point.Y ) );
+
+            // A clockwise fence covers everything except the area inside the ring, the same as in SQL Server.
+            return isInsideOut
+                ? !points.Any( p => fence.Contains( p ) )
+                : points.Any( p => fence.Intersects( p ) );
+        }
+
+        /// <summary>
+        /// Determines whether a ring is drawn in clockwise order.
+        /// </summary>
+        /// <param name="ring">The ring to check, with continuous longitudes. See <see cref="UnwrapLongitudes"/>.</param>
+        /// <returns><c>true</c> if the ring is clockwise; <c>false</c> if it is counter-clockwise or has no area.</returns>
+        private static bool IsClockwise( LinearRing ring )
+        {
+            /*
+                12/28/26 - CLAUDE
+
+                LinearRing.IsCCW only looks at the highest point. If the ring goes up to that
+                point and comes back along the same line, IsCCW is false for both directions.
+                The signed area looks at the whole ring, the same as the map pickers do. It is
+                positive for a clockwise ring.
+
+                The area of a ring with all of its points on one line is not always exactly
+                zero because of rounding. The smallest area here is about 0.01 square meters.
+
+                Reason: Fences with a spike at the top matched almost every location.
+            */
+            const double smallestArea = 1e-12;
+
+            return NetTopologySuite.Algorithm.Area.OfRingSigned( ring.CoordinateSequence ) > smallestArea;
+        }
+
+        /// <summary>
+        /// Makes the longitudes of a polygon that crosses the 180 degree line continuous.
+        /// </summary>
+        /// <param name="polygon">The polygon to change.</param>
+        /// <returns>A changed copy, or the same polygon if it does not cross the line.</returns>
+        internal static Polygon UnwrapLongitudes( Polygon polygon )
+        {
+            /*
+                12/28/26 - CLAUDE
+
+                NetTopologySuite treats coordinates as a flat map. On that map a fence from
+                179.8 to -179.9 goes the long way around the earth, so its direction is wrong
+                and it does not contain the points it should. Using 180.1 in place of -179.9
+                fixes both. The result is only for calculations and is not saved.
+
+                Reason: Fences that cross the 180 degree line were saved inside out.
+            */
+            var filter = new UnwrapLongitudeFilter();
+            var unwrapped = ( Polygon ) polygon.Copy();
+
+            unwrapped.Apply( filter );
+
+            // A ring around a pole does not end where it started, so it can't be made continuous.
+            var isClosed = unwrapped.IsEmpty || unwrapped.Shell.StartPoint.X == unwrapped.Shell.EndPoint.X;
+
+            return filter.GeometryChanged && isClosed ? unwrapped : polygon;
+        }
+
+        /// <summary>
+        /// Changes each longitude so it is never more than 180 degrees from the one before it.
+        /// </summary>
+        private sealed class UnwrapLongitudeFilter : ICoordinateSequenceFilter
+        {
+            private double? _previousLongitude;
+            private int _offset;
+
+            /// <inheritdoc/>
+            public bool Done => false;
+
+            /// <inheritdoc/>
+            public bool GeometryChanged { get; private set; }
+
+            /// <inheritdoc/>
+            public void Filter( CoordinateSequence sequence, int index )
+            {
+                var longitude = sequence.GetX( index );
+
+                if ( longitude - _previousLongitude > 180 )
+                {
+                    _offset -= 360;
+                }
+                else if ( longitude - _previousLongitude < -180 )
+                {
+                    _offset += 360;
+                }
+
+                _previousLongitude = longitude;
+
+                if ( _offset != 0 )
+                {
+                    sequence.SetX( index, longitude + _offset );
+                    GeometryChanged = true;
+                }
+            }
         }
 
 #endif

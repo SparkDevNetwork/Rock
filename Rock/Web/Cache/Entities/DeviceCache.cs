@@ -354,7 +354,11 @@ namespace Rock.Web.Cache
                 .Where( d =>
                     d.DeviceTypeValueId == deviceTypeValueId
                     && d.Location?.GeoFence != null
+#if NET
+                    && Rock.Core.Geography.GeographyHelpers.IsPointInFence( d.Location.GeoFence, geoLocation ) );
+#else
                     && geoLocation.Intersects( d.Location.GeoFence ) );
+#endif
         }
 
         /// <summary>

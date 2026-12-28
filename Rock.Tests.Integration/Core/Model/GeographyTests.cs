@@ -32,6 +32,8 @@ using Rock.Field.Types;
 using Rock.Model;
 using Rock.Reporting;
 using Rock.Tests.Integration.Reporting.DataFilter;
+using Rock.Tests.Integration.TestFramework;
+using Rock.Tests.Shared;
 using Rock.Web.Cache;
 
 using GroupDistanceFromFilter = Rock.Reporting.DataFilter.Group.DistanceFromFilter;
@@ -48,6 +50,7 @@ namespace Rock.Tests.Integration.Core.Model;
 /// the framework libraries are what is being tested.
 /// </summary>
 [TestClass]
+[MethodIgnoreIf( nameof( IsFenceSupported ), GeofenceTestSupport.SkipDetails )]
 public class GeographyTests : DataFilterTestBase
 {
     private const string PointText = "POINT(-112.20765 33.70836)";
@@ -58,6 +61,17 @@ public class GeographyTests : DataFilterTestBase
     /// The same area as <see cref="FenceText"/>, drawn in the other direction.
     /// </summary>
     private const string ClockwiseFenceText = "POLYGON((-112.3 33.5, -112.3 33.8, -112.0 33.8, -112.0 33.5, -112.3 33.5))";
+
+    /// <summary>
+    /// A fence in Berlin that covers everything on earth except the drawn area.
+    /// </summary>
+    private const string InsideOutFenceText = "POLYGON((13.2 52.4, 13.2 52.6, 13.6 52.6, 13.6 52.4, 13.2 52.4))";
+
+    /// <summary>
+    /// A fence in Fiji that crosses the 180 degree line. Its lines cross each
+    /// other when the longitudes are placed on a flat map.
+    /// </summary>
+    private const string IrregularDateLineFenceText = "POLYGON((179.8 -17.3, 179.95 -17.2, -179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.3))";
 
     [ClassInitialize]
     public static void ClassInitialize( TestContext testContext )
@@ -105,7 +119,7 @@ public class GeographyTests : DataFilterTestBase
         Assert.AreEqual( -112.20765, first.Longitude );
     }
 
-    [TestMethod]
+    [ConditionalTestMethod]
     public void GetByGeoFence_WithNewFence_SavesItOnce()
     {
         var first = GetByFence( FenceText );
@@ -126,6 +140,25 @@ public class GeographyTests : DataFilterTestBase
         var location = new LocationService( RockApp.Current.CreateRockContext() ).GetByGeoFence( polygon );
 
         AssertSavedFence( location.Id );
+    }
+
+    /// <summary>
+    /// This fence crosses the 180 degree line in Fiji.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "POLYGON((179.8 -17.2, -179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.2))" )]
+    [DataRow( "POLYGON((179.8 -17.2, 179.8 -16.7, -179.9 -16.7, -179.9 -17.2, 179.8 -17.2))" )]
+    [DataRow( "POLYGON((-179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.2, -179.9 -17.2))" )]
+    public void GetByGeoFence_AcrossDateLine_SavesDrawnArea( string fenceText )
+    {
+        var location = GetByFence( fenceText );
+
+        var squareKilometers = Query<double>( $"SELECT [GeoFence].STArea() / 1000000 FROM [Location] WHERE [Id] = {location.Id}" );
+
+        Assert.AreEqual( 1768, squareKilometers.Single(), 1 );
+
+        // The longitudes must be saved as they were given, the same as on .NET Framework.
+        CollectionAssert.AreEquivalent( new[] { 179.8, -179.9 }, location.GeoFenceCoordinates.Select( c => c[1] ).Distinct().ToList() );
     }
 #endif
 
@@ -151,18 +184,13 @@ public class GeographyTests : DataFilterTestBase
         AssertSavedPoint( new LocationService( RockApp.Current.CreateRockContext() ).Get( value.AsGuid() ).Id );
     }
 
-#if NET
-    /// <summary>
-    /// .NET Framework saves the polygon in the GeoPoint column instead.
-    /// </summary>
-    [TestMethod]
+    [ConditionalTestMethod]
     public void LocationFieldType_GetPrivateEditValue_WithPolygon_SavesValidFence()
     {
         var value = new LocationFieldType().GetPrivateEditValue( FenceText.ToJson(), new Dictionary<string, string>() );
 
         AssertSavedFence( new LocationService( RockApp.Current.CreateRockContext() ).Get( value.AsGuid() ).Id );
     }
-#endif
 
     [TestMethod]
     public void InteractionSessionLocation_SavesValidPoint()
@@ -188,11 +216,98 @@ WHERE [Id] = {sessionLocation.Id}
         Assert.HasCount( 1, matches );
     }
 
+    /// <summary>
+    /// Older versions of Rock saved some fences inside out, and .NET Framework
+    /// saves a fence that crosses the 180 degree line in a way that looks
+    /// inside out on a flat map. Neither may stop the location from being used.
+    /// </summary>
+    [ConditionalTestMethod]
+    [DataRow( InsideOutFenceText, 510065017 )]
+    [DataRow( "POLYGON((179.8 -17.2, -179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.2))", 1768 )]
+    public void Location_WithFenceThatLooksInsideOut_CanBeEdited( string fenceText, int expectedSquareKilometers )
+    {
+        var locationId = SaveWithSql( fenceText );
+
+        using ( var rockContext = RockApp.Current.CreateRockContext() )
+        {
+            var location = new LocationService( rockContext ).Get( locationId );
+
+            Assert.HasCount( 5, location.GeoFenceCoordinates );
+
+            location.Name = "Geography Test Location";
+            rockContext.SaveChanges();
+        }
+
+        // Editing something else must not change the fence.
+        var squareKilometers = Query<double>( $"SELECT [GeoFence].STArea() / 1000000 FROM [Location] WHERE [Id] = {locationId} AND [Name] = 'Geography Test Location'" );
+
+        Assert.AreEqual( expectedSquareKilometers, squareKilometers.Single(), 1 );
+    }
+
+    /// <summary>
+    /// A fence that was loaded must be saved to another location, and used in
+    /// a search, exactly as it is.
+    /// </summary>
+    [ConditionalTestMethod]
+    [DataRow( InsideOutFenceText, 510065017 )]
+    [DataRow( "POLYGON((179.8 -17.2, -179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.2))", 1768 )]
+    [DataRow( IrregularDateLineFenceText, 1856 )]
+    public void Location_WithFenceThatLooksInsideOut_CanBeCopiedAndSearched( string fenceText, int expectedSquareKilometers )
+    {
+        using var rockContext = RockApp.Current.CreateRockContext();
+        var fence = new LocationService( rockContext ).Get( SaveWithSql( fenceText ) ).GeoFence;
+
+        var copyId = Save( new Location { GeoFence = fence } );
+        var squareKilometers = Query<double>( $"SELECT [GeoFence].STArea() / 1000000 FROM [Location] WHERE [Id] = {copyId}" );
+
+        Assert.AreEqual( expectedSquareKilometers, squareKilometers.Single(), 1 );
+
+        // One point is in Berlin, inside the drawn ring of the first fence. The other is in Fiji.
+        var berlinId = Save( new Location { GeoPoint = Location.GetGeoPoint( 52.5, 13.4 ) } );
+        var fijiId = Save( new Location { GeoPoint = Location.GetGeoPoint( -17, 179.9 ) } );
+        var foundIds = new LocationService( rockContext ).Queryable()
+            .Where( l => ( l.Id == berlinId || l.Id == fijiId ) && l.GeoPoint.Intersects( fence ) )
+            .Select( l => l.Id )
+            .ToList();
+
+        // Both fences contain the point in Fiji and not the one in Berlin.
+        CollectionAssert.AreEqual( new[] { fijiId }, foundIds );
+    }
+
+    /// <summary>
+    /// SQL Server can't search a fence that is marked as not valid.
+    /// </summary>
+    [ConditionalTestMethod]
+    public void GetByGeoFence_WithIrregularFenceAcrossDateLine_SavesValidFence()
+    {
+        var location = GetByFence( IrregularDateLineFenceText );
+
+        Assert.AreEqual( 1, Query<int>( $"SELECT CAST( [GeoFence].STIsValid() AS INT ) FROM [Location] WHERE [Id] = {location.Id}" ).Single() );
+        Assert.AreEqual( location.Id, GetByFence( IrregularDateLineFenceText ).Id );
+    }
+
+    [ConditionalTestMethod]
+    public void Location_WithInsideOutFence_IsCorrectedByDrawnFence()
+    {
+        var locationId = SaveWithSql( InsideOutFenceText );
+        var drawnFence = GetByFence( "POLYGON((13.2 52.4, 13.6 52.4, 13.6 52.6, 13.2 52.6, 13.2 52.4))" ).GeoFence;
+
+        using ( var rockContext = RockApp.Current.CreateRockContext() )
+        {
+            new LocationService( rockContext ).Get( locationId ).GeoFence = drawnFence;
+            rockContext.SaveChanges();
+        }
+
+        var squareKilometers = Query<double>( $"SELECT [GeoFence].STArea() / 1000000 FROM [Location] WHERE [Id] = {locationId}" );
+
+        Assert.AreEqual( 604.5, squareKilometers.Single(), 1 );
+    }
+
     #endregion
 
     #region Reading
 
-    [TestMethod]
+    [ConditionalTestMethod]
     public void Location_WithFence_ReturnsLatitudeFirst()
     {
         var location = GetByFence( FenceText );
@@ -225,7 +340,7 @@ WHERE [Id] = {sessionLocation.Id}
         Assert.AreEqual( -112.20765, mapPoint.Longitude );
     }
 
-    [TestMethod]
+    [ConditionalTestMethod]
     public void Location_ToJson_WritesWellKnownText()
     {
         var pointJson = GetByPoint( PointText ).ToJson();
@@ -242,7 +357,7 @@ WHERE [Id] = {sessionLocation.Id}
         AssertSavedFence( Save( new Location { GeoFence = fenceCopy.GeoFence } ) );
     }
 
-    [TestMethod]
+    [ConditionalTestMethod]
     [DataRow( "POINT (-112.20765 33.70836)" )]
     [DataRow( "POLYGON ((-112.3 33.5, -112 33.5, -112 33.8, -112.3 33.8, -112.3 33.5))" )]
     [DataRow( "MULTIPOLYGON (((-112.3 33.5, -112 33.5, -112 33.8, -112.3 33.5)), ((-111.3 33.5, -111 33.5, -111 33.8, -111.3 33.5)))" )]
@@ -260,7 +375,7 @@ WHERE [Id] = {sessionLocation.Id}
 
     #region Fence Matching
 
-    [TestMethod]
+    [ConditionalTestMethod]
     public void DeviceService_GetByGeocode_MatchesOnlyInsideFence()
     {
         var kioskTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.DEVICE_TYPE_CHECKIN_KIOSK ).Id;
@@ -283,7 +398,47 @@ WHERE [Id] = {sessionLocation.Id}
         Assert.IsNull( DeviceCache.GetByGeocode( 33.9, -112.1, kioskTypeId ) );
     }
 
-    [TestMethod]
+    /// <summary>
+    /// The first two fences cross the 180 degree line in Fiji. The last one is
+    /// inside out, so it covers everything except the drawn area in Berlin.
+    /// </summary>
+    [ConditionalTestMethod]
+    [DataRow( "POLYGON((179.8 -17.2, -179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.2))", -17, -179.95, -17, 179.7 )]
+    [DataRow( "POLYGON((179.8 -17.2, 180.1 -17.2, 180.1 -16.7, 179.8 -16.7, 179.8 -17.2))", -17, -179.95, -17, 179.7 )]
+    [DataRow( InsideOutFenceText, -33.8, 151.2, 52.5, 13.4 )]
+    public void DeviceCache_GetByGeocode_WithFenceThatLooksInsideOut_MatchesSqlServer( string fenceText, double insideLatitude, double insideLongitude, double outsideLatitude, double outsideLongitude )
+    {
+        var kioskTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.DEVICE_TYPE_CHECKIN_KIOSK ).Id;
+        using var rockContext = RockApp.Current.CreateRockContext();
+        var device = new Device
+        {
+            Name = "Geography Test Kiosk With Old Fence",
+            DeviceTypeValueId = kioskTypeId,
+            LocationId = SaveWithSql( fenceText )
+        };
+
+        var deviceService = new DeviceService( rockContext );
+        deviceService.Add( device );
+        rockContext.SaveChanges();
+        DeviceCache.Clear();
+
+        try
+        {
+            Assert.AreEqual( device.Id, deviceService.GetByGeocode( insideLatitude, insideLongitude, kioskTypeId )?.Id );
+            Assert.IsNull( deviceService.GetByGeocode( outsideLatitude, outsideLongitude, kioskTypeId ) );
+            Assert.AreEqual( device.Id, DeviceCache.GetByGeocode( insideLatitude, insideLongitude, kioskTypeId )?.Id );
+            Assert.IsNull( DeviceCache.GetByGeocode( outsideLatitude, outsideLongitude, kioskTypeId ) );
+        }
+        finally
+        {
+            // The inside-out fence matches almost everywhere, which would affect the other tests.
+            deviceService.Delete( device );
+            rockContext.SaveChanges();
+            DeviceCache.Clear();
+        }
+    }
+
+    [ConditionalTestMethod]
     public void CampusCache_ContainsGeoPoint_MatchesOnlyInsideFence()
     {
         using var rockContext = RockApp.Current.CreateRockContext();
@@ -302,6 +457,47 @@ WHERE [Id] = {sessionLocation.Id}
         Assert.AreEqual( -112.20765, campusCache.Location.Longitude );
         Assert.IsTrue( campusCache.ContainsGeoPoint( 33.6, -112.1 ) );
         Assert.IsFalse( campusCache.ContainsGeoPoint( 33.9, -112.1 ) );
+    }
+
+    /// <summary>
+    /// The fence crosses the 180 degree line in Fiji. .NET Framework and .NET
+    /// save it with different longitudes.
+    /// </summary>
+    [ConditionalTestMethod]
+    [DataRow( "POLYGON((179.8 -17.2, -179.9 -17.2, -179.9 -16.7, 179.8 -16.7, 179.8 -17.2))" )]
+    [DataRow( "POLYGON((179.8 -17.2, 180.1 -17.2, 180.1 -16.7, 179.8 -16.7, 179.8 -17.2))" )]
+    public void CampusCache_ContainsGeoPoint_MatchesAcrossDateLine( string fenceText )
+    {
+        using var rockContext = RockApp.Current.CreateRockContext();
+        var campus = new CampusService( rockContext ).Queryable().OrderBy( c => c.Id ).First();
+        campus.LocationId = SaveWithSql( fenceText );
+        rockContext.SaveChanges();
+        NamedLocationCache.Clear();
+        CampusCache.Clear();
+
+        var campusCache = CampusCache.Get( campus.Id );
+
+        Assert.IsTrue( campusCache.ContainsGeoPoint( -17, 179.9 ) );
+        Assert.IsTrue( campusCache.ContainsGeoPoint( -17, -179.95 ) );
+        Assert.IsFalse( campusCache.ContainsGeoPoint( -17, 179.7 ) );
+        Assert.IsFalse( campusCache.ContainsGeoPoint( -17, -179.8 ) );
+    }
+
+    [ConditionalTestMethod]
+    public void CampusCache_ContainsGeoPoint_WithInsideOutFence_MatchesOutsideDrawnArea()
+    {
+        using var rockContext = RockApp.Current.CreateRockContext();
+        var campus = new CampusService( rockContext ).Queryable().OrderBy( c => c.Id ).First();
+        campus.LocationId = SaveWithSql( InsideOutFenceText );
+        rockContext.SaveChanges();
+        NamedLocationCache.Clear();
+        CampusCache.Clear();
+
+        var campusCache = CampusCache.Get( campus.Id );
+
+        // The first point is in Berlin, inside the drawn ring. The other is in Phoenix.
+        Assert.IsFalse( campusCache.ContainsGeoPoint( 52.5, 13.4 ) );
+        Assert.IsTrue( campusCache.ContainsGeoPoint( 33.6, -112.1 ) );
     }
 
     #endregion
@@ -334,7 +530,7 @@ WHERE [Id] = {sessionLocation.Id}
         AssertSameIds( GetExpectedGroupIds( withinDistance ), groups );
     }
 
-    [TestMethod]
+    [ConditionalTestMethod]
     public void GeofenceFilters_WithFence_MatchSqlServer()
     {
         using var rockContext = RockApp.Current.CreateRockContext();
@@ -400,6 +596,14 @@ WHERE [Id] = {sessionLocation.Id}
 
     #region Support Methods
 
+    /// <summary>
+    /// Used by <see cref="MethodIgnoreIfAttribute"/>.
+    /// </summary>
+    private static bool IsFenceSupported()
+    {
+        return GeofenceTestSupport.IsSupported;
+    }
+
     private static Location GetByPoint( string wellKnownText )
     {
         var locationService = new LocationService( RockApp.Current.CreateRockContext() );
@@ -429,6 +633,19 @@ WHERE [Id] = {sessionLocation.Id}
         rockContext.SaveChanges();
 
         return location.Id;
+    }
+
+    /// <summary>
+    /// Saves a fence exactly as it is written, without any corrections.
+    /// </summary>
+    private static int SaveWithSql( string fenceText )
+    {
+        var locationId = Save( new Location() );
+
+        using var rockContext = RockApp.Current.CreateRockContext();
+        rockContext.Database.ExecuteSqlCommand( $"UPDATE [Location] SET [GeoFence] = geography::STGeomFromText( '{fenceText}', 4326 ) WHERE [Id] = {locationId}" );
+
+        return locationId;
     }
 
     private static List<T> Query<T>( string sql )

@@ -124,12 +124,28 @@ export function nearAddressForCoordinates(coordinates: Coordinate[]): Promise<st
  * Determine whether the polygon's coordinates are drawn in clockwise order
  * Thank you dominoc!
  * http://dominoc925.blogspot.com/2012/03/c-code-to-determine-if-polygon-vertices.html
+ *
+ * The C# version is GeoPicker.IsClockwisePolygon. Make any change in both places.
+ *
+ * @param polygon The [latitude, longitude] pairs of the polygon. The last pair must be the same as the first.
  */
 export function isClockwisePolygon(polygon: number[][]): boolean {
     let sum = 0;
 
     for (let i = 0; i < polygon.length - 1; i++) {
-        sum += (Math.abs(polygon[i + 1][0]) - Math.abs(polygon[i][0])) * (Math.abs(polygon[i + 1][1]) + Math.abs(polygon[i][1]));
+        const [latitude, longitude] = polygon[i];
+        const [nextLatitude, nextLongitude] = polygon[i + 1];
+        let longitudeChange = nextLongitude - longitude;
+
+        // An edge that crosses the 180 degree line goes the short way around.
+        if (longitudeChange > 180) {
+            longitudeChange -= 360;
+        }
+        else if (longitudeChange < -180) {
+            longitudeChange += 360;
+        }
+
+        sum += longitudeChange * (nextLatitude + latitude);
     }
 
     return sum > 0;
