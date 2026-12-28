@@ -26,7 +26,8 @@ namespace Rock.SchemaCheck;
 
 /// <summary>
 /// Console entry point for the schema checks that gate SQL migrations:
-/// the mapping check, the name ratchet, equivalence and commute.
+/// the mapping check, the name ratchet, equivalence and commute. It also
+/// runs the query check.
 /// </summary>
 internal class Program
 {
@@ -124,6 +125,24 @@ internal class Program
                         Freeze( allowList, findings, options.AllowListPath );
                     }
 
+                    break;
+                }
+
+            case "queries":
+                {
+                    var result = Timed( "Run queries", () => QueryChecker.Check( options.DatabaseConnectionString, options.RowLimit, options.EntityFilter ) );
+
+                    var noRowsCount = result.Findings.Count( f => !f.IsFailure );
+
+                    // Most databases have hundreds of empty tables, which would
+                    // bury the failures.
+                    findings = result.Findings.Where( f => f.IsFailure || options.IsVerbose ).ToList();
+
+                    // An allow list entry for an entity type that the filter
+                    // left out matches nothing, but that doesn't make it stale.
+                    checks = options.EntityFilter == null ? new[] { QueryChecker.QueriesCheck } : new string[0];
+
+                    Console.WriteLine( $"Ran {result.QueryCount} queries. {noRowsCount} entity types have no rows, so only their SQL was checked{( options.IsVerbose ? "" : " (use --verbose to list them)" )}." );
                     break;
                 }
 

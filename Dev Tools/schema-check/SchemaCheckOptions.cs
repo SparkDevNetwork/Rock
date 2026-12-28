@@ -33,21 +33,24 @@ internal class SchemaCheckOptions
     public const string Usage = @"Usage:
   Rock.SchemaCheck mapping     [--database <db>] [--allow-list <file>] [--verbose]
   Rock.SchemaCheck names       [--database <db>] [--allow-list <file>] [--freeze] [--verbose]
+  Rock.SchemaCheck queries     [--database <db>] [--entity <text>] [--rows <count>] [--allow-list <file>] [--verbose]
   Rock.SchemaCheck equivalence --left <db> --right <db> [--catalog-only] [--allow-list <file>] [--verbose]
   Rock.SchemaCheck commute     --left <db> --right <db> [--allow-list <file>] [--verbose]
 
 <db> is a connection string, or a database name on the server in
 RockWeb/web.ConnectionStrings.config. --database defaults to that file's database.
 --freeze rewrites the names entries of the allow list from the current database.
---verbose also lists allowed findings.";
+--entity only queries entity types whose name contains the text.
+--rows is the most rows to load of each entity type. The default is 100.
+--verbose also lists allowed findings, and the entity types that have no rows.";
 
     /// <summary>
-    /// The command to run: <c>mapping</c>, <c>names</c>, <c>equivalence</c> or <c>commute</c>.
+    /// The command to run: <c>mapping</c>, <c>names</c>, <c>queries</c>, <c>equivalence</c> or <c>commute</c>.
     /// </summary>
     public string Command { get; set; }
 
     /// <summary>
-    /// The connection string of the database checked by <c>mapping</c> and <c>names</c>.
+    /// The connection string of the database checked by <c>mapping</c>, <c>names</c> and <c>queries</c>.
     /// </summary>
     public string DatabaseConnectionString { get; set; }
 
@@ -75,6 +78,17 @@ RockWeb/web.ConnectionStrings.config. --database defaults to that file's databas
     /// Whether <c>equivalence</c> skips the table data comparison.
     /// </summary>
     public bool IsCatalogOnly { get; set; }
+
+    /// <summary>
+    /// The text an entity name must contain for <c>queries</c> to check it,
+    /// or <c>null</c> to check every entity type.
+    /// </summary>
+    public string EntityFilter { get; set; }
+
+    /// <summary>
+    /// The most rows that <c>queries</c> loads of each entity type.
+    /// </summary>
+    public int RowLimit { get; set; } = 100;
 
     /// <summary>
     /// Whether allowed findings are listed too.
@@ -129,6 +143,19 @@ RockWeb/web.ConnectionStrings.config. --database defaults to that file's databas
                     options.IsCatalogOnly = true;
                     break;
 
+                case "--entity":
+                    options.EntityFilter = RequireValue( args, ref i, arg );
+                    break;
+
+                case "--rows":
+                    if ( !int.TryParse( RequireValue( args, ref i, arg ), out var rowLimit ) || rowLimit < 1 )
+                    {
+                        throw new ArgumentException( $"{arg} requires a number greater than zero." );
+                    }
+
+                    options.RowLimit = rowLimit;
+                    break;
+
                 case "--verbose":
                     options.IsVerbose = true;
                     break;
@@ -155,6 +182,7 @@ RockWeb/web.ConnectionStrings.config. --database defaults to that file's databas
         {
             case "mapping":
             case "names":
+            case "queries":
                 options.DatabaseConnectionString = ResolveDatabase( database, defaultConnectionString, "--database" );
                 break;
 
