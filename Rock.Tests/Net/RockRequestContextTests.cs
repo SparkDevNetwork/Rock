@@ -796,6 +796,117 @@ public class RockRequestContextTests
 
     #endregion Current visitor id (lazy, identity-aware)
 
+    #region Context entity cookie
+
+    /// <summary>
+    /// An entity in the context cookie might be deleted, or not be viewable
+    /// after the person signs out. That must not prevent another entity from
+    /// being set.
+    /// </summary>
+    [TestMethod]
+    public void SetContextEntity_WithUnavailableEntityInCookie_SavesNewEntity()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        var campus = SeedContextCampus( rockContext );
+        var response = new TrackingResponseContext();
+        var context = BuildPageRequestContext( rockContext, CreateSiteContextCookies( CreateMissingGroup() ), response );
+
+        context.SetContextEntity( campus );
+
+        Assert.HasCount( 1, response.AddedCookies );
+        Assert.AreEqual( campus.Id, GetContextCampusOfNextRequest( rockContext, response )?.Id );
+    }
+
+    /// <summary>
+    /// An entity in the context cookie that is not available must not prevent
+    /// another entity from being removed.
+    /// </summary>
+    [TestMethod]
+    public void RemoveContextEntity_WithUnavailableEntityInCookie_RemovesEntity()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        var campus = SeedContextCampus( rockContext );
+        var response = new TrackingResponseContext();
+        var context = BuildPageRequestContext( rockContext, CreateSiteContextCookies( CreateMissingGroup(), campus ), response );
+
+        Assert.AreEqual( campus.Id, context.GetContextEntity<Campus>()?.Id, "The campus should come from the cookie." );
+
+        context.RemoveContextEntity( typeof( Campus ) );
+
+        Assert.HasCount( 1, response.AddedCookies );
+        Assert.IsNull( GetContextCampusOfNextRequest( rockContext, response ) );
+    }
+
+    /// <summary>
+    /// Seeds a campus and the entity types that the context cookie needs.
+    /// </summary>
+    private static Campus SeedContextCampus( Rock.Data.RockContext rockContext )
+    {
+        foreach ( var type in new[] { typeof( Campus ), typeof( Group ) } )
+        {
+            rockContext.Set<EntityType>().Add( new EntityType
+            {
+                Id = 900 + type.Name.Length,
+                Guid = Guid.NewGuid(),
+                Name = type.FullName,
+                FriendlyName = type.Name,
+                AssemblyName = type.AssemblyQualifiedName,
+                IsEntity = true
+            } );
+        }
+
+        var campus = new Campus { Id = 1, Guid = Guid.NewGuid(), Name = "Main Campus" };
+
+        rockContext.Set<Campus>().Add( campus );
+
+        return campus;
+    }
+
+    /// <summary>
+    /// Creates a group that is not in the database.
+    /// </summary>
+    private static Group CreateMissingGroup()
+    {
+        return new Group { Id = 5, Guid = Guid.NewGuid() };
+    }
+
+    /// <summary>
+    /// Creates the site context cookie of a browser that has the entities as context.
+    /// </summary>
+    private static Dictionary<string, string> CreateSiteContextCookies( params Rock.Data.IEntity[] entities )
+    {
+        var contextItems = entities.ToDictionary( e => e.GetType().FullName, e => e.ContextKey );
+
+        return new Dictionary<string, string> { [RockRequestContext.SiteContextCookieName] = contextItems.ToJson() };
+    }
+
+    /// <summary>
+    /// Builds a request context for a new page on a site.
+    /// </summary>
+    private static RockRequestContext BuildPageRequestContext( Rock.Data.RockContext rockContext, Dictionary<string, string> cookies, IRockResponseContext response )
+    {
+        var page = MockBlockHelper.SeedPage( rockContext, hasParentPage: false );
+        var context = BuildRequestContext( cookies, response );
+
+        context.PrepareRequestForPage( PageCache.Get( page.Id, rockContext ) );
+
+        return context;
+    }
+
+    /// <summary>
+    /// Gets the context campus of a request that sends back the cookies from <paramref name="response"/>.
+    /// </summary>
+    private static Campus GetContextCampusOfNextRequest( Rock.Data.RockContext rockContext, TrackingResponseContext response )
+    {
+        var cookies = response.AddedCookies.ToDictionary( c => c.Name, c => c.Value );
+
+        return BuildPageRequestContext( rockContext, cookies, new NullRockResponseContext() ).GetContextEntity<Campus>();
+    }
+
+    #endregion Context entity cookie
+
     #region Request lifecycle (accessor holder)
 
 #if REVIEW_NETFRAMEWORK

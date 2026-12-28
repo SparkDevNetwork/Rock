@@ -2072,7 +2072,12 @@ namespace Rock.Net
 
                 foreach ( var kvp in page != null ? PageContextEntities : SiteContextEntities )
                 {
-                    contextItems[kvp.Key.FullName] = kvp.Value.Value.ContextKey;
+                    // This is null if the entity was deleted or the person can't
+                    // view it. That must not prevent the others from being saved.
+                    if ( kvp.Value.Value != null )
+                    {
+                        contextItems[kvp.Key.FullName] = kvp.Value.Value.ContextKey;
+                    }
                 }
 
                 var cookie = new BrowserCookie
@@ -2130,7 +2135,12 @@ namespace Rock.Net
 
                 foreach ( var kvp in page != null ? PageContextEntities : SiteContextEntities )
                 {
-                    contextItems[kvp.Key.FullName] = kvp.Value.Value.ContextKey;
+                    // This is null if the entity was deleted or the person can't
+                    // view it. That must not prevent the others from being saved.
+                    if ( kvp.Value.Value != null )
+                    {
+                        contextItems[kvp.Key.FullName] = kvp.Value.Value.ContextKey;
+                    }
                 }
 
                 var cookie = new BrowserCookie
