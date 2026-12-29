@@ -207,6 +207,142 @@ test("a room closed out of sight takes the AI's words, and keeps the person's on
     }
 });
 
+/** A waiting message whose line is pressed, and the press's answer, which lands when it is called. */
+function pressLine(h: ReturnType<typeof build>): { land: () => Promise<void> } {
+    const message = h.ai.message.state.opened;
+    let answer = (): void => undefined;
+    Object.assign(h.ai.message.state, { opened: null, waiting: message });
+    h.ai.message.open.mockImplementation(() => new Promise(resolve => {
+        answer = () => {
+            Object.assign(h.ai.message.state, { opened: message, waiting: null, text: message?.text });
+            resolve(message);
+        };
+    }));
+    h.shell.value.reloadChannel.mockResolvedValue("opened");
+    void h.view.onLine();
+    return {
+        land: async () => {
+            answer();
+            await flushPromises();
+        }
+    };
+}
+
+const blocked = { can_post: false, can_post_code: "authz.dm_unavailable", can_post_reason: null };
+const left = { can_post: false, can_post_code: "authz.join_required", can_post_reason: null };
+
+describe.each([
+    ["for its leaders", leadersOnly, "Only leaders and chat admins can post here."],
+    ["with a person who can't be written to", blocked, "You can't send messages here."],
+    ["one the person is no longer in", left, "Ask your AI to prepare it again."]
+])("a room on screen, now %s, says why under a message whose line was pressed", (_name, closed, detail) => {
+    test.each([[true], [false]])("closed before its words came (the person still where they pressed: %s)", async isHere => {
+        const h = build(room);
+        h.activeChannelId.value = room;
+        const press = pressLine(h);
+        h.isHere.value = isHere;
+        h.row.value = closed;
+        await flushPromises();
+
+        await press.land();
+
+        expect(h.ai.message.discard).not.toHaveBeenCalled();
+        expect(h.view.place.value).toBe("conversation");
+        expect(h.view.box.value).toMatchObject({ text: "Setup starts at 8.", isHeld: true, ended: { detail } });
+    });
+
+    test("closed after they came to a person who had gone into their own box", async () => {
+        const h = build(room);
+        h.activeChannelId.value = room;
+        const press = pressLine(h);
+        h.isHere.value = false;
+        await press.land();
+        // their box is still theirs, and the line offers the message
+        expect(h.view.place.value).toBeNull();
+        expect(h.view.line.value).not.toBeNull();
+
+        h.row.value = closed;
+        await flushPromises();
+
+        expect(h.ai.message.discard).not.toHaveBeenCalled();
+        expect(h.view.box.value).toMatchObject({ text: "Setup starts at 8.", ended: { detail } });
+
+        // once shown it keeps its place when the room opens again
+        h.row.value = { can_post: true };
+        await flushPromises();
+        expect(h.view.box.value?.ended).toBeNull();
+    });
+});
+
+// Taken out of a private room, or the room archived or turned off for chat: it leaves the screen and every list.
+test("a message whose room goes out of reach as its words come stays on the line, and a press says it can't be sent", async () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    h.row.value = { can_post: true };
+    const press = pressLine(h);
+    h.isHere.value = false;
+    h.activeChannelId.value = null;
+    h.row.value = undefined;
+    await press.land();
+    expect(h.ai.message.discard).not.toHaveBeenCalled();
+    expect(h.view.line.value).not.toBeNull();
+
+    h.isHere.value = true;
+    h.shell.value.reloadChannel.mockResolvedValue("refused");
+    await h.view.onLine();
+    expect(h.showNotice.mock.calls).toEqual([[expect.objectContaining({ code: "ai-message-ended" })]]);
+});
+
+test("a message pressed for from another room waits on the line with why when its room closes before it was ever shown", async () => {
+    const h = build(room);
+    const press = pressLine(h);
+    h.isHere.value = false;
+    await press.land();
+    h.row.value = leadersOnly;
+    await flushPromises();
+
+    expect(h.ai.message.discard).not.toHaveBeenCalled();
+    expect(h.view.line.value).not.toBeNull();
+    expect(h.view.lineTitle.value).toBe("This message can't be sent");
+
+    // pressed again, it is shown there
+    h.isHere.value = true;
+    h.onSelect.mockImplementation(() => h.activeChannelId.value = room);
+    await h.view.onLine();
+    expect(h.view.box.value?.ended?.detail).toBe("Only leaders and chat admins can post here.");
+});
+
+test("a reply whose room closes while its thread is still being opened stays, and is shown once the thread is", async () => {
+    const h = build(room, 7);
+    h.activeChannelId.value = room;
+    const press = pressLine(h);
+    await press.land();
+    expect(h.openPlace).toHaveBeenCalledTimes(1);
+
+    h.row.value = leadersOnly;
+    await flushPromises();
+    expect(h.ai.message.discard).not.toHaveBeenCalled();
+
+    h.isPanelHidden.value = false;
+    h.drawnThread.value = { channelId: room, rootId: 7 };
+    expect(h.view.place.value).toBe("thread");
+});
+
+test("a message shown and then left goes when its room closes", async () => {
+    const h = build(room);
+    h.activeChannelId.value = room;
+    const press = pressLine(h);
+    await press.land();
+    expect(h.view.place.value).toBe("conversation");
+
+    h.activeChannelId.value = null;
+    await flushPromises();
+    h.row.value = leadersOnly;
+    await flushPromises();
+
+    expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
+});
+
 test("a room only paused keeps the message as it is", () => {
     const h = build(room);
     h.activeChannelId.value = room;

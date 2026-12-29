@@ -115,6 +115,9 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
      */
     const askedId = ref<string | null>(null);
 
+    /** The message the line was pressed for, until it has been on screen: only one the person has seen may go without a word. */
+    let unseenId: string | null = null;
+
     /** Whether the person is still where they last pressed the line. */
     let isHere = (): boolean => false;
 
@@ -123,8 +126,9 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
 
     const place = computed((): AiPlace | null => {
         const message = opened.value;
-        // On its way to a conversation it is a row there, as any message being sent is.
-        if (!message || message.id === askedId.value || state.value.isSending && message.channelId) {
+        // On its way to a conversation it is a row there, as any message being sent is. A closed
+        // conversation has no box to take from the person, so there it is shown at once, with why.
+        if (!message || message.id === askedId.value && !isClosed.value || state.value.isSending && message.channelId) {
             return null;
         }
         if (stray.value?.id === message.id && stray.value.channelId === activeChannelId.value) {
@@ -314,6 +318,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
             return;
         }
         askedId.value = message.id;
+        unseenId = message.id;
         // words kept in one that has ended are gone back to, since nothing takes their box
         const target = isOpened ? message : await held.value.open() ?? (state.value.ended ? opened.value : null);
         if (target && !isHere()) {
@@ -329,10 +334,19 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         }
     }
 
+    // On screen, the message has its box, and keeps it should its conversation open again.
+    watch(() => isInView.value ? opened.value?.id : null, shownId => {
+        if (shownId && shownId === unseenId) {
+            askedId.value = null;
+            unseenId = null;
+        }
+    });
+
     // Closed out of sight, a message with none of the person's own words goes: nothing is lost that
-    // they wrote, and there is no strip to say why.
+    // they wrote, and there is no strip to say why. One they pressed the line for and were not shown
+    // yet stays, and the line says why.
     watch(() => !!opened.value && isClosed.value, isLost => {
-        if (isLost && !isInView.value && !state.value.isSending && !held.value.isChanged) {
+        if (isLost && !isInView.value && opened.value?.id !== unseenId && !state.value.isSending && !held.value.isChanged) {
             void held.value.discard();
         }
     });
