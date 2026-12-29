@@ -1199,21 +1199,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const rooms = createRooms({
         getChannel,
         listDirectory,
-        joinChannel: joinChannel && (async channelId => {
-            const answer = await joinChannel(channelId);
-            if (answer.code === "ok") {
-                sender.setLeft(channelId, false);
-            }
-            return answer;
-        }),
+        joinChannel,
         leaveChannel: leaveChannel && (async channelId => {
-            // before Rock is asked, for what is on its way, and once left, for what was written meanwhile
-            sender.setLeft(channelId, true);
-            const answer = await leaveChannel(channelId);
-            if (answer.code === "ok") {
-                sender.setLeft(channelId, true);
-            }
-            return inRoomWords(channelId, answer);
+            sender.endGuest(channelId);
+            return inRoomWords(channelId, await leaveChannel(channelId));
         }),
         renameConversation,
         getMemberRights: options.getMemberRights,
@@ -1225,7 +1214,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         activeChannelId: () => state.activeChannelId,
         isReadInDoubt: channelId => live.isReadInDoubt(channelId),
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
-        onTakenOut: channelId => sender.setLeft(channelId, true),
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
     });
@@ -1386,6 +1374,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 ...mediaArgs(files),
                 ...(client !== null ? { p_client: client } : {})
             });
+            // the page still had them in: the list, and with it Join, is read again
+            if (!result.ok && result.error.code === "authz.join_required" && rooms.isMember(channelId)) {
+                live.reloadSidebar();
+            }
             // stored with the message now, so never uploaded again
             if (result.ok && files?.length) {
                 attachments.release(files);
@@ -1401,6 +1393,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onReplyConfirmed: (channelId, message) => threads.upsertReply(channelId, message),
         join: joinChannel,
+        isMember: channelId => rooms.isMember(channelId),
         waitBeforeResend: attempt => new Promise(resolve => setTimeout(resolve,
             computeBackoff(attempt, session.settings().limits.reconnect_base_ms, session.settings().limits.reconnect_cap_ms, Math.random))),
         // the quote and the chips of the place's box, read as the send's row goes up
@@ -1467,7 +1460,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const unplaced = computed(() => {
         // A public channel the person is out of can still be read, but nothing leads them back to
         // it. While it is on screen, the message itself says there that it was not sent.
-        const isLeftBehind = (row: PendingMessage): boolean => !!row.isLeft && row.channelId !== state.activeChannelId && !rooms.isMember(row.channelId);
+        const isLeftBehind = (row: PendingMessage): boolean => {
+            const facts = rooms.factsOf(row.channelId);
+            return !row.isGuest && row.channelId !== state.activeChannelId && !!facts?.is_public && !facts.is_member;
+        };
         // the rows asked first, so an ordinary send reads nothing of the sign-in here
         const isShown = (state.lostRooms.length > 0 || sender.failedRows(isLeftBehind).length > 0) && state.phase === "ready" && !isLoginOver();
         const lost = new Set(isShown ? state.lostRooms : []);

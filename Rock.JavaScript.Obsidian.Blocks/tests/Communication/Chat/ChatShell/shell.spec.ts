@@ -8660,7 +8660,7 @@ describe("the live sidebar", () => {
             expect(h.shell.rooms.factsOf(volunteers)?.is_member).toBe(true);
         });
 
-        test("a stale row's send refused as needing a join joins through the door and resends once under the same key", async () => {
+        test("a stale row's send refused as needing a join joins nobody, stands as Not sent and brings Join back", async () => {
             const doorCalls: string[] = [];
             const h = await startedLive({
                 joinChannel: async channelId => {
@@ -8671,18 +8671,75 @@ describe("the live sidebar", () => {
             // the row still says the person is in channel A, which they have since left in Rock
             h.sendRefusals.value = [{ status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } }];
 
+            h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelA) };
+            h.channelFacts[channelA] = memberFacts(channelA, { is_public: true, is_member: false, can_post: false, can_post_code: "authz.join_required" });
+
             await h.shell.send("hello again");
             await settle();
 
-            expect(doorCalls).toEqual([channelA]);
-            expect(h.sent.map(s => s.channelId)).toEqual([channelA, channelA]);
-            expect(h.sent[1].args.p_client_key).toBe(h.sent[0].args.p_client_key);
-            expect(h.shell.sender.pending(channelA)).toEqual([]);
+            expect(doorCalls).toEqual([]);
+            expect(h.sent.map(s => s.channelId)).toEqual([channelA]);
+            expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "hello again", status: "failed", errorCode: "authz.join_required" }]);
+            // as any public room on screen the person has not joined, which is what draws Join
+            expect(rowOf(h, channelA)).toMatchObject({ is_member: false, is_public: true });
+            expect(h.shell.rooms.factsOf(channelA)).toMatchObject({ is_member: false, can_post_code: "authz.join_required" });
+        });
+
+        test("a guest's two quick messages join once and both go, and a failed one still joins when tried again after a reload", async () => {
+            const signInMark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+            const refusal = { status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } };
+            const doorCalls: string[] = [];
+            const joinChannel = async (channelId: string): Promise<never> => {
+                doorCalls.push(channelId);
+                return { code: "ok", message: null, isPending: false } as never;
+            };
+            const h = await startedLive({ joinChannel, signInMark });
+            await openVolunteers(h);
+            h.sendRefusals.value = [refusal];
+
+            await Promise.all([h.shell.send("one"), h.shell.send("two")]);
+            expect(doorCalls).toEqual([volunteers]);
+            expect(h.sent.map(s => s.body)).toEqual(["one", "one", "two"]);
+
+            h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+            await h.shell.send("three");
+            await h.shell.stop();
+
+            const fresh = await startedLive({ joinChannel, signInMark, stored: h.stored });
+            fresh.sendRefusals.value = [refusal];
+            expect(await fresh.shell.sender.retryAll(fresh.shell.sender.pending(volunteers).map(row => row.localId))).toBe(true);
+            expect(doorCalls).toEqual([volunteers, volunteers]);
+            await fresh.shell.stop();
+        });
+
+        test("a guest who joined and left while a message waits is not put back by it", async () => {
+            const doorCalls: string[] = [];
+            const door = (name: string) => async (): Promise<never> => {
+                doorCalls.push(name);
+                return { code: "ok", message: null, isPending: false } as never;
+            };
+            const h = await startedLive({ joinChannel: door("join"), leaveChannel: door("leave") });
+            await openVolunteers(h);
+            h.heldSends.value = [];
+            const sends = [h.shell.send("one"), h.shell.send("two")];
+            await settle();
+            const [held] = h.heldSends.value;
+            h.heldSends.value = null;
+
+            await h.shell.rooms.join(volunteers);
+            await h.shell.rooms.leave(volunteers);
+            h.sendRefusals.value = [{ status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } }];
+            held.resolve();
+            await Promise.all(sends);
+
+            expect(doorCalls).toEqual(["join", "leave"]);
+            expect(h.shell.sender.pending(volunteers)).toMatchObject([{ body: "two", status: "failed" }]);
+            await h.shell.stop();
         });
     });
 
-    // A person who leaves a public channel is out of it, whatever they wrote there before: sending
-    // that would join them again. The words stand as Not sent, told of wherever they went.
+    // What a member wrote in a public channel never joins them again once they are out of it. The
+    // words stand as Not sent, told of wherever they went.
     describe("a public channel left with messages not yet sent", () => {
         const joinRequired = { status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } };
         const mark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
@@ -8738,8 +8795,6 @@ describe("the live sidebar", () => {
             await h.shell.rooms.join(channelA);
             await settle();
             expect(h.shell.wordsBack.sentence).toBeNull();
-            // the platform may not have the join yet, which Try again waits for as any first message does
-            h.sendRefusals.value = [joinRequired];
             expect(await h.shell.sender.retryAll(keys)).toBe(true);
 
             expect(h.sent.slice(-2).map(sent => [sent.body, sent.args.p_client_key])).toEqual([["two", keys[0]], ["three", keys[1]]]);
@@ -8759,11 +8814,48 @@ describe("the live sidebar", () => {
             fresh.sendRefusals.value = [joinRequired];
             expect(await fresh.shell.sender.retryAll(fresh.shell.sender.pending(channelA).map(row => row.localId))).toBe(false);
             expect(joinChannel).not.toHaveBeenCalled();
-            expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ body: "one", status: "failed", isLeft: true }]);
+            expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ body: "one", status: "failed" }]);
+            await fresh.shell.rooms.roomChanged(channelA);
+            void fresh.shell.selectChannel(channelB);
+            await settle();
+            expect(fresh.shell.wordsBack.sentence).toContain("“one”");
             await fresh.shell.stop();
         });
 
-        test("those waiting as a leader takes the person out never join them again, until they join by choice", async () => {
+        test("a full device as the person leaves keeps a message it already had", async () => {
+            const h = await startedLive({ signInMark: mark, leaveChannel: async () => ({ code: "ok", message: null, isPending: false }) as never });
+            h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+            await h.shell.send("keep these words");
+            h.isFull.value = true;
+            h.bootstrap.value = without();
+            h.channelFacts[channelA] = leftFacts();
+            await h.shell.rooms.leave(channelA);
+            await settle();
+            await h.shell.stop();
+
+            const fresh = await startedLive({ signInMark: mark, stored: h.stored });
+            expect(fresh.shell.sender.pending(channelA).map(row => row.body)).toEqual(["keep these words"]);
+            await fresh.shell.stop();
+        });
+
+        test("a Join whose answer was lost, once the platform confirms it, lets Try again work", async () => {
+            const { h } = await leftWith(["one"], [joinRequired]);
+            await h.shell.stop();
+            const fresh = await startedLive({ stored: h.stored, signInMark: mark, joinChannel: async () => { throw new Error("lost"); } });
+            fresh.channelFacts[channelA] = leftFacts();
+            fresh.shell.channels.setSidebar(snapshot().channels.filter(row => row.channel_id !== channelA));
+            await fresh.shell.rooms.roomChanged(channelA);
+            await fresh.shell.rooms.join(channelA);
+            expect(fresh.shell.rooms.joinOf(channelA).kind).toBe("failed");
+
+            fresh.channelFacts[channelA] = memberFacts(channelA, { is_public: true });
+            await fresh.shell.rooms.roomChanged(channelA);
+            expect(fresh.shell.rooms.joinOf(channelA).kind).toBe("joined");
+            expect(await fresh.shell.sender.retryAll(fresh.shell.sender.pending(channelA).map(row => row.localId))).toBe(true);
+            await fresh.shell.stop();
+        });
+
+        test.each(["before", "after"])("those waiting as a leader takes the person out never join them again, until they join by choice, with the news in %s the refusal", async when => {
             const joins: string[] = [];
             const h = await startedLive({
                 signInMark: mark,
@@ -8782,11 +8874,16 @@ describe("the live sidebar", () => {
 
             h.bootstrap.value = without();
             h.channelFacts[channelA] = leftFacts();
+            const facts = deferred<Response>();
+            if (when === "after") {
+                h.heldFacts[channelA] = facts;
+            }
             personal(h, "membership.changed", { channel_id: channelA });
             await settle();
             h.sendRefusals.value = [joinRequired];
             held.resolve();
             await Promise.all(sends);
+            facts.resolve(fakeResponse(200, leftFacts()));
             await settle();
 
             expect(joins).toEqual([]);
@@ -8803,7 +8900,6 @@ describe("the live sidebar", () => {
             h.bootstrap.value = snapshot();
             h.channelFacts[channelA] = memberFacts(channelA, { is_public: true });
             await h.shell.rooms.join(channelA);
-            h.sendRefusals.value = [joinRequired];
             expect(await h.shell.sender.retryAll(rows.map(row => row.localId))).toBe(true);
             await h.shell.stop();
         });
@@ -8892,15 +8988,9 @@ describe("the live sidebar", () => {
         expect(JSON.stringify(h.stored)).not.toMatch(/klipy|gif-token|u1\.jpg/);
         const rows = fresh.shell.sender.pending(channelA);
         expect(rows).toMatchObject([{ body: "one", status: "failed" }, { body: "", status: "failed", errorCode: "rpc.attachment_missing" }]);
-        // leaving the room rewrites what the device has of the row, which still says it had a file
-        fresh.shell.sender.setLeft(channelA, true);
+        fresh.shell.sender.discard(rows[1].localId);
         await fresh.shell.stop();
-        const left = await started({ signInMark, stored: { ...fresh.stored } });
-        expect(left.shell.sender.pending(channelA)).toMatchObject([{ body: "one", isLeft: true }, { errorCode: "rpc.attachment_missing", isLeft: true }]);
-
-        left.shell.sender.discard(rows[1].localId);
-        await left.shell.stop();
-        const last = await started({ signInMark, stored: { ...left.stored } });
+        const last = await started({ signInMark, stored: { ...fresh.stored } });
         expect(last.shell.sender.pending(channelA).map(row => row.body)).toEqual(["one"]);
         await last.shell.stop();
     });

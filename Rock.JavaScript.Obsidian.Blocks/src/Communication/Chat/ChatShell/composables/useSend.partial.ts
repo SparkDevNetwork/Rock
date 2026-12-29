@@ -499,6 +499,9 @@ export type SenderDependencies = {
      */
     join?: (channelId: string) => Promise<JoinResult>;
 
+    /** Whether the person is in a room as they press Send: only what they write in one they are not in may join it. */
+    isMember?: (channelId: string) => boolean;
+
     /**
      * Waits before a send is tried again while a join is still reaching the platform; a short
      * doubling wait by default.
@@ -612,12 +615,8 @@ export type Sender = {
     /** The failed rows asked for, oldest first. A forward's note stays the forward dialog's. */
     failedRows: (isAsked: (row: PendingMessage) => boolean) => PendingMessage[];
 
-    /**
-     * The person leaves a room or is taken out of it, or joins it again by choice. What was written
-     * there before they were out never joins them again to be sent; it stands as failed until they
-     * are back.
-     */
-    setLeft: (channelId: string, isLeft: boolean) => void;
+    /** A guest who joined a room is leaving it: what they wrote there before never puts them back. */
+    endGuest: (channelId: string) => void;
 
     /**
      * Sends a message. Resolves true as soon as any copy of it reaches the page, or the platform
@@ -678,11 +677,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
     for (const saved of dependencies.drafts?.unsent() ?? []) {
-        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isLeft } = saved;
+        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest } = saved;
         const row: PendingMessage = {
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people,
             status: "failed", errorCode: null,
-            ...(isLeft ? { isLeft } : {})
+            ...(isGuest ? { isGuest } : {})
         };
         if (saved.hadMedia) {
             // A caption must never travel alone in place of the message the person submitted.
@@ -771,6 +770,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
             : dependencies.send(row.channelId, row.body, row.localId, reply);
     }
 
+    /** The person was in the room since: nothing written there before joins them again. */
+    function endGuest(channelId: string): void {
+        rows.filter(row => row.channelId === channelId).forEach(row => delete row.isGuest);
+    }
+
     /**
      * Joins the row's room through Rock and sends again under the same key. A join Rock made
      * but the platform has not taken yet is refused as not joined, so the send waits and tries
@@ -788,6 +792,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
         if (joined.code !== "ok") {
             return { ok: false, error: { code: joined.code ?? "door.unavailable", severity: "permission", text: joined.message ?? null } };
         }
+
+        // in the room now, so whoever is refused as out of it again was taken out or left
+        endGuest(row.channelId);
 
         let result = await sendOnce(row);
         for (let attempt = 0; attempt < joinWaits && !result.ok && result.error.code === joinRequiredCode; attempt++) {
@@ -925,8 +932,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
         // The row already owns the words while the conversation opens. A failed open
         // leaves the same failed row as a request that never reached the platform.
         let result = opening && !await opening ? notSent : await sendOnce(row);
-        // Joining is for a message still to be sent, by a person not out of the room since writing it.
-        if (!result.ok && result.error.code === joinRequiredCode && dependencies.join && !isStopped && !row.isLeft && !landedKeys.has(row.localId)) {
+        // Joining is for a message still to be sent, by a person who chose to write in a room they were not in.
+        if (!result.ok && result.error.code === joinRequiredCode && dependencies.join && row.isGuest && !isStopped && !landedKeys.has(row.localId)) {
             result = await joinAndResend(row, dependencies.join);
         }
 
@@ -1098,12 +1105,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         failedRows: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row)),
 
-        setLeft: (channelId, isLeft) => {
-            for (const row of rows.filter(one => one.channelId === channelId && !!one.isLeft !== isLeft)) {
-                row.isLeft = isLeft;
-                dependencies.drafts?.updateSend(row, "left");
-            }
-        },
+        endGuest,
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
             // files alone are a message, and so is a message carried from another room; blank text alone is nothing
@@ -1155,6 +1157,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 errorCode: null,
                 startedAt: Date.now(),
                 isUntried: true,
+                ...(dependencies.isMember?.(channelId) === false ? { isGuest: true } : {}),
                 ...(quoted ? { quoted } : {}),
                 ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.

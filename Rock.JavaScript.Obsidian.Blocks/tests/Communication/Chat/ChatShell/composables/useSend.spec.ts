@@ -412,6 +412,7 @@ describe("a send into a room the person has not joined", () => {
                 }
                 return "promise" in answer ? answer.promise : Promise.resolve(answer);
             },
+            isMember: () => false,
             waitBeforeResend: () => {
                 const wait = deferred<void>();
                 waits.push(wait);
@@ -461,6 +462,7 @@ describe("a send into a room the person has not joined", () => {
                 body: "hello room",
                 status: "failed",
                 errorCode: "door.not_allowed",
+                isGuest: true,
                 startedAt: expect.any(Number),
                 refusal: { code: "door.not_allowed", severity: "permission", text: "You can't join this channel." },
                 reason: { alone: "You can't join this channel.", besideRetry: "You can't join this channel.", canRetry: false }
@@ -1901,14 +1903,15 @@ describe("one message at a time in each conversation", () => {
         expect(sent).toEqual(["0", "0", "1", "2", "3", "4", "5", "new"]);
     });
 
-    test.each<[string, (sender: ReturnType<typeof createSender>) => void]>([
-        ["the sender stopped", sender => sender.stop()],
-        ["its message landed", sender => sender.landed({ id: 51, client_key: "local-1" })],
-        ["the person left the room", sender => sender.setLeft(channel, true)]
-    ])("a refusal that asks to join first joins nobody once %s", async (_what, happen) => {
+    test.each<[string, (sender: ReturnType<typeof createSender>) => void, boolean]>([
+        ["the sender stopped", sender => sender.stop(), false],
+        ["its message landed", sender => sender.landed({ id: 51, client_key: "local-1" }), false],
+        ["the guest left the room they had joined", sender => sender.endGuest(channel), false],
+        ["a member wrote it", () => undefined, true]
+    ])("a refusal that asks to join first joins nobody once %s", async (_what, happen, isMember) => {
         const first = deferred<SendResult>();
         const join = jest.fn(async (): Promise<JoinResult> => ({ code: "ok", isPending: false }));
-        const { sender, sent } = await setup([first], { join });
+        const { sender, sent } = await setup([first], { join, isMember: () => isMember });
         const sending = sender.send(channel, "one");
 
         happen(sender);

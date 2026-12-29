@@ -104,20 +104,19 @@ export type DraftsDependencies = {
 };
 
 /** Only the person's own words and the fields needed to retry them. */
-type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isLeft"> & {
+type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest"> & {
     at: number;
     hadMedia: boolean;
 };
 
-/** "left" notes only whether the person is out of the room, where the device still has the row. */
-type SendAction = "submit" | "keep" | "left" | "remove";
+type SendAction = "submit" | "keep" | "remove";
 
 /** Keep the retry arguments, never the quote preview, file links or a GIF's token. */
 function savedSend(row: PendingMessage, at: number): SavedSend {
-    const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind } = row;
+    const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, isGuest } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
     const people = row.people?.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
-    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, at, hadMedia: !!row.attachments?.length };
+    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
 }
 
 /** The drafts a shell holds. */
@@ -596,9 +595,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 const { row, action } = change;
                 if (action === "remove") {
                     value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
-                }
-                else if (action === "left") {
-                    value.unsent = value.unsent?.map(send => send.localId === row.localId ? { ...send, isLeft: row.isLeft } : send);
                 }
                 else {
                     if (action === "submit" && (draft || value.text === row.body)) {
