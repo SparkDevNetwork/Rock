@@ -8873,6 +8873,38 @@ describe("the live sidebar", () => {
         });
     });
 
+    test.each([
+        ["GIF", { id: "g1", kind: "gif", slug: "wave", title: "Wave", url: "https://static.klipy.com/wave.mp4", still: "https://static.klipy.com/wave.jpg", width: 400, height: 300, token: "gif-token" }],
+        ["photo", { id: "u1", key: "u1.jpg", kind: "image", name: "a.jpg", size: 1, type: "image/jpeg", width: 4, height: 3 }]
+    ])("a %s alone, still waiting as the page closes, stands as Not sent on the next page", async (_what, item) => {
+        const signInMark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.heldSends.value = [];
+        void h.shell.send("one");
+        void h.shell.sender.send(channelA, "", undefined, undefined, undefined, [item as never]);
+        await settle();
+        expect(h.sent.map(sent => sent.body)).toEqual(["one"]);
+        await h.shell.stop();
+
+        const fresh = await started({ signInMark, stored: { ...h.stored } });
+
+        // the file itself is never kept on the device, so its row can only be deleted
+        expect(JSON.stringify(h.stored)).not.toMatch(/klipy|gif-token|u1\.jpg/);
+        const rows = fresh.shell.sender.pending(channelA);
+        expect(rows).toMatchObject([{ body: "one", status: "failed" }, { body: "", status: "failed", errorCode: "rpc.attachment_missing" }]);
+        // leaving the room rewrites what the device has of the row, which still says it had a file
+        fresh.shell.sender.setLeft(channelA, true);
+        await fresh.shell.stop();
+        const left = await started({ signInMark, stored: { ...fresh.stored } });
+        expect(left.shell.sender.pending(channelA)).toMatchObject([{ body: "one", isLeft: true }, { errorCode: "rpc.attachment_missing", isLeft: true }]);
+
+        left.shell.sender.discard(rows[1].localId);
+        await left.shell.stop();
+        const last = await started({ signInMark, stored: { ...left.stored } });
+        expect(last.shell.sender.pending(channelA).map(row => row.body)).toEqual(["one"]);
+        await last.shell.stop();
+    });
+
     // The conversations' doors and the profile card's read, through the shell: Leave and Rename
     // reach Rock's doors as the block hands them in, a leave of the conversation on screen opens
     // the next one in the sidebar, and the card reads chat_get_person through the one call path.

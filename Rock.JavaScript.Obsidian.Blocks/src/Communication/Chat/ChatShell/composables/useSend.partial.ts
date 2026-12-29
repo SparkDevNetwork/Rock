@@ -1101,7 +1101,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         setLeft: (channelId, isLeft) => {
             for (const row of rows.filter(one => one.channelId === channelId && !!one.isLeft !== isLeft)) {
                 row.isLeft = isLeft;
-                dependencies.drafts?.updateSend(row, "change");
+                dependencies.drafts?.updateSend(row, "left");
             }
         },
 

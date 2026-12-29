@@ -109,15 +109,15 @@ type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parent
     hadMedia: boolean;
 };
 
-/** A change writes the row again only where the device still has it. */
-type SendAction = "submit" | "keep" | "change" | "remove";
+/** "left" notes only whether the person is out of the room, where the device still has the row. */
+type SendAction = "submit" | "keep" | "left" | "remove";
 
 /** Keep the retry arguments, never the quote preview, file links or a GIF's token. */
 function savedSend(row: PendingMessage, at: number): SavedSend {
-    const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, isLeft } = row;
+    const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
     const people = row.people?.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
-    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isLeft, at, hadMedia: !!row.attachments?.length };
+    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, at, hadMedia: !!row.attachments?.length };
 }
 
 /** The drafts a shell holds. */
@@ -597,8 +597,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 if (action === "remove") {
                     value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
                 }
-                else if (action === "change") {
-                    value.unsent = value.unsent?.map(send => send.localId === row.localId ? savedSend(row, send.at) : send);
+                else if (action === "left") {
+                    value.unsent = value.unsent?.map(send => send.localId === row.localId ? { ...send, isLeft: row.isLeft } : send);
                 }
                 else {
                     if (action === "submit" && (draft || value.text === row.body)) {
@@ -903,7 +903,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             setWords(from, "", undefined);
         },
         updateSend: (row, action) => {
-            if (row.isPrepared || row.quoteKind === "forward" || !row.body.trim()) {
+            if (row.isPrepared || row.quoteKind === "forward") {
                 return;
             }
             const place = quoteKey(row.channelId, row.parentId);
