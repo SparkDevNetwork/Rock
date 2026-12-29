@@ -95,6 +95,21 @@ namespace Rock.Drawing.Avatar
         /// The record type id for people
         /// </summary>
         private static int PersonRecordTypeId { get; } = 0;
+
+        /// <summary>
+        /// The most avatar files the cache folder may hold before new avatars stop being written to it.
+        /// </summary>
+        private const int MaxCachedAvatarFiles = 20000;
+
+        /// <summary>
+        /// When the cache folder was last counted.
+        /// </summary>
+        private static DateTime _cacheFolderCheckedAt = DateTime.MinValue;
+
+        /// <summary>
+        /// The files counted in the cache folder at the last count, plus the files written since.
+        /// </summary>
+        private static int _cachedFileCount = 0;
         #endregion
 
         static AvatarHelper()
@@ -127,6 +142,26 @@ namespace Rock.Drawing.Avatar
             BusinessRecordTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_BUSINESS.AsGuid() ).Id;
             NamelessPersonRecordTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_NAMELESS.AsGuid() ).Id;
             PersonRecordTypeId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_PERSON.AsGuid() ).Id;
+        }
+
+        /// <summary>
+        /// Limits a requested record type to the ones that change how an avatar is drawn.
+        /// </summary>
+        /// <param name="recordTypeId">The record type identifier from the request or the person.</param>
+        /// <returns>The identifier when it is the business, nameless person or person record type; otherwise <c>null</c>.</returns>
+        [Rock.Attribute.RockInternal( "17.14", true )]
+        public static int? NormalizeRecordTypeId( int? recordTypeId )
+        {
+            if ( !recordTypeId.HasValue )
+            {
+                return null;
+            }
+
+            var isKnownRecordType = recordTypeId.Value == BusinessRecordTypeId
+                || recordTypeId.Value == NamelessPersonRecordTypeId
+                || recordTypeId.Value == PersonRecordTypeId;
+
+            return isKnownRecordType ? recordTypeId : null;
         }
 
         /// <summary>
@@ -222,7 +257,11 @@ namespace Rock.Drawing.Avatar
             {
                 try
                 {
-                    avatar.SaveAsPng( $"{settings.CachePath}{settings.CacheKey}.png" );
+                    if ( !IsCacheFolderFull( settings.CachePath ) )
+                    {
+                        avatar.SaveAsPng( $"{settings.CachePath}{settings.CacheKey}.png" );
+                        System.Threading.Interlocked.Increment( ref _cachedFileCount );
+                    }
                 }
                 catch ( Exception ) { }
             }
@@ -233,6 +272,58 @@ namespace Rock.Drawing.Avatar
             outputStream.Position = 0;
 
             return outputStream;
+        }
+
+        /// <summary>
+        /// Determines whether the avatar cache folder already holds the most files it may hold.
+        /// </summary>
+        /// <param name="path">The physical path of the avatar cache folder.</param>
+        /// <returns><c>true</c> if the folder holds <see cref="MaxCachedAvatarFiles"/> files or more; otherwise <c>false</c>.</returns>
+        /// <remarks>
+        /// The folder is counted at most every 60 seconds; writes in between are added to the last count.
+        /// A folder that cannot be counted is treated as empty.
+        /// </remarks>
+        private static bool IsCacheFolderFull( string path )
+        {
+            /*
+                12/07/26 - JMH
+
+                Callers choose the colors, text and size of an avatar, so the number of distinct
+                cache files can't be limited by clamping request values. The folder itself is
+                bounded instead: once it is full, avatars are still rendered and returned but not
+                written, and the cleanup job frees space as files expire. Requests that check at
+                the same moment can each write one file past the limit.
+
+                Reason: Bound the size of the avatar cache folder.
+            */
+            if ( ( RockDateTime.Now - _cacheFolderCheckedAt ).TotalSeconds >= 60 )
+            {
+                // Claim the window before counting so requests arriving during the count keep using the last answer.
+                _cacheFolderCheckedAt = RockDateTime.Now;
+
+                var fileCount = 0;
+
+                try
+                {
+                    foreach ( var file in Directory.EnumerateFiles( path ) )
+                    {
+                        fileCount++;
+
+                        if ( fileCount >= MaxCachedAvatarFiles )
+                        {
+                            break;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Intentionally ignored: a folder that can't be counted (for example, one that doesn't exist yet) is treated as empty.
+                }
+
+                _cachedFileCount = fileCount;
+            }
+
+            return _cachedFileCount >= MaxCachedAvatarFiles;
         }
 
         private static Image CreateIconAvatar( AvatarSettings settings )

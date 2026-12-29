@@ -138,6 +138,7 @@ namespace Rock.Reporting.DataSelect.Group
             return SelectExpressionExtractor.Extract(groupScheduleQry, entityIdProperty, "p");
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -152,6 +153,7 @@ namespace Rock.Reporting.DataSelect.Group
             result.HtmlEncode = false;
             return result;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

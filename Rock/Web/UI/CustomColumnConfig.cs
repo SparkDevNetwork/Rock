@@ -76,7 +76,7 @@ namespace Rock.Web.UI
         /// </value>
         public int PositionOffset { get; set; }
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the grid column.
         /// </summary>

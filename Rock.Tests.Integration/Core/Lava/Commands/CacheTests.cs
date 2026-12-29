@@ -22,6 +22,9 @@ using System.Data.Entity;
 using System.Linq;
 using System.Text.RegularExpressions;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
@@ -559,7 +562,7 @@ An Entity Set (Id={{ entitySet.Id }}) was created and {{ personIdList | Size }} 
 
                     Reason: The expected value was always meant to be a pattern.
                 */
-                StringAssert.Matches( output.Trim(), new Regex( expectedOutput ) );
+                Assert.MatchesRegex( new Regex( expectedOutput ), output.Trim() );
             } );
         }
 

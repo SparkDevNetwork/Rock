@@ -1,5 +1,5 @@
 @import "../../../Styles/summernote/summernote.min.css";
-@import "../../../Styles/styles-v2/sass-variable";
+@import "../../../styles/styles-v2/sass-variable";
 @import "../../../Styles/styles-v2/core.css";
 
 // @import "../../../Styles/style-v2/icons/fontawesome-icon.css";
@@ -181,7 +181,7 @@ body.navbar-side-open {
   margin: 24px 0 0px;
   padding: 16px 24px;
   box-shadow: var(--box-shadow);
-  border-radius: var(--rounded-medium);
+  border-radius: var(--panel-radius);
   border: 1px solid var(--color-interface-soft);
 
   p {
@@ -1226,7 +1226,8 @@ $hamburger-spacing: 4px;
 .panel-widget .panel-heading {
   display: flex;
   align-items: center;
-  border-radius: var(--rounded-medium);
+  // Flush with the panel's top edge, so it takes the panel's inner radius. The bottom stays square because the body sits directly under it.
+  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 
   .pull-left {
     margin-right: auto;
@@ -1235,6 +1236,11 @@ $hamburger-spacing: 4px;
   .pull-right {
     margin-left: auto;
   }
+}
+
+// A collapsed item shows only its header, so the header needs all four corners.
+.panel-widget.collapsed .panel-heading {
+  border-radius: calc(var(--panel-radius) - 1px);
 }
 
 .block-config-buttons .btn-sm {

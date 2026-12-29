@@ -8,7 +8,7 @@
         <!-- Channel Tiles Panel -->
         <Panel type="block"
                title="My Content"
-               class="list-as-blocks">
+               class="list-as-blocks mb-spacing-lg">
             <template #headerActions>
                 <div class="d-none d-md-flex align-items-center gap-spacing-md">
                     <div v-if="config.options?.isCategoryFilterShown" class="form-horizontal label-auto">
@@ -70,6 +70,7 @@
               :data="gridDataSource"
               keyField="guid"
               :entityTypeGuid="EntityType.ContentChannelItem"
+              :gridActionArgs="gridActionArgs"
               :title="`${channelName} Items`"
               :itemTerm="'Item'"
               liveUpdates
@@ -281,6 +282,13 @@
     const showTagsColumn = computed((): boolean => {
         return gridDefinition.value?.fields?.some(f => f.name === "tags") ?? false;
     });
+
+    /**
+     * The extra arguments sent with the grid actions, which identify the selected channel.
+     */
+    const gridActionArgs = computed((): Record<string, unknown> => ({
+        request: { channelGuid: selectedChannelGuid.value }
+    }));
 
     // #endregion Computed Values
 

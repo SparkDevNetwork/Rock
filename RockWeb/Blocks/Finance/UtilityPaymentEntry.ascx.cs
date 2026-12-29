@@ -640,10 +640,10 @@ mission. We are so grateful for your commitment.</p>
     <dd></dd>
 
     <dt>Name</dt>
-    <dd>{{ Person.FullName }}</dd>
+    <dd>{{ Person.FullName | Escape }}</dd>
     <dd></dd>
-    <dd>{{ Person.Email }}</dd>
-    <dd>{{ BillingLocation.Street }} {{ BillingLocation.City }}, {{ BillingLocation.State }} {{ BillingLocation.PostalCode }}</dd>
+    <dd>{{ Person.Email | Escape }}</dd>
+    <dd>{{ BillingLocation.Street | Escape }} {{ BillingLocation.City | Escape }}, {{ BillingLocation.State | Escape }} {{ BillingLocation.PostalCode | Escape }}</dd>
 </dl>
 
 <dl class='dl-horizontal'>
@@ -2227,7 +2227,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
                     displayName = $"{personSavedAccount.Name} ({personSavedAccount.FinancialPaymentDetail.AccountNumberMasked})";
                 }
 
-                rblSavedAccount.Items.Add( new ListItem( displayName, personSavedAccount.Id.ToString() ) );
+                rblSavedAccount.Items.Add( new ListItem( displayName.EncodeHtml(), personSavedAccount.Id.ToString() ) );
             }
 
             rblSavedAccount.Items.Add( new ListItem( "Use a different payment method", 0.ToString() ) );
@@ -2475,7 +2475,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
                         {
                             foreach ( var business in businesses )
                             {
-                                cblBusiness.Items.Add( new ListItem( business.LastName, business.Id.ToString() ) );
+                                cblBusiness.Items.Add( new ListItem( business.LastName.EncodeHtml(), business.Id.ToString() ) );
                             }
 
                             cblBusiness.Items.Add( new ListItem( "New Business", "" ) );
@@ -2516,7 +2516,7 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
         {
             if ( person != null )
             {
-                txtCurrentName.Text = person.FullName;
+                txtCurrentName.Text = person.FullName.EncodeHtml();
                 txtEmail.Text = person.Email;
 
                 var rockContext = RockApp.Current.CreateRockContext();
@@ -3342,16 +3342,16 @@ $('#{btnHostedPaymentInfoNext.ClientID}, #{btnSavedAccountPaymentInfoNext.Client
 
             if ( givingAsBusiness )
             {
-                tdNameConfirm.Description = paymentInfo.BusinessName.Trim();
+                tdNameConfirm.Description = paymentInfo.BusinessName.Trim().EncodeHtml();
             }
             else
             {
-                tdNameConfirm.Description = paymentInfo.FullName.Trim();
+                tdNameConfirm.Description = paymentInfo.FullName.Trim().EncodeHtml();
             }
 
-            tdPhoneConfirm.Description = paymentInfo.Phone;
-            tdEmailConfirm.Description = paymentInfo.Email;
-            tdAddressConfirm.Description = string.Format( "{0} {1}, {2} {3}", paymentInfo.Street1, paymentInfo.City, paymentInfo.State, paymentInfo.PostalCode );
+            tdPhoneConfirm.Description = paymentInfo.Phone.EncodeHtml();
+            tdEmailConfirm.Description = paymentInfo.Email.EncodeHtml();
+            tdAddressConfirm.Description = string.Format( "{0} {1}, {2} {3}", paymentInfo.Street1, paymentInfo.City, paymentInfo.State, paymentInfo.PostalCode ).EncodeHtml();
 
             List<AccountItem> accountList = caapPromptForAccountAmounts.AccountAmounts
                 .Where( a => a.Amount.HasValue )

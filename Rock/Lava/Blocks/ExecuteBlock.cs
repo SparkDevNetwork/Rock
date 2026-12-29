@@ -14,6 +14,18 @@
 // limitations under the License.
 // </copyright>
 //
+/*
+    12/2/26 - CLAUDE
+
+    The {% execute %} command is retiring in v21, so it is not ported to .NET
+    Core and is only built for .NET Framework. It is the only code on .NET
+    Core that used CS-Script, so the CS-Script package is no longer
+    referenced there either. On .NET Core the command is not registered, so
+    a template that uses it gets an unknown tag error.
+
+    Reason: {% execute %} is retiring in v21 and is not ported to .NET Core.
+*/
+#if NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -186,3 +198,4 @@ namespace Rock.Lava.Blocks
         string Execute();
     }
 }
+#endif

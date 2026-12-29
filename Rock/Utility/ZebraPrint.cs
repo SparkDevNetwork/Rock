@@ -36,7 +36,9 @@ using Rock.ViewModels.CheckIn.Labels;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
 
+#if REVIEW_NETFRAMEWORK
 using CheckInLabel = Rock.CheckIn.CheckInLabel;
+#endif
 
 namespace Rock.Utility
 {
@@ -46,6 +48,7 @@ namespace Rock.Utility
     public static class ZebraPrint
     {
         #region Public Methods
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Prints the labels.
         /// </summary>
@@ -166,6 +169,7 @@ namespace Rock.Utility
 
             return messages;
         }
+#endif
 
         /// <summary>
         /// Prints a single label.
@@ -309,6 +313,7 @@ namespace Rock.Utility
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Handles printing labels for the given parameters using the
         /// label data stored on the AttendanceData model.
@@ -346,7 +351,7 @@ namespace Rock.Utility
                     .ToList()
                     .ForEach( l => l.LabelFile = urlRoot + l.LabelFile );
 
-                AddLabelScript( printFromClient.ToJson(), control );
+                AddLabelScript( ToScriptSafeJson( printFromClient ), control );
             }
 
             return messages;
@@ -441,6 +446,20 @@ namespace Rock.Utility
         }
 
         /// <summary>
+        /// Serializes the value to JSON that is safe to write into an inline script block. Characters such as
+        /// &lt; and &gt; inside strings are written as unicode escapes, so the JSON can never end the block early.
+        /// </summary>
+        /// <param name="value">The value to serialize.</param>
+        /// <returns>The JSON text.</returns>
+        public static string ToScriptSafeJson( object value )
+        {
+            return JsonConvert.SerializeObject( value, Newtonsoft.Json.Formatting.None, new JsonSerializerSettings
+            {
+                StringEscapeHandling = StringEscapeHandling.EscapeHtml
+            } );
+        }
+
+        /// <summary>
         /// Adds the label script, registering it to the given control.
         /// </summary>
         /// <param name="jsonObject">The JSON object.</param>
@@ -487,6 +506,7 @@ namespace Rock.Utility
 ", jsonObject );
             ScriptManager.RegisterClientScriptBlock( control, control.GetType(), "addLabelScript", script, true );
         }
+#endif
 
         #region Private Methods
         /// <summary>
@@ -561,6 +581,7 @@ namespace Rock.Utility
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Printers the has cutter.
         /// </summary>
@@ -578,11 +599,13 @@ namespace Rock.Utility
 
             return hasCutter;
         }
+#endif
 
         #endregion
 
         #region Reprint Label Helper Methods & Classes
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Get a list of available check-in label types to reprint for the given person and attendanceIds.
         /// </summary>
@@ -658,6 +681,7 @@ namespace Rock.Utility
 
             return labelTypes;
         }
+#endif
 
         #endregion
     }

@@ -164,11 +164,11 @@ namespace RockWeb.Blocks.Core
                     currentPerson = personQry.Where( a => a.Id == currentPerson.Id ).FirstOrDefault();
                 }
 
-                lCurrentSelection.Text = currentPerson != null ? currentPerson.ToString() : GetAttributeValue( AttributeKey.NoPersonText );
+                lCurrentSelection.Text = currentPerson != null ? currentPerson.ToString().EncodeHtml() : GetAttributeValue( AttributeKey.NoPersonText );
 
                 var personList = personQry.OrderBy( a => a.LastName ).ThenBy( a => a.NickName ).ToList().Select( a => new
                 {
-                    Name = a.FullName,
+                    Name = a.FullName.EncodeHtml(),
                     Id = a.Id
                 } ).ToList();
 
@@ -188,11 +188,25 @@ namespace RockWeb.Blocks.Core
         /// </summary>
         /// <param name="groupId">The group identifier.</param>
         /// <param name="refreshPage">if set to <c>true</c> [refresh page].</param>
-        /// <returns></returns>
+        /// <returns>The selected person, a placeholder person when the selection was cleared, or <c>null</c> when the person is not in the block's configured group.</returns>
         protected Person SetPersonContext( int personId, bool refreshPage = false )
         {
             bool pageScope = GetAttributeValue( AttributeKey.ContextScope ) == "Page";
-            var person = new PersonService( RockApp.Current.CreateRockContext() ).Get( personId );
+            var rockContext = RockApp.Current.CreateRockContext();
+            var person = new PersonService( rockContext ).Get( personId );
+
+            if ( person != null )
+            {
+                var groupGuid = GetAttributeValue( AttributeKey.Group ).AsGuidOrNull();
+                var isPersonOffered = groupGuid.HasValue
+                    && new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == groupGuid.Value && m.PersonId == person.Id );
+
+                if ( !isPersonOffered )
+                {
+                    return null;
+                }
+            }
+
             if ( person == null )
             {
                 person = new Person { LastName = this.GetAttributeValue( AttributeKey.NoPersonText ), Guid = Guid.Empty };

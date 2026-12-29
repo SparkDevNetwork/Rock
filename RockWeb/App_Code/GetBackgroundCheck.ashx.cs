@@ -19,10 +19,14 @@ using System.Net;
 using System.Reflection;
 using System.Threading;
 using System.Web;
+
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock;
 using Rock.Configuration;
-using Rock.Web.Cache;
 using Rock.Model;
+using Rock.Net;
+using Rock.Web.Cache;
 
 namespace RockWeb
 {
@@ -92,17 +96,13 @@ namespace RockWeb
                     var activeComponent = Rock.Security.BackgroundCheckContainer.GetActiveComponent();
                     if ( activeComponent != null )
                     {
-                        using ( var rockContext = RockApp.Current.CreateRockContext() )
-                        {
-                            var currentUser = new UserLoginService( rockContext ).GetByUserName( UserLogin.GetCurrentUserName() );
-                            var currentPerson = currentUser?.Person;
+                        var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
 
-                            if ( !activeComponent.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) )
-                            {
-                                context.Response.StatusCode = ( int ) HttpStatusCode.Unauthorized;
-                                context.ApplicationInstance.CompleteRequest();
-                                return;
-                            }
+                        if ( !activeComponent.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) )
+                        {
+                            context.Response.StatusCode = ( int ) HttpStatusCode.Unauthorized;
+                            context.ApplicationInstance.CompleteRequest();
+                            return;
                         }
                     }
 

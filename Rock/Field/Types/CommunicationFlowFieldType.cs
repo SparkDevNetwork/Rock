@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -83,17 +83,12 @@ namespace Rock.Field.Types
                         cf.IsActive
                         && ( noTriggerTypeFilter || filterTriggerTypes.Contains( ( int ) cf.TriggerType ) )
                     )
-                    .Select( cf => new
-                    {
-                        cf.Guid,
-                        cf.PublicName,
-                        cf.Name
-                    } )
                     .ToList()
-                    .Select( a => new ListItemBag()
+                    .Where( cf => Helper.IsVisibleInList( cf, cf.Guid, value ) )
+                    .Select( cf => new ListItemBag()
                     {
-                        Value = a.Guid.ToString(),
-                        Text = a.PublicName.IsNotNullOrWhiteSpace() ? a.PublicName : a.Name
+                        Value = cf.Guid.ToString(),
+                        Text = cf.PublicName.IsNotNullOrWhiteSpace() ? cf.PublicName : cf.Name
                     } )
                     .OrderBy( t => t.Text )
                     .ToList();
@@ -249,7 +244,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -434,21 +429,6 @@ namespace Rock.Field.Types
 
                 editControl.SetValue( value );
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <summary>

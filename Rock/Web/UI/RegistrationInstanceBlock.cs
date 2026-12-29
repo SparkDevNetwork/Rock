@@ -511,6 +511,12 @@ namespace Rock.Web.UI
             RegistrationInstanceId = registrationInstanceIdKey.AsIntegerOrNull()
                 ?? Rock.Utility.IdHasher.Instance.GetId( registrationInstanceIdKey );
 
+            // See if it's an IdKey...
+            if ( RegistrationInstanceId == null )
+            {
+                RegistrationInstanceId = Rock.Utility.IdHasher.Instance.GetId( PageParameter( PageParameterKey.RegistrationInstanceId ) );
+            }
+
             if ( RegistrationInstance == null
                  && RegistrationInstanceId.HasValue )
             {

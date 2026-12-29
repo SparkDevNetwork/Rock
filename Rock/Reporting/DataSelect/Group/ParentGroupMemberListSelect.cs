@@ -124,6 +124,7 @@ namespace Rock.Reporting.DataSelect.Group
             GroupMemberLink = 2
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -173,6 +174,7 @@ namespace Rock.Reporting.DataSelect.Group
 
             return callbackField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -345,6 +347,7 @@ namespace Rock.Reporting.DataSelect.Group
             return selectChildrenExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -409,6 +412,7 @@ namespace Rock.Reporting.DataSelect.Group
                 }
             }
         }
+#endif
 
         #endregion
     }

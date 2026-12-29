@@ -90,6 +90,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Rebuilds the peer network, which scores how connected people are to each other. It replaces peer network records and sends no messages. It can put a heavy load on the database.
+
+                Settings:
+                - CalculatePeerNetworkForFollowing: True or False. True includes relationships from following.
+                - CalculatePeerNetworkForGroups: True or False. True includes relationships from groups.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+
+                Example settings:
+                [
+                    { "key": "CalculatePeerNetworkForFollowing", "value": "True" },
+                    { "key": "CalculatePeerNetworkForGroups", "value": "True" },
+                    { "key": "CommandTimeout", "value": "3600" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

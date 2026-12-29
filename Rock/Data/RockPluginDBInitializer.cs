@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Data.Entity;
 
@@ -36,3 +37,4 @@ namespace Rock.Data
         }
     }
 }
+#endif

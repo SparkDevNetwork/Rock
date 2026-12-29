@@ -20,6 +20,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Security.Authentication;
 using Rock.Security.Authentication.Passwordless;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Security
 {
@@ -36,6 +37,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void RegistrationCode_IsKeptWhenStateIsEncryptedAndDecrypted()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var state = CreateState();
             state.RegistrationCode = "BCDFGH";
 
@@ -55,6 +58,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void RegistrationCode_IsMissingFromSendStepState()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var state = CreateState();
 
             var encryptedState = PasswordlessAuthentication.GetEncryptedAuthenticationState( state );
@@ -71,6 +76,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void ChangedEncryptedState_DoesNotDecrypt()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encryptedState = PasswordlessAuthentication.GetEncryptedAuthenticationState( CreateState() );
             var characters = encryptedState.ToCharArray();
             var index = characters.Length / 2;
@@ -88,6 +95,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void StateEncryptedForAnotherPurpose_DoesNotDecrypt()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var state = CreateState();
             state.RegistrationCode = "BCDFGH";
 

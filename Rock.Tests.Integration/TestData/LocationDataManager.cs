@@ -15,7 +15,9 @@
 // </copyright>
 //
 using System;
+#if !NET
 using System.Data.Entity.Spatial;
+#endif
 using System.Linq;
 
 using Rock.Data;
@@ -158,10 +160,21 @@ namespace Rock.Tests.Integration.TestData
             // Set GeoPoint.
             if ( args.GeoLocationWellKnownText.IsNotNullOrWhiteSpace() )
             {
+#if NET
+                NetTopologySuite.Geometries.Point geoPoint = null;
+#else
                 DbGeography geoPoint = null;
+#endif
                 if ( !string.IsNullOrWhiteSpace( args.GeoLocationWellKnownText ) )
                 {
+#if NET
+                    // EF Core maps GeoPoint to a NetTopologySuite point. The cast
+                    // throws for non-point text, like DbGeography.PointFromText.
+                    geoPoint = ( NetTopologySuite.Geometries.Point ) new NetTopologySuite.IO.WKTReader().Read( args.GeoLocationWellKnownText );
+                    geoPoint.SRID = 4326;
+#else
                     geoPoint = DbGeography.PointFromText( args.GeoLocationWellKnownText, 4326 );
+#endif
                     location.GeoPoint = geoPoint;
                 }
             }

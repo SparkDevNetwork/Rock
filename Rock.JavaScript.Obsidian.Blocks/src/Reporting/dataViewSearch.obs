@@ -1,0 +1,149 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Grid :definition="config.gridDefinition ?? undefined"
+          :data="gridDataSource"
+          keyField="id"
+          itemTerm="Data View"
+          :entityTypeGuid="EntityType.Dataview"
+          title="Search Results"
+          stickyHeader
+          liveUpdates
+          :showMergeTemplate="false"
+          :showLaunchWorkflow="false"
+          @selectItem="onSelectItem">
+
+        <Column name="structure"
+                title="DataView"
+                :filter="textValueFilter"
+                :filterValue="getDataViewFilterValue"
+                :quickFilterValue="getDataViewFilterValue"
+                :sortValue="getDataViewFilterValue"
+                :exportValue="getDataViewFilterValue"
+                visiblePriority="xs">
+            <template #format="{ row }">
+                <div>
+                    <template v-if="row.structure">
+                        <span v-html="row.structure"></span> <i class="ti ti-chevron-right"></i>
+                    </template>
+                    <a :href="row.url ?? undefined" @click.stop>{{ row.name }}</a>
+                </div>
+            </template>
+
+            <template #skeleton>
+                <div class="skeleton skeleton-text skeleton-rounded" />
+            </template>
+        </Column>
+
+        <TextColumn name="name"
+                    title="Name"
+                    field="name"
+                    :filter="textValueFilter"
+                    visiblePriority="xs" />
+    </Grid>
+</template>
+
+<script setup lang="ts">
+    import Grid, { Column, TextColumn, textValueFilter } from "@Obsidian/Controls/grid";
+    import { EntityType } from "@Obsidian/SystemGuids/entityType";
+    import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, useReloadBlock } from "@Obsidian/Utility/block";
+    import { ListBlockBox } from "@Obsidian/ViewModels/Blocks/listBlockBox";
+    import { DataViewSearchOptionsBag } from "@Obsidian/ViewModels/Blocks/Reporting/DataViewSearch/dataViewSearchOptionsBag";
+    import { DataViewSearchResultBag } from "@Obsidian/ViewModels/Blocks/Reporting/DataViewSearch/dataViewSearchResultBag";
+    import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
+    import { reactive, ref } from "vue";
+
+    // #region Types
+
+    type Row = DataViewSearchResultBag;
+
+    // #endregion Types
+
+    // #region Values
+
+    const config = useConfigurationValues<ListBlockBox<DataViewSearchOptionsBag>>();
+    const invokeBlockAction = useInvokeBlockAction();
+
+    const gridDataSource = ref<Promise<GridDataBag>>();
+    let gridData: GridDataBag | undefined;
+
+    // #endregion Values
+
+    // #region Event Handlers
+
+    /**
+     * Called when a row has been selected by the individual.
+     *
+     * @param key The key of the row that was selected.
+     */
+    function onSelectItem(key: string): void {
+        const row = getRow(key);
+
+        if (row?.url) {
+            window.location.href = row.url;
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Functions
+
+    /**
+     * Called when the grid is requesting the row data be loaded.
+     */
+    async function loadGridData(): Promise<GridDataBag> {
+        const result = await invokeBlockAction<GridDataBag>("GetGridData");
+
+        if (result.isSuccess && result.data) {
+            gridData = reactive(result.data);
+
+            const rows = (gridData.rows ?? []) as Row[];
+
+            // When the search only found one data view, go straight to it.
+            // Replace keeps the search page out of history so Back doesn't
+            // land on it and redirect forward again.
+            if (rows.length === 1 && rows[0].url) {
+                window.location.replace(rows[0].url);
+            }
+
+            return gridData;
+        }
+        else {
+            throw new Error(result.errorMessage ?? "Unknown error while trying to load grid data.");
+        }
+    }
+
+    /**
+     * Gets the row identified by the specified key.
+     *
+     * @param key The row key.
+     *
+     * @returns The matching row; otherwise, undefined.
+     */
+    function getRow(key: string): Row | undefined {
+        const rows = (gridData?.rows ?? []) as Row[];
+
+        return rows.find(r => `${r.id}` === key);
+    }
+
+    /**
+     * Gets the combined filter and export text for the data view column.
+     *
+     * @param row The row being formatted.
+     *
+     * @returns The combined category path and data view name.
+     */
+    function getDataViewFilterValue(row: Record<string, unknown>): string {
+        const dataViewRow = row as Row;
+
+        // Use the plain text path: structure is encoded HTML for display only.
+        const structureText = dataViewRow.structureText ?? "";
+
+        return structureText ? `${structureText} > ${dataViewRow.name ?? ""}` : (dataViewRow.name ?? "");
+    }
+
+    // #endregion Functions
+
+    onConfigurationValuesChanged(useReloadBlock());
+
+    gridDataSource.value = loadGridData();
+</script>

@@ -4,7 +4,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Net.NetworkInformation;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,6 +18,9 @@ using Quartz.Impl.Matchers;
 using Rock.Communication.Transport;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Jobs;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -41,7 +45,7 @@ namespace Rock.Tests.Integration.Core.Jobs
         {
             RemoveTestJob();
 
-            smtpPort = GetFirstAvailablePort();
+            smtpPort = GetAvailablePort();
             UpdateSmtpPortNumber( smtpPort.ToString() );
             UpdateSmtpServerNumber( "localhost" );
             StartEmailServer();
@@ -68,8 +72,9 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedExceptionMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Exception", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedExceptionMessage );
+            var exceptions = GetLoggedExceptions( expectedExceptionMessage );
             Assert.HasCount( 1, exceptions );
+            Assert.AreEqual( expectedExceptionMessage, exceptions[0].Message );
         }
 
         [TestMethod]
@@ -169,8 +174,11 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( $"One or more exceptions occurred. First Exception: {expectedExceptionMessage} 1", actualJob.LastStatusMessage );
             Assert.AreEqual( "Exception", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description.Contains( expectedExceptionMessage ) );
-            Assert.IsGreaterThan( 1, exceptions.Count() );
+            var exceptions = GetLoggedExceptions( expectedExceptionMessage );
+            Assert.HasCount( 1, exceptions );
+
+            var aggregateException = Assert.IsInstanceOfType<AggregateException>( exceptions[0] );
+            Assert.HasCount( 2, aggregateException.InnerExceptions );
         }
 
         [TestMethod]
@@ -185,15 +193,15 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedExceptionMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Exception", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedExceptionMessage );
+            var exceptions = GetLoggedExceptions( expectedExceptionMessage );
             Assert.HasCount( 1, exceptions );
+            Assert.AreEqual( expectedExceptionMessage, exceptions[0].Message );
         }
 
         [TestMethod]
         public async Task RockJobListenerShouldHandleWarningExceptionCorrectly()
         {
             var expectedResultMessage = $"{Guid.NewGuid()} Rock Job Listener Completed With Warnings";
-            var expectedExceptionsCount = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Count();
             var jobDataMapDictionary = GetJobDataMapDictionary( TestResultType.Warning, expectedResultMessage );
 
             await RunJob( jobDataMapDictionary );
@@ -203,8 +211,9 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedResultMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Warning", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedResultMessage );
-            Assert.HasCount( 1, exceptions );
+            // Job warnings belong in the job status, not the Exception Log.
+            var exceptions = GetLoggedExceptions( expectedResultMessage );
+            Assert.HasCount( 0, exceptions );
         }
 
         [TestMethod]
@@ -220,8 +229,9 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedResultMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Warning", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedResultMessage );
-            Assert.HasCount( 1, exceptions );
+            // Job warnings belong in the job status, not the Exception Log.
+            var exceptions = GetLoggedExceptions( expectedResultMessage );
+            Assert.HasCount( 0, exceptions );
         }
 
         [TestMethod]
@@ -237,20 +247,45 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedResultMessage, actualJob.LastStatusMessage );
             Assert.AreEqual( "Warning", actualJob.LastStatus );
 
-            var exceptions = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Where( els => els.Description == expectedResultMessage );
-            Assert.HasCount( 1, exceptions );
+            // Job warnings belong in the job status, not the Exception Log.
+            var exceptions = GetLoggedExceptions( expectedResultMessage );
+            Assert.HasCount( 0, exceptions );
+        }
+
+        [TestMethod]
+        public async Task RockJobListenerShouldStillLogNonWarningExceptionsToExceptionLog()
+        {
+            // Warnings are no longer written to the Exception Log. Make sure that change
+            // does not hide real failures: a job that throws any other exception must
+            // still add a row to the Exception Log.
+            var warningMessage = $"{Guid.NewGuid()} Rock Job Listener Warning Not Logged";
+            var exceptionMessage = $"{Guid.NewGuid()} Rock Job Listener Exception Still Logged";
+
+            await RunJob( GetJobDataMapDictionary( TestResultType.Warning, warningMessage ) );
+            RemoveTestJob();
+
+            var exceptionJobDataMapDictionary = GetJobDataMapDictionary( TestResultType.Exception, exceptionMessage );
+            await RunJob( exceptionJobDataMapDictionary );
+
+            var actualJob = GetAddTestJob( exceptionJobDataMapDictionary );
+
+            Assert.AreEqual( "Exception", actualJob.LastStatus );
+            Assert.AreEqual( exceptionMessage, actualJob.LastStatusMessage );
+
+            Assert.HasCount( 0, GetLoggedExceptions( warningMessage ) );
+            Assert.HasCount( 1, GetLoggedExceptions( exceptionMessage ) );
         }
 
         [TestMethod]
         public async Task RockJobListenerShouldHandleSuccessCorrectly()
         {
             var expectedResultMessage = $"{Guid.NewGuid()} Rock Job Listener Success!";
-            var expectedExceptionsCount = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Count();
+            var expectedExceptionsCount = CurrentRockAppScope.LoggedExceptions.Count;
             var jobDataMapDictionary = GetJobDataMapDictionary( TestResultType.Success, expectedResultMessage );
 
             await RunJob( jobDataMapDictionary );
 
-            var actualExceptionsCount = new ExceptionLogService( RockApp.Current.CreateRockContext() ).Queryable().Count();
+            var actualExceptionsCount = CurrentRockAppScope.LoggedExceptions.Count;
 
             var actualJob = GetAddTestJob( jobDataMapDictionary );
 
@@ -258,6 +293,19 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( "Success", actualJob.LastStatus );
 
             Assert.AreEqual( expectedExceptionsCount, actualExceptionsCount );
+        }
+
+        /// <summary>
+        /// Gets the exceptions sent to the Exception Log that have the message,
+        /// or have an inner exception with the message.
+        /// </summary>
+        /// <param name="message">The text to look for.</param>
+        /// <returns>The logged exceptions.</returns>
+        private static List<Exception> GetLoggedExceptions( string message )
+        {
+            return CurrentRockAppScope.LoggedExceptions
+                .Where( ex => ex.ToString().Contains( message ) )
+                .ToList();
         }
 
         private async Task RunJob( Dictionary<string, string> jobDataMapDictionary, JobNotificationStatus jobNotificationStatus = JobNotificationStatus.None )
@@ -275,7 +323,11 @@ namespace Rock.Tests.Integration.Core.Jobs
                     var runNowSchedulerName = ( "RunNow:" + job.Guid.ToString( "N" ) ).Truncate( 40 );
                     scheduleConfig.Add( StdSchedulerFactory.PropertySchedulerInstanceName, runNowSchedulerName );
                     var schedulerFactory = new StdSchedulerFactory( scheduleConfig );
+#if NET
+                    var sched = await new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#else
                     var sched = new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#endif
                     if ( sched.IsStarted )
                     {
                         // the job is currently running as a RunNow job
@@ -285,13 +337,25 @@ namespace Rock.Tests.Integration.Core.Jobs
                     // Check if another scheduler is running this job
                     try
                     {
+#if NET
+                        var otherSchedulers = ( await new Quartz.Impl.StdSchedulerFactory().GetAllSchedulers() )
+                            .Where( s => s.SchedulerName != runNowSchedulerName );
+#else
                         var otherSchedulers = new Quartz.Impl.StdSchedulerFactory().AllSchedulers
                             .Where( s => s.SchedulerName != runNowSchedulerName );
+#endif
 
                         foreach ( var scheduler in otherSchedulers )
                         {
-                            if ( scheduler.GetCurrentlyExecutingJobs().Where( j => j.JobDetail.Description == job.Id.ToString() &&
-                                j.JobDetail.ConcurrentExectionDisallowed ).Any() )
+#if NET
+                            var executingJobs = await scheduler.GetCurrentlyExecutingJobs();
+                            var isAlreadyRunning = executingJobs.Any( j => j.JobDetail.Description == job.Id.ToString() &&
+                                j.JobDetail.ConcurrentExecutionDisallowed );
+#else
+                            var isAlreadyRunning = scheduler.GetCurrentlyExecutingJobs().Where( j => j.JobDetail.Description == job.Id.ToString() &&
+                                j.JobDetail.ConcurrentExectionDisallowed ).Any();
+#endif
+                            if ( isAlreadyRunning )
                             {
                                 // A job with that Id is already running and ConcurrentExectionDisallowed is true
                                 System.Diagnostics.Debug.WriteLine( RockDateTime.Now.ToString() + $" Scheduler '{scheduler.SchedulerName}' is already executing job Id '{job.Id}' (name: {job.Name})" );
@@ -310,7 +374,11 @@ namespace Rock.Tests.Integration.Core.Jobs
                         .Build();
 
                     // schedule the job
+#if NET
+                    await sched.ScheduleJob( jobDetail, jobTrigger );
+#else
                     sched.ScheduleJob( jobDetail, jobTrigger );
+#endif
 
                     // Use the RunNow listener. It inherits from RockJobListener
                     // and the things we are testing are not affected by that. This
@@ -319,14 +387,22 @@ namespace Rock.Tests.Integration.Core.Jobs
                     sched.ListenerManager.AddJobListener( listener, EverythingMatcher<JobKey>.AllJobs() );
 
                     // start the scheduler
+#if NET
+                    await sched.Start();
+#else
                     sched.Start();
+#endif
 
                     // Wait up to 10 seconds for the job to complete. If the job
                     // hasn't completed yet, the Shutdown call below will wait.
                     await Task.WhenAny( listener.JobCompletedTask, Task.Delay( 10 * 1000 ) );
 
                     // stop the scheduler when done with job
+#if NET
+                    await sched.Shutdown( true );
+#else
                     sched.Shutdown( true );
+#endif
                 }
             }
         }
@@ -414,24 +490,26 @@ namespace Rock.Tests.Integration.Core.Jobs
             smtpServer.StartAsync( CancellationToken.None );
         }
 
-        private int GetFirstAvailablePort()
+        /// <summary>
+        /// Gets a port that is not in use. The operating system picks the port so
+        /// that test runs at the same time, such as one for each target framework,
+        /// don't pick the same one.
+        /// </summary>
+        /// <returns>The port number.</returns>
+        private int GetAvailablePort()
         {
-            int port = 25;
-            bool isAvailable = false;
+            var listener = new TcpListener( IPAddress.Any, 0 );
 
-            IPGlobalProperties ipGlobalProperties = IPGlobalProperties.GetIPGlobalProperties();
-            var tcpConnInfoArray = ipGlobalProperties.GetActiveTcpListeners().ToList();
+            listener.Start();
 
-            while ( !isAvailable )
+            try
             {
-                isAvailable = !tcpConnInfoArray.Any( t => t.Port == port );
-                if ( !isAvailable )
-                {
-                    port++;
-                }
+                return ( ( IPEndPoint ) listener.LocalEndpoint ).Port;
             }
-
-            return port;
+            finally
+            {
+                listener.Stop();
+            }
         }
 
         public class SampleMessageStore : MessageStore

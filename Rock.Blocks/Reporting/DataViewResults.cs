@@ -229,6 +229,57 @@ namespace Rock.Blocks.Reporting
         }
 
         /// <summary>
+        /// Gets the keys of the entities the page's data view returns, typed to the
+        /// data view's entity type, when the current person may view the data view.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the keys of the entities in the data view results.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the data view results were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetDataViewEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var dataView = GetDataView();
+            var entityTypeId = dataView?.EntityTypeId;
+
+            if ( !entityTypeId.HasValue || !dataView.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+            {
+                errorResult = ActionBadRequest( "The data view results are not available." );
+                return false;
+            }
+
+            // Statistics are not updated so the run count only reflects grid loads.
+            var queryOptions = new GetQueryableOptions
+            {
+                DatabaseTimeoutSeconds = GetAttributeValue( AttributeKey.DatabaseTimeoutSeconds ).AsIntegerOrNull() ?? DefaultDatabaseTimeoutSeconds,
+                DataViewFilterOverrides = new DataViewFilterOverrides
+                {
+                    ShouldUpdateStatics = false
+                }
+            };
+
+            try
+            {
+                var entityIds = dataView.GetQuery( queryOptions )
+                    .Select( e => e.Id )
+                    .ToList();
+
+                allowedEntityKeys = new GridEntityKeys();
+                allowedEntityKeys.AddKeys( entityTypeId.Value, entityIds.Select( id => Rock.Utility.IdHasher.Instance.GetHash( id ) ) );
+
+                return true;
+            }
+            catch ( Exception ex )
+            {
+                ExceptionLogService.LogException( ex );
+
+                errorResult = ActionBadRequest( "There was a problem loading the data view results." );
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Builds the grid for the supplied entity type, adding a hidden key field
         /// plus one dynamic column per preview property.
         /// </summary>
@@ -589,7 +640,14 @@ namespace Rock.Blocks.Reporting
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetDataViewEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -613,7 +671,12 @@ namespace Rock.Blocks.Reporting
                 return ActionBadRequest( "No communication data was provided." );
             }
 
-            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext );
+            if ( !TryGetDataViewEntityKeys( out var allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext, allowedEntityKeys );
 
             if ( rockCommunication == null )
             {

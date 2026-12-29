@@ -38,8 +38,8 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetHtmlValue( "https://x.example/v.mp4", new Dictionary<string, string>() );
 
-            Assert.IsTrue( html.Contains( "<video" ), html );
-            Assert.IsTrue( html.Contains( "src='https://x.example/v.mp4'" ), html );
+            Assert.Contains( "<video", html, html );
+            Assert.Contains( "src='https://x.example/v.mp4'", html, html );
         }
 
         [TestMethod]
@@ -49,8 +49,8 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetHtmlValue( "https://www.youtube.com/watch?v=abc", new Dictionary<string, string>() );
 
-            Assert.IsTrue( html.Contains( "src='https://www.youtube.com/watch?v=abc'" ), html );
-            Assert.IsTrue( html.Contains( "type='video/youtube'" ), html );
+            Assert.Contains( "src='https://www.youtube.com/watch?v=abc'", html, html );
+            Assert.Contains( "type='video/youtube'", html, html );
         }
 
         [TestMethod]
@@ -60,8 +60,8 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetHtmlValue( "https://x.example/v.mp4'><b>TH120-marker</b>", new Dictionary<string, string>() );
 
-            Assert.IsFalse( html.Contains( "<b>" ), html );
-            Assert.IsFalse( html.Contains( "v.mp4'" ), html );
+            Assert.DoesNotContain( "<b>", html, html );
+            Assert.DoesNotContain( "v.mp4'", html, html );
         }
 
         [TestMethod]
@@ -103,7 +103,7 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new VideoUrlFieldType();
 
-            var text = fieldType.FormatValue( null, value, new Dictionary<string, ConfigurationValue>(), true );
+            var text = fieldType.FormatValue( value, new Dictionary<string, string>(), true );
 
             Assert.AreEqual( value, text );
         }
@@ -115,8 +115,8 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new VideoUrlFieldType();
 
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, value, new Dictionary<string, ConfigurationValue>(), true ) );
-            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, null, value, new Dictionary<string, ConfigurationValue>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( value, new Dictionary<string, string>(), true ) );
+            Assert.AreEqual( expected, fieldType.FormatValueAsHtml( null, null, value, new Dictionary<string, string>(), true ) );
         }
 
         [TestMethod]
@@ -124,9 +124,9 @@ namespace Rock.Tests.Field.Types
         {
             var fieldType = new VideoUrlFieldType();
 
-            var html = fieldType.FormatValueAsHtml( null, "https://x.example/v.mp4?a=1&b=2", new Dictionary<string, ConfigurationValue>(), false );
+            var html = fieldType.FormatValueAsHtml( "https://x.example/v.mp4?a=1&b=2", new Dictionary<string, string>(), false );
 
-            Assert.IsTrue( html.Contains( "src='https://x.example/v.mp4?a=1&amp;b=2'" ), html );
+            Assert.Contains( "src='https://x.example/v.mp4?a=1&amp;b=2'", html, html );
         }
     }
 }

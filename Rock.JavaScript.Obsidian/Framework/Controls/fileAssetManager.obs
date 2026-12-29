@@ -1115,7 +1115,8 @@
                 title: "Edit",
                 type: "default",
                 handler: () => {
-                    window.location.href = props.editFilePage + "?RelativeFilePath=" + encodeURIComponent(file.key);
+                    const separator = props.editFilePage.includes("?") ? "&" : "?";
+                    window.location.href = props.editFilePage + separator + "RelativeFilePath=" + encodeURIComponent(file.key);
                 }
             });
         }

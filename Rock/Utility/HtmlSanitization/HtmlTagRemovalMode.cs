@@ -14,7 +14,6 @@
 // limitations under the License.
 // </copyright>
 //
-using Rock.Attribute;
 
 namespace Rock.Utility.HtmlSanitization
 {
@@ -23,7 +22,6 @@ namespace Rock.Utility.HtmlSanitization
     /// not allow. Elements that must never pass are always dropped with their
     /// content, whatever the mode.
     /// </summary>
-    [RockInternal( "17.12" )]
     public enum HtmlTagRemovalMode
     {
         /// <summary>

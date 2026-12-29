@@ -84,7 +84,9 @@ namespace Rock.Model
         /// A <see cref="string"/> that identifies this instance.
         /// </value>
         [MaxLength( 200 )]
+#if NETFRAMEWORK
         [Index]
+#endif
         [DataMember]
         [StringValidation( StringValidationProfile.PlainText )]
         public string Key { get; set; }

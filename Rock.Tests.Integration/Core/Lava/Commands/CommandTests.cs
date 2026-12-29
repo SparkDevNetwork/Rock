@@ -17,7 +17,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -104,7 +109,7 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
         {
 
             var input = @"
-{%- note expression:'NoteType.Name == ""Personal Note""' sort:'Id' limit:'3' -%}
+{%- note expression:'NoteType.Name == ""Personal Note""' sort:'Id' limit:'3' securityenabled:'false' -%}
     {%- for note in noteItems -%}
         {%- case note.NoteType.EntityType.FriendlyName -%}
             {%- when 'Person' -%}
@@ -116,13 +121,14 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
 {%- endnote -%}
 ";
 
-            var expectedOutput = "\n"
-                + "                    [Ted Decker]: Talked to Ted today about starting a new Young Adults ministry<br>\n"
-                + "                \n"
-                + "                    [Ted Decker]: Called Ted and heard that his mother is in the hospital and could use prayer.<br>\n"
-                + "                \n"
-                + "                    [Daniel Peak]: Called Daniel to see if he would be interested in joining our team as the Communications Director.<br>\n"
-                + "                ";
+            // The first three personal notes in the sample data, each shown with
+            // the name of the person the nested person block looked up.
+            var expectedLines = new[]
+            {
+                "[Marco Alvarez]: Marco offered to help with setup",
+                "[Sofia Alvarez]: Sofia is settling into the preschool room.",
+                "[Larry Bell]: Larry and Deb have greeted at the front doors"
+            };
 
             var options = new LavaRenderOptions() { EnabledCommands = "RockEntity" };
 
@@ -130,7 +136,14 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
             {
                 var output = LavaRenderTestHelper.Render( engine, input, options );
 
-                Assert.AreEqual( expectedOutput, output );
+                var lastIndex = -1;
+                foreach ( var expectedLine in expectedLines )
+                {
+                    var index = output.IndexOf( expectedLine, StringComparison.Ordinal );
+
+                    Assert.IsGreaterThan( lastIndex, index, $"Expected line not found in order. [Line={expectedLine}]\n{output}" );
+                    lastIndex = index;
+                }
             } );
         }
 
@@ -159,6 +172,8 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
         #endregion
 
         #region Execute
+#if NETFRAMEWORK
+        // {% execute %} is retiring in v21 and is only built for .NET Framework.
 
         [TestMethod]
         public void ExecuteBlock_CommandNotEnabled_ReturnsConfigurationErrorMessage()
@@ -300,6 +315,7 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
                 Assert.AreEqual( expectedOutput, output );
             } );
         }
+#endif
         #endregion
 
         #region InteractionWrite
@@ -773,22 +789,69 @@ ORDER BY [FirstName]
         }
 
         [TestMethod]
-        public void WebRequestBlock_GetRockRepoCommits_ReturnsValidResponse()
+        public void WebRequestBlock_WithJsonResponse_ReturnsParsedObject()
         {
-            var input = @"
-{%- webrequest url:'https://api.github.com/repos/SparkDevNetwork/Rock/git/commits/88b33817b02b798679d75f237970649f25332fe1' return:'commit' -%}
+            // Use a local server so the test doesn't depend on the internet or
+            // on the rate limits of a public API.
+            var listener = new TcpListener( IPAddress.Loopback, 0 );
+            listener.Start();
+
+            try
+            {
+                var port = ( ( IPEndPoint ) listener.LocalEndpoint ).Port;
+                var options = new LavaRenderOptions() { EnabledCommands = "WebRequest" };
+                var input = @"
+{%- webrequest url:'http://127.0.0.1:<port>/commits/1' return:'commit' -%}
     {{ commit.message }}
 {%- endwebrequest -%}  
-";
+".Replace( "<port>", port.ToString() );
 
-            var options = new LavaRenderOptions() { EnabledCommands = "WebRequest" };
+                LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+                {
+                    var requestTask = RespondToNextRequestAsync( listener, @"{ ""message"": ""readme"" }" );
 
-            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+                    var output = LavaRenderTestHelper.Render( engine, input, options );
+
+                    Assert.AreEqual( "\n    readme\n", output );
+                    Assert.AreEqual( "GET /commits/1 HTTP/1.1", requestTask.Result );
+                } );
+            }
+            finally
             {
-                var output = LavaRenderTestHelper.Render( engine, input, options );
+                listener.Stop();
+            }
+        }
 
-                Assert.AreEqual( "\n    readme\n", output );
-            } );
+        /// <summary>
+        /// Waits for the next HTTP request and responds to it with JSON content.
+        /// </summary>
+        /// <param name="listener">The started listener that receives the request.</param>
+        /// <param name="json">The JSON content to respond with.</param>
+        /// <returns>The first line of the request, which has the method and path.</returns>
+        private static async Task<string> RespondToNextRequestAsync( TcpListener listener, string json )
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            using var reader = new StreamReader( stream, Encoding.ASCII );
+
+            var requestLine = await reader.ReadLineAsync();
+
+            // Read the rest of the headers. Closing a connection that still has
+            // unread data can discard the response.
+            while ( !string.IsNullOrEmpty( await reader.ReadLineAsync() ) )
+            {
+            }
+
+            var response = Encoding.UTF8.GetBytes( "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/json\r\n"
+                + $"Content-Length: {Encoding.UTF8.GetByteCount( json )}\r\n"
+                + "Connection: close\r\n"
+                + "\r\n"
+                + json );
+
+            await stream.WriteAsync( response, 0, response.Length );
+
+            return requestLine;
         }
 
         #endregion

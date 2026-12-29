@@ -33,6 +33,30 @@ namespace Rock.Tests.Integration.TestFramework.Database
         /// </summary>
         private readonly int _poolSize;
 
+        /// <summary>
+        /// Where the RAM disk is mounted in the container. This must not be
+        /// the data folder itself, because the mount would hide the database
+        /// files that are in the image.
+        /// </summary>
+        private const string TmpfsPath = "/var/opt/mssql-ram";
+
+        /// <summary>
+        /// The mount options of the RAM disk. The size is only a limit, RAM is
+        /// used as files are written. The files take about 0.7 GB at startup.
+        /// </summary>
+        private const string TmpfsOptions = "rw,size=4g,mode=1777";
+
+        /// <summary>
+        /// Copies the image's database files to the RAM disk, replaces the
+        /// data folder with a link to it and then starts SQL Server with the
+        /// image's own entrypoint and command.
+        /// </summary>
+        private const string TmpfsStartScript = "set -e; "
+            + "cp -p /var/opt/mssql/data/* " + TmpfsPath + "/; "
+            + "rm -rf /var/opt/mssql/data; "
+            + "ln -s " + TmpfsPath + " /var/opt/mssql/data; "
+            + "exec /opt/mssql/bin/permissions_check.sh /opt/mssql/bin/sqlservr";
+
         private bool _firstTake = true;
 
         /// <summary>
@@ -48,6 +72,13 @@ namespace Rock.Tests.Integration.TestFramework.Database
         {
             var poolSize = Environment.GetEnvironmentVariable( "CONTAINER_POOL_SIZE" ).AsIntegerOrNull();
 
+            // One container is used for the whole run, so there is nothing to
+            // keep on standby.
+            if ( DatabaseContainerSettings.IsSingleContainerEnabled )
+            {
+                poolSize = 1;
+            }
+
             if ( !poolSize.HasValue )
             {
                 // If the pool size was not specified by environment variable
@@ -59,7 +90,11 @@ namespace Rock.Tests.Integration.TestFramework.Database
                 {
                     var availableMemory = OSInfo.GetAvailablePhysicalMemory();
 
-                    poolSize = ( int ) Math.Floor( availableMemory / 1.5 );
+                    // With the database files in RAM each container needs
+                    // about 0.7GB more.
+                    var memoryPerContainer = DatabaseContainerSettings.IsTmpfsEnabled ? 2.25 : 1.5;
+
+                    poolSize = ( int ) Math.Floor( availableMemory / memoryPerContainer );
                     poolSize = Math.Min( poolSize.Value, Environment.ProcessorCount );
 
                     // Keep at most 4 images.
@@ -78,7 +113,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
             // memory then we only need 3 in the pool.
             _poolSize = Math.Max( 0, poolSize.Value - 1 );
 
-            LogHelper.Log( $"Initialized Docker Container standby pool size of {_poolSize}." );
+            LogHelper.Log( $"Initialized Docker Container standby pool size of {_poolSize}. [Tmpfs={DatabaseContainerSettings.IsTmpfsEnabled}]" );
         }
 
         /// <summary>
@@ -109,11 +144,35 @@ namespace Rock.Tests.Integration.TestFramework.Database
             }
         }
 
+        /// <summary>
+        /// Starts a new container from the image.
+        /// </summary>
+        /// <returns>A task that represents the started container.</returns>
         private async Task<MsSqlContainer> StartContainerAsync()
         {
-            var container = new MsSqlBuilder()
-                .WithImage( _imageName )
-                .Build();
+            var builder = new MsSqlBuilder()
+                .WithImage( _imageName );
+
+            if ( DatabaseContainerSettings.IsTmpfsEnabled )
+            {
+                /*
+                    12/25/26 - CLAUDE
+
+                    This is done when a container starts, not when the image is
+                    built, because "docker commit" does not include anything
+                    that is in a mount. The image stays the same in both modes.
+
+                    Reason: Files on a tmpfs mount can not be saved in an image.
+                */
+                builder = builder
+                    .WithCreateParameterModifier( p => p.HostConfig.Tmpfs = new Dictionary<string, string>
+                    {
+                        [TmpfsPath] = TmpfsOptions
+                    } )
+                    .WithEntrypoint( "/bin/bash", "-c", TmpfsStartScript );
+            }
+
+            var container = builder.Build();
 
             await container.StartAsync();
 

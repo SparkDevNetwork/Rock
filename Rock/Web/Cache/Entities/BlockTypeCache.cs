@@ -286,6 +286,7 @@ namespace Rock.Web.Cache
         {
             if ( !string.IsNullOrWhiteSpace( this.Path ) )
             {
+#if REVIEW_NETFRAMEWORK
                 try
                 {
                     return System.Web.Compilation.BuildManager.GetCompiledType( Path );
@@ -300,6 +301,8 @@ namespace Rock.Web.Cache
                     ExceptionLogService.LogException( ex );
                     return null;
                 }
+#endif
+
             }
             else if ( EntityTypeId.HasValue )
             {

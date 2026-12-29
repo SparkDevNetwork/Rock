@@ -190,6 +190,7 @@ namespace Rock.Reporting.DataSelect.Group
             return string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -259,6 +260,7 @@ namespace Rock.Reporting.DataSelect.Group
                 }
             }
         }
+#endif
 
         #endregion
     }

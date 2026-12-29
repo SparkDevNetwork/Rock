@@ -8,6 +8,9 @@ using Rock.CheckIn.v2;
 using Rock.CheckIn.v2.Filters;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Group;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility;

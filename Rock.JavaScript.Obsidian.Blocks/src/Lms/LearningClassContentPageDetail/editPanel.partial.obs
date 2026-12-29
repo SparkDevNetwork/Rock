@@ -33,7 +33,7 @@
     import { setPropertiesBoxValue } from "@Obsidian/Utility/block";
     import { propertyRef, updateRefValue } from "@Obsidian/Utility/component";
     import { LearningClassContentPageBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningClassContentPageDetail/learningClassContentPageBag";
-    import { LearningClassContentPageDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningClassContentPageDetail/learningClassContentPageDetailOptionsBag";
+    import { LearningClassContentPageDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Lms/LearningClassContentPageDetail/LearningClassContentPageDetailOptionsBag";
     import { ValidPropertiesBox } from "@Obsidian/ViewModels/Utility/validPropertiesBox";
 
     const props = defineProps({

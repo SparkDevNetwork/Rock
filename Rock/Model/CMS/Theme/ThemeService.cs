@@ -52,6 +52,7 @@ namespace Rock.Model
         public bool UpdateThemes()
         {
             bool anyThemesUpdated = false;
+#if REVIEW_NETFRAMEWORK
             var themes = RockTheme.GetThemes();
 
             if ( themes == null || !themes.Any() )
@@ -118,6 +119,7 @@ namespace Rock.Model
                     anyThemesUpdated = true;
                 }
             }
+#endif
 
             return anyThemesUpdated;
         }

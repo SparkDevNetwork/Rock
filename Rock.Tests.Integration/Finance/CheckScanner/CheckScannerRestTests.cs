@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,6 +30,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Model;
+using Rock.Net;
 using Rock.Rest;
 using Rock.Rest.Controllers;
 using Rock.Rest.Filters;
@@ -305,6 +307,15 @@ namespace Rock.Tests.Integration.Finance.CheckScanner
 
             request.SetUserPrincipal( principal );
 
+            // SecuredAttribute reads the current person from the RockRequestContext,
+            // not the principal, so put the user's identity there the way the
+            // request pipeline does. The RockContext is not disposed so the
+            // person's navigation properties keep working for the action.
+            var userLogin = new UserLoginService( RockApp.Current.CreateRockContext() ).GetByUserName( userName );
+            var rockRequestContext = new RockRequestContext();
+            rockRequestContext.SetCurrentIdentity( userLogin?.Person, userLogin );
+            request.Properties["RockServiceProvider"] = new TestServiceProvider( new TestRockRequestContextAccessor { RockRequestContext = rockRequestContext } );
+
             controller.Request = request;
             controller.RequestContext = requestContext;
             controller.Configuration = new HttpConfiguration();
@@ -396,6 +407,40 @@ namespace Rock.Tests.Integration.Finance.CheckScanner
             return binaryFile.Id;
         }
 
+        /// <summary>
+        /// Minimal <see cref="IRockRequestContextAccessor"/> that returns a
+        /// preset context, standing in for the DI-provided accessor.
+        /// </summary>
+        private sealed class TestRockRequestContextAccessor : IRockRequestContextAccessor
+        {
+            public RockRequestContext RockRequestContext { get; set; }
+        }
+
+        /// <summary>
+        /// Minimal <see cref="IServiceProvider"/> that resolves only the
+        /// <see cref="IRockRequestContextAccessor"/> the filter asks for.
+        /// </summary>
+        private sealed class TestServiceProvider : IServiceProvider
+        {
+            private readonly IRockRequestContextAccessor _accessor;
+
+            public TestServiceProvider( IRockRequestContextAccessor accessor )
+            {
+                _accessor = accessor;
+            }
+
+            public object GetService( Type serviceType )
+            {
+                if ( serviceType == typeof( IRockRequestContextAccessor ) )
+                {
+                    return _accessor;
+                }
+
+                return null;
+            }
+        }
+
         #endregion Support Methods
     }
 }
+#endif

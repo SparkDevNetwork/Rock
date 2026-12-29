@@ -23,6 +23,10 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Web.Cache;
 
+#if NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
+
 namespace Rock.Model
 {
     public partial class PersonSearchKey

@@ -480,7 +480,7 @@ namespace Rock.Web.Cache
                     return ( field as Field.ILinkableFieldType ).UrlLink( value, attribute.QualifierValues );
                 }
 
-                return field.FormatValue( null, attribute.EntityTypeId, Id, value, attribute.QualifierValues, false );
+                return field.FormatValue( attribute.EntityTypeId, Id, value, attribute.ConfigurationValues, false );
 
             }
         }

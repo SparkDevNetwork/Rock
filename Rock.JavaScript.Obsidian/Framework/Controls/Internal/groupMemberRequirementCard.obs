@@ -146,7 +146,9 @@
             groupMemberRequirementGuid: props.groupMemberRequirementGuid,
             groupRequirementGuid: props.groupRequirementGuid,
             meetsGroupRequirement: meetsGroupRequirement.value,
-            canOverride: props.canOverride
+            canOverride: props.canOverride,
+            groupMemberGuid: props.groupMemberGuid || emptyGuid,
+            securityGrantToken: securityGrantToken.value
         };
         const result = await http.post<GroupMemberRequirementCardGetConfigResultsBag>("/api/v2/Controls/GroupMemberRequirementCardGetConfig", undefined, options);
 

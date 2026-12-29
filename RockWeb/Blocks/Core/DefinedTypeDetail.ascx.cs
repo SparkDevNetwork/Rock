@@ -303,11 +303,11 @@ namespace RockWeb.Blocks.Core
             tbTypeName.Text = definedType.Name;
 
             lTitle.Text = definedType.Name.FormatAsHtmlTitle();
-            lDescription.Text = definedType.Description.ConvertMarkdownToHtml();
+            lDescription.Text = definedType.Description.ConvertMarkdownToSanitizedHtml();
 
             if ( !string.IsNullOrWhiteSpace( definedType.HelpText ) )
             {
-                lHelpText.Text = definedType.HelpText;
+                lHelpText.Text = definedType.HelpText.SanitizeHtml( strict: false );
                 rcHelpText.Visible = true;
             }
             else

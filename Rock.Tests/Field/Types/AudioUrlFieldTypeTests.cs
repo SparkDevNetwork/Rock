@@ -37,8 +37,8 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetHtmlValue( "https://x.example/a.mp3", new Dictionary<string, string>() );
 
-            Assert.IsTrue( html.Contains( "<audio" ), html );
-            Assert.IsTrue( html.Contains( "src='https://x.example/a.mp3'" ), html );
+            Assert.Contains( "<audio", html, html );
+            Assert.Contains( "src='https://x.example/a.mp3'", html, html );
         }
 
         [TestMethod]
@@ -48,8 +48,8 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetHtmlValue( "https://x.example/a.mp3'><b>TH120-marker</b>", new Dictionary<string, string>() );
 
-            Assert.IsFalse( html.Contains( "<b>" ), html );
-            Assert.IsFalse( html.Contains( "a.mp3'" ), html );
+            Assert.DoesNotContain( "<b>", html, html );
+            Assert.DoesNotContain( "a.mp3'", html, html );
         }
 
         [TestMethod]

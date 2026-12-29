@@ -14,6 +14,8 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
+// NOTE: The new .NET Core compatible AWS SDK only supports Async methods. This will need a major rework.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -77,9 +79,10 @@ namespace Rock.Storage.AssetStorage
         Order = 5,
         Key = AttributeKeys.AWSAccessKey )]
 
-    [TextField( "AWS Secret Key",
+    [EncryptedTextField( "AWS Secret Key",
         Description = "The seceret key for the user. Amazon only gives this when the user is created. If lost then a new user will need to be created.",
         IsRequired = true,
+        IsPassword = true,
         Order = 6,
         Key = AttributeKeys.AWSSecretKey )]
 
@@ -181,6 +184,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -249,6 +253,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -318,6 +323,7 @@ namespace Rock.Storage.AssetStorage
             string bucketName = GetAttributeValue( assetStorageProvider, AttributeKeys.Bucket );
 
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFolder( asset );
 
             try
@@ -379,6 +385,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             HasRequirementsFile( asset );
 
             try
@@ -443,6 +450,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
 
             try
             {
@@ -478,6 +486,7 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = FixKey( asset, rootFolder );
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
             AmazonS3Client client = GetAmazonS3Client( assetStorageProvider );
 
             if ( asset.Type == AssetType.File )
@@ -527,6 +536,9 @@ namespace Rock.Storage.AssetStorage
         {
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             asset.Key = asset.Key.IsNullOrWhiteSpace() ? rootFolder + asset.Name : asset.Key;
+            var destinationKey = GetPathFromKey( asset.Key ) + newName;
+            VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
+            VerifyKeyIsWithinRoot( assetStorageProvider, destinationKey );
             string bucket = GetAttributeValue( assetStorageProvider, AttributeKeys.Bucket );
             try
             {
@@ -536,7 +548,7 @@ namespace Rock.Storage.AssetStorage
                 copyRequest.SourceBucket = bucket;
                 copyRequest.DestinationBucket = bucket;
                 copyRequest.SourceKey = asset.Key;
-                copyRequest.DestinationKey = GetPathFromKey( asset.Key ) + newName;
+                copyRequest.DestinationKey = destinationKey;
                 CopyObjectResponse copyResponse = client.CopyObject( copyRequest );
                 if ( copyResponse.HttpStatusCode != System.Net.HttpStatusCode.OK )
                 {
@@ -613,6 +625,13 @@ namespace Rock.Storage.AssetStorage
             string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, AttributeKeys.RootFolder ) );
             string bucketName = GetAttributeValue( assetStorageProvider, AttributeKeys.Bucket );
             asset.Key = FixKey( asset, rootFolder );
+
+            // The key "/" lists the root folder itself here.
+            if ( asset.Key != "/" )
+            {
+                VerifyKeyIsWithinRoot( assetStorageProvider, asset.Key );
+            }
+
             HasRequirementsFolder( asset );
 
             try
@@ -1009,7 +1028,10 @@ namespace Rock.Storage.AssetStorage
         {
 
             string awsAccessKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSAccessKey );
-            string awsSecretKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSSecretKey );
+
+            // A plain text value is still stored until start-up encrypts it.
+            string storedAwsSecretKey = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSSecretKey );
+            string awsSecretKey = Rock.Security.Encryption.DecryptString( storedAwsSecretKey ) ?? storedAwsSecretKey;
             string awsRegion = GetAttributeValue( assetStorageProvider, AttributeKeys.AWSRegion );
             RegionEndpoint regionEndPoint = Amazon.RegionEndpoint.GetBySystemName( awsRegion );
 
@@ -1058,3 +1080,4 @@ namespace Rock.Storage.AssetStorage
 
     }
 }
+#endif

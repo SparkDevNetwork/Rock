@@ -123,11 +123,33 @@ namespace Rock.Communication.Transport
         #endregion Keys
 
         /// <summary>
-        /// Gets the response returned from the Mailgun API REST call.
+        /// Gets the response returned from the most recent Mailgun API REST call.
         /// </summary>
         /// <value>
         /// The response.
         /// </value>
+        /// <remarks>
+        /// This transport sends many emails at the same time, so this may hold
+        /// another send's response. Don't use it to check the result of a
+        /// specific send.
+        /// </remarks>
+        /*
+            12/17/2026 - ZK
+
+            This transport is a single shared instance, and many emails are
+            sent through it at the same time, so this can hold another send's
+            response. Nothing in Rock reads it, and it doesn't come from the
+            base class or an interface. Each send's result is returned from
+            Send or SendAsync and saved to the recipient's Status and
+            StatusNote. The raw response (headers and Mailgun's message ID)
+            has no replacement. SendEmailAsync still sets it so plugins that
+            read it keep working until it is removed.
+
+            Reason: Concurrent sends can overwrite each other's response.
+            https://github.com/SparkDevNetwork/Rock/issues/7236
+        */
+        [Obsolete( "This may hold another send's response. Use the result returned from Send or SendAsync, or the CommunicationRecipient's Status and StatusNote, instead." )]
+        [RockObsolete( "21.0" )]
         public IRestResponse Response { get; set; }
 
         /// <summary>
@@ -162,6 +184,23 @@ namespace Rock.Communication.Transport
         /// <value>
         /// The status note.
         /// </value>
+        /// <remarks>
+        /// This reads <see cref="Response"/>, so it may hold another send's
+        /// status. Don't use it to check the result of a specific send.
+        /// </remarks>
+        /*
+            12/17/2026 - ZK
+
+            Obsolete along with Response, which this reads, so it can hold
+            another send's status. Nothing in Rock reads it, and it doesn't
+            come from the base class or an interface. See the note on
+            Response.
+
+            Reason: Concurrent sends can overwrite each other's response.
+            https://github.com/SparkDevNetwork/Rock/issues/7236
+        */
+        [Obsolete( "This may hold another send's status. Use the result returned from Send or SendAsync, or the CommunicationRecipient's Status and StatusNote, instead." )]
+        [RockObsolete( "21.0" )]
         public string StatusNote
         {
             get
@@ -225,17 +264,32 @@ namespace Rock.Communication.Transport
 
             var methodRetry = new MethodRetry();
 
+            /*
+                12/17/2026 - ZK
+
+                This transport is a single shared instance, and many emails are
+                sent through it at the same time. Read this send's result from a
+                local variable, not the shared Response property, which another
+                send can overwrite while this one is still checking it.
+
+                Reason: Concurrent sends could record each other's API result.
+                https://github.com/SparkDevNetwork/Rock/issues/7236
+            */
             // Call the API and get the response
-            Response = await methodRetry.ExecuteAsync( () => restClient.ExecuteTaskAsync( restRequest ), ( response ) => !retriableStatusCode.Contains( response.StatusCode ) ).ConfigureAwait( false );
-            if ( Response.StatusCode != HttpStatusCode.OK )
+            var restResponse = await methodRetry.ExecuteAsync( () => restClient.ExecuteTaskAsync( restRequest ), ( response ) => !retriableStatusCode.Contains( response.StatusCode ) ).ConfigureAwait( false );
+#pragma warning disable CS0618 // Type or member is obsolete
+            Response = restResponse;
+#pragma warning restore CS0618 // Type or member is obsolete
+
+            if ( restResponse.StatusCode != HttpStatusCode.OK )
             {
-                throw new Exception( Response.ErrorMessage ?? Response.StatusDescription );
+                throw new Exception( restResponse.ErrorMessage ?? restResponse.StatusDescription );
             }
 
             return new EmailSendResponse
             {
-                Status = Response.StatusCode == HttpStatusCode.OK ? CommunicationRecipientStatus.Delivered : CommunicationRecipientStatus.Failed,
-                StatusNote = $"HTTP Status Code: {Response.StatusCode} \r\n Status Description: {Response.StatusDescription}"
+                Status = restResponse.StatusCode == HttpStatusCode.OK ? CommunicationRecipientStatus.Delivered : CommunicationRecipientStatus.Failed,
+                StatusNote = $"HTTP Status Code: {restResponse.StatusCode} \r\n Status Description: {restResponse.StatusDescription}"
             };
         }
 

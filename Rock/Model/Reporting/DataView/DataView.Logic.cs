@@ -20,12 +20,28 @@ using System.Data.Entity;
 using System.Diagnostics;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Web.UI.WebControls;
+
+#if REVIEW_NETFRAMEWORK
+using EF6.TagWith;
+#endif
+
+using Microsoft.EntityFrameworkCore;
 
 using Rock.Configuration;
+
+#if NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
+
 using Rock.Data;
 using Rock.Reporting;
 using Rock.Security;
 using Rock.Web.Cache;
+using Rock.Web.UI.Controls;
 
 namespace Rock.Model
 {
@@ -185,7 +201,7 @@ namespace Rock.Model
         /// Gets the most appropriate database context for this DataView's EntityType
         /// </summary>
         /// <returns></returns>
-        public System.Data.Entity.DbContext GetDbContext()
+        public EFDbContext GetDbContext()
         {
             if ( this.DisableUseOfReadOnlyContext )
             {
@@ -193,7 +209,11 @@ namespace Rock.Model
             }
             else
             {
+#if REVIEW_NET
+                return new RockContext();
+#else
                 return new RockContextReadOnly();
+#endif
             }
         }
 
@@ -202,7 +222,7 @@ namespace Rock.Model
         /// </summary>
         /// <param name="dbContext">The database context.</param>
         /// <returns></returns>
-        public IService GetServiceInstance( System.Data.Entity.DbContext dbContext )
+        public IService GetServiceInstance( EFDbContext dbContext )
         {
             if ( EntityTypeId.HasValue )
             {
@@ -397,6 +417,131 @@ namespace Rock.Model
             }
 
             return component.GetExpression( service, parameterExpression, whereExpression );
+        }
+
+        /// <summary>
+        /// Gets the query.
+        /// </summary>
+        /// <returns></returns>
+        public IQueryable<IEntity> GetQuery()
+        {
+            return GetQuery( null );
+        }
+
+        /// <summary>
+        /// Gets the query.
+        /// </summary>
+        /// <param name="dataViewGetQueryArgs">The data view get query arguments.</param>
+        /// <returns></returns>
+        /// <exception cref="Rock.Reporting.RockReportingException">
+        /// Unable to determine DbContext for {this}
+        /// or
+        /// Unable to determine ServiceInstance for {this}
+        /// or
+        /// Unable to determine IService.Get for {this}
+        /// </exception>
+        public IQueryable<IEntity> GetQuery( DataViewGetQueryArgs dataViewGetQueryArgs )
+        {
+            dataViewGetQueryArgs = dataViewGetQueryArgs ?? new DataViewGetQueryArgs();
+
+            var dbContext = dataViewGetQueryArgs.DbContext;
+            if ( dbContext == null )
+            {
+                dbContext = this.GetDbContext();
+            }
+
+            IService serviceInstance = this.GetServiceInstance( dbContext );
+            if ( serviceInstance == null )
+            {
+                var entityTypeCache = EntityTypeCache.Get( this.EntityTypeId ?? 0 );
+                throw new RockDataViewFilterExpressionException( ( IDataViewFilterDefinition ) this.DataViewFilter, $"Unable to determine ServiceInstance from DataView EntityType {entityTypeCache} for {this}" );
+            }
+
+            var databaseTimeoutSeconds = dataViewGetQueryArgs.DatabaseTimeoutSeconds;
+            if ( databaseTimeoutSeconds.HasValue )
+            {
+                dbContext.Database.SetCommandTimeout( databaseTimeoutSeconds.Value );
+            }
+
+            var dataViewFilterOverrides = dataViewGetQueryArgs.DataViewFilterOverrides;
+            ParameterExpression paramExpression = serviceInstance.ParameterExpression;
+            Expression whereExpression = GetExpression( serviceInstance, paramExpression, dataViewFilterOverrides );
+
+            var sortProperty = dataViewGetQueryArgs.SortProperty;
+
+            if ( sortProperty == null )
+            {
+                // if no sorting is specified, just sort by Id
+                sortProperty = new SortProperty { Direction = SortDirection.Ascending, Property = "Id" };
+            }
+
+            Type returnType = null;
+            IQueryable<IEntity> dataViewQuery;
+            var personEntityTypeId = EntityTypeCache.GetId<Rock.Model.Person>();
+            if ( this.EntityTypeId.HasValue && this.EntityTypeId.Value == personEntityTypeId && serviceInstance is PersonService personService )
+            {
+                /* 05/25/2022 MDP
+
+                We have a option in DataViews that are based on Person on whether Deceased individuals should be included. That requires the
+                PersonService.Querable( bool includeDeceased ) method, so we'll use that.
+
+                */
+
+                returnType = typeof( Person );
+                dataViewQuery = personService.Queryable( this.IncludeDeceased ).Where( paramExpression, whereExpression, sortProperty );
+            }
+            else
+            {
+                MethodInfo getMethod = serviceInstance.GetType().GetMethod( "Get", new Type[] { typeof( ParameterExpression ), typeof( Expression ), typeof( SortProperty ) } );
+                if ( getMethod == null )
+                {
+                    throw new RockDataViewFilterExpressionException( ( IDataViewFilterDefinition ) this.DataViewFilter, $"Unable to determine IService.Get for Report: {this}" );
+                }
+
+                // Get the specific, underlying IEntity type implementation (i.e. Group).
+                var genericArgs = getMethod.ReturnType.GetGenericArguments();
+                if ( genericArgs.Length > 0 )
+                {
+                    returnType = genericArgs.First();
+                }
+
+                dataViewQuery = getMethod.Invoke( serviceInstance, new object[] { paramExpression, whereExpression, sortProperty } ) as IQueryable<IEntity>;
+            }
+
+            // Add a comment to the query with the data view id for debugging.
+            /*
+                6/21/2023 - JPH
+
+                When calling the TagWith() method without explicitly specifying the underlying IEntity implementation type,
+                it will add a ParameterExpression of type IEntity to the query, which prevents the successful casting of the
+                returned IQueryable<IEntity> to a specific IEntity implementation (i.e. IQueryable<Group>). Many callers of
+                this GetQuery() method have a tendency to do exactly that: cast the resulting IQueryable to a specific type.
+                Rather than change all of those callers' handling of this return type, we'll use reflection below to ensure
+                we're passing the correct underlying type to the TagWith() method, so it doesn't handcuff our usage of the
+                returned IQueryable.
+
+                Reason: TagWith() in certain situations is causing query to be null
+                (https://app.asana.com/0/474497188512037/1204855716691596/f)
+             */
+            if ( returnType != null )
+            {
+#if REVIEW_NET
+                var tagWithMethod = typeof( EntityFrameworkQueryableExtensions ).GetMethod( nameof( EntityFrameworkQueryableExtensions.TagWith ) );
+#else
+                var tagWithMethod = typeof( TagWithExtensions ).GetMethod( "TagWith" );
+#endif
+                if ( tagWithMethod != null )
+                {
+                    tagWithMethod = tagWithMethod.MakeGenericMethod( returnType );
+                    dataViewQuery = tagWithMethod.Invoke( null, new object[]
+                    {
+                        dataViewQuery,
+                        $"Data View Id: {this.Id}" // Here is where we're specifying the "tag" to be added.
+                    } ) as IQueryable<IEntity>;
+                }
+            }
+
+            return dataViewQuery;
         }
 
         #region ICacheable

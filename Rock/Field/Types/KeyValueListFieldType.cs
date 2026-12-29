@@ -18,8 +18,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-#if WEBFORMS
 using System.Web;
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -188,6 +188,13 @@ namespace Rock.Field.Types
             var configuredValues = !isDefinedType ? GetCustomValues( configurationValues ) : null;
 
             return GetTextValueFromConfiguredValues( value, isDefinedType, configuredValues );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            // Never use condensed format for webforms.
+            return GetTextValue( privateValue, privateConfigurationValues );
         }
 
         #endregion
@@ -471,7 +478,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -521,6 +528,7 @@ namespace Rock.Field.Types
             configurationValues.Add( "definedtype", new ConfigurationValue( "Defined Type", "Optional Defined Type to select values from, otherwise values will be free-form text fields", "" ) );
             configurationValues.Add( "customvalues", new ConfigurationValue( "Custom Values", "Optional list of options to use for the values.  Format is either 'value1,value2,value3,...', or 'value1^text1,value2^text2,value3^text3,...'.", "" ) );
             configurationValues.Add( "allowhtml", new ConfigurationValue( "Allow HTML", "Allow HTML content in values", "" ) );
+            configurationValues.Add( "allowlava", new ConfigurationValue( "Allow Lava", "Controls whether server should allow Lava syntax in this field or not.", "" ) );
             configurationValues.Add( "displayvaluefirst", new ConfigurationValue( "Display Value First", "Reverses the display order of the key and the value.", "" ) );
 
             if ( controls != null )
@@ -601,20 +609,6 @@ namespace Rock.Field.Types
                     ( ( RockCheckBox ) controls[6] ).Checked = configurationValues["displayvaluefirst"].Value.AsBoolean();
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues"></param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            // Never use condensed format for webforms.
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <summary>

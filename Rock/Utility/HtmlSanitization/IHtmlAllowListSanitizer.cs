@@ -16,8 +16,6 @@
 //
 using System;
 
-using Rock.Attribute;
-
 namespace Rock.Utility.HtmlSanitization
 {
     /// <summary>
@@ -26,7 +24,6 @@ namespace Rock.Utility.HtmlSanitization
     /// <see cref="Rock.Configuration.RockApp"/>, or call the
     /// <c>SanitizeHtml( html, options )</c> string extension method.
     /// </summary>
-    [RockInternal( "17.12" )]
     public interface IHtmlAllowListSanitizer
     {
         /// <summary>

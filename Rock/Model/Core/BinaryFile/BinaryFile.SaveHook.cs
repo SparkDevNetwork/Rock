@@ -19,7 +19,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 
+#if NETFRAMEWORK
 using ImageResizer;
+#endif
 
 using Microsoft.Extensions.Logging;
 
@@ -82,6 +84,7 @@ namespace Rock.Model
                             var binaryFileTypeMaxWidthIsValid = binaryFileTypeMaxWidth > 0;
                             var binaryFileTypeDimensionsAreValid = binaryFileTypeMaxHeightIsValid && binaryFileTypeMaxWidthIsValid;
 
+#if REVIEW_NETFRAMEWORK
                             ResizeSettings settings = new ResizeSettings();
                             MemoryStream resizedStream = new MemoryStream();
                             if ( ( binaryFileTypeMaxWidthIsValid && binaryFileTypeMaxWidth < Entity.Width )
@@ -141,6 +144,7 @@ namespace Rock.Model
                                     }
                                 }
                             }
+#endif
                         }
                         catch ( Exception ex )
                         {
@@ -184,7 +188,11 @@ namespace Rock.Model
                             }
                             else
                             {
+#if REVIEW_NET
+                                throw new Exception( "A storage provider has not been registered for this file type or the current storage provider is inactive." );
+#else
                                 throw new Rock.Web.FileUploadException( "A storage provider has not been registered for this file type or the current storage provider is inactive.", System.Net.HttpStatusCode.BadRequest );
+#endif
                             }
                         }
                     }

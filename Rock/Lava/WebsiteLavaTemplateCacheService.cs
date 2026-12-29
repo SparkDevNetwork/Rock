@@ -259,16 +259,7 @@ namespace Rock.Lava
 
         private bool IsCacheEnabled()
         {
-            // If a web request is active, check if caching is disabled by the CACHE_CONTROL_COOKIE.
-            if ( HttpContext.Current?.Request != null )
-            {
-                var isCachedEnabled = HttpContext.Current.Request.Cookies.Get( RockCache.CACHE_CONTROL_COOKIE );
-                if ( isCachedEnabled != null && !isCachedEnabled.Value.AsBoolean() )
-                {
-                    return false;
-                }
-            }
-            return true;
+            return !RockCache.IsCacheBypassRequested();
         }
 
         private string GetTemplateKey( string content )

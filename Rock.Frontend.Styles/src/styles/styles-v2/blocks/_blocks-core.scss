@@ -10,9 +10,17 @@
 //  + Electronic Signatures
 //  + Rapid Attendance
 //  + Reminder List
+//  + Reminder Links
 //  + Notifications
 //  + Webfarm Settings
 //  + Exception Detail
+//  + Exception List
+//  + Exception Occurrence List
+//  + Campus Detail
+//  + Tags By Letter
+//  + Entity Type Header Filter - shared by Tags By Letter and Category List
+//  + Category List
+//  + History Log
 // =============================================================
 
 .rock-fullscreen-toggle {
@@ -100,7 +108,7 @@
     position:         relative;
     padding:          18px;
     background:       var(--color-interface-softer);
-    border-radius:    var(--color-interface-soft)-radius var(--color-interface-soft)-radius 0 0;
+    border-radius:    calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
     &::after {
       position:       absolute;
       right:          var(--spacing-medium);
@@ -123,7 +131,7 @@
 
   > .panel-body {
     background:       var(--color-interface-softer);
-    border-radius:    0 0 var(--color-interface-soft)-radius var(--color-interface-soft)-radius;
+    border-radius:    0 0 calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px);
   }
 }
 
@@ -833,6 +841,41 @@
   margin-top:         64px;
 }
 
+.workflow-type-detail {
+  .panel-widget,
+  .workflow-activity {
+    --panel-radius: var(--rounded-large);
+  }
+
+  .workflow-action {
+    --panel-radius: var(--rounded-medium);
+  }
+
+  // Activity Attributes is a nested action-level section, so it follows the 8px action step.
+  .workflow-activity .panel-widget.attribute-panel {
+    --panel-radius: var(--rounded-medium);
+
+    &.collapsed > .panel-heading,
+    &.collapsed > .panel-header {
+      border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+      border-bottom-right-radius: calc(var(--panel-radius) - 1px);
+    }
+  }
+
+  .panel.workflow-activity::before {
+    border-radius: calc(var(--panel-radius) - 1px) 0 0 calc(var(--panel-radius) - 1px);
+  }
+
+  // A collapsed activity's header is the only painted surface at the bottom, so it must carry both outer bottom corners.
+  .panel.workflow-activity:has(> header .workflow-activity-state.ti-chevron-down) {
+    > .panel-heading,
+    > .panel-header {
+      border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+      border-bottom-right-radius: calc(var(--panel-radius) - 1px);
+    }
+  }
+}
+
 .workflow-activities-readonly-header {
   color:              var(--color-interface-stronger);
 
@@ -1242,7 +1285,230 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
   }
 }
 
+// From reminderList.obs
+.reminder-list {
+  // Match the spacing detail blocks use between the panel labels and the header action buttons (see Framework/Templates/detailBlock.ts).
+  &.panel-flex > .panel-header > .panel-labels {
+    margin-right: var(--spacing-xsmall);
+  }
+
+  &-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-small);
+  }
+
+  &-toolbar-types {
+    min-width: 220px;
+    margin-bottom: 0;
+  }
+
+  &-toolbar-completion {
+    margin-bottom: 0;
+    margin-left: auto;
+  }
+
+  // The empty filter notice or the card list below the toolbar. 1rem matches the mt-3 utility it replaces;
+  // no spacing token has the same value.
+  &-results {
+    margin-top: 1rem;
+  }
+}
+
+// From ReminderList/deleteReminderModal.partial.obs
+.reminder-list-delete-heading {
+  margin-top: var(--spacing-medium);
+  margin-bottom: var(--spacing-xsmall);
+}
+
+// From ReminderList/reminderCard.partial.obs. The card also renders in the Delete Reminder modal, outside .reminder-list.
+.reminder-list-card {
+  &.is-complete {
+    opacity: .6;
+  }
+
+  // Give the heading (title and description) about 60% of the row. DisplayCard's default flex: 1 1 0 for the heading
+  // and both content slots would split the row in thirds and crowd the description.
+  .displaycard-heading {
+    flex: 3 1 0;
+  }
+
+  &-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    margin-right: var(--spacing-small);
+    font-size: 1.75rem;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+  }
+
+  // When the card is compact, DisplayCard stacks the row into a centered column. The right margin only spaces the
+  // toggle from the avatar side by side, so drop it there or it pushes the toggle off center.
+  &.is-compact .reminder-list-card-toggle {
+    margin-right: 0;
+  }
+
+  &-toggle.is-complete,
+  &-toggle:hover:not(.is-complete) {
+    color: var(--color-success-strong);
+  }
+
+  // Fixed 48px slot in the prepend area, whether it holds an avatar or an icon, so the heading and the middle
+  // sections start at the same x on every row.
+  &-visual {
+    display: inline-flex;
+    flex-grow: 0;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+  }
+
+  &-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: var(--font-size-h3);
+    color: var(--color-info-strong);
+    background-color: var(--color-info-soft);
+    border-radius: var(--rounded-xsmall);
+  }
+
+  &-schedule {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+
+  // The due date and recurrence rows.
+  &-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-tiny);
+    font-size: var(--font-size-small);
+  }
+
+  &-due {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-interface-strong);
+
+    &.is-overdue {
+      color: var(--color-danger-strong);
+    }
+
+    &.is-today {
+      color: var(--color-warning-strong);
+    }
+  }
+
+  &-recurrence {
+    margin-top: 2px;
+    color: var(--color-interface-medium);
+  }
+
+  // Nested under the card so it outranks the .label display: inline that HighlightLabel brings.
+  .reminder-list-card-type {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  &-type-dot {
+    flex-grow: 0;
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    background: var(--reminder-type-color, var(--color-interface-medium));
+    border-radius: 50%;
+  }
+}
+
+// From ReminderList/reminderActionFlyout.partial.obs
+.reminder-action-flyout {
+  position: fixed;
+  z-index: 1050;
+  width: 380px;
+  overflow: hidden;
+  background: var(--color-interface-softest, #fdfdfd);
+  border-radius: var(--rounded-large);
+  box-shadow:
+    0 0 2px 0 rgba(145, 158, 171, 0.2),
+    0 12px 24px 0 rgba(145, 158, 171, 0.1),
+    0 12px 12px -4px rgba(0, 0, 0, 0.1);
+
+  &-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-medium);
+    padding: var(--spacing-large);
+
+    // The body's gap already spaces the fields.
+    .form-group {
+      margin-bottom: 0;
+    }
+  }
+
+  &-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-tiny);
+  }
+
+  &-header-icon {
+    font-size: 20px;
+    color: var(--color-primary);
+  }
+
+  &-header-title {
+    margin: 0;
+    font-size: var(--font-size-h6);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.055;
+    color: var(--color-interface-stronger);
+  }
+
+  &-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--spacing-tiny);
+    padding: var(--spacing-xsmall) var(--spacing-large);
+    background: var(--color-interface-softer, #f8f8fc);
+    border-top: 1px solid var(--color-interface-soft, #d9d9e3);
+  }
+}
+
 // ====================== END REMINDER LIST ======================
+
+// ====================== REMINDER LINKS ======================
+
+// From reminderLinks.obs
+.dropdown-menu-reminders .reminder-link-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-xsmall);
+}
+
+// From ReminderLinks/existingReminders.partial.obs
+.reminder-card .reminder-type-dot {
+  background: transparent;
+  padding: 0;
+  border: 0;
+
+  i {
+    color: var(--reminder-type-color, currentColor);
+    font-size: 1.25em;
+  }
+}
+
+// ====================== END REMINDER LINKS ======================
 
 // ====================== MY DASHBOARD - NOTIFICATIONS ======================
 
@@ -1402,4 +1668,89 @@ body.hide-block-role-secondary .block-instance.block-role-secondary:not(.block-r
 
 // ====================== END EXCEPTION DETAIL ======================
 
+// ======================== EXCEPTION LIST ========================
+
+.exception-list-chart {
+  flex: 1 0 auto;
+  height: 280px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.exception-list-clear-all {
+  margin-right: var(--spacing-medium);
+}
+
+// ====================== END EXCEPTION LIST ======================
+
+// ======================== EXCEPTION OCCURRENCE LIST ========================
+
+.exception-occurrence-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-small);
+
+  .exception-occurrence-chevron-collapsed {
+    transform: rotate(180deg);
+  }
+}
+
+// ====================== END EXCEPTION OCCURRENCE LIST ======================
+
 // ===================== END WEBFARM SETTINGS ======================
+
+// ======================== TAGS BY LETTER ========================
+
+.tags-by-letter-entity-type-picker .form-control {
+  width: 250px;
+}
+
+// ====================== END TAGS BY LETTER ======================
+
+// ================== ENTITY TYPE HEADER FILTER ==================
+
+// Shared by tagsByLetter.obs (panel header) and categoryList.obs (grid header): the gap
+// between an inline Entity Type picker's label and its control.
+.entity-type-header-filter .form-group label {
+  margin-right: var(--spacing-xsmall);
+}
+
+// ================ END ENTITY TYPE HEADER FILTER ================
+
+// ======================== CATEGORY LIST ========================
+
+// From categoryList.obs: the Entity Type filter row in the grid header, aligned to the right.
+// The grid selectors outrank the grid's own .grid-header-prepend > * padding. 14px is the panel
+// spacing step and has no spacing token (12px and 16px would both move the filter).
+.grid-obsidian .grid-header-prepend > .category-list-entity-type-filter {
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px;
+
+  // A minimum rather than a fixed width, so a long entity type name can still widen the picker.
+  .form-control {
+    min-width: 250px;
+  }
+}
+
+// ====================== END CATEGORY LIST ======================
+
+// ======================== HISTORY LOG ========================
+
+// From historyLog.obs. The mr-3 utility it replaces is 14px in the admin theme; it uses the nearest token, 16px.
+.history-log-created-label {
+  margin-right: var(--spacing-medium);
+}
+
+// The Did and What cells, so long unbroken values (URLs, keys) wrap instead of overflowing.
+.history-log-wrap-text {
+  line-break: anywhere;
+}
+
+// The When cell, right-aligned under its title-right header.
+.history-log-when-cell {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+// ====================== END HISTORY LOG ======================

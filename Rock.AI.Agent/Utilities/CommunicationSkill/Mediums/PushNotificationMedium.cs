@@ -22,6 +22,8 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Web.Cache;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.AI.Agent.Utilities.CommunicationSkill.Mediums;
 
 internal class PushNotificationMedium : IAgentCommunicationMedium

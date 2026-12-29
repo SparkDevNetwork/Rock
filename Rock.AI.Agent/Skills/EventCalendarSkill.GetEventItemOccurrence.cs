@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data.Entity;
 using System.Linq;
@@ -23,8 +24,11 @@ using Rock.AI.Agent.Classes.Common;
 using Rock.AI.Agent.Classes.Entity;
 using Rock.AI.Agent.Classes.Skills.EventCalendarSkill;
 using Rock.AI.Agent.Classes.Skills.EventRegistrationSkill;
+using Rock.Enums.AI.Agent;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemGuid;
+using Rock.Web.Cache;
 
 namespace Rock.AI.Agent.Skills;
 
@@ -38,13 +42,13 @@ internal sealed partial class EventCalendarSkill
     public AgentToolResult GetEventItemOccurrence( string eventItemOccurrenceIdKey )
     {
         var helper = new AgentToolHelper( AgentRequestContext, _logger );
-        var calendarIds = GetConfiguredCalendars().Select( c => c.Id ).ToList();
+        var configuredCalendars = GetConfiguredCalendars().ToList();
 
         var eventItemOccurrence = helper.GetRequiredEntity<EventItemOccurrence>( eventItemOccurrenceIdKey, checkSecurity: true );
 
-        if ( eventItemOccurrence != null && !calendarIds.Any( calendarId => eventItemOccurrence.EventItem.EventCalendarItems.Any( eci => eci.EventCalendarId == calendarId ) ) )
+        if ( eventItemOccurrence != null && !IsOccurrenceAvailable( eventItemOccurrence.EventItem, configuredCalendars ) )
         {
-            helper.AddError( "That even item occurrence is not available." );
+            helper.AddError( "That event item occurrence is not available." );
         }
 
         if ( helper.HasErrors )
@@ -78,6 +82,22 @@ internal sealed partial class EventCalendarSkill
             } )
             .ToList();
 
+        // Only name the calendars the agent is set up for and the person can
+        // view. The other calendars are only counted so their names are not
+        // disclosed.
+        var eventCalendarIds = eventItemOccurrence.EventItem.EventCalendarItems
+            .Select( eci => eci.EventCalendarId )
+            .Distinct()
+            .ToList();
+
+        var calendarResults = configuredCalendars
+            .Where( c => eventCalendarIds.Contains( c.Id ) )
+            .Select( c => KeyNameResult.FromCache( c ) )
+            .OrderBy( c => c.Name )
+            .ToList();
+
+        var otherCalendarCount = eventCalendarIds.Count - calendarResults.Count;
+
         var result = new EventItemOccurrenceResult
         {
             Id = eventItemOccurrence.Id,
@@ -88,7 +108,8 @@ internal sealed partial class EventCalendarSkill
                 Name = eventItemOccurrence.EventItem.Name,
                 ApprovedByPerson = PersonResult.NameOnly( eventItemOccurrence.EventItem.ApprovedByPersonAlias ),
                 Audiences = eventItemOccurrence.EventItem.EventItemAudiences.Select( a => new KeyNameResult( a.DefinedValue.Id, a.DefinedValue.Value ) ).ToList(),
-                Calendars = eventItemOccurrence.EventItem.EventCalendarItems.Select( a => new KeyNameResult( a.EventCalendar.Id, a.EventCalendar.Name ) ).ToList(),
+                Calendars = calendarResults,
+                OtherCalendarCount = otherCalendarCount > 0 ? otherCalendarCount : null,
                 IsApproved = eventItemOccurrence.EventItem.IsApproved,
                 Summary = eventItemOccurrence.EventItem.Summary,
             },
@@ -110,6 +131,51 @@ internal sealed partial class EventCalendarSkill
         };
 
         return Success( result );
+    }
+
+    #endregion
+
+    #region Methods
+
+    /// <summary>
+    /// Determines if an occurrence of the event item can be shown to the
+    /// current person. The event item must be on one of the configured
+    /// calendars. For an agent that is not internal, an event item that is not
+    /// published can only be shown to a person who can edit one of its
+    /// configured calendars.
+    /// </summary>
+    /// <param name="eventItem">The event item of the occurrence.</param>
+    /// <param name="configuredCalendars">The calendars returned by <see cref="GetConfiguredCalendars"/>.</param>
+    /// <returns><c>true</c> if the occurrence can be shown; otherwise <c>false</c>.</returns>
+    private bool IsOccurrenceAvailable( EventItem eventItem, List<EventCalendarCache> configuredCalendars )
+    {
+        var eventCalendars = configuredCalendars
+            .Where( c => eventItem.EventCalendarItems.Any( eci => eci.EventCalendarId == c.Id ) )
+            .ToList();
+
+        if ( !eventCalendars.Any() )
+        {
+            return false;
+        }
+
+        var isPublished = eventItem.IsActive && eventItem.IsApproved;
+
+        if ( isPublished || AgentRequestContext.AudienceType == AudienceType.Internal )
+        {
+            return true;
+        }
+
+        /*
+            12/17/26 - CLAUDE
+
+            This copies the rule of the public event block (CanViewEventItem in
+            EventItemOccurrenceLava). An event that is not active and approved
+            is shown only to a person who can edit one of its configured
+            calendars. Internal agents are for staff and still show every event.
+
+            Reason: Agents that are not internal must not show unpublished events.
+        */
+        return eventCalendars.Any( c => c.IsAuthorized( Authorization.EDIT, AgentRequestContext.CurrentPerson ) );
     }
 
     #endregion

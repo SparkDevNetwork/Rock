@@ -107,6 +107,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Rebuilds the saved display text of attribute values that are out of date, plus a share of all the others on each run. It changes no real values and sends no messages.
+
+                Settings:
+                - RebuildPercentage: a whole number from 0 to 100. This share of all values is rebuilt even when nothing changed.
+                - CommandTimeout: seconds a SQL command may run. 0 means no limit.
+
+                Example settings:
+                [
+                    { "key": "RebuildPercentage", "value": "25" },
+                    { "key": "CommandTimeout", "value": "300" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

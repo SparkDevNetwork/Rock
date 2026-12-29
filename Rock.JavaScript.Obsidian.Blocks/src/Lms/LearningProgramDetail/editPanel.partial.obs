@@ -154,7 +154,7 @@
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import { EntityType } from "@Obsidian/SystemGuids/entityType";
     import WorkflowTypePicker from "@Obsidian/Controls/workflowTypePicker.obs";
-    import ImageUploader from "@Obsidian/Controls/imageuploader.obs";
+    import ImageUploader from "@Obsidian/Controls/imageUploader.obs";
     import { BinaryFiletype } from "@Obsidian/SystemGuids/binaryFiletype";
     import { ValidPropertiesBox } from "@Obsidian/ViewModels/Utility/validPropertiesBox";
     import { setPropertiesBoxValue } from "@Obsidian/Utility/block";

@@ -13,6 +13,7 @@ _ReSharper.*
 #specific files
 web.[Cc]onnectionStrings.config
 app.[Cc]onnectionStrings.config
+appsettings.[Ll]ocal.json
 desktop.ini
 Rock.XML
 Quartz.xml
@@ -63,3 +64,6 @@ PrecompiledWeb/
 
 # Verification plans and local settings (verify-plan / verify-run skills)
 .verification/
+
+# Emails caught by the email-check skill
+.email-check/

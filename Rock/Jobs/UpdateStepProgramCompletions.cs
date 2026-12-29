@@ -53,6 +53,22 @@ namespace Rock.Jobs
         }
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Adds missing completion records for people who have finished every step of a step program. It sends no messages.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         public override void Execute()
         {
             JobState state;

@@ -85,6 +85,7 @@ namespace Rock.Workflow.Action
             Guid? groupGuid = null;
             Person person = null;
             string attributeValue = string.Empty;
+            bool valueIsEncrypted = false;
             Guid groupRoleGuid = Guid.Empty;
             string attributeKey = string.Empty;
 
@@ -141,6 +142,7 @@ namespace Rock.Workflow.Action
                 if ( workflowAttributeValue != null )
                 {
                     attributeValue = workflowAttributeValue;
+                    valueIsEncrypted = IsEncryptedStorageField( AttributeCache.Get( guid ) );
                 }
             }
 
@@ -168,7 +170,9 @@ namespace Rock.Workflow.Action
                     {
                         var attribute = groupMember.Attributes[attributeKey];
                         SetWorkflowAttributeValue( action, attribute.Guid, attributeValue );
-                        Rock.Attribute.Helper.SaveAttributeValue(groupMember, attribute, attributeValue, rockContext);
+                        // A value copied from an encrypted workflow attribute is already encrypted.
+                        var storedValue = valueIsEncrypted ? attributeValue : GetStoredAttributeValue( attribute, attributeValue );
+                        Rock.Attribute.Helper.SaveAttributeValue( groupMember, attribute, storedValue, rockContext );
                     }
                     else
                     {

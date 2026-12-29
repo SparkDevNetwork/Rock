@@ -163,7 +163,7 @@ namespace Rock.Blocks.Finance
                 {% for result in Request.BenevolenceResults %}
                     <tr>
                         <td>{{ result.ResultTypeValue.Value }}</td>
-                        <td>{{ result.Amount }}</td>
+                        <td>{{ result.Amount | FormatAsCurrency }}</td>
                         <td>{{ result.ResultSummary }}</td>
                     </tr>
                 {% endfor %}

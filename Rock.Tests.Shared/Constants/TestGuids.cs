@@ -30,7 +30,14 @@ namespace Rock.Tests.Shared.Constants
 
         public static class Crm
         {
+            // The main campus. The sample data names it "Phoenix".
             public const string CampusMain = "76882AE3-1CE8-42A6-A2B6-8C0B29CF8CF8";
+
+            // The second and third campuses in the sample data.
+            public const string CampusPeoria = "5543B9D6-7571-4A0D-BFCC-09F3EF1B28F3";
+            public const string CampusGilbert = "340B5E66-A2D2-4578-A6C2-82C17E08232A";
+
+            // The legacy sample data's inactive campus. It is not in the current sample data.
             public const string CampusSouth = "5434F90B-BB91-4A34-8B09-8C117A9E5D95";
             public const string CampusSteppingStone = "089844AF-6310-4C20-9434-A845F982B0C5";
         }
@@ -59,7 +66,7 @@ namespace Rock.Tests.Shared.Constants
             public static string TestTwilioTransportEntityTypeGuid = "{CF9FD146-8623-4D9A-98E6-4BD710F071A4}";
 
             public static string TestSmsSenderGuid = "{DB8CFE73-4209-4109-8FC5-3C5013AFC290}";
-            public static string MobilePhoneTedDecker = "6235553322";
+            public static string MobilePhoneTedDecker = "6235550111";
             public static string TedDeckerPersonGuid = "{8FEDC6EE-8630-41ED-9FC5-C7157FD1EAA4}";
 
             public static string NamelessPerson1MobileNumber = "4807770001";

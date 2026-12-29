@@ -26,11 +26,17 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
 
+#if NETFRAMEWORK
 using Microsoft.SqlServer.Types;
+#endif
 
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Web.Cache;
+
+#if NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#endif
 
 namespace Rock.Model
 {
@@ -75,10 +81,17 @@ namespace Rock.Model
                 {
                     case "GeoPoint":
                         {
+#if NET
+                            if ( GeoPoint != null && Latitude.HasValue && Longitude.HasValue )
+                            {
+                                return string.Format( "{0},{1}", Latitude.Value, Longitude.Value );
+                            }
+#else
                             if ( GeoPoint != null && GeoPoint.Latitude.HasValue && GeoPoint.Longitude.HasValue )
                             {
                                 return string.Format( "{0},{1}", GeoPoint.Latitude.Value, GeoPoint.Longitude.Value );
                             }
+#endif
 
                             break;
                         }
@@ -87,10 +100,17 @@ namespace Rock.Model
                         {
                             if ( GeoFence != null )
                             {
+#if NET
+                                return GeoFenceCoordinates
+                                    .Select( c => c[0].ToString() + "," + c[1].ToString() )
+                                    .ToList()
+                                    .AsDelimited( "|" );
+#else
                                 return GeoFence.Coordinates()
                                     .Select( c => c.Latitude.ToString() + "," + c.Longitude.ToString() )
                                     .ToList()
                                     .AsDelimited( "|" );
+#endif
                             }
 
                             break;
@@ -147,10 +167,16 @@ namespace Rock.Model
             {
                 if ( GeoFence != null )
                 {
+#if NET
+                    return GeoFence.Coordinates
+                        .Select( c => new double[] { c.Y, c.X } )
+                        .ToList();
+#else
                     return GeoFence.Coordinates()
                         .Where( c => c.Latitude.HasValue && c.Longitude.HasValue )
                         .Select( c => new Double[] { c.Latitude.Value, c.Longitude.Value } )
                         .ToList();
+#endif
                 }
 
                 return null;
@@ -168,7 +194,11 @@ namespace Rock.Model
         {
             get
             {
+#if NET
+                return GeoPoint?.Coordinate?.Y;
+#else
                 return GeoPoint != null ? GeoPoint.Latitude : null;
+#endif
             }
         }
 
@@ -183,7 +213,11 @@ namespace Rock.Model
         {
             get
             {
+#if NET
+                return GeoPoint?.Coordinate?.X;
+#else
                 return GeoPoint != null ? GeoPoint.Longitude : null;
+#endif
             }
         }
 
@@ -239,7 +273,14 @@ namespace Rock.Model
         {
             try
             {
+#if NET
+                this.GeoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
+                {
+                    SRID = 4326,
+                };
+#else
                 this.GeoPoint = DbGeography.FromText( string.Format( "POINT({0} {1})", longitude, latitude ) );
+#endif
                 return true;
             }
             catch
@@ -300,6 +341,18 @@ namespace Rock.Model
                 return this.Name;
             }
 
+#if NET
+            if ( Latitude.HasValue && Longitude.HasValue )
+            {
+                return string.Format( "A point at {0}, {1}", Latitude, Longitude );
+            }
+
+            if ( this.GeoFence != null )
+            {
+                int pointCount = this.GeoFence.Coordinates?.Length ?? 0;
+                return string.Format( "An area with {0} points", pointCount > 0 ? pointCount - 1 : 0 );
+            }
+#else
             if ( this.GeoPoint != null )
             {
                 return string.Format( "A point at {0}, {1}", this.GeoPoint.Latitude, this.GeoPoint.Longitude );
@@ -310,6 +363,7 @@ namespace Rock.Model
                 int pointCount = this.GeoFence.PointCount ?? 0;
                 return string.Format( "An area with {0} points", pointCount > 0 ? pointCount - 1 : 0 );
             }
+#endif
 
             // this would only happen if Location didn't have a Name, Address, GeoPoint or GoeFence
             return this.Name;
@@ -339,9 +393,18 @@ namespace Rock.Model
         /// <param name="latitude">The latitude.</param>
         /// <param name="longitude">The longitude.</param>
         /// <returns></returns>
+#if NET
+        public static NetTopologySuite.Geometries.Point GetGeoPoint( double latitude, double longitude )
+        {
+            return new NetTopologySuite.Geometries.Point( longitude, latitude )
+            {
+                SRID = 4326,
+            };
+#else
         public static DbGeography GetGeoPoint( double latitude, double longitude )
         {
             return DbGeography.FromText( $"POINT({longitude} {latitude})" );
+#endif
         }
 
         /// <summary>
@@ -370,7 +433,11 @@ namespace Rock.Model
             return new SqlParameter
             {
                 ParameterName = parameterName,
+#if NETFRAMEWORK
                 Value = SqlGeography.Parse( geography.AsText() ),
+#else
+                Value = new System.Data.SqlTypes.SqlBytes( new NetTopologySuite.IO.SqlServerBytesWriter { IsGeography = true }.Write( geography ) ),
+#endif
                 SqlDbType = SqlDbType.Udt,
                 UdtTypeName = "geography"
             };
@@ -401,10 +468,10 @@ namespace Rock.Model
                 }
             }
 
-            // Remove blank lines
-            while ( result.Contains( Environment.NewLine + Environment.NewLine ) )
+            // Remove blank lines. The format can have either kind of line ending, no matter what platform this is.
+            while ( result.Contains( "\r\n\r\n" ) )
             {
-                result = result.Replace( Environment.NewLine + Environment.NewLine, Environment.NewLine );
+                result = result.Replace( "\r\n\r\n", "\r\n" );
             }
 
             while ( result.Contains( "\x0A\x0A" ) )
@@ -452,12 +519,20 @@ namespace Rock.Model
                 int lastLat = 0;
                 int lastLng = 0;
 
+#if NET
+                foreach ( var coordinate in this.GeoFence.Coordinates )
+                {
+                    {
+                        int lat = ( int ) Math.Round( coordinate.Y * 1E5 );
+                        int lng = ( int ) Math.Round( coordinate.X * 1E5 );
+#else
                 foreach ( var coordinate in this.GeoFence.Coordinates() )
                 {
                     if ( coordinate.Longitude.HasValue && coordinate.Latitude.HasValue )
                     {
                         int lat = ( int ) Math.Round( coordinate.Latitude.Value * 1E5 );
                         int lng = ( int ) Math.Round( coordinate.Longitude.Value * 1E5 );
+#endif
                         encodeDiff( lat - lastLat );
                         encodeDiff( lng - lastLng );
                         lastLat = lat;

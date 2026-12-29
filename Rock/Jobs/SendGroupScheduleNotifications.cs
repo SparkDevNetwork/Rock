@@ -95,6 +95,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends schedule confirmation requests and reminders to people who are scheduled to serve, by email or SMS. It records each one so it is not sent twice.
+
+                Settings:
+                - RootGroup: Guid of a group, from ListGroups. Only this group and the groups below it are included. Set RootGroup or GroupDataView, not both. Blank for both includes every group.
+                - GroupDataView: Guid of a data view of groups, from ListDataViews. Groups below them are not included.
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "RootGroup", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "GroupDataView", "value": "" },
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -177,7 +197,11 @@ namespace Rock.Jobs
                 sendConfirmationAttendancesQuery = sendConfirmationAttendancesQuery
                     .Where( a => a.Occurrence.Group.GroupType.ScheduleConfirmationEmailOffsetDays.HasValue )
                     .Where( a => !a.Occurrence.ScheduleId.HasValue || a.StartDateTime >= currentDateTime )
+#if REVIEW_NETFRAMEWORK
                     .Where( a => System.Data.Entity.SqlServer.SqlFunctions.DateDiff( "day", currentDate, a.Occurrence.OccurrenceDate ) <= a.Occurrence.Group.GroupType.ScheduleConfirmationEmailOffsetDays.Value );
+#else
+                    .Where( a => Microsoft.EntityFrameworkCore.EF.Functions.DateDiffDay( currentDate, a.Occurrence.OccurrenceDate ) <= a.Occurrence.Group.GroupType.ScheduleConfirmationEmailOffsetDays.Value );
+#endif
 
                 var messageResult = attendanceService.SendScheduleConfirmationCommunication( sendConfirmationAttendancesQuery );
                 rockContext.SaveChanges();
@@ -264,7 +288,11 @@ namespace Rock.Jobs
                 // limit to ones within offset
                 sendReminderAttendancesQuery = sendReminderAttendancesQuery
                     .Where( a =>
+#if REVIEW_NETFRAMEWORK
                         System.Data.Entity.SqlServer.SqlFunctions.DateDiff( "day", currentDate, a.Occurrence.OccurrenceDate )
+#else
+                        Microsoft.EntityFrameworkCore.EF.Functions.DateDiffDay( currentDate, a.Occurrence.OccurrenceDate )
+#endif
                             <= ( a.Occurrence.Group.Members.Where( m => m.PersonId == a.PersonAlias.PersonId )
                                 .OrderBy( r => r.GroupRole.IsLeader )
                                 .FirstOrDefault()

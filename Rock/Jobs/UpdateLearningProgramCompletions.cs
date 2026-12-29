@@ -57,6 +57,22 @@ namespace Rock.Jobs
         }
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates learning program completion records from each student's classes. It can start the workflow that a program names for completion.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         public override void Execute()
         {
             JobState state;

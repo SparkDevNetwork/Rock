@@ -76,7 +76,7 @@
                 </div>
             </template>
             <template #footerSecondaryActions>
-                <RockButton v-if="panelMode === DetailPanelMode.View"
+                <RockButton v-if="panelMode === DetailPanelMode.View && isEditable"
                             :btnSize="BtnSize.Small"
                             :btnType="BtnType.Default"
                             :isLoading="isCompiling"

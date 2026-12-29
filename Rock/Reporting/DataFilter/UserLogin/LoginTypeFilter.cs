@@ -200,7 +200,7 @@ function() {
             return result;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.
@@ -299,6 +299,7 @@ function() {
             return null;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Binds the Login Type.
         /// </summary>
@@ -316,6 +317,7 @@ function() {
 
             ddlLoginType.Items.Insert( 0, new ListItem() );
         }
+#endif
 
         #endregion
     }

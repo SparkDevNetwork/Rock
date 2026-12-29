@@ -34,7 +34,7 @@
     width: calc(50% - 44px);
     padding: 24px;
     background-color: var(--color-interface-softer);
-    border-radius: 4px;
+    border-radius: var(--rounded-medium);
 }
 
 /* The caret pointing from the card toward the timeline rail. */

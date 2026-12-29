@@ -147,8 +147,13 @@ namespace Rock.Blocks.Types.Mobile.Groups
                     Title = e.Title,
                     Guid = e.Guid,
                     Id = e.Id,
+#if REVIEW_NET
+                    OccurrenceStartDate = e.StartDate.Date,
+                    OccurrenceEndDate = e.EndDate.Date,
+#else
                     OccurrenceStartDate = DbFunctions.TruncateTime( e.StartDate ).Value,
                     OccurrenceEndDate = DbFunctions.TruncateTime( e.EndDate ).Value,
+#endif
                     Group = e.Group,
                     PersonAlias = e.PersonAlias,
                     GroupScheduleType = GroupScheduleType.Unavailable

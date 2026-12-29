@@ -1,0 +1,133 @@
+// Copyright by the Spark Development Network; Licensed under the Rock Community License
+
+.data-view-filter-editor {
+  .contentsection {
+    border-radius: var(--rounded-large);
+  }
+
+  .contentsection .contentsection {
+    border-radius: var(--rounded-medium);
+  }
+
+  .contentsection .contentsection .contentsection {
+    border-radius: var(--rounded-small);
+  }
+
+  .contentsection-header {
+    flex-wrap: wrap;
+    align-items: center;
+    height: auto;
+    min-height: 58px;
+    padding-left: var(--spacing-medium);
+    padding-right: var(--spacing-medium);
+    row-gap: var(--spacing-xsmall);
+    column-gap: var(--spacing-small);
+  }
+
+  .contentsection-header-title-and-description,
+  .contentsection-header-title-description-stack {
+    min-width: 0;
+  }
+
+  .contentsection-header-actions {
+    margin-left: auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .contentsection-body {
+    padding: var(--spacing-medium);
+  }
+
+  .filter-item {
+    background-color: var(--color-interface-softest);
+
+    .contentsection-body > .row .form-group {
+      margin-bottom: 0;
+    }
+  }
+
+  .filter-group > div > .contentsection-body > p.text-muted {
+    margin-bottom: 0;
+  }
+
+  .filter-header-text {
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-regular);
+  }
+
+  .filter-group-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-medium);
+  }
+
+  .filter-item-editor {
+    margin-bottom: 0;
+
+    &:empty {
+      display: none;
+    }
+
+    :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  .filter-header {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--spacing-small);
+    min-width: 0;
+  }
+
+  .filter-header-group,
+  .filter-header-item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--spacing-xsmall);
+    min-width: 0;
+  }
+
+  @media (max-width: 767px) {
+    .contentsection-header {
+      padding-left: var(--spacing-small);
+      padding-right: var(--spacing-small);
+    }
+
+    .contentsection-body {
+      padding: var(--spacing-small);
+    }
+
+    .contentsection .contentsection .contentsection-header {
+      padding-left: var(--spacing-xsmall);
+      padding-right: var(--spacing-xsmall);
+    }
+
+    .contentsection .contentsection .contentsection-body {
+      padding: var(--spacing-xsmall);
+    }
+
+    .filter-group-list {
+      gap: var(--spacing-small);
+    }
+  }
+}
+
+.contentsection .data-view-filter-editor {
+  .contentsection {
+    border-radius: var(--rounded-medium);
+  }
+
+  .contentsection .contentsection {
+    border-radius: var(--rounded-small);
+  }
+
+  .contentsection .contentsection .contentsection {
+    border-radius: var(--rounded-xsmall);
+  }
+}

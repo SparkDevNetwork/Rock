@@ -56,6 +56,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Standardizes and geocodes addresses that are not verified, through the active location services. Those can be paid outside services, so more records can mean more cost. It changes location records.
+
+                Settings:
+                - RetryPeriod: days to wait before trying a failed address again.
+                - ThrottlePeriod: milliseconds to wait between addresses.
+                - MaxRecordsPerRun: most addresses to check in one run.
+
+                Example settings:
+                [
+                    { "key": "RetryPeriod", "value": "200" },
+                    { "key": "ThrottlePeriod", "value": "500" },
+                    { "key": "MaxRecordsPerRun", "value": "1000" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

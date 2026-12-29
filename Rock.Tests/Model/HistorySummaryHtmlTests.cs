@@ -68,8 +68,8 @@ namespace Rock.Tests.Model
         private static void AssertNoMarkup( string html )
         {
             Assert.IsNotNull( html );
-            Assert.IsFalse( html.Contains( "<img" ), html );
-            Assert.IsFalse( html.Contains( "<b>" ), html );
+            Assert.DoesNotContain( "<img", html, html );
+            Assert.DoesNotContain( "<b>", html, html );
         }
 
         #region Property history (encoded)
@@ -82,8 +82,8 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( $"<span class='field-name'>{EncodedBoldMarker}</span>" ), html );
-            Assert.IsTrue( html.Contains( $"<span class='field-value'>{EncodedMarker}</span>" ), html );
+            Assert.Contains( $"<span class='field-name'>{EncodedBoldMarker}</span>", html, html );
+            Assert.Contains( $"<span class='field-value'>{EncodedMarker}</span>", html, html );
         }
 
         [TestMethod]
@@ -94,7 +94,7 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedBoldMarker ), html );
+            Assert.Contains( EncodedBoldMarker, html, html );
         }
 
         [TestMethod]
@@ -113,7 +113,7 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( $"value from <span class='field-value'>{EncodedMarker}</span> to <span class='field-value'>{EncodedBoldMarker}</span>" ), html );
+            Assert.Contains( $"value from <span class='field-value'>{EncodedMarker}</span> to <span class='field-value'>{EncodedBoldMarker}</span>", html, html );
         }
 
         [TestMethod]
@@ -124,8 +124,8 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.StartsWith( "Added" ), html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.StartsWith( "Added", html, html );
+            Assert.Contains( EncodedMarker, html, html );
         }
 
         [TestMethod]
@@ -136,8 +136,8 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.StartsWith( "Deleted" ), html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.StartsWith( "Deleted", html, html );
+            Assert.Contains( EncodedMarker, html, html );
         }
 
         [TestMethod]
@@ -148,7 +148,7 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.EndsWith( EncodedBoldMarker ), html );
+            Assert.EndsWith( EncodedBoldMarker, html, html );
         }
 
         [TestMethod]
@@ -159,7 +159,7 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.Contains( EncodedMarker, html, html );
         }
 
         [TestMethod]
@@ -169,8 +169,8 @@ namespace Rock.Tests.Model
 
             var html = history.SummaryHtml;
 
-            Assert.IsTrue( html.Contains( "<span class='field-value'>Smith &amp; Jones</span>" ), html );
-            Assert.IsFalse( html.Contains( "&amp;amp;" ), html );
+            Assert.Contains( "<span class='field-value'>Smith &amp; Jones</span>", html, html );
+            Assert.DoesNotContain( "&amp;amp;", html, html );
         }
 
         [TestMethod]
@@ -181,8 +181,8 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedBoldMarker ), html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.Contains( EncodedBoldMarker, html, html );
+            Assert.Contains( EncodedMarker, html, html );
         }
 
         [TestMethod]
@@ -213,7 +213,7 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.Contains( EncodedMarker, html, html );
         }
 
         [DataTestMethod]
@@ -227,8 +227,8 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
-            Assert.IsTrue( html.Contains( EncodedBoldMarker ), html );
+            Assert.Contains( EncodedMarker, html, html );
+            Assert.Contains( EncodedBoldMarker, html, html );
         }
 
         [DataTestMethod]
@@ -254,11 +254,11 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.Contains( EncodedMarker, html, html );
 
             if ( verb != "CONNECTIONREQUESTADDED" && verb != "CONNECTIONREQUESTCONNECTED" )
             {
-                Assert.IsTrue( html.Contains( $" by {EncodedBoldMarker} Smith &amp; Jones." ), html );
+                Assert.Contains( $" by {EncodedBoldMarker} Smith &amp; Jones.", html, html );
             }
         }
 
@@ -270,8 +270,8 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( $"<span class='field-name'>{EncodedMarker}</span>" ), html );
-            Assert.IsTrue( html.Contains( $"New value of <span class='field-name'>{EncodedBoldMarker}</span>" ), html );
+            Assert.Contains( $"<span class='field-name'>{EncodedMarker}</span>", html, html );
+            Assert.Contains( $"New value of <span class='field-name'>{EncodedBoldMarker}</span>", html, html );
         }
 
         #endregion
@@ -298,8 +298,8 @@ namespace Rock.Tests.Model
             var prefix = "Added <span class='field-name'>Notes</span> value of <span class='field-value'>";
             var suffix = "</span>.";
 
-            Assert.IsTrue( html.StartsWith( prefix ), html );
-            Assert.IsTrue( html.EndsWith( suffix ), html );
+            Assert.StartsWith( prefix, html, html );
+            Assert.EndsWith( suffix, html, html );
 
             return html.Substring( prefix.Length, html.Length - prefix.Length - suffix.Length );
         }
@@ -319,10 +319,10 @@ namespace Rock.Tests.Model
 
             var html = history.SummaryHtml;
 
-            Assert.IsTrue( html.Contains( "<span class='field-value'><a href=\"https://www.rockrms.com/\">Rock</a></span>" ), html );
-            Assert.IsTrue( html.Contains( "<span class='field-value'><img src=\"x\"></span>" ), html );
-            Assert.IsFalse( html.Contains( "onerror" ), html );
-            Assert.IsTrue( html.Contains( $"<span class='field-name'>{EncodedBoldMarker}</span>" ), html );
+            Assert.Contains( "<span class='field-value'><a href=\"https://www.rockrms.com/\">Rock</a></span>", html, html );
+            Assert.Contains( "<span class='field-value'><img src=\"x\"></span>", html, html );
+            Assert.DoesNotContain( "onerror", html, html );
+            Assert.Contains( $"<span class='field-name'>{EncodedBoldMarker}</span>", html, html );
         }
 
         [TestMethod]
@@ -338,8 +338,8 @@ namespace Rock.Tests.Model
 
             var html = history.SummaryHtml;
 
-            Assert.IsFalse( html.Contains( "onerror" ), html );
-            Assert.IsTrue( html.Contains( "<img src=\"x\">" ), html );
+            Assert.DoesNotContain( "onerror", html, html );
+            Assert.Contains( "<img src=\"x\">", html, html );
         }
 
         [TestMethod]
@@ -406,7 +406,7 @@ namespace Rock.Tests.Model
         /// <param name="html">The HTML to check.</param>
         private static void AssertNoScriptableMarkup( string html )
         {
-            Assert.IsFalse( html.IndexOf( "<script", StringComparison.OrdinalIgnoreCase ) >= 0, html );
+            Assert.IsLessThan( 0, html.IndexOf( "<script", StringComparison.OrdinalIgnoreCase ), html );
             Assert.IsFalse( Regex.IsMatch( html, @"<[^>]*\son[a-z]+\s*=", RegexOptions.IgnoreCase ), html );
 
             var urlAttributes = Regex.Matches( html, @"\s(?:href|src)\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase );
@@ -495,9 +495,9 @@ namespace Rock.Tests.Model
         {
             var value = GetAttributeFieldValue( input );
 
-            Assert.IsFalse( value.Contains( "<!" ), value );
-            Assert.IsFalse( value.Contains( "<?" ), value );
-            Assert.IsFalse( value.Contains( "onerror" ), value );
+            Assert.DoesNotContain( "<!", value, value );
+            Assert.DoesNotContain( "<?", value, value );
+            Assert.DoesNotContain( "onerror", value, value );
         }
 
         [DataTestMethod]
@@ -517,14 +517,14 @@ namespace Rock.Tests.Model
         {
             var value = GetAttributeFieldValue( input );
 
-            Assert.IsFalse( value.Contains( "<" ), value );
-            Assert.IsFalse( value.Contains( "onerror" ), value );
-            Assert.IsFalse( value.Contains( "<plaintext" ), value );
-            Assert.IsFalse( value.Contains( "<textarea" ), value );
-            Assert.IsFalse( value.Contains( "<script" ), value );
-            Assert.IsFalse( value.Contains( "<style" ), value );
-            Assert.IsFalse( value.Contains( "<base" ), value );
-            Assert.IsFalse( value.Contains( "<iframe" ), value );
+            Assert.DoesNotContain( "<", value, value );
+            Assert.DoesNotContain( "onerror", value, value );
+            Assert.DoesNotContain( "<plaintext", value, value );
+            Assert.DoesNotContain( "<textarea", value, value );
+            Assert.DoesNotContain( "<script", value, value );
+            Assert.DoesNotContain( "<style", value, value );
+            Assert.DoesNotContain( "<base", value, value );
+            Assert.DoesNotContain( "<iframe", value, value );
         }
 
         [TestMethod]
@@ -613,7 +613,7 @@ namespace Rock.Tests.Model
             var value = GetAttributeFieldValue( input );
 
             stopwatch.Stop();
-            Assert.IsTrue( stopwatch.ElapsedMilliseconds < 2000, $"{stopwatch.ElapsedMilliseconds} ms" );
+            Assert.IsLessThan( 2000, stopwatch.ElapsedMilliseconds, $"{stopwatch.ElapsedMilliseconds} ms" );
             Assert.AreEqual( input.EncodeHtml(), value );
         }
 
@@ -651,7 +651,7 @@ namespace Rock.Tests.Model
 
             var value = GetAttributeFieldValue( input );
 
-            Assert.IsTrue( value.StartsWith( "&lt;b&gt;" ), value.Substring( 0, 50 ) );
+            Assert.StartsWith( "&lt;b&gt;", value, value.Substring( 0, 50 ) );
         }
 
         [TestMethod]
@@ -669,7 +669,7 @@ namespace Rock.Tests.Model
             var html = history.SummaryHtml;
 
             AssertNoMarkup( html );
-            Assert.IsTrue( html.Contains( EncodedMarker ), html );
+            Assert.Contains( EncodedMarker, html, html );
         }
 
         #endregion

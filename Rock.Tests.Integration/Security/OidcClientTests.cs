@@ -9,6 +9,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Model;
 using Rock.Security.ExternalAuthentication;
 using Rock.Tests.Integration.TestFramework.Database;

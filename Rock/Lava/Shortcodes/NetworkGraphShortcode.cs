@@ -314,6 +314,7 @@ namespace Rock.Lava.Shortcodes
 
             // If we have a RockPage related to the current request then
             // register all the JS links we need.
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current?.Handler is RockPage page )
             {
                 // Don't fingerprint as we are loading external resources at specific versions.
@@ -323,6 +324,7 @@ namespace Rock.Lava.Shortcodes
 
                 page.AddScriptLink( "~/Scripts/Rock/UI/NetworkGraph/networkgraph.js", true );
             }
+#endif
 
             result.Write( residualBlockContent.Trim() );
         }

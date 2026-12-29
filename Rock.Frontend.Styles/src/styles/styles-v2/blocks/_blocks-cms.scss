@@ -17,6 +17,11 @@
 //  + Library Viewer
 //  + Lava Shortcode List
 //  + Content Channel Item Metrics
+//  + Content Channel Item List
+//  + Universal Search
+//  + Page Short Link Detail
+//  + Mobile Application Detail - Mobile domain block; the Mobile Applications pages live under Admin Tools > CMS
+//  + Mobile Application Detail Styles Tab - Mobile domain block; the Mobile Applications pages live under Admin Tools > CMS
 // =============================================================
 
 
@@ -957,11 +962,19 @@ ul.activeusers {
     padding-left: 0px;
 }
 
-.panel-body .activeusers .recent i {
+.active-users-item,
+.active-users-guests {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-tiny);
+}
+
+.active-users-item.recent i {
   color: var(--color-success-strong);
 }
 
-.panel-body .activeusers .not-recent i {
+.active-users-item.not-recent i {
   color: var(--color-warning-strong);
 }
 
@@ -1225,3 +1238,169 @@ ul.activeusers {
 }
 
 // ================== END CONTENT CHANNEL ITEM METRICS ===================
+
+// ==================== CONTENT CHANNEL ITEM LIST =====================
+/* Placeholder that holds the width of the linked media elements button when an item has none. */
+.content-channel-item-no-media-tooltip {
+  width:                32px;
+  height:               32px;
+}
+
+/* The flyout's list sits last in the flyout, so drop the default list bottom margin. */
+.content-channel-item-linked-media-elements {
+  margin-bottom:        0;
+}
+
+// ================== END CONTENT CHANNEL ITEM LIST ===================
+
+// ==================== UNIVERSAL SEARCH ====================
+.universal-search-results {
+  margin-top: $grid-gutter-width;
+
+  &.universal-search-results-loading {
+    opacity: 0.65;
+    pointer-events: none;
+    transition: opacity 120ms ease-in-out;
+  }
+
+  .model-cannavigate {
+    cursor: pointer;
+  }
+
+  .photo-round {
+    opacity: 0;
+    transition: opacity 200ms ease-in-out;
+
+    &.photo-round-loaded {
+      opacity: 1;
+    }
+  }
+}
+// ==================== END UNIVERSAL SEARCH ====================
+
+// ==================== PAGE SHORT LINK DETAIL ====================
+// Rules are nested under the block root so they keep the same weight the scoped styles had.
+.page-short-link-detail {
+
+  // From PageShortLinkDetail/viewPanel.partial.obs
+  .page-short-link-label {
+    font-size: var(--font-size-small);
+    font-weight: var(--font-weight-regular);
+    color: var(--color-interface-medium);
+  }
+
+  .page-short-link-scheduled-redirects {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-medium);
+  }
+
+  .page-short-link-scheduled-redirect-url {
+    overflow-wrap: anywhere;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .page-short-link-scheduled-redirect-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-medium);
+    font-size: var(--font-size-small);
+    margin-top: var(--spacing-tiny);
+  }
+
+  // Lets the content sections shrink so the usage analytics chart can resize.
+  .contentsection-list {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .page-short-link-qr-code {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing-small);
+  }
+
+  // The QR code markup is an SVG from the server, sized here to a fixed preview.
+  .page-short-link-qr-code-image svg {
+    width: 264px;
+    height: 264px;
+  }
+
+  .page-short-link-qr-code-actions {
+    display: flex;
+    justify-content: center;
+    align-self: stretch;
+    gap: var(--spacing-small);
+  }
+
+  // From PageShortLinkDetail/viewAnalytics.partial.obs
+  .page-short-link-usage-chart {
+    height: 240px;
+  }
+
+  .inherited-attributes {
+    .grid-column-header-container {
+      background-color: var(--color-interface-softer) !important;
+    }
+
+    .grid-row {
+      border-top: none;
+      border-left: none !important;
+      border-right: none !important;
+      border-bottom: 1px solid var(--color-interface-softer) !important;
+    }
+
+    .grid-footing {
+      display: none;
+    }
+  }
+
+}
+
+// ================== END PAGE SHORT LINK DETAIL ==================
+
+// ==================== MOBILE APPLICATION DETAIL ====================
+// From Mobile/MobileApplicationDetail/applicationPanel.partial.obs. There is no mobile block stylesheet.
+
+// The application preview column. It hides below 768px, which is what the hidden-xs and hidden-sm
+// utilities it replaces do today (the hidden-sm media query in _responsive-utilities.scss never matches).
+.mobile-application-detail-preview-column {
+  @media (max-width: ($screen-small - 1)) {
+    display: none;
+  }
+}
+
+// 20px and the 50px minimum height moved unchanged from the old scoped style and have no exact token
+// (the nearest spacing tokens to 20px are 16px and 24px). The image background is the placeholder shown
+// while the thumbnail loads or if it fails; it uses --color-interface-soft (it was #ddd) so it follows
+// dark mode.
+.mobile-application-detail-preview {
+  padding: 20px;
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 50px;
+    background-color: var(--color-interface-soft);
+  }
+}
+// ================== END MOBILE APPLICATION DETAIL ==================
+
+// ============== MOBILE APPLICATION DETAIL STYLES TAB ==============
+// From Mobile/MobileApplicationDetail/stylesPanel.partial.obs. There is no mobile block stylesheet.
+
+// The color pickers in the Interface, Accent and Functional Colors stacks wrap in a row with
+// 24px between fields across and down. The pickers' own form-group margin is removed so the gap
+// alone sets the spacing between rows.
+.mobile-application-detail-color-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-large);
+
+  > .form-group {
+    margin-bottom: 0;
+  }
+}
+// ============ END MOBILE APPLICATION DETAIL STYLES TAB ============

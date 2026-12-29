@@ -18,11 +18,17 @@ using System;
 using System.Data.Entity;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Achievement;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Engagement;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Constants;

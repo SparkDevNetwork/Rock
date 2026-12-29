@@ -18,6 +18,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.AI.Agent.Tests.TestFramework;
+using Rock.Tests.Shared.TestFramework;
+using Rock.Utility;
 
 namespace Rock.AI.Agent.Tests
 {
@@ -40,7 +42,37 @@ namespace Rock.AI.Agent.Tests
         [AssemblyInitialize]
         public static void Initialize( TestContext context )
         {
+#if NETFRAMEWORK
+            /*
+                12/26/26 - CLAUDE
+
+                Rock finds plugin types by scanning the output folder for *.dll
+                files. On .NET Framework this test project builds as an .exe, so
+                the types it defines have to be registered here. On .NET it still
+                builds a .dll, which the scan finds.
+
+                Reason: Let Rock find the types defined in this test project.
+            */
+            Rock.Reflection.SetAppCodeAssembly( System.Reflection.Assembly.GetExecutingAssembly() );
+#endif
+
             SqlServerSpatialSupport.EnsureNativeAssembliesLoaded();
+
+#if NET
+            /*
+                12/26/26 - CLAUDE
+
+                IdHasher is a process-wide singleton. On .NET it reads its salt
+                from RockApp.Current the first time it is used. If a test that
+                has no RockApp uses it first, its static constructor throws, and
+                then it throws for every later test too. So it is created here,
+                while a RockApp is available.
+
+                Reason: Keep test order from breaking IdHasher on .NET.
+            */
+            using var scope = TestHelper.CreateScopedRockApp();
+            _ = IdHasher.Instance;
+#endif
         }
     }
 }

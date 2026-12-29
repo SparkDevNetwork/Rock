@@ -73,6 +73,10 @@
 
   .input-group-addon {
     cursor:       pointer;
+
+    &.disabled {
+      cursor:     not-allowed;
+    }
   }
 }
 // ====================== END BASE STYLE ======================

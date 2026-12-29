@@ -22,7 +22,7 @@
           @gridSettingsClick="isGridSettingsVisible = true">
 
         <template #gridHeaderBadges>
-            <HighlightLabel labelType="info" class="mr-3">
+            <HighlightLabel labelType="info" class="history-log-created-label">
                 {{ config.options.createdDateText }}
             </HighlightLabel>
         </template>
@@ -49,7 +49,7 @@
                 :quickFilterValue="getHistorySummaryText"
                 :sortValue="getHistorySummarySortValue"
                 :exportValue="getHistorySummaryText"
-                itemClass="wrap-text"
+                itemClass="history-log-wrap-text"
                 visiblePriority="xs"
                 width="45%">
             <template #format="{ row }">
@@ -74,7 +74,7 @@
                 :filterValue="getCaptionText"
                 :quickFilterValue="getCaptionText"
                 :sortValue="getCaptionText"
-                itemClass="wrap-text"
+                itemClass="history-log-wrap-text"
                 visiblePriority="xs"
                 width="20%">
             <template #format="{ row }">
@@ -92,7 +92,7 @@
                         :filter="dateValueFilter"
                         :quickFilterValue="getElapsedFilterValue"
                         headerClass="title-right"
-                        itemClass="justify-content-end text-right"
+                        itemClass="history-log-when-cell"
                         visiblePriority="xs"
                         :tooltip="getFormattedDateTime"
                         width="10%">
@@ -106,20 +106,6 @@
                        v-model:visible="isGridSettingsVisible"
                        :showCategoryFilter="isCategoryFilterVisible" />
 </template>
-
-<style>
-.title-right .grid-column-title {
-    text-align: right;
-}
-
-.wrap-text {
-    line-break: anywhere;
-}
-
-.history-summary-line {
-    display: block;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, reactive, ref, watch } from "vue";

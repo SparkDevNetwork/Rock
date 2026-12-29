@@ -173,7 +173,7 @@ namespace Rock.Blocks.Core
                 return;
             }
 
-            var isViewable = BlockCache.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) || entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+            var isViewable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) || entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
             box.IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) || entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
 
             entity.LoadAttributes( RockContext );
@@ -403,8 +403,21 @@ namespace Rock.Blocks.Core
             var key = pageReference.GetPageParameter( PageParameterKey.InteractionChannelId );
             var pageParameters = new Dictionary<string, string>();
 
-            var name = new InteractionChannelService( RockContext )
-                .GetSelect( key, ic => ic.Name );
+            // The component breadcrumb passes the channel as an integer Id, so integer keys stay allowed here.
+            var channel = new InteractionChannelService( RockContext ).Get( key );
+            var person = GetCurrentPerson();
+            var isViewable = channel != null
+                && ( BlockCache.IsAuthorized( Authorization.EDIT, person ) || channel.IsAuthorized( Authorization.VIEW, person ) );
+
+            /*
+                12/08/26 - JMH
+
+                Breadcrumb names are written into the page as HTML, and a channel name can
+                come from outside Rock, so the name is HTML encoded here.
+
+                Reason: Keep the breadcrumb's channel name as plain text.
+            */
+            var name = isViewable ? channel.Name.EncodeHtml() : null;
 
             if ( name != null )
             {

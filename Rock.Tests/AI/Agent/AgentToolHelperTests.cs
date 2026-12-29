@@ -16,6 +16,9 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.AI.Agent;
 using Rock.Field.Types;
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Model;
 using Rock.Security;
 using Rock.Tests.Shared.TestFramework;
@@ -3743,6 +3746,59 @@ namespace Rock.Tests.AI.Agent
             var errorResult = ( AgentToolResult ) helper.ErrorResult;
 
             Assert.IsTrue( errorResult.ErrorMessages.Any( e => e.Contains( "error occurred" ) ) );
+        }
+
+        [TestMethod]
+        public void SaveChanges_WithPropertyValidationException_ReportsItsMessage()
+        {
+            using var app = TestHelper.CreateScopedRockApp();
+            var rockContext = app.App.CreateRockContext();
+            var rockContextMock = Mock.Get( rockContext );
+            var exception = new PropertyValidationException( typeof( Campus ), nameof( Campus.Name ), "may not contain HTML tags" );
+
+            rockContextMock.Setup( m => m.SaveChanges() ).Throws( exception );
+
+            var logger = new Mock<ILogger>().Object;
+            var agentRequestContext = CreateAgentRequestContext( rockContext );
+
+            var helper = new AgentToolHelper( rockContext, agentRequestContext, logger );
+
+            helper.SaveChanges();
+
+            var errorResult = ( AgentToolResult ) helper.ErrorResult;
+
+            Assert.AreEqual( exception.Message, errorResult.ErrorMessages.Single() );
+        }
+
+        [TestMethod]
+        public void SaveChanges_WithAttributeValueValidationException_ReportsItsMessage()
+        {
+            using var app = TestHelper.CreateScopedRockApp();
+            var rockContext = app.App.CreateRockContext();
+            var rockContextMock = Mock.Get( rockContext );
+
+            rockContext.Set<Rock.Model.Attribute>().Add( new Rock.Model.Attribute
+            {
+                Id = 1,
+                EntityTypeId = EntityTypeCache.Get<Campus>( true, rockContext ).Id,
+                Key = "TestAttribute",
+                Name = "Test Attribute"
+            } );
+
+            var exception = new AttributeValueValidationException( AttributeCache.Get( 1, rockContext ), 1, "may not contain HTML tags", null );
+
+            rockContextMock.Setup( m => m.SaveChanges() ).Throws( exception );
+
+            var logger = new Mock<ILogger>().Object;
+            var agentRequestContext = CreateAgentRequestContext( rockContext );
+
+            var helper = new AgentToolHelper( rockContext, agentRequestContext, logger );
+
+            helper.SaveChanges();
+
+            var errorResult = ( AgentToolResult ) helper.ErrorResult;
+
+            Assert.AreEqual( exception.Message, errorResult.ErrorMessages.Single() );
         }
 
         [TestMethod]

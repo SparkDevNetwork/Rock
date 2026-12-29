@@ -18,6 +18,12 @@ using Rock.Checkr.Constants;
 using Rock.Plugin;
 using Rock.SystemGuid;
 
+#if NET
+using SpecialRole = Rock.Enums.Core.SpecialRole;
+#else
+using SpecialRole = Rock.Model.SpecialRole;
+#endif
+
 namespace Rock.Migrations
 {
     [MigrationNumber( 1, "1.8.0" )]
@@ -63,7 +69,7 @@ namespace Rock.Migrations
             RockMigrationHelper.UpdateEntityType( "Rock.Checkr.Checkr", EntityType.CHECKR_PROVIDER, false, true );
             RockMigrationHelper.AddSecurityAuthForEntityType( "Rock.Checkr.Checkr", 0, Rock.Security.Authorization.VIEW, true, Rock.SystemGuid.Group.GROUP_ADMINISTRATORS, 0, "6F1C36D9-5A8A-AC82-4CFE-C8F32BFB61E9" );
             RockMigrationHelper.AddSecurityAuthForEntityType( "Rock.Checkr.Checkr", 1, Rock.Security.Authorization.VIEW, true, Rock.SystemGuid.Group.GROUP_SAFETY_SECURITY, 0, "03AAD5DC-B8E0-FC9D-451D-3E9ABD06309B" );
-            RockMigrationHelper.AddSecurityAuthForEntityType( "Rock.Checkr.Checkr", 2, Rock.Security.Authorization.VIEW, false, null, Rock.Model.SpecialRole.AllUsers.ConvertToInt(), "5DD17075-CA42-63B9-4744-0B53109CA3E2" );
+            RockMigrationHelper.AddSecurityAuthForEntityType( "Rock.Checkr.Checkr", 2, Rock.Security.Authorization.VIEW, false, null, SpecialRole.AllUsers.ConvertToInt(), "5DD17075-CA42-63B9-4744-0B53109CA3E2" );
 
             const string PERSON_SAFETYANDSECURITY_BACKGROUNDCHECKDOCUMENT = "F3931952-460D-43E0-A6E0-EB6B5B1F9167";
 

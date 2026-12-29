@@ -81,8 +81,15 @@ namespace Rock.Rest.Controllers
                                                  && t.Group.IsActive && !t.Group.IsArchived )
                                         .OrderBy( g => g.GroupRole.Order );
 
+            var currentPerson = GetPerson();
+
             foreach ( GroupMember member in groupMembershipsQuery )
             {
+                if ( GroupCache.Get( member.GroupId )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) != true )
+                {
+                    continue;
+                }
+
                 result.PersonInGroup = true;
                 GroupSummary group = new GroupSummary();
                 group.GroupName = member.Group.Name;
@@ -135,8 +142,15 @@ namespace Rock.Rest.Controllers
                                                  && t.Group.IsActive )
                                         .OrderBy( g => g.GroupRole.Order );
 
+            var currentPerson = GetPerson();
+
             foreach ( GroupMember member in groupMembershipsQuery )
             {
+                if ( GroupCache.Get( member.GroupId )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) != true )
+                {
+                    continue;
+                }
+
                 result.PersonInGroup = true;
                 GroupSummary group = new GroupSummary();
                 group.GroupName = member.Group.Name;
@@ -163,6 +177,7 @@ namespace Rock.Rest.Controllers
         public List<GroupAndLeaderInfo> GetGeofencingGroups( int personId, Guid groupTypeGuid )
         {
             var rockContext = ( Rock.Data.RockContext ) Service.Context;
+            var currentPerson = GetPerson();
             var groupMemberService = new GroupMemberService( rockContext );
 
             var groups = new GroupService( rockContext ).GetGeofencingGroups( personId, groupTypeGuid ).AsNoTracking();
@@ -170,6 +185,11 @@ namespace Rock.Rest.Controllers
             var result = new List<GroupAndLeaderInfo>();
             foreach ( var group in groups.OrderBy( g => g.Name ) )
             {
+                if ( GroupCache.Get( group.Id )?.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) != true )
+                {
+                    continue;
+                }
+
                 var info = new GroupAndLeaderInfo();
                 info.GroupName = group.Name.Trim();
                 info.LeaderNames = groupMemberService

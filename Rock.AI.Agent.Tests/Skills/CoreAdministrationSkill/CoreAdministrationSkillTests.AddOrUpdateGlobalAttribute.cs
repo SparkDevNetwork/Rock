@@ -200,6 +200,49 @@ public partial class CoreAdministrationSkillTests
     }
 
     [TestMethod]
+    public void AddOrUpdateGlobalAttribute_UpdateName_KeepsOtherSettings()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+
+        var fieldType = MockData.CreateFieldType( rockContext, Rock.SystemGuid.FieldType.SINGLE_SELECT.AsGuid(), "Single-Select", "Rock.Field.Types.SelectSingleFieldType" );
+        var attribute = MockData.CreateAttribute( rockContext, "Color", "Color", fieldType.Id );
+        attribute.AbbreviatedName = "Clr";
+        attribute.IconCssClass = "ti ti-palette";
+
+        var qualifier = new AttributeQualifier
+        {
+            Id = 1,
+            Guid = System.Guid.NewGuid(),
+            AttributeId = attribute.Id,
+            Key = "values",
+            Value = "Red,Green,Blue"
+        };
+
+        attribute.AttributeQualifiers.Add( qualifier );
+        rockContext.Set<AttributeQualifier>().Add( qualifier );
+        AllowAllUsersToEdit<Rock.Model.Attribute>( rockContext );
+
+        var skill = CreateSkill( scope.App, CreateRequestContext( rockContext ) );
+
+        var result = skill.AddOrUpdateGlobalAttribute(
+            globalAttributeIdKey: IdHasher.Instance.GetHash( attribute.Id ),
+            name: "Favorite Color" );
+
+        Assert.AreEqual( ToolStatus.Success, result.GetStatus() );
+
+        var savedAttribute = rockContext.Set<Rock.Model.Attribute>().Single( a => a.Id == attribute.Id );
+        var savedQualifier = rockContext.Set<AttributeQualifier>().Single( q => q.AttributeId == attribute.Id );
+
+        Assert.AreEqual( "Favorite Color", savedAttribute.Name );
+        Assert.AreEqual( "Clr", savedAttribute.AbbreviatedName );
+        Assert.AreEqual( "ti ti-palette", savedAttribute.IconCssClass );
+        Assert.IsTrue( savedAttribute.IsActive );
+        Assert.AreEqual( "Red,Green,Blue", savedQualifier.Value );
+        Assert.AreEqual( "values", savedAttribute.AttributeQualifiers.Single().Key );
+    }
+
+    [TestMethod]
     public void AddOrUpdateGlobalAttribute_UpdateWithoutEditAuthorization_ReturnsError()
     {
         using var scope = TestHelper.CreateScopedRockApp();

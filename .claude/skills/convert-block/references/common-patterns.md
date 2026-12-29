@@ -115,10 +115,13 @@ Use `RockListBlockType<T>` instead of `RockEntityListBlockType<TEntity>` when gr
 
 ## GUID Assignment Rules
 
-- **Always generate new GUIDs** — never reuse WebForms GUIDs.
-- `EntityTypeGuid` → new GUID for the block's entity type registration.
-- `BlockTypeGuid` → new GUID for the block type.
-- **Use the script:** `node .claude/skills/convert-block/scripts/generate-guids.js` to generate both GUIDs.
+- `BlockTypeGuid` → **reuse the WebForms block's GUID**, copied verbatim from its `[Rock.SystemGuid.BlockTypeGuid( "..." )]` attribute (uppercase). Do not generate a new one.
+- `EntityTypeGuid` → **new GUID** for the block's entity type registration.
+- **Use the script:** `node .claude/skills/convert-block/scripts/generate-guids.js` generates the EntityTypeGuid only.
+
+**Why the BlockTypeGuid is reused:** when Rock starts, `BlockTypeService.StagePossibleMigrateWebFormsToObsidianBlock` (`Rock/Model/Cms/BlockType/BlockTypeService.cs`) finds a WebForms block type with the same GUID as an Obsidian block and converts that row in place: it sets the EntityType and clears the Path. Every existing block instance on every page, with its block settings, moves to the Obsidian block. With a new GUID the WebForms block type stays orphaned (its files are deleted) and every page that used it breaks until a migration moves the instances by hand.
+
+**Exception:** if the WebForms block has no `[BlockTypeGuid]` attribute (rare: its GUID differs per install), or the WebForms block must stay alongside the Obsidian one, stop and ask the developer. Only then run `generate-guids.js --block-type` for a new BlockTypeGuid.
 
 ---
 
@@ -259,7 +262,7 @@ When using `index` as fallback, you must destructure the index from `v-for`: `(i
 
 ## Chopping WebForms
 
-Delete the `.ascx` and `.ascx.cs` files. The old WebForms GUIDs do not need to be preserved.
+Delete the `.ascx` and `.ascx.cs` files. Their BlockTypeGuid lives on in the Obsidian block's `[BlockTypeGuid]` attribute (see "GUID Assignment Rules"), which is how existing block instances move to the Obsidian block. No migration is needed for that.
 
 ---
 

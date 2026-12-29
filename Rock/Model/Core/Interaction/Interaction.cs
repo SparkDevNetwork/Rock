@@ -249,7 +249,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [MaxLength( 500 )]
+#if NETFRAMEWORK
         [Index( "IX_ChannelCustomIndexed1" )]
+#endif
         [StringValidation( StringValidationProfile.Unrestricted )]
         public string ChannelCustomIndexed1 { get; set; }
 

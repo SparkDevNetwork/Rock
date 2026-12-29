@@ -20,11 +20,17 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+using PuppeteerSharp;
 
 using Rock.Cms;
 
@@ -41,6 +47,16 @@ namespace Rock.Tests.Cms
     [TestClass]
     public class ForgeContentCompilerTests
     {
+        #region Fields
+
+        /// <summary>
+        /// The browser shared by the tests that check compiler output, launched
+        /// on first use by <see cref="GetSharedBrowserEndpointOrInconclusive"/>.
+        /// </summary>
+        private static IBrowser _sharedBrowser;
+
+        #endregion Fields
+
         #region Fixtures
 
         private const string ValidSource = @"<template>
@@ -198,21 +214,21 @@ const label = ref(""hello"");
 
             Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
             Assert.IsTrue( Regex.IsMatch( result.CompiledContent, @"^\s*System\.register\s*\(\s*\[" ), "Output is not a System.register module." );
-            Assert.IsTrue( result.CompiledContent.Contains( "ccstyle-" ), "Output is missing the scoped style injection guard." );
-            Assert.IsTrue( result.CompiledContent.Contains( "__scopeId" ), "Output is missing the scope id assignment for the scoped style." );
+            Assert.Contains( "ccstyle-", result.CompiledContent, "Output is missing the scoped style injection guard." );
+            Assert.Contains( "__scopeId", result.CompiledContent, "Output is missing the scope id assignment for the scoped style." );
             Assert.IsTrue( Regex.IsMatch( result.VueVersion ?? string.Empty, @"^\d+\.\d+\.\d+" ), "VueVersion is not a semver string." );
         }
 
         [TestMethod]
         public void CompileSource_WithBrokenTemplate_ReturnsCompilerErrors()
         {
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( BrokenSource );
 
             Assert.IsFalse( result.IsSuccess );
             Assert.IsFalse( result.IsBundleMissing );
-            Assert.IsTrue( result.Errors.Count > 0, "A failed compile must carry the compiler's error text." );
+            Assert.IsNotEmpty( result.Errors, "A failed compile must carry the compiler's error text." );
         }
 
         [TestMethod]
@@ -223,7 +239,7 @@ const label = ref(""hello"");
             // 900 KB of stack against a 1 MB default and terminated the worker process
             // with an uncatchable StackOverflowException. Byte count is not the risk
             // factor here, structural depth is, so this fixture is deliberately small.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( ComplexSource );
 
@@ -238,7 +254,7 @@ const label = ref(""hello"");
             // template this deep terminates the process rather than returning. The
             // assertion is deliberately weak: either outcome is acceptable as long
             // as control returns here at all.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
             var deep = new StringBuilder();
 
             deep.AppendLine( "<template>" );
@@ -288,7 +304,7 @@ const label = ref(""hello"");
         public void CompileSource_AtRealisticTemplateDepth_Compiles()
         {
             // Real dashboards nest roughly 10 to 30 levels. 200 is far above anything real.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( BuildNestedTemplateSource( 200 ) );
 
@@ -299,7 +315,7 @@ const label = ref(""hello"");
         public void CompileSource_AtRealisticScriptNestingDepth_Compiles()
         {
             // Object literals in class and style bindings rarely nest past 5 to 10 levels.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( BuildNestedObjectSource( 100 ) );
 
@@ -318,14 +334,14 @@ const label = ref(""hello"");
             // between the two and starts with an identifier. Only an UNSCOPED style
             // puts the two statements directly against each other, which is why
             // every earlier fixture passed.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( UnscopedStyleSource );
 
             Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
 
             var injectionIndex = result.CompiledContent.IndexOf( "(function () { var __id", StringComparison.Ordinal );
-            Assert.IsTrue( injectionIndex > 0, "The compiled output should contain the style injection." );
+            Assert.IsGreaterThan( 0, injectionIndex, "The compiled output should contain the style injection." );
 
             var beforeInjection = result.CompiledContent.Substring( 0, injectionIndex ).TrimEnd();
             Assert.IsTrue( beforeInjection.EndsWith( ";", StringComparison.Ordinal ),
@@ -351,10 +367,44 @@ const label = ref(""hello"");
             // not a compile error the caller should fix source for, and above all
             // not IsBrowserMissing, whose "still provisioning, retry shortly" advice
             // is a lie when the endpoint is simply down.
-            var unreachableEndpoint = "ws://localhost:1/does-not-exist";
+            //
+            // The endpoint accepts each connection and closes it at once rather
+            // than refusing it, because Windows retries a refused connection for
+            // about two seconds before reporting it, even on loopback.
+            var listener = new TcpListener( IPAddress.Loopback, 0 );
+            listener.Start();
+
+            var acceptTask = Task.Run( async () =>
+            {
+                try
+                {
+                    while ( true )
+                    {
+                        using ( await listener.AcceptTcpClientAsync() )
+                        {
+                        }
+                    }
+                }
+                catch ( Exception )
+                {
+                    // Intentionally ignored: Stop() ends the pending accept by throwing.
+                }
+            } );
+
+            var port = ( ( IPEndPoint ) listener.LocalEndpoint ).Port;
+            var unreachableEndpoint = $"ws://127.0.0.1:{port}/does-not-exist";
             var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: unreachableEndpoint );
 
-            var result = compiler.CompileSource( ValidSource );
+            ForgeContentCompileResult result;
+            try
+            {
+                result = compiler.CompileSource( ValidSource );
+            }
+            finally
+            {
+                listener.Stop();
+                acceptTask.Wait( TimeSpan.FromSeconds( 5 ) );
+            }
 
             Assert.IsFalse( result.IsSuccess );
             Assert.IsTrue( result.IsRenderEndpointUnreachable );
@@ -367,12 +417,12 @@ const label = ref(""hello"");
         {
             // The Vue SFC parser must treat <placeholder> as a custom block and
             // leave it out of the compiled component entirely.
-            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), GetBrowserPathOrInconclusive() );
+            var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserWSEndpoint: GetSharedBrowserEndpointOrInconclusive() );
 
             var result = compiler.CompileSource( PlaceholderSource );
 
             Assert.IsTrue( result.IsSuccess, "Compile failed: " + string.Join( "; ", result.Errors ) );
-            Assert.IsFalse( result.CompiledContent.Contains( "skeleton-block" ), "The placeholder HTML must not be compiled into the component." );
+            Assert.DoesNotContain( "skeleton-block", result.CompiledContent, "The placeholder HTML must not be compiled into the component." );
         }
 
         [TestMethod]
@@ -382,7 +432,9 @@ const label = ref(""hello"");
             // nothing closed, so every app domain left a Chrome running that held
             // App_Data\ChromeEngine open and broke deploys. Each compile must now
             // release its own browser. Processes already running from the engine
-            // before the compile are ignored so an unrelated Chrome cannot fail this.
+            // before the compile are ignored so an unrelated Chrome cannot fail this,
+            // and so are those launched by another process, such as a test run for
+            // another target framework.
             var browserPath = GetBrowserPathOrInconclusive();
             var compiler = new ForgeContentCompiler( GetBundlePathOrInconclusive(), browserPath );
             var engineDirectory = Path.GetDirectoryName( browserPath );
@@ -403,7 +455,7 @@ const label = ref(""hello"");
                 leftoverProcessIds = GetEngineProcessIds( engineDirectory ).Except( existingProcessIds ).ToList();
             }
 
-            Assert.AreEqual( 0, leftoverProcessIds.Count, "Chrome processes were left running from the engine path: " + string.Join( ", ", leftoverProcessIds ) );
+            Assert.IsEmpty( leftoverProcessIds, "Chrome processes were left running from the engine path: " + string.Join( ", ", leftoverProcessIds ) );
         }
 
         #endregion CompileSource
@@ -417,8 +469,8 @@ const label = ref(""hello"");
 
             Assert.IsTrue( html.StartsWith( "<div class=\"panel panel-block\">", StringComparison.Ordinal ), "Unexpected placeholder: " + html );
             Assert.IsTrue( html.EndsWith( "</div>", StringComparison.Ordinal ), "Unexpected placeholder: " + html );
-            Assert.IsTrue( html.Contains( "skeleton-block" ) );
-            Assert.IsFalse( html.Contains( "placeholder>" ), "The placeholder tags themselves must not be returned." );
+            Assert.Contains( "skeleton-block", html );
+            Assert.DoesNotContain( "placeholder>", html, "The placeholder tags themselves must not be returned." );
         }
 
         [TestMethod]
@@ -426,8 +478,8 @@ const label = ref(""hello"");
         {
             var html = ForgeContentCompiler.GetPlaceholderHtml( PlaceholderSource.Replace( "\r\n", "\n" ).Replace( "\n", "\r\n" ) );
 
-            Assert.IsTrue( html.Contains( "skeleton-block" ) );
-            Assert.IsFalse( html.Contains( "placeholder>" ) );
+            Assert.Contains( "skeleton-block", html );
+            Assert.DoesNotContain( "placeholder>", html );
         }
 
         [TestMethod]
@@ -464,6 +516,58 @@ const label = ref(""hello"");
         #endregion GetPlaceholderHtml
 
         #region Support
+
+        /// <summary>
+        /// Closes the shared browser, if a test launched it, so no Chromium
+        /// process outlives the class.
+        /// </summary>
+        [ClassCleanup]
+        public static void ClassCleanup()
+        {
+            if ( _sharedBrowser == null )
+            {
+                return;
+            }
+
+            try
+            {
+                _sharedBrowser.CloseAsync().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                _sharedBrowser.Dispose();
+                _sharedBrowser = null;
+            }
+        }
+
+        /// <summary>
+        /// Gets the endpoint of a browser shared by the tests that check compiler
+        /// output, launching it on first use.
+        /// </summary>
+        /// <remarks>
+        /// Launching Chromium costs about a second, and these tests check what the
+        /// compiler produces rather than how it gets a browser. The compiler only
+        /// disconnects from a browser it connected to, so one browser serves them
+        /// all. The launch path keeps its own coverage in
+        /// <see cref="CompileSource_WithValidSource_ProducesSystemJsModule"/> and
+        /// <see cref="CompileSource_AfterCompile_LeavesNoBrowserProcessRunning"/>.
+        /// </remarks>
+        /// <returns>The browser's WebSocket endpoint.</returns>
+        private static string GetSharedBrowserEndpointOrInconclusive()
+        {
+            if ( _sharedBrowser == null || _sharedBrowser.IsClosed )
+            {
+                var launchOptions = new LaunchOptions
+                {
+                    Headless = true,
+                    ExecutablePath = GetBrowserPathOrInconclusive()
+                };
+
+                _sharedBrowser = Puppeteer.LaunchAsync( launchOptions ).GetAwaiter().GetResult();
+            }
+
+            return _sharedBrowser.WebSocketEndpoint;
+        }
 
         /// <summary>
         /// Builds a component whose template nests elements to the given depth.
@@ -529,7 +633,9 @@ const label = ref(""hello"");
                 {
                     var fileName = process.MainModule?.FileName;
 
-                    if ( fileName != null && fileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase ) )
+                    if ( fileName != null
+                        && fileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase )
+                        && !IsLaunchedByAnotherProcess( process, engineDirectory ) )
                     {
                         processIds.Add( process.Id );
                     }
@@ -547,6 +653,87 @@ const label = ref(""hello"");
             }
 
             return processIds;
+        }
+
+        /// <summary>
+        /// Determines if the browser that a Chrome process belongs to was launched
+        /// by a process, other than this one, that is still running.
+        /// </summary>
+        /// <remarks>
+        /// A process whose browser has exited, or can't be read, can't be traced to
+        /// whatever launched it. It is reported as not launched by another process,
+        /// so that a process left behind by this test is still found.
+        /// </remarks>
+        /// <param name="chromeProcess">The Chrome process to check.</param>
+        /// <param name="engineDirectory">The directory the browser was launched from.</param>
+        /// <returns><c>true</c> if another running process launched the browser; otherwise, <c>false</c>.</returns>
+        private static bool IsLaunchedByAnotherProcess( Process chromeProcess, string engineDirectory )
+        {
+            try
+            {
+                var parentProcessId = GetParentProcessId( chromeProcess );
+
+                if ( parentProcessId == Process.GetCurrentProcess().Id )
+                {
+                    return false;
+                }
+
+                using var parentProcess = Process.GetProcessById( parentProcessId );
+
+                // The GPU and renderer processes are children of the browser
+                // process, so keep going until the parent is not the browser.
+                var isParentBrowser = parentProcess.ProcessName.Equals( "chrome", StringComparison.OrdinalIgnoreCase )
+                    && parentProcess.MainModule.FileName.StartsWith( engineDirectory, StringComparison.OrdinalIgnoreCase );
+
+                return !isParentBrowser || IsLaunchedByAnotherProcess( parentProcess, engineDirectory );
+            }
+            catch
+            {
+                // A process exited, possibly while it was being read, or can't be
+                // read. Report it as ours so that a process left behind by this
+                // test is not missed. One that is still closing is gone the next
+                // time the processes are checked.
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Gets the identifier of the process that started the specified process.
+        /// </summary>
+        /// <param name="process">The process whose parent should be found.</param>
+        /// <returns>The identifier of the parent process, which might no longer be running.</returns>
+        private static int GetParentProcessId( Process process )
+        {
+            var information = new ProcessBasicInformation();
+            var status = NtQueryInformationProcess( process.Handle, 0, ref information, Marshal.SizeOf( information ), out _ );
+
+            if ( status != 0 )
+            {
+                throw new InvalidOperationException( $"Unable to read the parent of process {process.Id}. Status: 0x{status:X8}." );
+            }
+
+            return information.InheritedFromUniqueProcessId.ToInt32();
+        }
+
+        /// <summary>
+        /// Reads information about a process. Neither .NET Framework nor .NET has
+        /// a managed way to get the parent of a process.
+        /// </summary>
+        [DllImport( "ntdll.dll" )]
+        private static extern int NtQueryInformationProcess( IntPtr processHandle, int processInformationClass, ref ProcessBasicInformation processInformation, int processInformationLength, out int returnLength );
+
+        /// <summary>
+        /// The native PROCESS_BASIC_INFORMATION structure.
+        /// </summary>
+        [StructLayout( LayoutKind.Sequential )]
+        private struct ProcessBasicInformation
+        {
+            public IntPtr ExitStatus;
+            public IntPtr PebBaseAddress;
+            public IntPtr AffinityMask;
+            public IntPtr BasePriority;
+            public IntPtr UniqueProcessId;
+            public IntPtr InheritedFromUniqueProcessId;
         }
 
         /// <summary>

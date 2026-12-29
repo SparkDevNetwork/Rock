@@ -66,6 +66,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Calculates the metrics that are due by their own schedule and use SQL, a data view, or Lava as the source. It saves new metric values. It runs the SQL and Lava stored on each metric.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 300.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "300" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

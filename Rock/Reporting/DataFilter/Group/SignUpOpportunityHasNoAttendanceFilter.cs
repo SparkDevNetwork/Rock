@@ -194,6 +194,7 @@ namespace Rock.Reporting.DataFilter.Group
             return "Sign-Up Opportunity Has No Attendance";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.
         /// </summary>
@@ -281,6 +282,7 @@ namespace Rock.Reporting.DataFilter.Group
 
             writer.RenderEndTag();
         }
+#endif
 
         /// <summary>
         /// Formats the selection on the client-side. When the filter is collapsed by the user, the Filterfield control
@@ -389,6 +391,7 @@ function () {
             return $"{groupTypeName} opportunity{projectTypes}{eventDateWithin} has no attendance";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns a JSON representation of selected values.
         /// </summary>
@@ -429,6 +432,7 @@ function () {
             cblIncludeProjectTypes.SetValues( selectionConfig.IncludeProjectTypes );
             sdrpEventDateWithin.DelimitedValues = selectionConfig.EventDateWithin;
         }
+#endif
 
         /// <summary>
         /// Creates a LINQ Expression that can be applied to an IQueryable to filter the result set.

@@ -59,6 +59,14 @@ namespace Rock.Model
                     if ( !previousText.Equals( newText, StringComparison.OrdinalIgnoreCase ) )
                     {
                         _shouldRunAIAutomations = true;
+
+                        // Clear the stored original text so the automations use the new text,
+                        // unless this save sets the original text itself.
+                        var previousOriginalRequest = Entry.OriginalValues[nameof( OriginalRequest )].ToStringSafe();
+                        if ( previousOriginalRequest == Entity.OriginalRequest.ToStringSafe() )
+                        {
+                            Entity.OriginalRequest = null;
+                        }
                     }
                 }
             }

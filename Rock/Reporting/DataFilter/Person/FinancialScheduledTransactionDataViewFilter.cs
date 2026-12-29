@@ -105,6 +105,7 @@ namespace Rock.Reporting.DataFilter.Person
             return settings.ToSelectionString();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override string GetSelection( Type entityType, Control[] controls )
         {
@@ -156,6 +157,7 @@ namespace Rock.Reporting.DataFilter.Person
 
             return new Control[] { ddlDataView, cbCombineGiving };
         }
+#endif
 
         /// <inheritdoc/>
         public override Expression GetExpression( Type entityType, IService serviceInstance, ParameterExpression parameterExpression, string selection )

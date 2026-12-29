@@ -136,60 +136,6 @@
     </template>
 </template>
 
-<style scoped>
-.connection-type-navigation-slicer {
-    margin-bottom: var(--spacing-large);
-}
-
-.connection-type-navigation-request-counts {
-    display: flex;
-    gap: var(--spacing-small);
-}
-
-:deep(.displaycard-heading-icon .label-default) {
-    color: var(--color-interface-medium);
-}
-
-.connection-favorites-title {
-    height: 56px;
-    display: flex;
-    align-items: center;
-}
-
-.connection-favorites-sections {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-small);
-}
-
-.connection-favorites-section .section-header {
-    color: var(--color-interface-medium);
-    font-size: var(--font-size-small);
-    line-height: var(--line-height-tight);
-}
-
-.connection-favorites-item {
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-tiny);
-    margin-top: var(--spacing-tiny);
-}
-
-.connection-favorites-link {
-    border: none;
-    border-radius: var(--rounded-small);
-    background-color: transparent;
-    color: var(--color-interface-strong);
-    font-weight: var(--font-weight-semibold);
-    padding: var(--spacing-xsmall) var(--spacing-small);
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-tiny);
-    flex: 1;
-    min-width: 0;
-}
-</style>
-
 <script setup lang="ts">
     import { computed, onMounted, onUnmounted, ref, watch } from "vue";
     import { NavigationUrlKey, PreferenceKey } from "./ConnectionTypeNavigation/types.partial";

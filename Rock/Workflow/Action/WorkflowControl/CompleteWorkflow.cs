@@ -55,7 +55,7 @@ namespace Rock.Workflow.Action
         {
             errorMessages = new List<string>();
 
-            string status = GetAttributeValue( action, "Status", true ).ResolveMergeFields( GetMergeFields( action ) );
+            string status = GetTextOrAttributeValue( action, "Status", GetMergeFields( action ) );
             action.Activity.Workflow.MarkComplete( status );
 
             action.AddLogEntry( "Marked workflow complete" );

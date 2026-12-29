@@ -129,7 +129,7 @@ namespace Rock.Workflow.Action
                 return false;
             }
 
-            var length = GetAttributeValue( action, "DiscountCodeLength", true ).ResolveMergeFields( mergeFields ).AsInteger();
+            var length = GetTextOrAttributeValue( action, "DiscountCodeLength", mergeFields ).AsInteger();
             if ( length < 3 )
             {
                 length = 3;
@@ -150,7 +150,7 @@ namespace Rock.Workflow.Action
 
             //Set discount value
             var discountType = GetAttributeValue( action, "DiscountType" );
-            decimal discountAmount = GetAttributeValue( action, "DiscountAmount", true ).ResolveMergeFields( mergeFields ).AsDecimal();
+            decimal discountAmount = GetTextOrAttributeValue( action, "DiscountAmount", mergeFields ).AsDecimal();
             if ( discountType == "Percent" )
             {
                 discountCode.DiscountPercentage = discountAmount / 100;
@@ -160,19 +160,19 @@ namespace Rock.Workflow.Action
                 discountCode.DiscountAmount = discountAmount;
             }
 
-            var maximumUsage = GetAttributeValue( action, "MaximumUsage", true ).ResolveMergeFields( mergeFields ).AsInteger();
+            var maximumUsage = GetTextOrAttributeValue( action, "MaximumUsage", mergeFields ).AsInteger();
             if ( maximumUsage > 0 )
             {
                 discountCode.MaxUsage = maximumUsage;
             }
 
-            var maximumRegistrants = GetAttributeValue( action, "MaximumRegistrants", true ).ResolveMergeFields( mergeFields ).AsInteger();
+            var maximumRegistrants = GetTextOrAttributeValue( action, "MaximumRegistrants", mergeFields ).AsInteger();
             if ( maximumRegistrants > 0 )
             {
                 discountCode.MaxRegistrants = maximumRegistrants;
             }
 
-            var minimumRegistrants = GetAttributeValue( action, "MinimumRegistrants", true ).ResolveMergeFields( mergeFields ).AsInteger();
+            var minimumRegistrants = GetTextOrAttributeValue( action, "MinimumRegistrants", mergeFields ).AsInteger();
             if ( minimumRegistrants < 0 )
             {
                 discountCode.MinRegistrants = minimumRegistrants;

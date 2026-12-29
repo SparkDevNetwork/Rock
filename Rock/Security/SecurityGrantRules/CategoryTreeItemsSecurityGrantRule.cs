@@ -23,8 +23,13 @@ namespace Rock.Security.SecurityGrantRules
     /// Grants permission for a category tree to load the categorized items
     /// of a single entity type. Each item is still checked for VIEW access.
     /// </summary>
+    /// <remarks>
+    /// Add this rule to a grant to let a category tree load its items. Only
+    /// Rock's own category tree endpoint checks it, so the object used for the
+    /// check is internal.
+    /// </remarks>
     [Rock.SystemGuid.SecurityGrantRuleGuid( "233EF5E6-2910-4C81-B732-9B35BAE5E9BF" )]
-    internal sealed class CategoryTreeItemsSecurityGrantRule : SecurityGrantRule
+    public sealed class CategoryTreeItemsSecurityGrantRule : SecurityGrantRule
     {
         #region Properties
 

@@ -168,7 +168,11 @@ internal sealed partial class WorkflowBuilderSkill
 
             // Created through the context rather than with new, so Entity Framework
             // hands back a proxy and can track the navigation properties set later.
+#if NET
+            actionType = rockContext.Set<WorkflowActionType>().CreateProxy();
+#else
             actionType = rockContext.Set<WorkflowActionType>().Create();
+#endif
 
             actionType.ActivityTypeId = activityType.Id;
 

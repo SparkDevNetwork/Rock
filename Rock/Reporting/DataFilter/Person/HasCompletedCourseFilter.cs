@@ -185,6 +185,7 @@ namespace Rock.Reporting.DataFilter.Person
             return "Completed Course";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )
         {
@@ -383,6 +384,7 @@ namespace Rock.Reporting.DataFilter.Person
                 item.Selected = isSelected;
             }
         }
+#endif
 
         /// <inheritdoc/>
         public override Expression GetExpression( Type entityType, IService serviceInstance, ParameterExpression parameterExpression, string selection )

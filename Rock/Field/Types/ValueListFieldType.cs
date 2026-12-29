@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Web;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 
@@ -28,6 +28,7 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
 using Rock.Model;
+using Rock.Net;
 using Rock.Reporting;
 using Rock.Security;
 using Rock.ViewModels.Utility;
@@ -77,7 +78,15 @@ namespace Rock.Field.Types
         {
             var publicConfigurationValues = base.GetPublicConfigurationValues( privateConfigurationValues, usage, privateValue );
 
+            var definedType = DefinedTypeCache.Get( privateConfigurationValues.GetValueOrNull( "definedtype" ).AsInteger() );
+            var selectedValues = privateValue?.Split( new char[] { '|' }, StringSplitOptions.RemoveEmptyEntries ) ?? new string[0];
+
+            // Defined value options are keyed by Id, so a saved value is kept by
+            // matching its Id rather than its Guid.
             var options = GetCustomValues( privateConfigurationValues.ToDictionary( k => k.Key, k => new ConfigurationValue( k.Value ) ) )
+                .Where( kvp => definedType == null
+                    || selectedValues.Contains( kvp.Key )
+                    || DefinedValueCache.Get( kvp.Key.AsInteger() )?.IsAuthorized( Authorization.VIEW, RockRequestContextAccessor.Current?.CurrentPerson ) == true )
                 .Select( kvp => new ListItemBag
                 {
                     Value = kvp.Key,
@@ -190,6 +199,12 @@ namespace Rock.Field.Types
             }
 
             return values.ToList().AsDelimited( ", " );
+        }
+
+        /// <inheritdoc/>
+        public override string FormatValue( string privateValue, Dictionary<string, string> privateConfigurationValues, bool condensed )
+        {
+            return GetTextValue( privateValue, privateConfigurationValues );
         }
 
         #endregion
@@ -382,7 +397,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys
@@ -529,19 +544,6 @@ namespace Rock.Field.Types
                     cbAllowLava.Checked = configurationValues[ALLOW_LAVA].Value.AsBoolean();
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues"></param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
         }
 
         /// <summary>

@@ -69,6 +69,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Deletes and rebuilds the search index of every content collection. Content collection search can return fewer results while it runs.
+
+                Settings:
+                - MaxConcurrency: how many items to index at the same time. A higher number is faster and uses more of the server.
+
+                Example settings:
+                [
+                    { "key": "MaxConcurrency", "value": "10" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -138,7 +138,11 @@ internal sealed partial class CoreAdministrationSkill
 
             // Created through the context rather than with new, so Entity Framework
             // hands back a proxy and can track the navigation properties set later.
+#if NET
+            category = rockContext.Set<Rock.Model.Category>().CreateProxy();
+#else
             category = rockContext.Set<Rock.Model.Category>().Create();
+#endif
 
             category.EntityTypeId = entityType.Id;
 
@@ -206,6 +210,13 @@ internal sealed partial class CoreAdministrationSkill
         if ( !category.IsAuthorized( Authorization.EDIT, AgentRequestContext.CurrentPerson ) )
         {
             return Error( "You are not authorized to save that category." );
+        }
+
+        if ( !category.IsValid )
+        {
+            helper.AddError( category.ValidationResults.Select( r => r.ErrorMessage ).FirstOrDefault() ?? "The category could not be saved." );
+
+            return helper.ErrorResult;
         }
 
         // Saving is enough to refresh the cache. Category is ICacheable, and the

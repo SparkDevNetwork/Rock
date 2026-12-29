@@ -129,6 +129,15 @@ namespace Rock.Blocks.Core
                 return;
             }
 
+            // A new record skips this check; the EDIT check below governs creating one.
+            var isExistingRecordHidden = entity.Id != 0 && !entity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+
+            if ( isExistingRecordHidden )
+            {
+                box.ErrorMessage = EditModeMessage.NotAuthorizedToView( FollowingEventType.FriendlyTypeName );
+                return;
+            }
+
             box.IsEditable = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
                 && entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
 

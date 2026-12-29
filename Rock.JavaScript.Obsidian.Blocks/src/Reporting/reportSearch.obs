@@ -97,19 +97,6 @@
     }
 
     /**
-     * Gets the category path to display before the linked report name.
-     *
-     * @param row The row being formatted.
-     *
-     * @returns The display structure with any duplicated trailing report name removed.
-     */
-    function getDisplayStructure(row: Record<string, unknown>): string {
-        const reportRow = row as Row;
-        const structure = reportRow.structure ?? "";
-        return structure;
-    }
-
-    /**
      * Gets the combined filter/export text for the report column.
      *
      * @param row The row being formatted.
@@ -118,11 +105,11 @@
      */
     function getReportFilterValue(row: Record<string, unknown>): string {
         const reportRow = row as Row;
-        const displayStructure = getDisplayStructure(row);
 
-        // Keep filtering/export aligned with the rendered link text so support
-        // can compare the visible value and exported value during debugging.
-        return displayStructure ? `${displayStructure} > ${reportRow.name ?? ""}` : (reportRow.name ?? "");
+        // Use the plain text path: structure is encoded HTML for display only.
+        const structureText = reportRow.structureText ?? "";
+
+        return structureText ? `${structureText} > ${reportRow.name ?? ""}` : (reportRow.name ?? "");
     }
 
     // #endregion

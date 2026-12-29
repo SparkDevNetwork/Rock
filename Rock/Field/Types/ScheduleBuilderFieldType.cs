@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -300,15 +300,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
-
-        /// <inheritdoc/>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
+#if NETFRAMEWORK
 
         /// <inheritdoc/>
         public override Control EditControl( Dictionary<string, ConfigurationValue> configurationValues, string id )

@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
-using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
-using Rock.Web.Cache;
 using Rock.Workflow.Action;
 
 namespace Rock.Tests.Core.Workflow.Action
@@ -28,46 +26,37 @@ namespace Rock.Tests.Core.Workflow.Action
         }
 
         [TestMethod]
-        public void ReturnsFalse()
+        public void Execute_WithoutProvider_FailsWithInvalidGuidError()
         {
             using var app = TestHelper.CreateScopedRockApp();
             var rockContext = app.App.CreateRockContext();
+            var action = MockWorkflowHelper.CreateAction<BackgroundCheckRequest>( rockContext );
 
-            var BackgroundAction = new BackgroundCheckRequest();
-            var action = new WorkflowAction
-            {
-                ActionType = new WorkflowActionType()
-                {
-                    // Add in the expected objects so we don't make a db request.
-                    Attributes = new Dictionary<string, AttributeCache>(),
-                    AttributeValues = new Dictionary<string, AttributeValueCache>()
-                }
-            };
-            var errors = new List<string>();
-            var result = BackgroundAction.Execute( rockContext, action, null, out errors );
+            var result = new BackgroundCheckRequest().Execute( rockContext, action, null, out var errors );
+
             Assert.IsFalse( result );
+            Assert.ContainsSingle( errors );
+            Assert.AreEqual( "Invalid Background Check Provider Guid!", errors[0] );
         }
 
         [TestMethod]
-        public void InvalidProviderGuidError()
+        public void Execute_WithUnknownProvider_FailsWithInvalidProviderError()
         {
             using var app = TestHelper.CreateScopedRockApp();
             var rockContext = app.App.CreateRockContext();
-
-            var BackgroundAction = new BackgroundCheckRequest();
-            var action = new WorkflowAction
+            var action = MockWorkflowHelper.CreateAction<BackgroundCheckRequest>( rockContext, new MockWorkflowActionOptions
             {
-                ActionType = new WorkflowActionType()
+                AttributeValues = new Dictionary<string, string>
                 {
-                    // Add in the expected objects so we don't make a db request.
-                    Attributes = new Dictionary<string, AttributeCache>(),
-                    AttributeValues = new Dictionary<string, AttributeValueCache>()
+                    ["Provider"] = "5D9E1A5C-0B0E-4C55-9A53-2A6B7C1F4E80"
                 }
-            };
-            var errors = new List<string>();
-            var result = BackgroundAction.Execute( rockContext, action, null, out errors );
+            } );
+
+            var result = new BackgroundCheckRequest().Execute( rockContext, action, null, out var errors );
+
+            Assert.IsFalse( result );
             Assert.ContainsSingle( errors );
-            Assert.AreEqual( "Invalid Background Check Provider Guid!", errors[0] );
+            Assert.AreEqual( "Invalid Background Check Provider!", errors[0] );
         }
     }
 }

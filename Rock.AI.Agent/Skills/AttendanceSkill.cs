@@ -15,12 +15,18 @@
 // </copyright>
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Data.Entity;
+using System.Linq;
 
 using Microsoft.Extensions.Logging;
 
 using Rock.AI.Agent.Annotations;
+using Rock.Model;
+using Rock.Security;
 using Rock.SystemGuid;
+using Rock.Utility;
 
 namespace Rock.AI.Agent.Skills;
 
@@ -48,6 +54,99 @@ internal sealed partial class AttendanceSkill : AgentSkillComponent
     public AttendanceSkill( ILogger<AttendanceSkill> logger )
     {
         _logger = logger ?? throw new ArgumentNullException( nameof( logger ) );
+    }
+
+    #endregion
+
+    #region Methods
+
+    /// <summary>
+    /// Gets the names of the groups the current person can view, keyed by
+    /// group Id. Archived groups are included.
+    /// </summary>
+    /// <param name="groupIds">The Ids of the groups to check.</param>
+    /// <returns>A dictionary of group names keyed by Id, for only the groups the current person can view.</returns>
+    private Dictionary<int, string> GetViewableGroupNames( List<int> groupIds )
+    {
+        /*
+            12/14/2026 - ZK
+
+            Load the groups from the database with AsNoFilter() instead of
+            GroupCache.GetMany(). Group has a global filter that hides archived
+            groups, so GetMany() only returned an archived group if it was
+            already cached. That left archived groups out of the attendance
+            results, or crashed the summary when a group made it into the
+            counts but not into the name lookup. Every group, archived or not,
+            still has to pass the VIEW check.
+
+            Reason: Attendance in archived groups should still be counted.
+        */
+        var currentPerson = AgentRequestContext.CurrentPerson;
+        var personActiveRoleIdsByGroupId = GetPersonActiveRoleIdsByGroupId( currentPerson, groupIds );
+
+        return new GroupService( AgentRequestContext.RockContext )
+            .AsNoFilter()
+            .AsNoTracking()
+            .Where( g => groupIds.Contains( g.Id ) )
+            .ToList()
+            .Where( g => g.IsAuthorized( Authorization.VIEW, currentPerson, personActiveRoleIdsByGroupId ) )
+            .ToDictionary( g => g.Id, g => g.Name );
+    }
+
+    /// <summary>
+    /// Gets the person's active group member role ids for the specified
+    /// groups, keyed by GroupId, using a single query. This lets the VIEW
+    /// check run on many groups without a database query for each one.
+    /// </summary>
+    /// <param name="currentPerson">The person whose memberships are loaded. May be <c>null</c>.</param>
+    /// <param name="groupIds">The Ids of the groups to include.</param>
+    /// <returns>The active role ids keyed by GroupId, or an empty dictionary when there is no person.</returns>
+    private Dictionary<int, List<int>> GetPersonActiveRoleIdsByGroupId( Rock.Model.Person currentPerson, List<int> groupIds )
+    {
+        if ( currentPerson == null )
+        {
+            return new Dictionary<int, List<int>>();
+        }
+
+        return new GroupMemberService( AgentRequestContext.RockContext )
+            .Queryable()
+            .AsNoTracking()
+            .Where( m => m.PersonId == currentPerson.Id
+                && groupIds.Contains( m.GroupId )
+                && m.GroupMemberStatus == GroupMemberStatus.Active )
+            .Select( m => new { m.GroupId, m.GroupRoleId } )
+            .ToList()
+            .GroupBy( m => m.GroupId )
+            .ToDictionary( g => g.Key, g => g.Select( m => m.GroupRoleId ).ToList() );
+    }
+
+    /// <summary>
+    /// Validates the optional group IdKey parameter. Records an error on the
+    /// helper if the group does not exist or the current person cannot view
+    /// it. Archived groups are allowed.
+    /// </summary>
+    /// <param name="helper">The helper that will record any error.</param>
+    /// <param name="groupIdKey">The IdKey of the requested group, or <c>null</c> if no group was requested.</param>
+    private void ValidateOptionalGroupIdKey( AgentToolHelper helper, string groupIdKey )
+    {
+        if ( groupIdKey.IsNullOrWhiteSpace() )
+        {
+            return;
+        }
+
+        // An IdKey that can't be decoded has already been reported by
+        // WhereOptionalIdKey().
+        var groupId = IdHasher.Instance.GetId( groupIdKey );
+
+        if ( !groupId.HasValue )
+        {
+            return;
+        }
+
+        if ( !GetViewableGroupNames( [groupId.Value] ).ContainsKey( groupId.Value ) )
+        {
+            helper.AddError( $"The {nameof( groupIdKey )} is not valid." );
+        }
     }
 
     #endregion

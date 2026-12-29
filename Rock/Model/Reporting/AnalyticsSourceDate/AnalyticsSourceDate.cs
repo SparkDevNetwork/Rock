@@ -58,7 +58,9 @@ namespace Rock.Model
         /// </value>
         [DataMember]
         [Column( TypeName = "Date" )]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         public DateTime Date { get; set; }
 
         /// <summary>

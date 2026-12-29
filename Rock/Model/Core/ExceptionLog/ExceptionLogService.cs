@@ -209,6 +209,18 @@ namespace Rock.Model
             LogExceptionsInBackground( ex, exceptionLog );
         }
 
+#if REVIEW_NET
+        /// <summary>
+        /// EF Core shim until reliance on HttpContext is removed.
+        /// </summary>
+        /// <param name="ex">The exception.</param>
+        /// <param name="ignoredContext">The HTTP context, which is ignored.</param>
+        public static void LogException( Exception ex, object ignoredContext )
+        {
+            LogException( ex );
+        }
+#endif
+
         /// <summary>
         /// Logs the exception.
         /// </summary>
@@ -413,7 +425,8 @@ namespace Rock.Model
         }
 
         // A mutex to synchronise log file write operations for this Rock instance.
-        private static EventWaitHandle _logWriterWaitHandle = new EventWaitHandle( true, EventResetMode.AutoReset, $"ROCK_EXCEPTION_LOG_{Guid.NewGuid()}" );
+        // It has no name because named wait handles are only supported on Windows.
+        private static EventWaitHandle _logWriterWaitHandle = new EventWaitHandle( true, EventResetMode.AutoReset );
 
         #endregion Operations
 
@@ -465,7 +478,7 @@ namespace Rock.Model
                 }
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             if ( request.Properties["MS_HttpContext"] is System.Web.HttpContextWrapper httpContext )
             {
                 var serverVars = new StringBuilder();
@@ -528,6 +541,7 @@ namespace Rock.Model
                     return exceptionLog;
                 }
 
+#if REVIEW_NETFRAMEWORK
                 StringBuilder cookies = new StringBuilder();
                 var cookieList = request.Headers.GetCookies();
 
@@ -589,6 +603,7 @@ namespace Rock.Model
                 exceptionLog.Cookies = cookies.ToString();
                 exceptionLog.PageUrl = request.RequestUri.GetLeftPart( UriPartial.Path );
                 exceptionLog.QueryString = queryString;
+#endif
             }
             catch
             {
@@ -777,13 +792,11 @@ namespace Rock.Model
                     return RedactedValue;
                 }
 
-#if WEBFORMS
                 if ( upperName == "HTTP_REFERER" )
                 {
                     // The referrer can be a page URL with an {rckipid} route segment.
                     value = PersonToken.ObfuscateRockMagicToken( value );
                 }
-#endif
 
                 var redacted = RedactQueryParameters( value );
 

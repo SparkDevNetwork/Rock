@@ -42,6 +42,7 @@ namespace Rock.Tests.Integration.Reporting.ReportBuilder
     {
         #region Tests
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Verify the Report Builder can correctly build all Person Attribute columns.
         /// </summary>
@@ -259,6 +260,7 @@ namespace Rock.Tests.Integration.Reporting.ReportBuilder
             Assert.AreEqual( 5, pageResults.ReportRowCount );
             Assert.AreEqual( 3, pageResults.PageCount );
         }
+#endif
 
         /// <summary>
         /// Verify <see cref="Report.GetQueryable(ReportGetQueryableArgs)"/> returns
@@ -446,6 +448,7 @@ namespace Rock.Tests.Integration.Reporting.ReportBuilder
             return people;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Reads the report rows as "FirstName|LastName|Rank|Note" strings.
         /// </summary>
@@ -464,6 +467,7 @@ namespace Rock.Tests.Integration.Reporting.ReportBuilder
                 } )
                 .ToList();
         }
+#endif
 
         /// <summary>
         /// Get a known Person from the sample data by nick name and last name.

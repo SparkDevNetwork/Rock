@@ -1717,7 +1717,7 @@ namespace Rock.Blocks.Group.Scheduling
             lock ( _addAttendanceOccurrenceLock )
             {
                 // Ensure only one person/process can do this at a time, so we don't violate the
-                // IX_GroupId_LocationID_ScheduleID_Date unique index on the [AttendanceOccurrence] table.
+                // IX_GroupId_LocationId_ScheduleId_OccurrenceDate unique index on the [AttendanceOccurrence] table.
                 attendanceOccurrence = new AttendanceOccurrenceService( rockContext )
                     .GetOrAdd( occurrenceDate, occurrence.GroupId, occurrence.LocationId, occurrence.ScheduleId );
             }
@@ -1738,7 +1738,7 @@ namespace Rock.Blocks.Group.Scheduling
         private GroupSchedulerAppliedFiltersBag AutoSchedule( RockContext rockContext, GroupSchedulerFiltersBag filters )
         {
             // This process will potentially create many attendance occurrence records in bulk; ensure only one person can do this at a time,
-            // so we don't violate the IX_GroupId_LocationID_ScheduleID_Date unique index on the [AttendanceOccurrence] table.
+            // so we don't violate the IX_GroupId_LocationId_ScheduleId_OccurrenceDate unique index on the [AttendanceOccurrence] table.
             lock ( _addAttendanceOccurrenceLock )
             {
                 RefineFilters( rockContext, filters );

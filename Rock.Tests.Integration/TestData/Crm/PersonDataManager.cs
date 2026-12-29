@@ -20,6 +20,9 @@ using System.Linq;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Lava;
 using Rock.Model;
 using Rock.Web.Cache;

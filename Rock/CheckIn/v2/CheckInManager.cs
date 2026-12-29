@@ -536,10 +536,12 @@ namespace Rock.CheckIn.v2
                 .Where( a => a.HasValue )
                 .Select( a => a.Value );
 
+#if NETFRAMEWORK
             foreach ( var locationId in locationIds )
             {
                 KioskLocationAttendance.Remove( locationId );
             }
+#endif
         }
 
         /// <summary>
@@ -558,10 +560,12 @@ namespace Rock.CheckIn.v2
 
             RockContext.SaveChanges();
 
+#if NETFRAMEWORK
             foreach ( var locationId in locationIds )
             {
                 KioskLocationAttendance.Remove( locationId );
             }
+#endif
         }
 
         /// <summary>

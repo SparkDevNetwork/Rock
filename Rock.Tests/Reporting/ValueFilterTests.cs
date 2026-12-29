@@ -1,5 +1,8 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Web.UI.Controls;
 

@@ -157,6 +157,38 @@ namespace Rock.Jobs
 
         private List<DatabaseMaintenanceTaskResult> _databaseMaintenanceTaskResults = new List<DatabaseMaintenanceTaskResult>();
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Checks database integrity, rebuilds indexes, and updates statistics. It puts a heavy load on the database, so run it off hours. If the integrity check fails, it emails an alert and skips the later steps.
+
+                Settings:
+                - RunIntegrityCheck: True or False.
+                - RunIndexRebuild: True or False.
+                - RunStatisticsUpdate: True or False.
+                - AlertEmail: email addresses separated by commas. They get the alert when the integrity check fails.
+                - CommandTimeout: seconds each step may run. 0 means no limit. Blank uses 900.
+                - MinimumIndexPageCount: indexes with this many pages or fewer are skipped.
+                - MinimumFragmentationPercentage: a whole number from 0 to 100. Indexes with less fragmentation are skipped.
+                - RebuildThresholdPercentage: a whole number from 0 to 100. At or above this an index is rebuilt, and below it the index is reorganized.
+                - UseOnlineIndexRebuild: True or False. True has an effect only on SQL Server Enterprise or Azure SQL.
+
+                Example settings:
+                [
+                    { "key": "RunIntegrityCheck", "value": "True" },
+                    { "key": "RunIndexRebuild", "value": "True" },
+                    { "key": "RunStatisticsUpdate", "value": "True" },
+                    { "key": "AlertEmail", "value": "admin@example.com" },
+                    { "key": "CommandTimeout", "value": "900" },
+                    { "key": "MinimumIndexPageCount", "value": "100" },
+                    { "key": "MinimumFragmentationPercentage", "value": "10" },
+                    { "key": "RebuildThresholdPercentage", "value": "30" },
+                    { "key": "UseOnlineIndexRebuild", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -209,7 +241,11 @@ namespace Rock.Jobs
                 }
                 catch ( Exception ex )
                 {
+#if REVIEW_NETFRAMEWORK
                     ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                    ExceptionLogService.LogException( ex );
+#endif
                     throw;
                 }
             }
@@ -230,7 +266,11 @@ namespace Rock.Jobs
                     }
                     catch ( Exception ex )
                     {
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                        ExceptionLogService.LogException( ex );
+#endif
                         throw;
                     }
                 }
@@ -245,7 +285,11 @@ namespace Rock.Jobs
                     }
                     catch ( Exception ex )
                     {
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                        ExceptionLogService.LogException( ex );
+#endif
                         throw;
                     }
                 }
@@ -261,7 +305,7 @@ namespace Rock.Jobs
 
             if ( _databaseMaintenanceTaskResults.Any( a => a.HasException ) )
             {
-                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors. See exception log for details." );
+                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors." );
             }
 
             this.Result = jobSummaryBuilder.ToString();
@@ -284,7 +328,10 @@ namespace Rock.Jobs
         {
             if ( result.HasException )
             {
-                return $"<i class='ti ti-circle-filled text-danger'></i> { result.Title}";
+                // Show why the task failed. The job reports failures as a warning, which is
+                // not written to the Exception Log, so the status is where to find them.
+                var errorMessageHtml = result.ErrorMessageHtml ?? result.Exception.Message.EncodeHtml();
+                return $"<i class='ti ti-circle-filled text-danger'></i> { result.Title}: {errorMessageHtml}";
             }
             else
             {
@@ -301,7 +348,11 @@ namespace Rock.Jobs
         /// <returns></returns>
         private bool IntegrityCheck( int commandTimeout, string alertEmail)
         {
+#if REVIEW_NETFRAMEWORK
             string databaseName = RockApp.Current.CreateRockContext().Database.Connection.Database;
+#else
+            var databaseName = RelationalDatabaseFacadeExtensions.GetDbConnection( RockApp.Current.CreateRockContext().Database ).Database;
+#endif
             string integrityQuery = $"DBCC CHECKDB('{ databaseName }',NOINDEX) WITH PHYSICAL_ONLY, NO_INFOMSGS";
             bool checkPassed = true;
 
@@ -330,6 +381,9 @@ namespace Rock.Jobs
                 mergeFields.Add( "Errors", integrityErrorCount );
 
                 databaseMaintenanceTaskResult.Exception = new Exception( errorMessage );
+
+                // The message already holds the HTML we want in the status (the email uses it too).
+                databaseMaintenanceTaskResult.ErrorMessageHtml = $"{integrityErrorCount:N0} {"error".PluralizeIf( integrityErrorCount != 1 )} found. {errorMessage}";
 
                 if ( alertEmail.IsNotNullOrWhiteSpace() )
                 {
@@ -467,44 +521,54 @@ SELECT
         /// <param name="commandTimeout">The command timeout.</param>
         private void UpdateStatistics( int commandTimeout )
         {
-            // derived from http://www.sqlservercentral.com/scripts/Indexing/31823/
             // NOTE: Can't use sp_MSForEachtable because it isn't supported on AZURE (and it is undocumented)
             // NOTE: Can't use sp_updatestats because it requires membership in the sysadmin fixed server role, or ownership of the database (dbo)
-            string statisticsQuery = @"
-                DECLARE updatestats CURSOR
-                FOR
-                SELECT TABLE_NAME
-                FROM INFORMATION_SCHEMA.TABLES
-                WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA = 'dbo'
-                ORDER BY TABLE_NAME
 
-                OPEN updatestats
+            /*
+                12/11/2026 - ZK
 
-                DECLARE @tablename NVARCHAR(max)
-                DECLARE @Statement NVARCHAR(max)
+                Statistics used to be updated for every table in one SQL batch under a single command
+                timeout, so one slow table (such as Communication with very large message columns)
+                failed the whole statistics update. Each table now gets its own command and timeout.
+                A table that fails is logged and reported, and the rest still get updated.
 
-                FETCH NEXT
-                FROM updatestats
-                INTO @tablename
+                Reason: One slow table should not fail the whole statistics update. (Issue #7149)
+            */
+            var tablesQuery = @"
+SELECT [TABLE_NAME]
+FROM [INFORMATION_SCHEMA].[TABLES]
+WHERE [TABLE_TYPE] = 'BASE TABLE' AND [TABLE_SCHEMA] = 'dbo'
+ORDER BY [TABLE_NAME]";
 
-                WHILE (@@FETCH_STATUS = 0)
-                BEGIN
-	                PRINT N'UPDATING STATISTICS [' + @tablename + ']'
-	                SET @Statement = 'UPDATE STATISTICS [' + @tablename + ']'
+            var stopwatch = Stopwatch.StartNew();
+            var dataTable = DbService.GetDataTable( tablesQuery, System.Data.CommandType.Text, null, commandTimeout );
+            var tableNames = dataTable.Rows.OfType<DataRow>().Select( row => row["TABLE_NAME"].ToString() ).ToList();
+            var failedTableResults = new List<DatabaseMaintenanceTaskResult>();
 
-	                EXEC sp_executesql @Statement
+            foreach ( var tableName in tableNames )
+            {
+                this.UpdateLastStatusMessage( $"Updating Statistics [{tableName}]" );
+                var tableStopwatch = Stopwatch.StartNew();
+                var statisticsSql = $"UPDATE STATISTICS [dbo].[{tableName.Replace( "]", "]]" )}]";
 
-	                FETCH NEXT
-	                FROM updatestats
-	                INTO @tablename
-                END
+                try
+                {
+                    DbService.ExecuteCommand( statisticsSql, System.Data.CommandType.Text, null, commandTimeout );
+                }
+                catch ( Exception ex )
+                {
+                    tableStopwatch.Stop();
 
-                CLOSE updatestats
+                    ExceptionLogService.LogException( new Exception( $"Error updating statistics for [{tableName}]. Elapsed time: {tableStopwatch.Elapsed}", ex ) );
+                    failedTableResults.Add( new DatabaseMaintenanceTaskResult
+                    {
+                        Title = $"Statistics Update [{tableName}]",
+                        Elapsed = tableStopwatch.Elapsed,
+                        Exception = ex
+                    } );
+                }
+            }
 
-                DEALLOCATE updatestats";
-
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            DbService.ExecuteCommand( statisticsQuery, System.Data.CommandType.Text, null, commandTimeout );
             stopwatch.Stop();
 
             _databaseMaintenanceTaskResults.Add( new DatabaseMaintenanceTaskResult
@@ -512,6 +576,8 @@ SELECT
                 Title = "Statistics Update",
                 Elapsed = stopwatch.Elapsed
             } );
+
+            _databaseMaintenanceTaskResults.AddRange( failedTableResults );
         }
 
         /// <summary>
@@ -538,6 +604,13 @@ SELECT
             public bool HasException => Exception != null;
 
             public Exception Exception { get; set; }
+
+            /// <summary>
+            /// Gets or sets the HTML to show in the job status when this task fails.
+            /// When this is <c>null</c>, the HTML encoded message of <see cref="Exception"/>
+            /// is shown instead.
+            /// </summary>
+            public string ErrorMessageHtml { get; set; }
         }
     }
 }

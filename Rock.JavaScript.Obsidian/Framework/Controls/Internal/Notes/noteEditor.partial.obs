@@ -47,7 +47,7 @@
                             <i class="ti ti-lock"></i>
                         </button>
 
-                        <button v-if="!hideCancel" class="edit-note-cancel btn btn-link btn-xs"
+                        <button v-if="!hideCancel || canDiscardText" class="edit-note-cancel btn btn-link btn-xs"
                                 type="button"
                                 @click.prevent="onCancelClick">
                             Cancel
@@ -204,6 +204,15 @@
     });
 
     /**
+     * Determines if Cancel should show on an always visible editor so the
+     * typed text can be discarded, since the editor no longer collapses
+     * while it has text.
+     */
+    const canDiscardText = computed((): boolean => {
+        return props.hideCancel && props.autoSize && noteText.value.trim() !== "";
+    });
+
+    /**
      * Contains any additional CSS class names that need to be applied to the
      * main container `div`.
      */
@@ -299,6 +308,18 @@
      * Event handler for when the cancel button is clicked.
      */
     function onCancelClick(): void {
+        if (canDiscardText.value) {
+            // Reset the same values a save clears, keeping the note type.
+            noteText.value = "";
+            isAlert.value = false;
+            isPinned.value = false;
+            isPrivate.value = false;
+            createdDateTime.value = "";
+            attributeValues.value = {};
+            collapseEditor();
+            return;
+        }
+
         emit("cancel");
     }
 
@@ -343,6 +364,13 @@
         if (metaBodyElement.value.contains(ev.target)) {
             if (!metaBodyElement.value.classList.contains("focus-within")) {
                 metaBodyElement.value.classList.add("focus-within");
+
+                // Still expanded from an earlier click outside, so only the
+                // focus outline needs to come back.
+                if (metaBodyElement.value.style.height === "auto") {
+                    return;
+                }
+
                 metaBodyElement.value.style.height = `${metaBodyElement.value.scrollHeight}px`;
 
                 setTimeout(() => document.addEventListener("click", onDocumentClick), 0);
@@ -360,18 +388,45 @@
             return;
         }
 
-        if (!metaBodyElement.value.contains(ev.target)) {
-            document.removeEventListener("click", onDocumentClick);
-
-            metaBodyElement.value.classList.remove("focus-within", "overflow-visible");
-            metaBodyElement.value.style.height = `${metaBodyElement.value.scrollHeight}px`;
-
-            // Force the browser to recalculate the layout based on the
-            // fixed height.
-            metaBodyElement.value.getBoundingClientRect();
-
-            metaBodyElement.value.style.height = "36px";
+        if (metaBodyElement.value.contains(ev.target)) {
+            // A drag that ended outside leaves focus in the editor, so focusin
+            // won't fire when clicking back in. Restore the focus outline here.
+            metaBodyElement.value.classList.add("focus-within");
         }
+        else {
+            // Keep the editor open while the note has text so the text and Save
+            // stay visible, but drop the focus outline.
+            if (noteText.value.trim() !== "") {
+                metaBodyElement.value.classList.remove("focus-within");
+                return;
+            }
+
+            collapseEditor();
+        }
+    }
+
+    // #endregion
+
+    // #region Functions
+
+    /**
+     * Collapses an auto size editor back to its single line height.
+     */
+    function collapseEditor(): void {
+        if (!metaBodyElement.value) {
+            return;
+        }
+
+        document.removeEventListener("click", onDocumentClick);
+
+        metaBodyElement.value.classList.remove("focus-within", "overflow-visible");
+        metaBodyElement.value.style.height = `${metaBodyElement.value.scrollHeight}px`;
+
+        // Force the browser to recalculate the layout based on the
+        // fixed height.
+        metaBodyElement.value.getBoundingClientRect();
+
+        metaBodyElement.value.style.height = "36px";
     }
 
     // #endregion

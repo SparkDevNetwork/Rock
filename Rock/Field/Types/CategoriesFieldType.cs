@@ -18,13 +18,11 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
-#if WEBFORMS
 using Newtonsoft.Json.Linq;
-#endif
 
 using Rock.Attribute;
 using Rock.Configuration;
@@ -65,17 +63,6 @@ namespace Rock.Field.Types
             }
 
             return string.Empty;
-        }
-
-        /// <summary>
-        /// Returns the value using the most appropriate datatype
-        /// </summary>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object ValueAsFieldType( string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            return value.SplitDelimitedValues().AsGuidList();
         }
 
         #endregion
@@ -246,22 +233,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value

@@ -179,7 +179,13 @@ namespace Rock.Model
                     throw new RockReportFieldExpressionException( reportField, $"Unable to get component for {reportField.DataSelectComponentEntityType.Name} " );
                 }
 
-                var componentExpression = selectComponent.GetExpression( reportDbContext, idExpression, reportField.Selection ?? string.Empty );
+                // Without a viewer, components use the web request's person, or no limit in the background.
+                Expression componentExpression;
+                using ( reportGetQueryableArgs.IsCurrentPersonKnown ? ReportingHelper.UseReportViewer( reportGetQueryableArgs.CurrentPerson ) : null )
+                {
+                    componentExpression = selectComponent.GetExpression( reportDbContext, idExpression, reportField.Selection ?? string.Empty );
+                }
+
                 if ( componentExpression == null )
                 {
                     throw new RockReportFieldExpressionException( reportField, $"Unable to get componentExpression for {reportField.DataSelectComponentEntityType.Name} " );
@@ -307,7 +313,11 @@ namespace Rock.Model
 
             var selectExpression = Expression.Call( typeof( Queryable ), "Select", new Type[] { qry.ElementType, dynamicType }, qryExpression, selector );
 
+#if REVIEW_NET
+            var query = qry.Provider.CreateQuery( selectExpression );
+#else
             var query = qry.Provider.CreateQuery( selectExpression ).AsNoTracking();
+#endif
 
             // cast to a dynamic so that we can do a Queryable.Take (the compiler figures out the T in IQueryable at runtime)
             dynamic dquery = query;

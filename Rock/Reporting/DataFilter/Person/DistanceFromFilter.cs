@@ -184,13 +184,21 @@ namespace Rock.Reporting.DataFilter.Person
                     if ( geoString.StartsWith( "POLYGON" ) )
                     {
                         // GeoFence
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                     else if ( geoString.StartsWith( "POINT" ) )
                     {
                         // GeoPoint
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoPoint( DbGeography.FromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoPoint( Rock.Core.Geography.GeographyHelpers.ParsePoint( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                 }
@@ -260,6 +268,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -332,6 +341,7 @@ function() {
                 numberBox.Text = selectionValues[1];
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.
@@ -376,7 +386,12 @@ function() {
                             xx.Group.GroupLocations.Any( l =>
                                 l.GroupLocationTypeValue.Id == groupLocationTypeHomeId
                                 && l.IsMappedLocation
+#if NETFRAMEWORK
                                 && location.GeoPoint.Buffer( meters ).Intersects( l.Location.GeoPoint )
+#else
+                                // Buffer() runs in memory on .NET, where the distance is in degrees.
+                                && l.Location.GeoPoint.Distance( location.GeoPoint ) <= meters
+#endif
                                 ) );
                 }
                 // otherwise if a geo fence was drawn, see what points intersect within it

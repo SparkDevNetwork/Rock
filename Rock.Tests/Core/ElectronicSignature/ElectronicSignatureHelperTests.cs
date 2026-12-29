@@ -1,6 +1,9 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.ElectronicSignature;
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Model;
 
 namespace Rock.Tests.Core.ElectronicSignature
@@ -46,8 +49,8 @@ namespace Rock.Tests.Core.ElectronicSignature
                 DrawnSignatureDataUrl = "https://evil.test/x.png"
             } );
 
-            Assert.IsFalse( html.Contains( "evil.test" ) );
-            Assert.IsFalse( html.Contains( "<img" ) );
+            Assert.DoesNotContain( "evil.test", html );
+            Assert.DoesNotContain( "<img", html );
         }
 
         [TestMethod]
@@ -60,7 +63,7 @@ namespace Rock.Tests.Core.ElectronicSignature
                 DrawnSignatureDataUrl = "data:image/png;base64,AAAA' onerror='alert(1)"
             } );
 
-            Assert.IsFalse( html.Contains( "onerror" ) );
+            Assert.DoesNotContain( "onerror", html );
         }
 
         [TestMethod]
@@ -73,7 +76,7 @@ namespace Rock.Tests.Core.ElectronicSignature
                 DrawnSignatureDataUrl = ElectronicSignatureHelper.SampleSignatureDataURL
             } );
 
-            StringAssert.Contains( html, "<img src='data:image/png;base64," );
+            Assert.Contains( "<img src='data:image/png;base64,", html );
         }
 
         [TestMethod]
@@ -90,8 +93,8 @@ namespace Rock.Tests.Core.ElectronicSignature
                 }
             } );
 
-            StringAssert.Contains( html, "&lt;b&gt;N&lt;/b&gt; L" );
-            Assert.IsFalse( html.Contains( "<b>N</b>" ) );
+            Assert.Contains( "&lt;b&gt;N&lt;/b&gt; L", html );
+            Assert.DoesNotContain( "<b>N</b>", html );
         }
 
         #endregion

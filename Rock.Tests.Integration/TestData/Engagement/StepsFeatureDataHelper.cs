@@ -23,6 +23,9 @@ using System.Linq;
 using Rock;
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework;
 using Rock.Tests.Shared;

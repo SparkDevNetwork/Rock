@@ -50,21 +50,27 @@ namespace Rock.Model
         /// This will be null if the source is an attribute.
         /// </summary>
         /// <value>The attribute value identifier that is referencing the entity.</value>
+#if NETFRAMEWORK
         [Index( "IX_AttributeValueId" )]
+#endif
         public int AttributeValueId { get; set; }
 
         /// <summary>
         /// Gets or sets the entity type identifier of the entity being referenced.
         /// </summary>
         /// <value>The entity type identifier of the entity being referenced.</value>
+#if NETFRAMEWORK
         [Index( "IX_EntityTypeId_EntityId", Order = 1 )]
+#endif
         public int EntityTypeId { get; set; }
 
         /// <summary>
         /// Gets or sets the identifier of the entity being referenced.
         /// </summary>
         /// <value>The identifier of the entity being referenced.</value>
+#if NETFRAMEWORK
         [Index( "IX_EntityTypeId_EntityId", Order = 2 )]
+#endif
         public int EntityId { get; set; }
 
         #endregion

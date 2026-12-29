@@ -79,7 +79,11 @@ internal sealed partial class NoteSkill
         }
         else
         {
+#if NET
+            noteEntity = rockContext.Set<Note>().CreateProxy();
+#else
             noteEntity = rockContext.Set<Note>().Create();
+#endif
             new NoteService( rockContext ).Add( noteEntity );
 
             var noteType = helper.GetRequiredEntity<Model.NoteType>( noteTypeIdKey );

@@ -46,7 +46,7 @@ namespace Rock.Tests.Core.EntitySearch
             TokenProbePerson.Reads.Clear();
 
             AssertSearchIsRejected( userQuery );
-            Assert.AreEqual( 0, TokenProbePerson.Reads.Count );
+            Assert.IsEmpty( TokenProbePerson.Reads );
         }
 
         [TestMethod]
@@ -61,7 +61,7 @@ namespace Rock.Tests.Core.EntitySearch
             TokenProbePerson.Reads.Clear();
 
             AssertSearchIsRejected( userQuery );
-            Assert.AreEqual( 0, TokenProbePerson.Reads.Count );
+            Assert.IsEmpty( TokenProbePerson.Reads );
         }
 
         [TestMethod]
@@ -76,7 +76,7 @@ namespace Rock.Tests.Core.EntitySearch
             var results = Search( userQuery );
             var items = results.Items.Cast<dynamic>().ToList();
 
-            Assert.AreEqual( 1, items.Count );
+            Assert.HasCount( 1, items );
             Assert.AreEqual( "Cindy", ( string ) items[0].NickName );
         }
 
@@ -90,7 +90,7 @@ namespace Rock.Tests.Core.EntitySearch
 
             var results = Search( userQuery );
 
-            Assert.AreEqual( 1, results.Items.Count );
+            Assert.HasCount( 1, results.Items );
         }
 
         [TestMethod]
@@ -108,7 +108,7 @@ namespace Rock.Tests.Core.EntitySearch
 
             var results = EntitySearchHelper.GetSearchResults( groups.AsQueryable(), new EntitySearchSystemQuery { IsRefinementAllowed = true }, userQuery, null );
 
-            Assert.AreEqual( 1, results.Items.Count );
+            Assert.HasCount( 1, results.Items );
         }
 
         [TestMethod]
@@ -147,7 +147,7 @@ namespace Rock.Tests.Core.EntitySearch
             }
 
             Assert.IsNotNull( message, "The search was not rejected." );
-            Assert.IsTrue( message.Contains( "can not be used in an entity search" ), message );
+            Assert.Contains( "can not be used in an entity search", message, message );
         }
 
         private static EntitySearchResultsBag Search( EntitySearchQueryBag userQuery )

@@ -77,7 +77,7 @@ namespace Rock.Tests.Integration.Core.Lava.Commands
                 // The error text between the two fragments carries a template
                 // position that is not worth pinning down, so this is matched
                 // as a pattern rather than compared.
-                StringAssert.Matches( output, new Regex( expectedOutput, RegexOptions.Singleline ) );
+                Assert.MatchesRegex( new Regex( expectedOutput, RegexOptions.Singleline ), output );
             } );
 
         }

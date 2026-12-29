@@ -47,11 +47,13 @@ namespace Rock.Model
 
                 }
 
+#if NETFRAMEWORK
                 if ( type == null )
                 {
                     // if it can't be found in dlls, look in App_Code using BuildManager
                     type = GetCompiledTypeFromBuildManager();
                 }
+#endif
             }
             else
             {

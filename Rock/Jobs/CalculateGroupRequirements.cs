@@ -68,6 +68,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Recalculates which group members meet their group requirements, for the requirements that use a data view or SQL. It changes requirement status records and can start the workflows that a requirement type names.
+
+                Settings:
+                - BypassDataViewCache: True or False. Experimental. True reads each data view fresh in place of its persisted results.
+
+                Example settings:
+                [
+                    { "key": "BypassDataViewCache", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -127,7 +143,7 @@ namespace Rock.Jobs
 
                 foreach ( var groupIdName in groupIdNameList )
                 {
-                    this.UpdateLastStatusMessage( $"Calculating group requirement '{groupRequirement.GroupRequirementType.Name}' for {groupIdName.Name} (Id:{groupIdName.Id})" );
+                    this.UpdateLastStatusMessage( $"Calculating group requirement '{groupRequirement.GroupRequirementType.Name.EncodeHtml()}' for {groupIdName.Name.EncodeHtml()} (Id:{groupIdName.Id})" );
                     try
                     {
                         List<int> applicablePersonIds = new List<int>();
@@ -214,9 +230,10 @@ namespace Rock.Jobs
 
                             string metFormattedSql = groupRequirement.GroupRequirementType.SqlExpression.ResolveMergeFields( groupRequirement.GroupRequirementType.GetMergeObjects( targetGroup, personMergeField ) );
                             string warningFormattedSql = groupRequirement.GroupRequirementType.WarningSqlExpression.ResolveMergeFields( groupRequirement.GroupRequirementType.GetMergeObjects( targetGroup, personMergeField ) );
+                            var sqlParameters = groupRequirement.GroupRequirementType.GetSqlParameters( targetGroup, personMergeField );
                             try
                             {
-                                var tableResult = DbService.GetDataTable( metFormattedSql, System.Data.CommandType.Text, null );
+                                var tableResult = DbService.GetDataTable( metFormattedSql, System.Data.CommandType.Text, sqlParameters );
                                 if ( tableResult.Columns.Count > 0 )
                                 {
                                     // Populate the meetsPersonIdList with the results from the Query.
@@ -225,7 +242,7 @@ namespace Rock.Jobs
                                     // if a Warning SQL was specified, get a list of PersonIds that should have a warning with their status
                                     if ( !string.IsNullOrWhiteSpace( warningFormattedSql ) )
                                     {
-                                        var warningTableResult = DbService.GetDataTable( warningFormattedSql, System.Data.CommandType.Text, null );
+                                        var warningTableResult = DbService.GetDataTable( warningFormattedSql, System.Data.CommandType.Text, sqlParameters );
                                         if ( warningTableResult.Columns.Count > 0 )
                                         {
                                             warningPersonIdList = warningTableResult.Rows.OfType<System.Data.DataRow>().Select( r => Convert.ToInt32( r[0] ) ).ToList();
@@ -236,7 +253,11 @@ namespace Rock.Jobs
                             catch ( Exception ex )
                             {
                                 // Exception occurred (probably due to bad SQL)
+#if NETFRAMEWORK
                                 ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#else
+                                ExceptionLogService.LogException( ex );
+#endif
                             }
                         }
 
@@ -308,7 +329,7 @@ namespace Rock.Jobs
 
                         var groupMemberRequirements = groupMemberRequirementsQry.ToList();
 
-                        this.UpdateLastStatusMessage( $"Launching {groupMemberRequirements.Count:N0} group requirement '{groupRequirement.GroupRequirementType.Name}' {"workflow".PluralizeIf( groupMemberRequirements.Count != 1 )} for {groupIdName.Name} (Id:{groupIdName.Id})" );
+                        this.UpdateLastStatusMessage( $"Launching {groupMemberRequirements.Count:N0} group requirement '{groupRequirement.GroupRequirementType.Name.EncodeHtml()}' {"workflow".PluralizeIf( groupMemberRequirements.Count != 1 )} for {groupIdName.Name.EncodeHtml()} (Id:{groupIdName.Id})" );
 
                         // Loop over the group member requirements that need workflows auto-initiated.
                         foreach ( GroupMemberRequirement groupMemberRequirement in groupMemberRequirements )
@@ -485,7 +506,7 @@ namespace Rock.Jobs
                     sb.Append( WARNING_ICON );
                     foreach ( var warning in Warnings )
                     {
-                        sb.AppendLine( warning );
+                        sb.AppendLine( warning.EncodeHtml() );
                     }
                 }
 

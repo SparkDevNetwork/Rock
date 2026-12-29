@@ -19,6 +19,9 @@ using System.Linq;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Web.Cache;

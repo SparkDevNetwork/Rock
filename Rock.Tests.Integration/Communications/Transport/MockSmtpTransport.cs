@@ -22,6 +22,9 @@ using System.Net.Mail;
 
 using Rock.Communication;
 using Rock.Communication.Transport;
+#if NET
+using Rock.Enums.Communication;
+#endif
 using Rock.Model;
 
 namespace Rock.Tests.Integration.Communications.Transport

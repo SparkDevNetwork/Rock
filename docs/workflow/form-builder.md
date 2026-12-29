@@ -11,9 +11,9 @@ related_files:
   - Rock/Model/Workflow/WorkflowActionForm/WorkflowActionFormUserAction.cs
   - Rock/Model/Workflow/WorkflowActionFormSection/WorkflowActionFormSection.cs
   - Rock/Model/Workflow/WorkflowActionFormAttribute/WorkflowActionFormAttribute.cs
-  - Rock.Blocks/WorkFlow/FormBuilder/FormBuilderDetail.cs
-  - Rock.Blocks/WorkFlow/FormBuilder/FormSubmissionList.cs
-  - Rock.Blocks/WorkFlow/FormBuilder/FormAnalytics.cs
+  - Rock.Blocks/Workflow/FormBuilder/FormBuilderDetail.cs
+  - Rock.Blocks/Workflow/FormBuilder/FormSubmissionList.cs
+  - Rock.Blocks/Workflow/FormBuilder/FormAnalytics.cs
   - Rock/Workflow/Action/WorkflowControl/UserForm.cs
   - Rock/Workflow/FormBuilder/FormConfirmationEmailRecipientType.cs
 ---
@@ -222,8 +222,8 @@ Rejected. Form List is the only entry point into a specific form's Submissions a
 - **Form List**: the Category Tree + card grid that catalogs all forms. Per-card affordances (Submissions, Analytics, Copy Link, Edit, Overflow) are the only entry points into a specific form's downstream views.
 - **Form Builder Detail**: the visual designer. Top-anchored Settings / Form Builder / Automations tabs. Sidebar on the right of the canvas. Header/Footer editing lives in the sidebar (not a modal).
 - **Form Template Detail**: shared form-template editor. Does not currently expose `Recipient = Both` (known follow-up; the template-level UI is gated to Person / Spouse).
-- **Form Submission List** (`Rock.Blocks/WorkFlow/FormBuilder/FormSubmissionList.cs`, `formSubmissionList.obs`): per-form submissions grid. Obsidian. Person + Campus filter modal at `FormSubmissionList/filtersModal.partial.obs`, preferences scoped per workflow type via `MakeKeyUniqueToWorkflowType`.
-- **Form Analytics** (`Rock.Blocks/WorkFlow/FormBuilder/FormAnalytics.cs`, `formAnalytics.obs`): KPI cards + LineChart of views and completions. Obsidian. Backend groups Form Viewed / Form Completed interactions by day for short ranges and by month for year-scale ranges; the client densifies the sparse series via `XYPointEnumerable.selectFilledOverDateRange`.
+- **Form Submission List** (`Rock.Blocks/Workflow/FormBuilder/FormSubmissionList.cs`, `formSubmissionList.obs`): per-form submissions grid. Obsidian. Person + Campus filter modal at `FormSubmissionList/filtersModal.partial.obs`, preferences scoped per workflow type via `MakeKeyUniqueToWorkflowType`.
+- **Form Analytics** (`Rock.Blocks/Workflow/FormBuilder/FormAnalytics.cs`, `formAnalytics.obs`): KPI cards + LineChart of views and completions. Obsidian. Backend groups Form Viewed / Form Completed interactions by day for short ranges and by month for year-scale ranges; the client densifies the sparse series via `XYPointEnumerable.selectFilledOverDateRange`.
 - **Workflow Entry / Obsidian Workflow Entry**: renders the form for the user.
 - **Workflow Type Detail**: editing the underlying type directly.
 

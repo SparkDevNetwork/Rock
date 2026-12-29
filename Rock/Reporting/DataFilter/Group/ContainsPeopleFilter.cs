@@ -273,6 +273,7 @@ function ()
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         private const string _CtlDataView = "dvpDataView";
         private const string _CtlComparison = "ddlComparison";
         private const string _CtlMemberCount = "nbMemberCount";
@@ -355,6 +356,7 @@ function ()
 
             writer.RenderEndTag();
         }
+#endif
 
         /// <summary>
         /// Gets the id of the data view that is referenced by a stored selection.
@@ -372,6 +374,7 @@ function ()
             return GetReferencedDataViewId( selection );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets a formatted string representing the current filter control values.
         /// </summary>
@@ -418,6 +421,7 @@ function ()
             ddlCompare.SelectedValue = settings.PersonCountComparison.ConvertToInt().ToString();
             nbValue.Text = settings.PersonCount.ToString();
         }
+#endif
 
         /// <summary>
         /// Creates a Linq Expression that can be applied to an IQueryable to filter the result set.

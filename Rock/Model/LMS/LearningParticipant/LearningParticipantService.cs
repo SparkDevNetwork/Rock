@@ -106,6 +106,16 @@ namespace Rock.Model
                 return false;
             }
 
+            var isClassInactive = !learningClass.IsActive
+                || learningClass.LearningCourse?.IsActive == false
+                || learningClass.LearningCourse?.LearningProgram?.IsActive == false;
+
+            if ( isClassInactive )
+            {
+                errorKey = ErrorKey.ENROLLMENT_CLOSED;
+                return false;
+            }
+
             if ( learningClass.LearningSemester?.EnrollmentCloseDate != null
                 && learningClass.LearningSemester.EnrollmentCloseDate.Value.IsPast() )
             {

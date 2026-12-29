@@ -13,9 +13,6 @@ RMDIR "Rock.Blocks\Obj" /S /Q
 RMDIR "Rock.Checkr\Bin" /S /Q
 RMDIR "Rock.Checkr\Obj" /S /Q
 
-RMDIR "Rock.Client\Bin" /S /Q
-RMDIR "Rock.Client\Obj" /S /Q
-
 RMDIR "Rock.CodeGeneration\Bin" /S /Q
 RMDIR "Rock.CodeGeneration\Obj" /S /Q
 
@@ -45,6 +42,9 @@ RMDIR "Rock.Mailgun\Obj" /S /Q
 
 RMDIR "Rock.Mandrill\Bin" /S /Q
 RMDIR "Rock.Mandrill\Obj" /S /Q
+
+RMDIR "Rock.Data.Migrations\Bin" /S /Q
+RMDIR "Rock.Data.Migrations\Obj" /S /Q
 
 RMDIR "Rock.Migrations\Bin" /S /Q
 RMDIR "Rock.Migrations\Obj" /S /Q

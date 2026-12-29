@@ -17,7 +17,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
 using System.Linq;
+using System.Web;
 using System.Web.UI;
 using System.Web.UI.HtmlControls;
 using System.Web.UI.WebControls;
@@ -331,6 +333,7 @@ namespace Rock.Web.UI.Controls
             get
             {
                 EnsureChildControls();
+                RemoveUnauthorizedPostedItemIds();
 
                 if ( IsItemIdEquivalentToEmpty( _hfItemId.Value ) )
                 {
@@ -364,7 +367,60 @@ namespace Rock.Web.UI.Controls
                         _hfItemId.Value = value;
                     }
                 }
+
+                ServerItemIdValue = _hfItemId.Value;
             }
+        }
+
+        /// <summary>
+        /// Gets or sets the item id value last set by server code.
+        /// </summary>
+        /// <value>
+        /// The hidden field value the server set, or <c>null</c> if the server has not set one.
+        /// </value>
+        private string ServerItemIdValue
+        {
+            get
+            {
+                return ViewState["ServerItemIdValue"] as string;
+            }
+
+            set
+            {
+                ViewState["ServerItemIdValue"] = value;
+            }
+        }
+
+        /// <summary>
+        /// Removes posted item ids the person may not select from the hidden field.
+        /// </summary>
+        private void RemoveUnauthorizedPostedItemIds()
+        {
+            /*
+                12/4/26 - JMH
+
+                The hidden field is posted back with every postback, not only from the Select button,
+                so posted ids are checked whenever the value is read.
+                Ids the server set are always kept, so a saved value the person cannot view is not erased on save.
+
+                Reason: Only allow ids the person could have picked from the tree.
+            */
+            var postedValue = _hfItemId.Value;
+            var serverValue = ServerItemIdValue;
+
+            if ( postedValue == _checkedItemIdValue || postedValue == serverValue || IsItemIdEquivalentToEmpty( postedValue ) )
+            {
+                return;
+            }
+
+            var serverValues = ( serverValue ?? string.Empty ).Split( ',' );
+            var allowedValues = postedValue.Split( ',' )
+                .Where( v => serverValues.Contains( v )
+                    || IsSelectedItemAuthorized( UseCategorySelection ? v.Replace( CategoryPrefix, string.Empty ) : v ) )
+                .ToList();
+
+            _hfItemId.Value = allowedValues.Any() ? string.Join( ",", allowedValues ) : Constants.None.IdValue;
+            _checkedItemIdValue = _hfItemId.Value;
         }
 
         /// <summary>
@@ -391,6 +447,7 @@ namespace Rock.Web.UI.Controls
             get
             {
                 EnsureChildControls();
+                RemoveUnauthorizedPostedItemIds();
                 var ids = new List<string>();
 
                 if ( !string.IsNullOrWhiteSpace( _hfItemId.Value ) )
@@ -429,6 +486,7 @@ namespace Rock.Web.UI.Controls
                 }
 
                 _hfItemId.Value = newValue;
+                ServerItemIdValue = newValue;
             }
         }
 
@@ -631,6 +689,14 @@ namespace Rock.Web.UI.Controls
         /// </value>
         public bool HidePickerLabel { get; set; }
 
+        /// <summary>
+        /// Gets the person who is selecting items in the picker.
+        /// </summary>
+        /// <value>
+        /// The current person of the page, or <c>null</c> when nobody is signed in.
+        /// </value>
+        protected Rock.Model.Person SelectingPerson => ( this.Page as RockPage )?.CurrentPerson;
+
         #endregion
 
         #region Fields
@@ -639,6 +705,11 @@ namespace Rock.Web.UI.Controls
         /// The category prefix used when <see cref="UseCategorySelection"/> is true.
         /// </summary>
         public const string CategoryPrefix = "C";
+
+        /// <summary>
+        /// The hidden field value that has already been checked during this request.
+        /// </summary>
+        private string _checkedItemIdValue;
 
         #endregion
 
@@ -686,6 +757,78 @@ namespace Rock.Web.UI.Controls
         }
 
         /// <summary>
+        /// Builds a JavaScript array literal from a comma delimited list of tree item ids.
+        /// </summary>
+        /// <param name="ids">The comma delimited ids, which may come from a posted hidden field.</param>
+        /// <returns>The array literal, with integers and already quoted ids kept as they are and any other value written as a string literal.</returns>
+        protected static string ToJavaScriptIdArray( string ids )
+        {
+            if ( ids == null )
+            {
+                return "[]";
+            }
+
+            var items = ids.Split( ',' )
+                .Select( token => token.Trim() )
+                .Where( token => token.Length > 0 )
+                .Select( token =>
+                {
+                    if ( int.TryParse( token, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id ) )
+                    {
+                        return id.ToString( CultureInfo.InvariantCulture );
+                    }
+
+                    // Pickers such as ConnectionRequestPicker quote their own ids in the
+                    // InitialItemParentIds getter, so those are passed through unchanged.
+                    if ( IsSafeQuotedToken( token ) )
+                    {
+                        return token;
+                    }
+
+                    return HttpUtility.JavaScriptStringEncode( token, true );
+                } );
+
+            return "[" + string.Join( ",", items ) + "]";
+        }
+
+        /// <summary>
+        /// Determines whether a token is a single quoted JavaScript string that can be written into a script as is.
+        /// </summary>
+        /// <param name="token">The trimmed token.</param>
+        /// <returns><c>true</c> if the token is quoted and contains no characters that could end the string or the script.</returns>
+        private static bool IsSafeQuotedToken( string token )
+        {
+            if ( token.Length < 2 || token[0] != '\'' || token[token.Length - 1] != '\'' )
+            {
+                return false;
+            }
+
+            for ( var i = 1; i < token.Length - 1; i++ )
+            {
+                var c = token[i];
+
+                if ( char.IsControl( c ) || c == '<' || c == '>' || c == '\'' )
+                {
+                    return false;
+                }
+
+                if ( c == '\\' )
+                {
+                    var isEscapeSequence = i + 1 < token.Length - 1 && ( token[i + 1] == '\'' || token[i + 1] == '"' || token[i + 1] == '\\' );
+
+                    if ( !isEscapeSequence )
+                    {
+                        return false;
+                    }
+
+                    i++;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Registers the java script.
         /// </summary>
         protected virtual void RegisterJavaScript()
@@ -697,10 +840,10 @@ $@"Rock.controls.itemPicker.initialize({{
     allowMultiSelect: {this.AllowMultiSelect.ToString().ToLower()},
     allowCategorySelection: {this.UseCategorySelection.ToString().ToLower()},
     categoryPrefix: '{CategoryPrefix}',
-    defaultText: '{this.DefaultText}',
+    defaultText: {HttpUtility.JavaScriptStringEncode( this.DefaultText ?? string.Empty, true )},
     restParams: $('#{_hfItemRestUrlExtraParams.ClientID}').val(),
-    expandedIds: [{this.InitialItemParentIds}],
-    expandedCategoryIds: [{this.ExpandedCategoryIds}],
+    expandedIds: {ToJavaScriptIdArray( this.InitialItemParentIds )},
+    expandedCategoryIds: {ToJavaScriptIdArray( this.ExpandedCategoryIds )},
     showSelectChildren: {this.ShowSelectChildren.ToString().ToLower()}
 }});
 ";
@@ -1117,6 +1260,20 @@ $@"Rock.controls.itemPicker.initialize({{
         {
             ItemIds = ids != null ? ids.Select( i => i.ToString() ) : new List<string>();
             SetValuesOnSelect();
+        }
+
+        /// <summary>
+        /// Determines whether the person may select the item with the posted identifier.
+        /// </summary>
+        /// <param name="itemId">The item identifier posted by the browser.</param>
+        /// <returns><c>true</c> if the item may be selected; otherwise, <c>false</c>.</returns>
+        /// <remarks>
+        /// The default allows every item.
+        /// Pickers whose tree only lists items the person may view override this to apply the same check.
+        /// </remarks>
+        protected virtual bool IsSelectedItemAuthorized( string itemId )
+        {
+            return true;
         }
 
         /// <summary>

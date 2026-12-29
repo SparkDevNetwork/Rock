@@ -92,6 +92,24 @@ namespace Rock.Jobs
         /// </summary>
         public SendGroupAttendanceReminders() { }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Reminds group leaders to enter attendance, for every group type that has attendance reminders turned on. The times are set on the group type. It must run many times a day, such as every 15 minutes.
+
+                Settings:
+                - SendUsing: 1 for Email, 2 for SMS, or 0 for each person's own preference. The job fails for 2 when no SMS service is active.
+                - ExcludedGroupsDataView: Guid of a data view of groups, from ListDataViews. Groups in it get no reminders. Blank excludes none.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "SendUsing", "value": "1" },
+                    { "key": "ExcludedGroupsDataView", "value": "00000000-0000-0000-0000-000000000001" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

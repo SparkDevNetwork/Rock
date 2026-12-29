@@ -241,13 +241,21 @@ namespace Rock.Reporting.DataSelect.Group
                     if ( geoString.StartsWith( "POLYGON" ) )
                     {
                         // GeoFence
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                     else if ( geoString.StartsWith( "POINT" ) )
                     {
                         // GeoPoint
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoPoint( DbGeography.FromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoPoint( Rock.Core.Geography.GeographyHelpers.ParsePoint( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                 }
@@ -303,7 +311,11 @@ namespace Rock.Reporting.DataSelect.Group
                     .Select( p => p.GroupLocations
                         .Where( gl => gl.GroupLocationTypeValue.Guid == groupLocationTypeValueGuid )
                         .Where( gl => gl.Location.GeoPoint != null )
+#if NET
+                        .Select( s => ( double? ) ( Math.Truncate( s.Location.GeoPoint.Distance( selectedLocation.GeoPoint ) * Location.MilesPerMeter * 100 ) / 100 ) ).FirstOrDefault() );
+#else
                         .Select( s => DbFunctions.Truncate( s.Location.GeoPoint.Distance( selectedLocation.GeoPoint ) * Location.MilesPerMeter, 2 ) ).FirstOrDefault() );
+#endif
             }
             else
             {
@@ -316,6 +328,7 @@ namespace Rock.Reporting.DataSelect.Group
             return selectExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -407,6 +420,7 @@ namespace Rock.Reporting.DataSelect.Group
                 }
             }
         }
+#endif
 
         #endregion
     }

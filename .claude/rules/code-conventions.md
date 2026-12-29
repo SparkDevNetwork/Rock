@@ -147,6 +147,49 @@ catch
   - `Blocks.[Domain].[BlockName]` (e.g., `Rock.Blocks.Core.CampusDetail`)
   - `Controls`, `Utility`
 
+**File-scoped namespaces:** every brand new C# file uses a file-scoped namespace (`namespace Rock.Model;`), even when the files around it use block namespaces. Exceptions:
+
+- Code compiled as C# 7.3, where it does not compile (see "Which code is C# 7.3" below).
+- HotFix migrations in `Rock/Plugin/HotFixes/`. `.github/scripts/hotfix-conversion.mjs` only converts files that use a block namespace.
+- A file that must declare more than one namespace.
+
+Do not convert an existing file to a file-scoped namespace unless asked. It re-indents the whole file and makes merge-ups conflict.
+
+**Which code is C# 7.3:** everything under `RockWeb/` is always C# 7.3, so never use either feature there. It is a website with no `.csproj` to check; `RockWeb/web.config` sets the version.
+
+For all other code, check the project's `.csproj` before using either feature. It supports them (C# 10 or later) only when one of these is true:
+
+- It is SDK-style (`<Project Sdk="...">`) and targets .NET Framework (`net472`) or modern .NET (`net6.0` or later). For example, `Rock` and `Rock.Blocks`.
+- It sets `LangVersion` to 10 or higher itself.
+
+Every other project is C# 7.3. For example, `Rock.CodeGeneration` (no `Sdk` attribute) and `Rock.Common.Tv` (targets .NET Standard).
+
+The `net472` projects get C# 12 from `Directory.Build.targets`. On an older release branch where that file does not set `LangVersion`, they are C# 7.3 too.
+
+---
+
+## `using` Statements for Disposables
+
+In new code, use a `using` statement with no braces instead of a `using` block:
+
+```csharp
+// Instead of:
+using ( var rockContext = RockApp.Current.CreateRockContext() )
+{
+    ...
+}
+
+// Use:
+using var rockContext = RockApp.Current.CreateRockContext();
+```
+
+The object is then disposed at the end of the enclosing scope, not right after its last use. Keep a `using` block when:
+
+- The object must be disposed before the rest of the scope runs, such as releasing a lock or a file, flushing a writer before its output is read, or closing a `RockContext` before slow work like an HTTP call.
+- The code is compiled as C# 7.3, where it does not compile (see "Which code is C# 7.3" under Namespaces).
+
+Do not convert existing `using` blocks unless asked.
+
 ---
 
 ## Deprecation

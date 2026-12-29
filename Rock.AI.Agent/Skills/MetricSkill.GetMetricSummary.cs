@@ -23,6 +23,7 @@ using Rock.AI.Agent.Annotations;
 using Rock.AI.Agent.Classes.Skills.MetricSkill;
 using Rock.Model;
 using Rock.SystemGuid;
+using Rock.Web.Cache;
 
 namespace Rock.AI.Agent.Skills;
 
@@ -45,6 +46,15 @@ internal sealed partial class MetricSkill
         if ( helper.HasErrors )
         {
             return helper.ErrorResult;
+        }
+
+        // Only allow metrics in one of the categories configured on this skill.
+        var configuredCategoryGuids = GetConfiguredCategoryGuids();
+
+        if ( !metric.MetricCategories.Any( mc => configuredCategoryGuids.Contains( mc.Category.Guid ) ) )
+        {
+            return Error( "The metricIdKey is not valid." )
+                .WithInstructions( $"Call {nameof( LookupMetrics )} for a list of possible values." );
         }
 
         var query = new MetricValueService( AgentRequestContext.RockContext )
@@ -83,7 +93,15 @@ internal sealed partial class MetricSkill
             } )
             .ToList();
 
-        BuildPartitionEntityLookup( metricValueList, entityLookup, metric, summaryResult );
+        // A metric with no partitions, or with a partition that has no entity
+        // type (such as the default partition Rock creates for every metric),
+        // is summarized as a single total per date.
+        var isSimpleSummary = metric.MetricPartitions.Count == 0 || metric.MetricPartitions.Any( mp => !mp.EntityTypeId.HasValue );
+
+        if ( !isSimpleSummary )
+        {
+            BuildPartitionEntityLookup( metricValueList, entityLookup, metric, summaryResult );
+        }
 
         summaryResult.Data = metricValueList
             .GroupBy( mv => mv.ValueDateTime )
@@ -93,7 +111,7 @@ internal sealed partial class MetricSkill
 
                 // Simple case, no metric partitions. Just sum up the values for
                 // this date and return a single value result.
-                if ( metric.MetricPartitions.Count == 0 || metric.MetricPartitions.Any( mp => !mp.EntityTypeId.HasValue ) )
+                if ( isSimpleSummary )
                 {
                     return new MetricSummaryValueResult
                     {
@@ -159,8 +177,14 @@ internal sealed partial class MetricSkill
                 }
             }
 
-            summaryResult.Partitions.Add( partition.Label );
-            summaryResult.PartitionValues[partition.Label] = partitionValues;
+            // Label is optional on a partition, so fall back to the entity
+            // type name to always have a key for PartitionValues.
+            var partitionLabel = partition.Label.IsNotNullOrWhiteSpace()
+                ? partition.Label
+                : EntityTypeCache.Get( partition.EntityTypeId.Value, AgentRequestContext.RockContext )?.FriendlyName ?? partition.Guid.ToString();
+
+            summaryResult.Partitions.Add( partitionLabel );
+            summaryResult.PartitionValues[partitionLabel] = partitionValues;
         }
     }
 

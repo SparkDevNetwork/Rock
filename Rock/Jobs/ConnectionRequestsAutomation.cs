@@ -75,6 +75,22 @@ namespace Rock.Jobs
 
         private int commandTimeout;
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Moves connection requests to a new status by the automation rules on each connection status. It changes connection requests, and a status change can start workflows.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 900.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "900" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -129,7 +145,7 @@ namespace Rock.Jobs
                     var destinationStatusId = connectionStatusAutomation.DestinationStatusId;
 
                     // Limit to connection requests that don't already have the same connection status that this automation sets it to
-                    var connectionRequestQry = connectionRequestService.Queryable()
+                    IQueryable<ConnectionRequest> connectionRequestQry = connectionRequestService.Queryable()
                         .Where( a => a.ConnectionStatusId == connectionStatus.Id && a.ConnectionStatusId != connectionStatusAutomation.DestinationStatusId )
                         .Include( a => a.ConnectionOpportunity ).Include( a => a.PersonAlias );
 
@@ -335,8 +351,12 @@ namespace Rock.Jobs
             this.Result += errorMessage;
 
             var exception = new Exception( errorMessage );
+#if REVIEW_NETFRAMEWORK
             var httpContext = HttpContext.Current;
             ExceptionLogService.LogException( exception, httpContext );
+#else
+            ExceptionLogService.LogException( exception );
+#endif
 
             throw exception;
         }

@@ -134,6 +134,7 @@ namespace Rock.Blocks.Cms
                 if ( adaptiveMessage != null )
                 {
                     entity.AdaptiveMessageId = adaptiveMessage.Id;
+                    box.IsEditable = box.IsEditable && adaptiveMessage.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
                 }
             }
 
@@ -437,7 +438,20 @@ namespace Rock.Blocks.Cms
             if ( isNew )
             {
                 var adaptiveMessageKey = RequestContext.GetPageParameter( PageParameterKey.AdaptiveMessageId );
-                entity.AdaptiveMessageId = new AdaptiveMessageService( RockContext ).Get( adaptiveMessageKey ).Id;
+                var adaptiveMessage = new AdaptiveMessageService( RockContext ).Get( adaptiveMessageKey );
+
+                if ( adaptiveMessage == null )
+                {
+                    return ActionBadRequest( "Adaptive message not found." );
+                }
+
+                // A new adaptation has no message yet when its own EDIT check runs, so check the message it inherits security from.
+                if ( !adaptiveMessage.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Not authorized to edit the adaptive message." );
+                }
+
+                entity.AdaptiveMessageId = adaptiveMessage.Id;
             }
 
             // Update the entity instance from the information in the bag.

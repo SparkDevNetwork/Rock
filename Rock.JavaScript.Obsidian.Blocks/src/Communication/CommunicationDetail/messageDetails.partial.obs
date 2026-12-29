@@ -22,9 +22,9 @@
                             </span>
                         </div>
                     </div>
-                    <div v-if="approvedByPersonName" :class="infoItemCssClass">
+                    <div v-if="approvedByPersonName && reviewedByLabel" :class="infoItemCssClass">
                         <div :class="infoItemLabelCssClass">
-                            Approved By:
+                            {{ reviewedByLabel }}
                         </div>
                         <div :class="infoItemValueCssClass">
                             <span>{{ approvedByPersonName }}</span>
@@ -185,6 +185,7 @@
     import NotficationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { CommunicationType } from "@Obsidian/Enums/Communication/communicationType";
+    import { InferredCommunicationStatus } from "@Obsidian/Enums/Communication/inferredCommunicationStatus";
     import { PushOpenActionDescription } from "@Obsidian/Enums/Blocks/Communication/CommunicationDetail/pushOpenAction";
     import { Guid } from "@Obsidian/Types";
     import { emptyGuid, toGuidOrNull } from "@Obsidian/Utility/guid";
@@ -266,6 +267,36 @@
 
     const sendDateTimeTooltip = computed((): string => {
         return sendRockDateTime.value?.toASPString("g") ?? "";
+    });
+
+    /**
+     * The label to show next to the person who reviewed the communication,
+     * or an empty string if the reviewer should not be shown.
+     */
+    const reviewedByLabel = computed((): string => {
+        /*
+            12/7/26 - ZK
+
+            The reviewer is saved when a communication is approved or denied,
+            and it is not cleared when the sender edits and resubmits it. So a
+            communication that is pending approval can still hold the person
+            who denied an earlier version. Only show the reviewer when the
+            current status says what they did.
+
+            Reason: Don't show a denier as "Approved By" (Fixes #7224).
+        */
+        switch (communicationDetail.value?.inferredStatus) {
+            case InferredCommunicationStatus.Approved:
+            case InferredCommunicationStatus.Sending:
+            case InferredCommunicationStatus.Sent:
+                return "Approved By:";
+
+            case InferredCommunicationStatus.Denied:
+                return "Denied By:";
+
+            default:
+                return "";
+        }
     });
 
     const approvedRockDateTime = computed((): RockDateTime | null => {

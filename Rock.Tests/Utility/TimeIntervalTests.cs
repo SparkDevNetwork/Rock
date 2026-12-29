@@ -19,6 +19,9 @@ using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Utility;
+#if NET
+using Rock.Enums.Core;
+#endif
 
 namespace Rock.Tests.Utility
 {

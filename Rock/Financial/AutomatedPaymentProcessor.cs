@@ -201,6 +201,13 @@ namespace Rock.Financial
         #region Public Methods
 
         /// <summary>
+        /// Gets a value indicating whether <see cref="ProcessCharge(out string)"/> charged
+        /// the payment through the gateway but could not save the transaction to the database.
+        /// When <c>true</c>, the payment must not be charged again.
+        /// </summary>
+        internal bool IsChargedButNotRecorded { get; private set; }
+
+        /// <summary>
         /// Allow access to the automated gateway's most recent exception property.
         /// </summary>
         /// <returns></returns>
@@ -682,6 +689,7 @@ namespace Rock.Financial
                 }
                 catch
                 {
+                    IsChargedButNotRecorded = true;
                     errorMessage = $"Error recording charge: payment was charged by the gateway but an error occurred trying to save the transaction to the database: Guid {transactionGuid}, Total Amount {_payment?.Amount.FormatAsCurrency()}, Person {_authorizedPerson?.Id}, Exception {exception.Message}";
                     ExceptionLogService.LogException( new Exception( errorMessage, exception ) );
                     return null;

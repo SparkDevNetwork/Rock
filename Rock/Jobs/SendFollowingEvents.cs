@@ -60,6 +60,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails people about events for the people and groups they follow, such as a birthday. It records each notice so the same event is not sent twice.
+
+                Settings:
+                - EmailTemplate: Guid of a system communication, from ListSystemCommunications.
+                - EligibleFollowers: Guid of the group whose active members can get these emails, from ListGroups.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "EmailTemplate", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "EligibleFollowers", "value": "00000000-0000-0000-0000-000000000002" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {
@@ -122,6 +140,9 @@ namespace Rock.Jobs
 
                     // Key: following event type id Value: Dictionary of entity id and formatted event notice for the entity
                     var eventsThatHappened = new Dictionary<int, Dictionary<int, string>>();
+
+                    // Key: following event type id Value: Dictionary of entity id and the event data to format for each recipient
+                    var perRecipientEventData = new Dictionary<int, Dictionary<int, PerRecipientEventData>>();
 
                     // Get the subscriptions for each eligible person.
                     foreach ( int personId in eligiblePersonIds )
@@ -247,9 +268,25 @@ namespace Rock.Jobs
                                                                     // Store the event type id and the entity for later processing of notifications
                                                                     eventsThatHappened.TryAdd( eventType.Id, new Dictionary<int, string>() );
 
-                                                                    eventsThatHappened[eventType.Id].Add(
-                                                                        entity.Id,
-                                                                        eventComponentAdditionalMergeFields.FormatEntityNotification( eventType, entity, followedEventList ) );
+                                                                    if ( eventComponent is IEventComponentPerRecipient perRecipientComponent )
+                                                                    {
+                                                                        // The notice is formatted for each recipient when it is sent.
+                                                                        eventsThatHappened[eventType.Id].Add( entity.Id, string.Empty );
+
+                                                                        perRecipientEventData.TryAdd( eventType.Id, new Dictionary<int, PerRecipientEventData>() );
+                                                                        perRecipientEventData[eventType.Id][entity.Id] = new PerRecipientEventData
+                                                                        {
+                                                                            Component = perRecipientComponent,
+                                                                            Entity = entity,
+                                                                            Data = followedEventList
+                                                                        };
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        eventsThatHappened[eventType.Id].Add(
+                                                                            entity.Id,
+                                                                            eventComponentAdditionalMergeFields.FormatEntityNotification( eventType, entity, followedEventList ) );
+                                                                    }
                                                                 }
                                                             }
                                                             else
@@ -285,7 +322,11 @@ namespace Rock.Jobs
                                             catch ( Exception ex )
                                             {
                                                 exceptionMsgs.Add( string.Format( "An exception occurred calculating events for the '{0}' following type:{1}    {2}", eventType.Name, Environment.NewLine, ex.Messages().AsDelimited( Environment.NewLine + "   " ) ) );
+#if REVIEW_NETFRAMEWORK
                                                 ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#else
+                                                ExceptionLogService.LogException( ex );
+#endif
                                             }
                                         }
                                     }
@@ -346,7 +387,27 @@ namespace Rock.Jobs
                                                 var eventTypeObj = followingEvents.Where( e => e.Id == eventType.Key ).FirstOrDefault();
                                                 if ( eventTypeObj != null )
                                                 {
-                                                    personEventTypeNotices.Add( new FollowingEventTypeNotices( eventTypeObj, personFollowedEntities.Select( e => e.Value ).ToList() ) );
+                                                    var notices = new List<string>();
+                                                    foreach ( var e in personFollowedEntities )
+                                                    {
+                                                        if ( perRecipientEventData.TryGetValue( eventType.Key, out var byEntity ) && byEntity.TryGetValue( e.Key, out var data ) )
+                                                        {
+                                                            var notice = data.Component.FormatEntityNotificationForRecipient( eventTypeObj, data.Entity, data.Data, person );
+                                                            if ( notice.IsNotNullOrWhiteSpace() )
+                                                            {
+                                                                notices.Add( notice );
+                                                            }
+                                                        }
+                                                        else
+                                                        {
+                                                            notices.Add( e.Value );
+                                                        }
+                                                    }
+
+                                                    if ( notices.Any() )
+                                                    {
+                                                        personEventTypeNotices.Add( new FollowingEventTypeNotices( eventTypeObj, notices ) );
+                                                    }
                                                 }
                                             }
                                         }
@@ -375,7 +436,11 @@ namespace Rock.Jobs
                             catch ( Exception ex )
                             {
                                 exceptionMsgs.Add( string.Format( "An exception occurred sending event notice to '{0}':{1}    {2}", person.FullName, Environment.NewLine, ex.Messages().AsDelimited( Environment.NewLine + "   " ) ) );
+#if REVIEW_NETFRAMEWORK
                                 ExceptionLogService.LogException( ex, System.Web.HttpContext.Current );
+#else
+                                ExceptionLogService.LogException( ex );
+#endif
                             }
                         }
                     }
@@ -388,6 +453,18 @@ namespace Rock.Jobs
                     throw new Exception( "One or more exceptions occurred calculating following events..." + Environment.NewLine + exceptionMsgs.AsDelimited( Environment.NewLine ) );
                 }
             }
+        }
+
+        /// <summary>
+        /// The event data kept for an event component that formats its notice for each recipient.
+        /// </summary>
+        private class PerRecipientEventData
+        {
+            public IEventComponentPerRecipient Component;
+
+            public IEntity Entity;
+
+            public Dictionary<string, List<object>> Data;
         }
     }
 

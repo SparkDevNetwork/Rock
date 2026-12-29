@@ -160,6 +160,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -223,6 +224,27 @@ function() {
                     ( controls[0] as WorkflowTypePicker ).SetValue( workflowType.Id );
                 }
             }
+        }
+#endif
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var workflowTypeGuid = selection.Split( '|' )[0].AsGuidOrNull();
+
+            if ( !workflowTypeGuid.HasValue )
+            {
+                return true;
+            }
+
+            var workflowType = Rock.Web.Cache.WorkflowTypeCache.Get( workflowTypeGuid.Value );
+
+            return workflowType == null || workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, person );
         }
 
         /// <summary>

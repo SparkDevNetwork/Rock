@@ -625,8 +625,19 @@ namespace Rock.Blocks.Group
                 return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb> { addCrumb } };
             }
 
-            var info = new GroupService( RockContext ).GetSelect( key, g => new { g.Name, g.Id } );
+            var info = new GroupService( RockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
             if ( info == null )
+            {
+                return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb>() };
+            }
+
+            // The crumb shows the group's name, so it follows the same rule the
+            // block uses before it shows the group.
+            var currentPerson = RequestContext?.CurrentPerson;
+            var isGroupViewable = BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                || info.IsAuthorized( Authorization.VIEW, currentPerson );
+
+            if ( !isGroupViewable )
             {
                 return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb>() };
             }
@@ -636,7 +647,7 @@ namespace Rock.Blocks.Group
                 [PageParameterKey.GroupId] = Rock.Utility.IdHasher.Instance.GetHash( info.Id )
             };
             var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-            var breadCrumb = new BreadCrumbLink( info.Name, breadCrumbPageRef );
+            var breadCrumb = new BreadCrumbLink( info.Name.EncodeHtml(), breadCrumbPageRef );
 
             return new BreadCrumbResult
             {
@@ -1455,6 +1466,7 @@ namespace Rock.Blocks.Group
             var oldPhotoId = entity.PhotoId;
             var oldChatChannelAvatarId = entity.ChatChannelAvatarBinaryFileId;
             var oldScheduleId = entity.ScheduleId;
+            var oldParentGroupId = entity.ParentGroupId;
 
             // The schedule picker only offers named schedules, so a newly
             // selected named schedule must have a name. Otherwise a tampered
@@ -1496,6 +1508,28 @@ namespace Rock.Blocks.Group
             if ( !ValidateGroup( entity, box.Bag, out var validationMessage ) )
             {
                 return ActionBadRequest( validationMessage );
+            }
+
+            /*
+                11/25/2026 - MSE
+
+                Moving an existing group under a different parent requires
+                EDIT on the new parent, not just the VIEW that ValidateGroup
+                checks. EDIT on the group itself does not say anything about
+                the destination. The parent is loaded by id because the
+                ParentGroup navigation can still hold the old parent after
+                the FK changed.
+
+                Reason: Require EDIT on the destination parent when a group
+                is moved.
+            */
+            if ( !isNew && entity.ParentGroupId.HasValue && entity.ParentGroupId != oldParentGroupId )
+            {
+                var newParentGroup = new GroupService( RockContext ).Get( entity.ParentGroupId.Value );
+                if ( newParentGroup == null || !newParentGroup.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( "Not authorized to move the group under the selected parent group." );
+                }
             }
 
             /*
@@ -1651,6 +1685,7 @@ namespace Rock.Blocks.Group
                 Reason: Scope KioskDevice invalidation to attendance-taking
                 group types.
             */
+#if REVIEW_NETFRAMEWORK
             if ( checkinDataUpdated )
             {
                 var groupTypeCacheForKiosk = GetGroupTypeCache( entity );
@@ -1659,6 +1694,7 @@ namespace Rock.Blocks.Group
                     Rock.CheckIn.KioskDevice.Clear();
                 }
             }
+#endif
 
             var saveReturnUrl = PageParameter( PageParameterKey.ReturnUrl );
             if ( PageCache.Layout.Site.IsSafeRedirectUrl( saveReturnUrl, RequestContext.RequestUri ) )
@@ -1919,8 +1955,15 @@ namespace Rock.Blocks.Group
             string errorMessage;
             bool canDelete;
 
+            // Each branch needs the right Save uses for that collection, and
+            // only answers for records of the page's group.
             if ( entityKey == EntityKey.GroupRequirement )
             {
+                if ( !TryGetPageGroupForAction( true, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupRequirementService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
@@ -1928,10 +1971,20 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupMemberWorkflowTrigger )
             {
+                if ( !TryGetPageGroupForAction( false, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupMemberWorkflowTriggerService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
@@ -1939,10 +1992,20 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupSync )
             {
+                if ( !TryGetPageGroupForAction( true, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupSyncService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
@@ -1950,15 +2013,30 @@ namespace Rock.Blocks.Group
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
                 }
 
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
+                }
+
                 canDelete = service.CanDelete( entity, out errorMessage );
             }
             else if ( entityKey == EntityKey.GroupLocation )
             {
+                if ( !TryGetPageGroupForAction( false, out var group, out var error ) )
+                {
+                    return error;
+                }
+
                 var service = new GroupLocationService( RockContext );
                 var entity = service.Get( request.EntityGuid );
                 if ( entity == null )
                 {
                     return ActionOk( new CanDeleteResponseBag { CanDelete = true } );
+                }
+
+                if ( entity.GroupId != group.Id )
+                {
+                    return ActionBadRequest( "Invalid entity." );
                 }
 
                 canDelete = service.CanDelete( entity, out errorMessage );
@@ -2067,6 +2145,11 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult GetGroupRequirementOptions( int? groupTypeId )
         {
+            if ( !TryGetPageGroupForAction( true, out _, out var error ) )
+            {
+                return error;
+            }
+
             var groupType = groupTypeId.HasValue && groupTypeId.Value > 0
                 ? GroupTypeCache.Get( groupTypeId.Value )
                 : null;
@@ -2085,6 +2168,11 @@ namespace Rock.Blocks.Group
         [BlockAction]
         public BlockActionResult GetGroupSyncOptions()
         {
+            if ( !TryGetPageGroupForAction( true, out _, out var error ) )
+            {
+                return error;
+            }
+
             return ActionOk( BuildSystemCommunicationOptions() );
         }
 
@@ -2165,6 +2253,49 @@ namespace Rock.Blocks.Group
             }
 
             return GetAuthorizedChildGroupTypes( entity ).Any();
+        }
+
+        /// <summary>
+        /// Gets the page's group if the current person may use an edit panel
+        /// helper action on it: Administrate when <paramref name="requireAdministrate"/>
+        /// is set (the right Save needs for requirements and syncs), otherwise
+        /// the right to enter edit mode.
+        /// </summary>
+        /// <param name="requireAdministrate">Whether Administrate is required instead of Edit.</param>
+        /// <param name="group">The page's group, or a new one on the Add path.</param>
+        /// <param name="error">The error to return when the group is not found or not authorized.</param>
+        /// <returns><c>true</c> if the group was found and the person is authorized; otherwise <c>false</c>.</returns>
+        private bool TryGetPageGroupForAction( bool requireAdministrate, out Model.Group group, out BlockActionResult error )
+        {
+            /*
+                11/25/2026 - MSE
+
+                The edit panel helper actions only answer for the page's group,
+                with the same right the edit panel uses to show the feature and
+                Save uses to persist it.
+
+                Reason: Prevent reading group settings and options without the right to change them.
+            */
+            group = GetInitialEntity();
+            error = null;
+
+            if ( group == null )
+            {
+                error = ActionBadRequest( $"{Model.Group.FriendlyTypeName} not found." );
+                return false;
+            }
+
+            var isAuthorized = requireAdministrate
+                ? group.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson )
+                : IsAuthorizedToEdit( group );
+
+            if ( !isAuthorized )
+            {
+                error = ActionBadRequest( $"Not authorized to edit {Model.Group.FriendlyTypeName}." );
+                return false;
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -4312,11 +4443,19 @@ namespace Rock.Blocks.Group
                         return currentLocation;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     System.Data.Entity.Spatial.DbGeography point;
                     try
                     {
                         point = System.Data.Entity.Spatial.DbGeography.FromText( wkt );
                     }
+#else
+                    NetTopologySuite.Geometries.Point point;
+                    try
+                    {
+                        point = Rock.Core.Geography.GeographyHelpers.ParsePoint( wkt );
+                    }
+#endif
                     catch
                     {
                         // The picker emits invalid WKT for empty or partial
@@ -4340,11 +4479,19 @@ namespace Rock.Blocks.Group
                         return currentLocation;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     System.Data.Entity.Spatial.DbGeography fence;
                     try
                     {
                         fence = System.Data.Entity.Spatial.DbGeography.PolygonFromText( wkt, System.Data.Entity.Spatial.DbGeography.DefaultCoordinateSystemId );
                     }
+#else
+                    NetTopologySuite.Geometries.Polygon fence;
+                    try
+                    {
+                        fence = Rock.Core.Geography.GeographyHelpers.ParsePolygon( wkt );
+                    }
+#endif
                     catch
                     {
                         return null;

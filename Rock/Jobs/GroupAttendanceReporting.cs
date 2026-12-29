@@ -104,6 +104,28 @@ TimesAttendedInLast16Weeks^Times Attended in Last 16 Weeks",
             //
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Writes attendance facts about the groups in a data view to person attributes, so they can be used in reports. It creates the person attributes when they do not exist and overwrites their values on each run.
+
+                Settings:
+                - GroupDataView: Guid of a data view of groups, from ListDataViews. A data view of people does not work.
+                - ReportingLabel: short text used in the names and keys of the person attributes. Changing it later creates a new set of attributes.
+                - TrackedValues: values to save, separated by commas: FirstAttendedDate, LastAttendedDate, TimesAttendedInLast12Months, TimesAttendedInLast16Weeks.
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "GroupDataView", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "ReportingLabel", "value": "Small Group" },
+                    { "key": "TrackedValues", "value": "FirstAttendedDate,LastAttendedDate" },
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

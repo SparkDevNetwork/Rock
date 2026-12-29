@@ -64,7 +64,7 @@ namespace Rock.Tests.Model
 
             Assert.AreSame( components[0], component );
             Assert.AreEqual( OriginalName, component.Name );
-            Assert.AreEqual( 1, components.Count );
+            Assert.HasCount( 1, components );
         }
 
         [TestMethod]
@@ -79,7 +79,7 @@ namespace Rock.Tests.Model
 
             Assert.AreSame( components[0], component );
             Assert.AreEqual( PostedName, component.Name );
-            Assert.AreEqual( 1, components.Count );
+            Assert.HasCount( 1, components );
         }
 
         [TestMethod]
@@ -93,7 +93,7 @@ namespace Rock.Tests.Model
             var component = service.GetComponentByChannelIdAndEntityId( ChannelId, EntityId + 1, PostedName, false );
 
             Assert.AreNotSame( components[0], component );
-            Assert.AreEqual( 2, components.Count );
+            Assert.HasCount( 2, components );
             Assert.AreSame( components[1], component );
             Assert.AreEqual( PostedName, component.Name );
             Assert.AreEqual( ChannelId, component.InteractionChannelId );
@@ -113,7 +113,7 @@ namespace Rock.Tests.Model
 
             Assert.AreSame( components[0], component );
             Assert.AreEqual( OriginalName, component.Name );
-            Assert.AreEqual( 1, components.Count );
+            Assert.HasCount( 1, components );
         }
     }
 }

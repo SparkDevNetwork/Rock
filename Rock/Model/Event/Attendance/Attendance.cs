@@ -26,6 +26,10 @@ using Rock.Enums.Security;
 using Rock.Lava;
 using Rock.Security;
 
+#if NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#endif
+
 namespace Rock.Model
 {
     /// <summary>
@@ -149,7 +153,9 @@ namespace Rock.Model
         /// A <see cref="System.DateTime"/> representing the date and time that person checked in
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_StartDateTime" )]
+#endif
         public DateTime StartDateTime { get; set; }
 
         /// <summary>
@@ -494,7 +500,14 @@ namespace Rock.Model
             this.HasOptional( a => a.CheckedOutByPersonAlias ).WithMany().HasForeignKey( p => p.CheckedOutByPersonAliasId ).WillCascadeOnDelete( false );
             this.HasOptional( a => a.PresentByPersonAlias ).WithMany().HasForeignKey( p => p.PresentByPersonAliasId ).WillCascadeOnDelete( false );
             this.HasOptional( a => a.SourceValue ).WithMany().HasForeignKey( a => a.SourceValueId ).WillCascadeOnDelete( false );
+#if NETFRAMEWORK
+            // EFCORE: Moved to AttendanceData with reverse relationship setup.
             this.HasOptional( a => a.AttendanceData ).WithRequired().WillCascadeOnDelete();
+#endif
+
+#if NET
+            this.HasOptional( a => a.AttendanceCheckInSession ).WithMany( s => s.Attendances ).HasForeignKey( a => a.AttendanceCheckInSessionId ).WillCascadeOnDelete( true );
+#endif
         }
     }
 

@@ -201,7 +201,11 @@ internal sealed partial class WorkflowBuilderSkill
 
             // Created through the context rather than with new, so Entity Framework
             // hands back a proxy and can track the navigation properties set later.
+#if NET
+            attribute = rockContext.Set<Rock.Model.Attribute>().CreateProxy();
+#else
             attribute = rockContext.Set<Rock.Model.Attribute>().Create();
+#endif
 
             // The two scopes are stored against different entities with different
             // qualifiers, which is the whole difference between them.

@@ -16,9 +16,12 @@
 //
 using System;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Web.Cache;
 
@@ -165,8 +168,7 @@ namespace Rock.Drawing
                 return true;
             }
 
-            var currentUser = new UserLoginService( RockApp.Current.CreateRockContext() ).GetByUserName( UserLogin.GetCurrentUserName() );
-            Person currentPerson = currentUser?.Person;
+            var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
             var parentEntityAllowsView = binaryFile.ParentEntityAllowsView( currentPerson );
 
             // A parent record decides first, the same as GetFile.ashx.

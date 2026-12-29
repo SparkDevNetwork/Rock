@@ -1,3 +1,4 @@
+#if NETFRAMEWORK
 using System;
 using System.Collections.Specialized;
 using System.IO;
@@ -871,3 +872,4 @@ namespace Rock.Tests.Integration.TestFramework
         }
     }
 }
+#endif

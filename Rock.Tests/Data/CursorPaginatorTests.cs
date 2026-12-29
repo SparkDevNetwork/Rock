@@ -8,6 +8,7 @@ using Moq;
 
 using Rock.Data;
 using Rock.Model;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Data
 {
@@ -17,6 +18,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithNextCursor_ReturnsAdditionalItems()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campuses = GetTestCampuses();
 
             var cursorBuilder = new CursorPaginator<Campus>( q => q
@@ -55,6 +58,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithoutSecurityAndNoAccess_IncludesItem()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campusMock = new Mock<Campus>();
             campusMock.Setup( m => m.IsAuthorized( It.IsAny<string>(), It.IsAny<Person>() ) ).Returns( false );
 
@@ -73,6 +78,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithSecurityAndAccess_IncludesItem()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campusMock = new Mock<Campus>();
             campusMock.Setup( m => m.IsAuthorized( It.IsAny<string>(), It.IsAny<Person>() ) ).Returns( true );
 
@@ -109,6 +116,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithCustomPredicateAndMatch_IncludesItem()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campus = new Campus
             {
                 Id = 42
@@ -127,6 +136,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithoutLookAheadOnLastItem_ReturnsNextCursor()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campuses = GetTestCampuses();
 
             var cursorBuilder = new CursorPaginator<Campus>( q => q.OrderBy( c => c.Id ) );
@@ -151,6 +162,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithLookAheadAndAdditionalItems_ReturnsNextCursor()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campuses = GetTestCampuses();
 
             var cursorBuilder = new CursorPaginator<Campus>( q => q.OrderBy( c => c.Id ) );
@@ -200,6 +213,8 @@ namespace Rock.Tests.Data
         [TestMethod]
         public void GetNextPage_WithOrderByCast_Succeeds()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var campuses = GetTestCampuses();
 
             var cursorBuilder = new CursorPaginator<Campus>( q => q.OrderBy( c => ( int? ) c.Id ) );

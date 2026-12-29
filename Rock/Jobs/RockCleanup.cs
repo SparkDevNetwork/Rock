@@ -215,6 +215,44 @@ namespace Rock.Jobs
         /// </summary>
         static internal bool IsRunningFromUnitTest { get; set; }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs daily maintenance. It deletes old exceptions, audit logs, cached files, interactions, workflows, logs, temporary files, and expired sessions that are past their retention. It removes duplicate group members, trims job history, and updates ages and other calculated values. Deleted data cannot be brought back, so do not shorten a retention period without a clear request.
+
+                Settings:
+                - RemovedExpiredSavedAccountDays: days after a saved payment account expires before it is deleted. 0 deletes it as soon as it expires. Blank never deletes.
+                - DaysKeepExceptions: days to keep exceptions. Blank uses 30.
+                - AuditLogExpirationDays: days to keep audit logs. Blank uses 14.
+                - DaysKeepCachedFiles: days to keep cached files.
+                - BaseCacheDirectory: server folder that holds the cached files. The path must contain App_Data and Cache. Do not change it without a clear request, because old files in it are deleted.
+                - MaxMetaphoneNames: most names to process for sounds-like search in one run.
+                - BatchCleanupAmount: records to delete at a time, from 1000 to 10000.
+                - CommandTimeout: seconds a SQL command may run.
+                - FixAttendanceRecordsNeverMarkedPresent: True or False. True changes old check-in attendance that was never marked present.
+                - StaleAnonymousVisitorRecordRetentionPeriodInDays: days to keep anonymous visitor records that are no longer used. Blank uses 365.
+                - RemoveBenevolenceRequestsWithoutAPerson: days. This setting has no effect in this version of Rock.
+                - CampusAverageWeekendAttendanceCalculationPeriodWeeks: weeks used to calculate the average weekend attendance of a campus.
+
+                Example settings:
+                [
+                    { "key": "RemovedExpiredSavedAccountDays", "value": "" },
+                    { "key": "DaysKeepExceptions", "value": "30" },
+                    { "key": "AuditLogExpirationDays", "value": "14" },
+                    { "key": "DaysKeepCachedFiles", "value": "14" },
+                    { "key": "BaseCacheDirectory", "value": "~/App_Data/Cache" },
+                    { "key": "MaxMetaphoneNames", "value": "500" },
+                    { "key": "BatchCleanupAmount", "value": "1000" },
+                    { "key": "CommandTimeout", "value": "900" },
+                    { "key": "FixAttendanceRecordsNeverMarkedPresent", "value": "False" },
+                    { "key": "StaleAnonymousVisitorRecordRetentionPeriodInDays", "value": "365" },
+                    { "key": "RemoveBenevolenceRequestsWithoutAPerson", "value": "180" },
+                    { "key": "CampusAverageWeekendAttendanceCalculationPeriodWeeks", "value": "4" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {
@@ -340,6 +378,8 @@ namespace Rock.Jobs
 
             RunCleanupTask( "expired saved account", () => RemoveExpiredSavedAccounts() );
 
+            RunCleanupTask( "expired person session", () => CleanupExpiredPersonSessions() );
+
             RunCleanupTask( "upcoming event date", () => UpdateEventNextOccurrenceDates() );
 
             RunCleanupTask( "non-default chrome engines", () => RemoveNonDefaultChromeEngines() );
@@ -394,7 +434,7 @@ namespace Rock.Jobs
 
             if ( rockCleanupJobResultList.Any( a => a.HasException ) )
             {
-                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors. See exception log for details." );
+                jobSummaryBuilder.AppendLine( "\n<i class='ti ti-circle-filled text-warning'></i> Some jobs have errors." );
             }
 
             this.Result = jobSummaryBuilder.ToString();
@@ -457,6 +497,19 @@ namespace Rock.Jobs
         }
 
         /// <summary>
+        /// Marks expired <see cref="PersonSession"/> rows inactive once their
+        /// <see cref="PersonSession.ExpiresDateTime"/> has passed. Thin wrapper
+        /// over <see cref="PersonSessionService.MarkExpiredSessionsInactive(int, int)"/>,
+        /// which owns the batching and save-hook behavior; the rows are never
+        /// deleted, so the session history is preserved.
+        /// </summary>
+        /// <returns>The number of <see cref="PersonSession"/> rows marked inactive.</returns>
+        private int CleanupExpiredPersonSessions()
+        {
+            return PersonSessionService.MarkExpiredSessionsInactive( batchAmount, commandTimeout );
+        }
+
+        /// <summary>
         /// Removes the expired SMS actions.
         /// </summary>
         /// <returns></returns>
@@ -491,7 +544,13 @@ namespace Rock.Jobs
         {
             if ( result.HasException )
             {
-                return $"<i class='ti ti-circle-filled text-danger'></i> {result.Title} ({result.Elapsed.TotalMilliseconds:N0}ms)";
+                // A RockCleanupException's message starts with the task title, which this line
+                // already shows, so describe the exception the task threw instead.
+                var taskException = ( result.Exception as RockCleanupException )?.OriginalException ?? result.Exception;
+                var errorDetails = RockJobStatusHelper.GetLimitedExceptionDetails( new[] { taskException } )
+                    .Select( d => d.EncodeHtml() );
+
+                return $"<i class='ti ti-circle-filled text-danger'></i> {result.Title} ({result.Elapsed.TotalMilliseconds:N0}ms): {errorDetails.JoinStrings( " " )}";
             }
             else
             {
@@ -540,6 +599,16 @@ namespace Rock.Jobs
                 catch ( Exception ex )
                 {
                     stopwatch.Stop();
+
+                    // A task that throws is an unplanned crash. Job warnings are no longer written
+                    // to the Exception Log, so log it here, where the stack trace is still intact.
+                    // A RockJobWarningException is not a crash. The task ran to the end, and its
+                    // details show in the job status.
+                    if ( !( ex is RockJobWarningException ) )
+                    {
+                        ExceptionLogService.LogException( new Exception( $"RockCleanup task '{cleanupTitle}' failed.", ex ), null );
+                    }
+
                     rockCleanupJobResultList.Add( new RockCleanupJobResult
                     {
                         Title = cleanupTitle,
@@ -577,6 +646,11 @@ namespace Rock.Jobs
                 _title = title;
                 _exception = ex;
             }
+
+            /// <summary>
+            /// Gets the exception the cleanup task threw, without the task title.
+            /// </summary>
+            public Exception OriginalException => _exception;
 
             /// <summary>
             /// Gets a message that describes the current exception.
@@ -1232,7 +1306,11 @@ namespace Rock.Jobs
             var workflowService = new WorkflowService( workflowContext );
 
             var toBeMarkedCompletedWorkflows = workflowService.Queryable()
+#if REVIEW_NETFRAMEWORK
                 .Where( w => w.WorkflowType.MaxWorkflowAgeDays.HasValue && w.ActivatedDateTime.HasValue && !w.CompletedDateTime.HasValue && RockDateTime.Now > DbFunctions.AddDays( w.ActivatedDateTime, w.WorkflowType.MaxWorkflowAgeDays ) )
+#else
+                .Where( w => w.WorkflowType.MaxWorkflowAgeDays.HasValue && w.ActivatedDateTime.HasValue && !w.CompletedDateTime.HasValue && RockDateTime.Now > w.ActivatedDateTime.Value.AddDays( w.WorkflowType.MaxWorkflowAgeDays.Value ) )
+#endif
                 .Take( batchAmount )
                 .ToList();
 
@@ -1259,7 +1337,11 @@ namespace Rock.Jobs
 
             var completedWorkflows = workflowService.Queryable().AsNoTracking()
                 .Where( w => w.WorkflowType.CompletedWorkflowRetentionPeriod.HasValue && w.CompletedDateTime.HasValue
+#if REVIEW_NETFRAMEWORK
                 && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.CompletedWorkflowRetentionPeriod ) )
+#else
+                && RockDateTime.Now > w.ModifiedDateTime.Value.AddDays( w.WorkflowType.CompletedWorkflowRetentionPeriod.Value ) )
+#endif
                 .ToList();
 
             /*
@@ -1320,7 +1402,11 @@ namespace Rock.Jobs
             var workflowIdsOlderThanLogRetentionPeriodQuery = workflowService.Queryable()
                 .Where( w =>
                     w.WorkflowType.LogRetentionPeriod.HasValue
+#if REVIEW_NETFRAMEWORK
                     && RockDateTime.Now > DbFunctions.AddDays( w.ModifiedDateTime, w.WorkflowType.LogRetentionPeriod )
+#else
+                    && RockDateTime.Now > w.ModifiedDateTime.Value.AddDays( w.WorkflowType.LogRetentionPeriod.Value )
+#endif
                     && workflowLogs.Any( wl => wl.WorkflowId == w.Id ) )
                 .Select( w => w.Id );
 
@@ -1405,6 +1491,7 @@ namespace Rock.Jobs
             var avatarCachePath = args.AvatarCachePath;
             var validationMessages = new List<string>();
 
+#if REVIEW_NETFRAMEWORK
             if ( ( System.Web.Hosting.HostingEnvironment.IsHosted || args.HostName == "RockSchedulerIIS" ) && !args.IsUnitTest )
             {
                 if ( !string.IsNullOrEmpty( cacheDirectoryPath ) )
@@ -1417,6 +1504,29 @@ namespace Rock.Jobs
                     avatarCachePath = RockApp.Current.MapPath( avatarCachePath );
                 }
             }
+#else
+            /*
+                12/8/26 - CLAUDE
+
+                Only the IIS hosting check needs System.Web. Without mapping,
+                the "~/App_Data/..." cache paths are used as literal relative
+                paths, which do not exist, so the cache was never cleaned.
+
+                Reason: Clean the image and avatar caches on .NET.
+            */
+            if ( !args.IsUnitTest )
+            {
+                if ( !string.IsNullOrEmpty( cacheDirectoryPath ) )
+                {
+                    cacheDirectoryPath = RockApp.Current.MapPath( cacheDirectoryPath );
+                }
+
+                if ( !string.IsNullOrEmpty( avatarCachePath ) )
+                {
+                    avatarCachePath = RockApp.Current.MapPath( avatarCachePath );
+                }
+            }
+#endif
 
             // Clean up cached image files.
             pathIsValid = ValidateCacheDirectory( cacheDirectoryPath, validationMessages );
@@ -1800,6 +1910,7 @@ namespace Rock.Jobs
                     try
                     {
                         bool ignore = false;
+#if REVIEW_NETFRAMEWORK
                         if ( entityType.Assembly != rockContextType.Assembly )
                         {
                             // If the model is from a custom project, verify that it is using RockContext, if not, ignore it since an
@@ -1807,6 +1918,7 @@ namespace Rock.Jobs
                             var entityContextType = Reflection.SearchAssembly( entityType.Assembly, typeof( System.Data.Entity.DbContext ) );
                             ignore = entityContextType.Any() && !entityContextType.First().Value.Equals( rockContextType );
                         }
+#endif
 
                         if ( !ignore )
                         {
@@ -2922,7 +3034,8 @@ WHERE NOT EXISTS (
         /// <summary>
         /// Removes any expired saved accounts (if <see cref="AttributeKey.RemovedExpiredSavedAccountDays" /> is set)
         /// </summary>
-        /// <returns></returns>
+        /// <returns>The number of saved accounts that were removed.</returns>
+        /// <exception cref="RockJobWarningException">If any saved account could not be removed.</exception>
         private int RemoveExpiredSavedAccounts()
         {
             int? removedExpiredSavedAccountDays = GetAttributeValue( AttributeKey.RemovedExpiredSavedAccountDays ).AsIntegerOrNull();
@@ -2939,18 +3052,11 @@ WHERE NOT EXISTS (
 
             if ( result?.AccountRemovalExceptions.Any() == true )
             {
-                Exception exceptionToLog;
+                // The message includes the removed count, because a task with an exception does
+                // not show its row count in the job status.
+                var warningMessage = $"{result.AccountsDeletedCount:N0} removed, {result.AccountRemovalExceptions.Count:N0} could not be removed.";
 
-                if ( result.AccountRemovalExceptions.Count == 1 )
-                {
-                    exceptionToLog = new RockJobWarningException( "Remove Expired Saved Accounts completed with warnings.", result.AccountRemovalExceptions[0] );
-                }
-                else
-                {
-                    exceptionToLog = new RockJobWarningException( "Remove Expired Saved Accounts completed with warnings.", new AggregateException( result.AccountRemovalExceptions ) );
-                }
-
-                ExceptionLogService.LogException( exceptionToLog );
+                throw new RockJobWarningException( warningMessage, new AggregateException( result.AccountRemovalExceptions ) );
             }
 
             return result.AccountsDeletedCount;

@@ -23,9 +23,18 @@ using System.ServiceModel.Channels;
 using System.Web.Http.Controllers;
 using System.Web.Http.Filters;
 
+#if REVIEW_NET
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+
+using HttpActionContext = Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext;
+#endif
+
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Security;
 using Rock.Web.Cache;
 
@@ -42,8 +51,13 @@ namespace Rock.Rest.Filters
     /// to have authorization for one of the actions to access the endpoint.
     /// </para>
     /// </summary>
+#if REVIEW_NET
+    public class SecuredAttribute : System.Attribute, IAsyncActionFilter
+    {
+#else
     public class SecuredAttribute : ActionFilterAttribute
     {
+#endif
         /// <summary>
         /// The security actions that will be checked when authorizing the request.
         /// If this is empty then it will be automatically determined by the HTTP verb.
@@ -90,60 +104,122 @@ namespace Rock.Rest.Filters
             SecurityActions = securityActions ?? Array.Empty<string>();
         }
 
+#if REVIEW_NET
+        /// <summary>
+        /// Called before the action method is invoked.
+        /// </summary>
+        /// <param name="actionContext">The action context.</param>
+        /// <param name="next">The delegate that executes the rest of the pipeline.</param>
+        /// <returns>A task that represents the operation.</returns>
+        public async Task OnActionExecutionAsync( ActionExecutingContext actionContext, ActionExecutionDelegate next )
+        {
+            var person = RockRequestContextAccessor.Current?.CurrentPerson;
+            var actionMethod = actionContext.HttpContext.Request.Method;
+            var item = GetSecuredItem( actionContext, actionMethod );
+            var authorized = IsAuthorized( item, person, actionMethod, actionContext );
+
+            if ( !authorized )
+            {
+                actionContext.Result = new Microsoft.AspNetCore.Mvc.UnauthorizedResult();
+                return;
+            }
+
+            await next();
+        }
+
+#else
         /// <summary>
         /// Occurs before the action method is invoked.
         /// </summary>
         /// <param name="actionContext">The action context.</param>
         public override void OnActionExecuting( HttpActionContext actionContext )
         {
-            var principal = actionContext.Request.GetUserPrincipal();
-            Person person = null;
+            var person = GetPerson( actionContext );
+            var actionMethod = actionContext.Request.Method.Method;
+            var item = GetSecuredItem( actionContext, actionMethod );
+            var authorized = IsAuthorized( item, person, actionMethod, actionContext );
 
-            if ( principal != null && principal.Identity != null )
+            if ( !authorized )
             {
-                using ( var rockContext = RockApp.Current.CreateRockContext() )
-                {
-                    string userName = principal.Identity.Name;
-                    UserLogin userLogin = null;
-                    if ( userName.StartsWith( "rckipid=" ) )
-                    {
-                        var personService = new PersonService( rockContext );
-                        var impersonatedPerson = personService.GetByImpersonationToken( userName.Substring( 8 ) );
-                        if ( impersonatedPerson != null )
-                        {
-                            userLogin = impersonatedPerson.GetImpersonatedUser();
-                        }
-                    }
-                    else
-                    {
-                        var userLoginService = new UserLoginService( rockContext );
-                        userLogin = userLoginService.GetByUserName( userName );
-                    }
+                actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
+            }
+        }
 
-                    if ( userLogin != null )
-                    {
-                        person = userLogin.Person;
-                        var pinAuthentication = AuthenticationContainer.GetComponent( typeof( Security.Authentication.PINAuthentication ).FullName );
-
-                        // Don't allow PIN authentications.
-                        if ( userLogin.EntityTypeId != null )
-                        {
-                            var userLoginEntityType = EntityTypeCache.Get( userLogin.EntityTypeId.Value );
-                            if ( userLoginEntityType != null && userLoginEntityType.Id == pinAuthentication?.EntityType?.Id )
-                            {
-                                actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
-                                return;
-                            }
-                        }
-                    }
-                }
+        /// <summary>
+        /// Gets the <see cref="Person"/> that the current request is authorized as.
+        /// Returns the person already attached to the request when one is present;
+        /// otherwise resolves it from the <see cref="RockRequestContext"/> (established
+        /// earlier in the pipeline by the PersonSession resolution), caches it on the
+        /// request, and mirrors it onto the current <see cref="System.Web.HttpContext"/>
+        /// so the model save hooks can attribute changes to the correct person.
+        /// </summary>
+        /// <param name="actionContext">The context that describes the API action request.</param>
+        /// <returns>The current <see cref="Person"/>, or <c>null</c> when the request is anonymous.</returns>
+        private static Person GetPerson( HttpActionContext actionContext )
+        {
+            if ( actionContext.Request.Properties.Keys.Contains( "Person" ) )
+            {
+                return actionContext.Request.Properties["Person"] as Person;
             }
 
+            /*
+                9/4/26 - CLAUDE
+
+                Under the PersonSession model the current person is resolved earlier in
+                the pipeline - from the .ROCK cookie in Application_PostMapRequestHandler,
+                or from the apikey/JWT/OIDC credential in AuthenticateAttribute - and
+                exposed on the RockRequestContext. Sourcing it here, rather than
+                re-resolving from the request principal as this filter previously did,
+                also covers impersonation and UserToken sessions, which set CurrentPerson
+                without setting a principal. The legacy rckipid identity-name branch is
+                gone; impersonation tokens are converted to sessions by
+                PersonSessionService.ProcessImpersonationToken. The PIN-authentication
+                guard that lived here moved to AuthenticateAttribute, alongside the
+                credential resolution it protects.
+
+                Reason: Person resolution is now owned by the PersonSession pipeline.
+            */
+            var person = AuthenticateAttribute.TryGetRequestContext( actionContext )?.CurrentPerson;
+
+            actionContext.Request.Properties.Add( "Person", person );
+
+            /* 12/12/2019 BJW
+             *
+             * Setting this current person item was only done in put, post, and patch in the ApiController
+             * class. Set it here so that it is always set for all methods, including delete. This enhances
+             * history logging done in the pre and post save model hooks (when the pre-save event is called
+             * we can access DbContext.GetCurrentPersonAlias and log who deleted the record).
+             *
+             * Task: https://app.asana.com/0/1120115219297347/1153140643799337/f
+             */
+            System.Web.HttpContext.Current.AddOrReplaceItem( "CurrentPerson", person );
+
+            return person;
+        }
+#endif
+
+        /// <summary>
+        /// Gets the <see cref="ISecured"/> item that authorization is checked against
+        /// for the current request. This is the matching <see cref="RestAction"/> when
+        /// one exists in the database, falling back to the <see cref="RestController"/>,
+        /// and finally to a new empty <see cref="RestController"/> when neither is found.
+        /// </summary>
+        /// <param name="actionContext">The context that describes the API action request.</param>
+        /// <param name="actionMethod">The HTTP method of the request (e.g. GET, POST) used to identify the action.</param>
+        /// <returns>The <see cref="ISecured"/> item to authorize against. Never <c>null</c>.</returns>
+        private static ISecured GetSecuredItem( HttpActionContext actionContext, string actionMethod )
+        {
+#if REVIEW_NET
+            var reflectedHttpActionDescriptor = ( ControllerActionDescriptor ) actionContext.ActionDescriptor;
+
+            var controller = reflectedHttpActionDescriptor;
+            var controllerClassName = controller.ControllerTypeInfo.FullName;
+#else
             var reflectedHttpActionDescriptor = ( ReflectedHttpActionDescriptor ) actionContext.ActionDescriptor;
 
             var controller = actionContext.ActionDescriptor.ControllerDescriptor;
             var controllerClassName = controller.ControllerType.FullName;
-            var actionMethod = actionContext.Request.Method.Method;
+#endif
 
             var apiId = RestControllerService.GetApiId( reflectedHttpActionDescriptor.MethodInfo, actionMethod, controller.ControllerName, out Guid? restActionGuid );
             ISecured item;
@@ -168,26 +244,24 @@ namespace Rock.Rest.Filters
                 }
             }
 
-            if ( actionContext.Request.Properties.Keys.Contains( "Person" ) )
-            {
-                person = actionContext.Request.Properties["Person"] as Person;
-            }
-            else
-            {
-                actionContext.Request.Properties.Add( "Person", person );
+            return item;
+        }
 
-                /* 12/12/2019 BJW
-                 *
-                 * Setting this current person item was only done in put, post, and patch in the ApiController
-                 * class. Set it here so that it is always set for all methods, including delete. This enhances
-                 * history logging done in the pre and post save model hooks (when the pre-save event is called
-                 * we can access DbContext.GetCurrentPersonAlias and log who deleted the record).
-                 *
-                 * Task: https://app.asana.com/0/1120115219297347/1153140643799337/f
-                 */
-                System.Web.HttpContext.Current.AddOrReplaceItem( "CurrentPerson", person );
-            }
-
+        /// <summary>
+        /// Determines whether the specified <paramref name="person"/> is authorized for
+        /// the request. When no <see cref="SecurityActions"/> were specified, the action
+        /// is inferred from the HTTP verb (GET = VIEW, all others = EDIT). The person is
+        /// authorized when they are authorized for any one of the actions. As a fallback,
+        /// a Mobile App request (identified by its headers) is authorized when the
+        /// application itself has been granted access.
+        /// </summary>
+        /// <param name="item">The <see cref="ISecured"/> item to authorize against.</param>
+        /// <param name="person">The <see cref="Person"/> to authorize, or <c>null</c> for an anonymous request.</param>
+        /// <param name="actionMethod">The HTTP method of the request, used to infer the security action when none is specified.</param>
+        /// <param name="actionContext">The context that describes the API action request.</param>
+        /// <returns><c>true</c> if the request is authorized; otherwise, <c>false</c>.</returns>
+        private bool IsAuthorized( ISecured item, Person person, string actionMethod, HttpActionContext actionContext )
+        {
             var actions = SecurityActions;
 
             if ( actions.Count == 0 )
@@ -198,18 +272,26 @@ namespace Rock.Rest.Filters
                 actions = new[] { action };
             }
 
-            bool authorized = false;
-
             if ( actions.Any( action => item.IsAuthorized( action, person ) ) )
             {
-                authorized = true;
+                return true;
             }
-            else if ( actionContext.Request.Headers.Contains( "X-Rock-App-Id" ) && actionContext.Request.Headers.Contains( "X-Rock-Mobile-Api-Key" ) )
+
+#if REVIEW_NET
+            if ( actionContext.HttpContext.Request.Headers.ContainsKey( "X-Rock-App-Id" ) && actionContext.HttpContext.Request.Headers.ContainsKey( "X-Rock-Mobile-Api-Key" ) )
+#else
+            if ( actionContext.Request.Headers.Contains( "X-Rock-App-Id" ) && actionContext.Request.Headers.Contains( "X-Rock-Mobile-Api-Key" ) )
+#endif
             {
                 // Normal authorization failed, but this is a Mobile App request so check
                 // if the application itself has been given permission.
+#if REVIEW_NET
+                var appId = actionContext.HttpContext.Request.Headers["X-Rock-App-Id"].First().AsIntegerOrNull();
+                var mobileApiKey = actionContext.HttpContext.Request.Headers["X-Rock-Mobile-Api-Key"].First();
+#else
                 var appId = actionContext.Request.Headers.GetValues( "X-Rock-App-Id" ).First().AsIntegerOrNull();
                 var mobileApiKey = actionContext.Request.Headers.GetValues( "X-Rock-Mobile-Api-Key" ).First();
+#endif
 
                 if ( appId.HasValue )
                 {
@@ -219,16 +301,13 @@ namespace Rock.Rest.Filters
 
                         if ( appUser != null && actions.Any( action => item.IsAuthorized( action, appUser.Person ) ) )
                         {
-                            authorized = true;
+                            return true;
                         }
                     }
                 }
             }
 
-            if ( !authorized )
-            {
-                actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
-            }
+            return false;
         }
     }
 }

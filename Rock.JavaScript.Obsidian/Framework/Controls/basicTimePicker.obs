@@ -616,9 +616,3 @@
 
     // #endregion
 </script>
-
-<style scoped>
-.bootstrap-timepicker .input-group-addon.disabled {
-    cursor: not-allowed;
-}
-</style>

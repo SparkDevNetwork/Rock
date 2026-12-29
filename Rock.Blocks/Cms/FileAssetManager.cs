@@ -21,6 +21,7 @@ using Rock.Attribute;
 using Rock.Model;
 using Rock.Security.SecurityGrantRules;
 using Rock.ViewModels.Blocks.Cms.AssetManager;
+using Rock.Web.Cache;
 
 namespace Rock.Blocks.Cms
 {
@@ -140,6 +141,11 @@ namespace Rock.Blocks.Cms
             public const string ZipUploaderEnabled = "ZipUploaderEnabled";
         }
 
+        private static class PageParameterKey
+        {
+            public const string FileAssetManagerBlockId = "FileAssetManagerBlockId";
+        }
+
         #endregion Keys
 
         #region Methods
@@ -156,7 +162,7 @@ namespace Rock.Blocks.Cms
                 Height = GetAttributeValue( AttributeKey.Height ),
                 RootFolder = Rock.Security.Encryption.EncryptRootFolder( GetAttributeValue( AttributeKey.RootFolder ) ),
                 BrowseMode = GetAttributeValue( AttributeKey.BrowseMode ),
-                FileEditorPage = this.GetLinkedPageUrl( AttributeKey.FileEditorPage ),
+                FileEditorPage = this.GetLinkedPageUrl( AttributeKey.FileEditorPage, PageParameterKey.FileAssetManagerBlockId, BlockCache.IdKey ),
                 EnableZipUploader = GetAttributeValue( AttributeKey.ZipUploaderEnabled ).AsBoolean(),
                 SecurityGrantToken = GetSecurityGrantToken()
             };
@@ -178,17 +184,18 @@ namespace Rock.Blocks.Cms
         private string GetSecurityGrantToken()
         {
             var securityGrant = new Rock.Security.SecurityGrant();
+            var currentPerson = GetCurrentPerson();
 
             // The asset manager endpoints trust this token alone. Anyone who
             // can view the block may browse and select existing files within
             // the block's root folder. Only block editors may upload, rename,
             // move or delete files and folders.
-            if ( IsAssetManagerViewAuthorized() )
+            if ( IsAssetManagerViewAuthorized( BlockCache, currentPerson ) )
             {
                 securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Rock.Security.Authorization.VIEW ) );
             }
 
-            if ( IsAssetManagerEditAuthorized() )
+            if ( IsAssetManagerEditAuthorized( BlockCache, currentPerson ) )
             {
                 securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Rock.Security.Authorization.EDIT ) );
                 securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Rock.Security.Authorization.DELETE ) );
@@ -210,33 +217,56 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
-        /// Determines whether the current person may browse and select
-        /// existing files with the asset manager. Requires VIEW, EDIT or
-        /// ADMINISTRATE on the block.
+        /// Determines whether the person may browse and select existing files with an asset manager block.
         /// </summary>
-        /// <returns><c>true</c> if the current person may browse the asset manager; otherwise <c>false</c>.</returns>
-        private bool IsAssetManagerViewAuthorized()
+        /// <param name="block">The asset manager block.</param>
+        /// <param name="person">The person to check, or <c>null</c> for an anonymous visitor.</param>
+        /// <returns><c>true</c> if the person may browse the asset manager; otherwise <c>false</c>.</returns>
+        /// <remarks>Requires VIEW, EDIT or ADMINISTRATE on the block.</remarks>
+        internal static bool IsAssetManagerViewAuthorized( BlockCache block, Person person )
         {
-            var currentPerson = GetCurrentPerson();
-
-            return currentPerson != null
-                && ( BlockCache.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson )
-                    || IsAssetManagerEditAuthorized() );
+            return person != null
+                && ( block.IsAuthorized( Rock.Security.Authorization.VIEW, person )
+                    || IsAssetManagerEditAuthorized( block, person ) );
         }
 
         /// <summary>
-        /// Determines whether the current person may upload, rename, move
-        /// and delete files and folders with the asset manager. Requires EDIT
-        /// or ADMINISTRATE on the block.
+        /// Determines whether the person may upload, rename, move and delete files and folders with an asset manager block.
         /// </summary>
-        /// <returns><c>true</c> if the current person may manage files in the asset manager; otherwise <c>false</c>.</returns>
-        private bool IsAssetManagerEditAuthorized()
+        /// <param name="block">The asset manager block.</param>
+        /// <param name="person">The person to check, or <c>null</c> for an anonymous visitor.</param>
+        /// <returns><c>true</c> if the person may manage files in the asset manager; otherwise <c>false</c>.</returns>
+        /// <remarks>Requires EDIT or ADMINISTRATE on the block.</remarks>
+        internal static bool IsAssetManagerEditAuthorized( BlockCache block, Person person )
         {
-            var currentPerson = GetCurrentPerson();
+            return person != null
+                && ( block.IsAuthorized( Rock.Security.Authorization.EDIT, person )
+                    || block.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, person ) );
+        }
 
-            return currentPerson != null
-                && ( BlockCache.IsAuthorized( Rock.Security.Authorization.EDIT, currentPerson )
-                    || BlockCache.IsAuthorized( Rock.Security.Authorization.ADMINISTRATE, currentPerson ) );
+        /// <summary>
+        /// Gets the folder on the web server that a File Asset Manager block browses.
+        /// </summary>
+        /// <param name="block">The block to read the setting from, which may be any type of block.</param>
+        /// <returns>The block's Root Folder, or <c>null</c> when the block is not a File Asset Manager or does not show the server's files.</returns>
+        internal static string GetFileManagerRootFolder( BlockCache block )
+        {
+            var isFileAssetManagerBlock = block?.BlockType?.Guid == Rock.SystemGuid.BlockType.FILE_ASSET_MANAGER.AsGuid();
+
+            if ( !isFileAssetManagerBlock || !block.GetAttributeValue( AttributeKey.EnableFileManager ).AsBoolean() )
+            {
+                return null;
+            }
+
+            var rootFolder = block.GetAttributeValue( AttributeKey.RootFolder );
+
+            // The asset manager reads a local root without ~/ as relative to the site.
+            if ( rootFolder.IsNotNullOrWhiteSpace() && !rootFolder.StartsWith( "~/" ) )
+            {
+                rootFolder = "~/" + rootFolder;
+            }
+
+            return rootFolder;
         }
 
         #endregion

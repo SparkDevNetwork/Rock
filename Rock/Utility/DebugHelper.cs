@@ -18,7 +18,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data.Common;
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Infrastructure.Interception;
+#endif
 using System.Data.SqlTypes;
 using System.Diagnostics;
 using System.Linq;
@@ -34,6 +36,7 @@ namespace Rock
     /// </summary>
     public static class DebugHelper
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// The _call counts
         /// </summary>
@@ -509,6 +512,7 @@ StackTrace:
                 }
             }
         }
+#endif
 
         #region Trace Logging
 

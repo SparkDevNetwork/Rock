@@ -19,6 +19,9 @@ using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Attribute;
@@ -37,10 +40,23 @@ namespace Rock.Tests.Integration.Core
     /// Tests for Entity Attributes.
     /// </summary>
     [TestClass]
+    [IsolatedTestDatabase]
     public class AttributeMatrixTests : DatabaseTestsBase
     {
-        [ClassInitialize]
-        public static void Initialize( TestContext context )
+        /// <summary>
+        /// Adds the matrix attributes and values before each test is executed.
+        /// </summary>
+        /*
+            12/26/26 - CLAUDE
+
+            This is done before each test, not in [ClassInitialize], because an
+            isolated test starts from the original database image and would lose
+            anything that was added once for the whole class.
+
+            Reason: Isolated tests do not keep data added by [ClassInitialize].
+        */
+        [TestInitialize]
+        public void TestInitialize()
         {
             InitializeTestData();
         }
@@ -133,7 +149,13 @@ namespace Rock.Tests.Integration.Core
 
             // Drain the queue so that the transaction that creates the history
             // entries is processed.
-            Rock.Transactions.RockQueue.Drain( _ => { } );
+            var exceptions = new List<Exception>();
+            Rock.Transactions.RockQueue.Drain( ex => exceptions.Add( ex ) );
+
+            if ( exceptions.Count > 0 )
+            {
+                throw new AggregateException( exceptions );
+            }
 
             // Verify that a new history entry has been added.
             var postUpdateHistoryItems = historyService.Queryable()

@@ -46,5 +46,17 @@ namespace Rock.ViewModels.Rest.Controls
         /// Whether or not the current user is able to override the requirement
         /// </summary>
         public bool CanOverride { get; set; } = false;
+
+        /// <summary>
+        /// Identifier for the GroupMember
+        /// </summary>
+        public Guid GroupMemberGuid { get; set; } = Guid.Empty;
+
+        /// <summary>
+        /// Gets or sets the security grant token to use when performing
+        /// authorization checks.
+        /// </summary>
+        /// <value>The security grant token.</value>
+        public string SecurityGrantToken { get; set; }
     }
 }

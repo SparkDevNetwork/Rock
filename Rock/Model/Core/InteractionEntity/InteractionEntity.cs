@@ -49,14 +49,18 @@ namespace Rock.Model
         /// is related to the interaction.
         /// </summary>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_EntityTypeId_EntityId", 0 )]
+#endif
         public int EntityTypeId { get; set; }
 
         /// <summary>
         /// The identifier of the entity that is related to the interaction.
         /// </summary>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_EntityTypeId_EntityId", 1 )]
+#endif
         public int EntityId { get; set; }
 
         /// <summary>
@@ -74,7 +78,9 @@ namespace Rock.Model
         /// </summary>
         [DataMember]
         [IgnoreCanDelete]
+#if NETFRAMEWORK
         [Index( "IX_InteractionId_CreatedDateTime", 0 )]
+#endif
         public int? InteractionId { get; set; }
 
         /// <summary>
@@ -84,7 +90,9 @@ namespace Rock.Model
         /// already matched.
         /// </summary>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_InteractionId_CreatedDateTime", 1 )]
+#endif
         public DateTime CreatedDateTime { get; set; }
 
         #endregion

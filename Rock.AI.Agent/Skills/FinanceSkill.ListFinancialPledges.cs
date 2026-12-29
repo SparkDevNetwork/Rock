@@ -44,7 +44,7 @@ internal sealed partial class FinanceSkill
     {
         var helper = new AgentToolHelper( AgentRequestContext, _logger );
 
-        var query = new FinancialPledgeService( AgentRequestContext.RockContext )
+        IQueryable<FinancialPledge> query = new FinancialPledgeService( AgentRequestContext.RockContext )
             .Queryable()
             .Include( fp => fp.Account );
 

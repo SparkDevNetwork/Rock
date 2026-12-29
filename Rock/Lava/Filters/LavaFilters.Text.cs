@@ -16,6 +16,8 @@
 //
 using System;
 
+using Rock.Security;
+
 namespace Rock.Lava
 {
     /// <summary>
@@ -27,7 +29,7 @@ namespace Rock.Lava
         /// Encrypts a string of text with the encryption key configured for the current Rock instance.
         /// </summary>
         /// <param name="input">The input.</param>
-        /// <returns></returns>
+        /// <returns>The encrypted text, or <c>null</c> while a <see cref="PersonTokenScope"/> is active.</returns>
         /// <remarks>
         /// The encryption algorithm uses the DataEncryptionKey configured for the current Rock installation.
         /// Decryption of a string encrypted using this method can only be performed with a matching DataEncryptionKey.
@@ -41,6 +43,20 @@ namespace Rock.Lava
                 return input;
             }
 
+            /*
+                12/17/26 - JMH
+
+                A person token scope is used when the author of the text isn't trusted with credentials,
+                so the text can't use the installation's encryption key either.
+                Checking the input isn't reliable, so the filter is off for the whole scope.
+
+                Reason: Limited text should not be able to use the encryption key.
+            */
+            if ( PersonTokenScope.IsActive )
+            {
+                return null;
+            }
+
             var encryptedString = Rock.Security.Encryption.EncryptString( input );
             return encryptedString;
         }
@@ -49,12 +65,18 @@ namespace Rock.Lava
         /// Decrypts a string previously encrypted with the <see cref="Encrypt(string)"/> filter.
         /// </summary>
         /// <param name="input">The input.</param>
-        /// <returns></returns>
+        /// <returns>The decrypted text, or <c>null</c> while a <see cref="PersonTokenScope"/> is active.</returns>
         public static string Decrypt( string input )
         {
             if ( input == null )
             {
                 return input;
+            }
+
+            // Limited text can't use the encryption key, see the note on Encrypt.
+            if ( PersonTokenScope.IsActive )
+            {
+                return null;
             }
 
             return Rock.Security.Encryption.DecryptString( input );

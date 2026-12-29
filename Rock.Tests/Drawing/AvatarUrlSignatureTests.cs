@@ -25,6 +25,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Drawing.Avatar;
 using Rock.Security;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Drawing
 {
@@ -43,6 +44,8 @@ namespace Rock.Tests.Drawing
         [ClassInitialize]
         public static void ClassInitialize( TestContext testContext )
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             // Reading the day on both sides of the signing call keeps a run that crosses midnight from failing.
             var todayBefore = RockDateTime.Today;
             var productionUrl = Sign( Parameter( "fileIdKey", FileIdKey ) );
@@ -59,6 +62,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_SignedUrl_IsValidUntilSevenDaysFromToday()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var todayBefore = RockDateTime.Today;
             var queryString = GetSignedQueryString();
             var todayAfter = RockDateTime.Today;
@@ -72,6 +77,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_AppendedDisplayParameters_IsValid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var signed = Sign( Parameter( "fileIdKey", FileIdKey ), Parameter( "Size", "400" ) );
             var queryString = HttpUtility.ParseQueryString( $"{signed}&Style=icon&BackgroundColor=E4E4E7&ForegroundColor=A1A1AA&width=60&Radius=circle" );
 
@@ -81,6 +88,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_ReorderedAndRecasedKeys_IsValid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = GetSignedQueryString();
             var reordered = $"t={queryString["t"]}&E={HttpUtility.UrlEncode( queryString["e"] )}&FILEIDKEY={queryString["fileIdKey"]}";
 
@@ -90,6 +99,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_NoPhotoUrl_IsValid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var signed = Sign( Parameter( "Text", "TM" ) );
 
             Assert.IsTrue( AvatarUrlSignature.TryValidate( HttpUtility.ParseQueryString( signed ), out _ ) );
@@ -102,6 +113,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_ExpiredUrl_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = HttpUtility.ParseQueryString( SignWithExpiration( FileIdKey, RockDateTime.Now.AddMinutes( -1 ) ) );
 
             AssertIsRejected( queryString );
@@ -110,6 +123,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_EditedFileIdKey_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = GetSignedQueryString();
             queryString["fileIdKey"] = "Z9NB6v3Bo1";
 
@@ -119,6 +134,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_ExtendedExpiration_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = GetSignedQueryString();
             queryString["e"] = RockDateTime.Today.AddDays( 30 ).ToString( "s" );
 
@@ -128,6 +145,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_AddedFileIdKeyToNoPhotoUrl_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var signed = Sign( Parameter( "Text", "TM" ) );
             var queryString = HttpUtility.ParseQueryString( $"{signed}&fileIdKey={FileIdKey}" );
 
@@ -137,6 +156,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_AppendedSecondFileIdKey_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var signed = Sign( Parameter( "fileIdKey", FileIdKey ) );
             var queryString = HttpUtility.ParseQueryString( $"{signed}&fileIdKey=Z9NB6v3Bo1" );
 
@@ -146,6 +167,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_MissingToken_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = GetSignedQueryString();
             queryString.Remove( "t" );
 
@@ -155,6 +178,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_MalformedExpiration_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = GetSignedQueryString();
             queryString["e"] = "next-week";
 
@@ -164,6 +189,8 @@ namespace Rock.Tests.Drawing
         [TestMethod]
         public void TryValidate_UnsignedUrl_IsInvalid()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var queryString = HttpUtility.ParseQueryString( $"fileIdKey={FileIdKey}&Text=TD" );
 
             AssertIsRejected( queryString );

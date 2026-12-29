@@ -29,7 +29,7 @@
                         <button v-bind="activatorProps"
                                 type="button"
                                 class="kpi-v2-card-help"
-                                aria-label="About this KPI"
+                                :aria-label="helpAriaLabel"
                                 :aria-expanded="isHelpOpen"
                                 @click="onHelpClick">
                             <i class="ti ti-info-circle"></i>
@@ -37,7 +37,7 @@
                     </template>
 
                     <div class="kpi-v2-card-help-content">
-                        <div class="kpi-v2-card-help-title">About this KPI</div>
+                        <div v-if="helpTitle?.trim()" class="kpi-v2-card-help-title">{{ helpTitle }}</div>
 
                         <div v-for="(section, index) in help"
                              :key="index"
@@ -58,10 +58,8 @@
         </div>
 
         <!-- Error: checked before data so a failed card never reads as empty. -->
-        <div v-else-if="hasError" class="kpi-v2-card-state">
-            <i class="ti ti-alert-circle kpi-v2-card-state-icon-error"></i>
-            <div class="kpi-v2-card-state-title">Error Loading Data</div>
-            <small class="kpi-v2-card-state-text">Try reloading the page.</small>
+        <div v-else-if="hasError" class="kpi-v2-card-metric kpi-v2-card-metric-empty">
+            <small class="kpi-v2-card-state-text kpi-v2-card-state-text-error">Error loading data. Try reloading.</small>
         </div>
 
         <template v-else-if="hasData">
@@ -107,11 +105,9 @@
             </KpiCardContent>
         </template>
 
-        <!-- Empty: nothing to show in any region. -->
-        <div v-else class="kpi-v2-card-state">
-            <i class="ti ti-chart-bar-off kpi-v2-card-state-icon"></i>
-            <div class="kpi-v2-card-state-title">Nothing to Show</div>
-            <small v-if="emptyHelpText" class="kpi-v2-card-state-text">{{ emptyHelpText }}</small>
+        <!-- Empty: nothing to show in any region. Only the reason is shown, in the metric track so it never makes a mixed row taller. -->
+        <div v-else class="kpi-v2-card-metric kpi-v2-card-metric-empty">
+            <small class="kpi-v2-card-state-text">{{ emptyHelpText?.trim() || "No data available for selected period." }}</small>
         </div>
 
         <!-- Footer: the action on the left, the note on the right. Either may stand alone. -->
@@ -170,10 +166,13 @@
             required: true
         },
 
-        /** Sections of the "About this KPI" popover. Omit it for no help. */
+        /** Sections of the help popover. Omit it for no help. */
         help: {
             type: Array as PropType<KpiHelpSection[] | null | undefined>
         },
+
+        /** An optional heading at the top of the help popover. */
+        helpTitle: String,
 
         /** An optional icon shown before the title, such as "ti ti-eye". */
         iconCssClass: {
@@ -268,7 +267,7 @@
             default: "No data available for selected period."
         },
 
-        /** When true the card shows "Error Loading Data" instead of its value, chart and content. */
+        /** When true the card shows an error message instead of its value, chart, content and footer. */
         hasError: {
             type: Boolean,
             default: false
@@ -321,7 +320,7 @@
     const helpMaxHeight = ref(`${helpPopoverMinHeight}px`);
     const cardWidth = ref(0);
     const containerValueSize = inject(KpiContainerValueSizeKey, null);
-    const valueSizeKey = newGuid();
+    const containerCardKey = newGuid();
     let resizeObserver: ResizeObserver | null = null;
 
     // #endregion Values
@@ -331,6 +330,11 @@
     const isCompact = computed((): boolean => props.layout === KpiLayout.Compact);
 
     const hasHelp = computed((): boolean => !!props.help && props.help.length > 0);
+
+    const helpAriaLabel = computed((): string => {
+        const title = props.title?.trim();
+        return title ? `More information about ${title}` : "More information";
+    });
 
     const hasValue = computed((): boolean => hasKpiValue(props.value));
 
@@ -390,6 +394,8 @@
 
         return hasValue.value || hasChartData || hasContent.value;
     });
+
+    const isEmpty = computed((): boolean => !hasData.value && !props.isLoading && !props.hasError);
 
     const cardCssClasses = computed((): string[] => {
         const cssClasses: string[] = [];
@@ -550,7 +556,7 @@
 
     // #region Lifecycle Hooks
 
-    containerValueSize?.register(valueSizeKey, needsSmallValue);
+    containerValueSize?.register(containerCardKey, { needsSmallValue, isEmpty });
 
     onBeforeUpdate(() => {
         // Slots aren't reactive, so a computed reading slots.chart would keep its first answer.
@@ -560,7 +566,7 @@
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
         removeHelpListeners();
-        containerValueSize?.unregister(valueSizeKey);
+        containerValueSize?.unregister(containerCardKey);
     });
 
     // #endregion Lifecycle Hooks

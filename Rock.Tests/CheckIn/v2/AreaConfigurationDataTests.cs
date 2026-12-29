@@ -5,6 +5,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.CheckIn.v2;
 using Rock.Configuration;
 using Rock.Enums.CheckIn;
+#if NET
+using Rock.Enums.Core;
+using Rock.Enums.Group;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Web.Cache;

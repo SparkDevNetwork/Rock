@@ -16,6 +16,7 @@
 
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data.Entity;
 using System.Data.Entity.ModelConfiguration;
 using System.Runtime.Serialization;
 
@@ -260,6 +261,21 @@ namespace Rock.Model
         /// </summary>
         public BinaryFileTypeConfiguration()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 never maps FileQuery (an IQueryable helper), but EF Core tries to and
+                cannot build the model. It is ignored here rather than with
+                [NotMapped] so the attribute stays off the property: Rock code
+                checks for [NotMapped] by reflection (for example report
+                property lists and entity export), and that code must see the
+                same properties on both platforms.
+
+                Reason: Keep FileQuery out of the EF Core model without changing reflection.
+            */
+            Builder.Ignore( p => p.FileQuery );
+#endif
         }
     }
 

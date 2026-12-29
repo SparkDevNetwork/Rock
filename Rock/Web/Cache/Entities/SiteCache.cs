@@ -40,6 +40,16 @@ namespace Rock.Web.Cache
 
         private static ConcurrentDictionary<string, int?> _siteDomains = new ConcurrentDictionary<string, int?>();
 
+        /// <summary>
+        /// Lookup results for request hosts that are not configured site domains.
+        /// </summary>
+        private static ConcurrentDictionary<string, int?> _resolvedHosts = new ConcurrentDictionary<string, int?>();
+
+        /// <summary>
+        /// The most entries <see cref="_resolvedHosts"/> may hold before it is cleared.
+        /// </summary>
+        private const int MaxResolvedHosts = 1000;
+
         #endregion
 
         #region Private Fields
@@ -100,6 +110,9 @@ namespace Rock.Web.Cache
         {
             get
             {
+#if REVIEW_NET
+                return ConfiguredTheme;
+#else
                 var httpContext = HttpContext.Current;
                 var request = httpContext?.Request;
 
@@ -168,6 +181,7 @@ namespace Rock.Web.Cache
                 Rock.Web.UI.RockPage.AddOrUpdateCookie( cookie );
 
                 return ConfiguredTheme;
+#endif
             }
 
             private set
@@ -632,6 +646,9 @@ namespace Rock.Web.Cache
             {
                 _siteDomains.AddOrUpdate( domain, site.Id, ( k, v ) => site.Id );
             }
+
+            // A host resolved before the domain list changed must be looked up again.
+            _resolvedHosts.Clear();
         }
 
         /// <summary>
@@ -645,6 +662,7 @@ namespace Rock.Web.Cache
             return Name;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Redirects to default page.
         /// </summary>
@@ -654,6 +672,7 @@ namespace Rock.Web.Cache
             context.Response.Redirect( "/", false );
             context.ApplicationInstance.CompleteRequest();
         }
+#endif
 
         /// <summary>
         /// Gets the login URL with return URL.
@@ -661,14 +680,38 @@ namespace Rock.Web.Cache
         /// <returns></returns>
         public string GetLoginUrlWithReturnUrl()
         {
+#if REVIEW_NETFRAMEWORK
+            var context = HttpContext.Current;
+#endif
+
+            // When the site does not define its own login page, fall back to the
+            // globally configured login URL rather than returning nothing.
             if ( LoginPageId is null )
             {
-                return string.Empty;
+                var fallbackLoginUrl = RockPageHelper.FallbackLoginUrl;
+
+#if REVIEW_NETFRAMEWORK
+                if ( context == null )
+                {
+                    return fallbackLoginUrl;
+                }
+
+                // Strip the rckipid token so the user logs in as a real user
+                // rather than being re-impersonated via the token after the
+                // redirect (matches the configured-login-page path below).
+                var fallbackReturnUrl = context.Request.QueryString["returnUrl"] ??
+                    context.Server.UrlEncode( PersonToken.RemoveRockMagicToken( context.Request.RawUrl ) );
+
+                var separator = fallbackLoginUrl.Contains( "?" ) ? "&" : "?";
+                return $"{fallbackLoginUrl}{separator}returnurl={fallbackReturnUrl}";
+#else
+                return fallbackLoginUrl;
+#endif
             }
 
-            var context = HttpContext.Current;
             var pageReference = LoginPageReference;
 
+#if REVIEW_NETFRAMEWORK
             if ( context != null )
             {
                 var parms = new Dictionary<string, string>();
@@ -681,10 +724,12 @@ namespace Rock.Web.Cache
                 parms.Add( "returnurl", returnUrl );
                 pageReference.Parameters = parms;
             }
+#endif
 
             return pageReference?.BuildUrl() ?? string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Redirects to login page.
         /// </summary>
@@ -699,8 +744,10 @@ namespace Rock.Web.Cache
             }
             else
             {
-                var pageReference = LoginPageReference;
-                context.Response.Redirect( pageReference.BuildUrl(), false );
+                var url = LoginPageId is null
+                    ? RockPageHelper.FallbackLoginUrl
+                    : LoginPageReference.BuildUrl();
+                context.Response.Redirect( url, false );
             }
 
             context.ApplicationInstance.CompleteRequest();
@@ -797,6 +844,7 @@ namespace Rock.Web.Cache
             context.Response.Redirect( PageNotFoundPageReference.BuildUrl(), false );
             context.ApplicationInstance.CompleteRequest();
         }
+#endif
 
         /// <summary>
         /// Determines whether the browser may be redirected to <paramref name="redirectUrl"/>. Relative URLs are
@@ -830,8 +878,15 @@ namespace Rock.Web.Cache
         /// <returns></returns>
         public static SiteCache GetSiteByDomain( string host )
         {
+            // 253 characters is the longest valid DNS host name.
+            var isValidHostName = host.IsNotNullOrWhiteSpace() && host.Length <= 253;
+            if ( !isValidHostName )
+            {
+                return null;
+            }
+
             int? siteId;
-            if ( _siteDomains.TryGetValue( host, out siteId ) )
+            if ( _siteDomains.TryGetValue( host, out siteId ) || _resolvedHosts.TryGetValue( host, out siteId ) )
             {
                 return siteId.HasValue ? Get( siteId.Value ) : null;
             }
@@ -840,19 +895,27 @@ namespace Rock.Web.Cache
             {
                 var siteDomainService = new SiteDomainService( rockContext );
                 var siteDomain = siteDomainService.GetByDomain( host ) ?? siteDomainService.GetByDomainContained( host );
-
-                if ( siteDomain != null )
-                {
-                    _siteDomains.AddOrUpdate( host, siteDomain.SiteId, ( k, v ) => siteDomain.SiteId );
-                    return Get( siteDomain.SiteId );
-                }
-                else
-                {
-                    _siteDomains.AddOrUpdate( host, ( int? ) null, ( k, v ) => ( int? ) null );
-                }
+                siteId = siteDomain?.SiteId;
             }
 
-            return null;
+            /*
+                12/07/26 - JMH
+
+                Configured site domains stay cached in _siteDomains for good, through SetFromEntity.
+                Any other host comes from the request, so lookups for those go in a separate
+                dictionary that is emptied once it reaches MaxResolvedHosts. That keeps memory
+                bounded at the cost of an occasional repeat lookup.
+
+                Reason: Bound the size of the site host lookup cache.
+            */
+            if ( _resolvedHosts.Count >= MaxResolvedHosts )
+            {
+                _resolvedHosts.Clear();
+            }
+
+            _resolvedHosts[host] = siteId;
+
+            return siteId.HasValue ? Get( siteId.Value ) : null;
         }
 
         /// <summary>

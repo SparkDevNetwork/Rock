@@ -1199,7 +1199,7 @@ namespace Rock.Blocks.Group.Scheduling
                     Location = ( Location ) null,
                     Schedule = ( Schedule ) null,
                     e.PersonAlias,
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                     OccurrenceStartDate = DbFunctions.TruncateTime( e.StartDate ).Value,
                     OccurrenceEndDate = DbFunctions.TruncateTime( e.EndDate ).Value,
 #else

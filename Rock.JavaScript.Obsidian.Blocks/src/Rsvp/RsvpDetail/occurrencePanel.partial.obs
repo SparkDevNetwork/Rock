@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Panel type="block" :title="`RSVP Detail ${groupName}`" titleIconCssClass="ti ti-user-check">
+    <Panel type="block" class="rsvp-detail-occurrence" :title="`RSVP Detail ${groupName}`" titleIconCssClass="ti ti-user-check">
         <NotificationBox v-if="conflictMessage" alertType="danger">{{ conflictMessage }}</NotificationBox>
 
         <div v-if="!isEditMode">
@@ -12,7 +12,7 @@
                     <RockLiteral v-if="bag.scheduleText" label="Check-in Schedule">{{ bag.scheduleText }}</RockLiteral>
                 </div>
                 <div class="col-md-4 col-sm-6">
-                    <div class="rsvp-chart-container">
+                    <div class="rsvp-detail-occurrence-chart">
                         <Chart v-if="hasChartData"
                                type="doughnut"
                                :data="chartData"
@@ -40,7 +40,7 @@
                     <SchedulePicker v-model="formSchedule"
                                     label="Check-in Schedule"
                                     :multiple="false" />
-                    <small v-if="scheduleHelperText" class="schedule-helper d-block text-muted">{{ scheduleHelperText }}</small>
+                    <small v-if="scheduleHelperText" class="rsvp-detail-occurrence-schedule-help">{{ scheduleHelperText }}</small>
                 </div>
             </div>
             <div class="row">
@@ -52,10 +52,10 @@
             <div>
                 <RockButton :btnType="BtnType.Link"
                             :btnSize="BtnSize.ExtraSmall"
-                            class="p-0 text-decoration-none font-weight-semibold"
+                            class="rsvp-detail-occurrence-advanced-toggle"
                             @click="isAdvancedVisible = !isAdvancedVisible">
                     {{ isAdvancedVisible ? "Hide Advanced Settings" : "Show Advanced Settings" }}
-                    <i :class="['ti ti-chevron-up advanced-chevron align-middle', { 'advanced-chevron-collapsed': !isAdvancedVisible }]"></i>
+                    <i :class="['ti ti-chevron-up rsvp-detail-occurrence-advanced-chevron', { 'is-collapsed': !isAdvancedVisible }]"></i>
                 </RockButton>
             </div>
 
@@ -103,26 +103,6 @@
         </fieldset>
     </Panel>
 </template>
-
-<style scoped>
-.advanced-chevron {
-    transition: transform 0.35s ease-in-out;
-    display: inline-block;
-}
-
-.advanced-chevron-collapsed {
-    transform: rotate(180deg);
-}
-
-.schedule-helper {
-    margin-top: -10px;
-}
-
-.rsvp-chart-container {
-    position: relative;
-    height: 280px;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, PropType, ref, watch } from "vue";

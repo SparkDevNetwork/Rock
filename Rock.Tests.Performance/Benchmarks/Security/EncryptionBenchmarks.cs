@@ -4,6 +4,7 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 
 using Rock.Security;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Performance.Benchmarks.Security
 {
@@ -98,9 +99,26 @@ Vivamus vel nulla vitae massa ullamcorper pharetra.";
         #endregion
 
 
+        /// <summary>
+        /// The RockApp used while the benchmarks run.
+        /// </summary>
+        private IDisposable _rockAppScope;
+
         [GlobalSetup]
         public void Setup()
         {
+            /*
+                12/26/26 - CLAUDE
+
+                On .NET Core, Encryption gets its key from RockApp instead of the
+                app.config file. This has to be done here because BenchmarkDotNet
+                runs each benchmark in its own process, which never calls
+                Program.Main().
+
+                Reason: Encryption needs a RockApp on .NET Core.
+            */
+            _rockAppScope = TestHelper.CreateScopedRockApp();
+
             if ( Encryption.DecryptString( _shortEncryptedText ) != _shortText )
             {
                 throw new Exception( "Test data is not valid, short encrypted text does decrypt." );
@@ -115,6 +133,15 @@ Vivamus vel nulla vitae massa ullamcorper pharetra.";
             {
                 throw new Exception( "Test data is not valid, long encrypted text does decrypt." );
             }
+        }
+
+        /// <summary>
+        /// Restores the RockApp that was current before the benchmarks ran.
+        /// </summary>
+        [GlobalCleanup]
+        public void Cleanup()
+        {
+            _rockAppScope?.Dispose();
         }
 
         [Benchmark( Baseline = true )]

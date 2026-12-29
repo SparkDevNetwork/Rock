@@ -156,11 +156,20 @@ namespace Rock.Model
         [LavaVisible]
         public virtual ICollection<EventCalendarItem> EventCalendarItems
         {
+#if REVIEW_NET
+            // _eventCalendarItems is spelled wrong in WebForms
+            get { return _eventCalendarItems ?? ( _eventCalendarItems = new Collection<EventCalendarItem>() ); }
+            set { _eventCalendarItems = value; }
+        }
+
+        private ICollection<EventCalendarItem> _eventCalendarItems;
+#else
             get { return _eventCalenderItems ?? ( _eventCalenderItems = new Collection<EventCalendarItem>() ); }
             set { _eventCalenderItems = value; }
         }
 
         private ICollection<EventCalendarItem> _eventCalenderItems;
+#endif
 
         /// <summary>
         /// Gets or sets a collection of the <see cref="Rock.Model.EventItemOccurrence">EventItemOccurrence</see> that belong to this EventItem.
@@ -186,11 +195,12 @@ namespace Rock.Model
         [LavaVisible]
         public virtual ICollection<EventItemAudience> EventItemAudiences
         {
-            get { return _calendarItemAudiences ?? ( _calendarItemAudiences = new Collection<EventItemAudience>() ); }
-            set { _calendarItemAudiences = value; }
+            get { return _eventItemAudiences ?? ( _eventItemAudiences = new Collection<EventItemAudience>() ); }
+            set { _eventItemAudiences = value; }
         }
 
-        private ICollection<EventItemAudience> _calendarItemAudiences;
+        // EF Core finds this field by name, so it must match the property.
+        private ICollection<EventItemAudience> _eventItemAudiences;
 
         /// <summary>
         /// Gets or sets the approved by <see cref="Rock.Model.PersonAlias"/>.

@@ -1,0 +1,10 @@
+{
+  "Entries": [
+    {
+      "Check": "names",
+      "Code": "IndexName",
+      "Object": "dbo.CommunicationRecipient/IX_CommunicationId",
+      "Reason": "Three post-update jobs (PostV171UpdateCommunicationRecipientIndex, PostV18UpdateCommunicationRecipientIndex and PostV181AddIndexesForCommunicationPrep) drop and recreate this index by this name, so a job that never finished on a site would recreate it beside a renamed index. Rename it once those jobs are removed from Rock, then remove this entry."
+    }
+  ]
+}

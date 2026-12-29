@@ -496,9 +496,15 @@ namespace Rock.Model
                       p => new
                       {
                           Person = p,
+#if REVIEW_NET
+                          Age = p.BirthDate > currentDate.AddYears( -EF.Functions.DateDiffYear( p.BirthDate, currentDate ).Value )
+                            ? EF.Functions.DateDiffYear( p.BirthDate, currentDate ) - 1
+                            : EF.Functions.DateDiffYear( p.BirthDate, currentDate )
+#else
                           Age = p.BirthDate > SqlFunctions.DateAdd( "year", -SqlFunctions.DateDiff( "year", p.BirthDate, currentDate ), currentDate )
                             ? SqlFunctions.DateDiff( "year", p.BirthDate, currentDate ) - 1
                             : SqlFunctions.DateDiff( "year", p.BirthDate, currentDate )
+#endif
                       } );
 
             if ( includePeopleWithNoAge )

@@ -1,6 +1,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Security;
+using Rock.Tests.Shared.TestFramework;
 
 namespace Rock.Tests.Security
 {
@@ -27,6 +28,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecriptShortStringWithCorrectKey()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encryptedPlainText = Encryption.EncryptString( _plainText1 );
             string decryptedPlainText = Encryption.DecryptString( encryptedPlainText );
 
@@ -36,6 +39,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecriptSpecialCharStringWithCorrectKey()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encryptedPlainText = Encryption.EncryptString( _plainText2 );
             string decryptedPlainText = Encryption.DecryptString( encryptedPlainText );
 
@@ -45,6 +50,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecriptLongStringWithCorrectKey()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encryptedPlainText = Encryption.EncryptString( _plainText3 );
             string decryptedPlainText = Encryption.DecryptString( encryptedPlainText );
 
@@ -54,6 +61,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptLegacyV1StringShouldWorkWhenAllowed()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var decryptedLegacyV1String = Encryption.DecryptString( _plainText1LegacyV1EncryptedExampleString );
             Assert.AreEqual( decryptedLegacyV1String, _plainText1 );
         }
@@ -68,6 +77,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringWithBitFlippedCorruptedDataShouldNotContainPartialMatch()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var anEncryptedString = Encryption.EncryptString( _plainText1 );
             var lastEightCharacters = _plainText1.Length <= 8
                 ? _plainText1
@@ -83,6 +94,35 @@ namespace Rock.Tests.Security
             Assert.DoesNotContain( lastEightCharacters, decryptedStringWithMethod.ToStringSafe() );
         }
 
+        [TestMethod]
+        public void DecryptStringWithOversizedLengthReturnsNullWithoutLargeAllocation()
+        {
+            // A legacy value whose leading length claims far more bytes than follow it.
+            var bytes = new byte[36];
+            System.BitConverter.GetBytes( 1500000000 ).CopyTo( bytes, 0 );
+            var cipherText = System.Convert.ToBase64String( bytes );
+
+            System.AppDomain.MonitoringIsEnabled = true;
+            var allocatedBefore = System.AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;
+
+            var decrypted = Encryption.DecryptString( cipherText );
+
+            var allocatedMegabytes = ( System.AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize - allocatedBefore ) / 1048576;
+
+            Assert.IsNull( decrypted );
+            // The declared length is about 1,430 MB, so anything near it means the allocation happened.
+            Assert.IsLessThan( 100, allocatedMegabytes, $"Decrypt allocated {allocatedMegabytes} MB." );
+        }
+
+        [TestMethod]
+        public void DecryptStringWithNegativeLengthReturnsNull()
+        {
+            var bytes = new byte[36];
+            System.BitConverter.GetBytes( -1 ).CopyTo( bytes, 0 );
+
+            Assert.IsNull( Encryption.DecryptString( System.Convert.ToBase64String( bytes ) ) );
+        }
+
         #region Purpose Encryption
 
         private const string _purpose1 = "Rock.Tests.Purpose1";
@@ -91,6 +131,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringForPurposeWithSamePurposeReturnsPlainText()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( _plainText3, _purpose1 );
 
             Assert.AreEqual( _plainText3, Encryption.DecryptStringForPurpose( encrypted, _purpose1 ) );
@@ -99,6 +141,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringForPurposeWithDifferentPurposeReturnsNull()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( _plainText1, _purpose1 );
 
             Assert.IsNull( Encryption.DecryptStringForPurpose( encrypted, _purpose2 ) );
@@ -107,6 +151,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringForPurposeRejectsTextEncryptedWithoutPurpose()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptString( _plainText1 );
 
             Assert.IsNull( Encryption.DecryptStringForPurpose( encrypted, _purpose1 ) );
@@ -121,6 +167,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringDoesNotReturnTextEncryptedForPurpose()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( _plainText1, _purpose1 );
 
             // Remove the authentication code so only the encrypted text is
@@ -133,6 +181,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void EncryptStringForPurposeProducesDifferentTextEachTime()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted1 = Encryption.EncryptStringForPurpose( _plainText1, _purpose1 );
             var encrypted2 = Encryption.EncryptStringForPurpose( _plainText1, _purpose1 );
 
@@ -142,6 +192,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringForPurposeRejectsModifiedEncryptedText()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( _plainText3, _purpose1 );
 
             Assert.IsNull( Encryption.DecryptStringForPurpose( ChangeCharacter( encrypted, 5 ), _purpose1 ) );
@@ -150,6 +202,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringForPurposeRejectsModifiedAuthenticationCode()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( _plainText3, _purpose1 );
 
             Assert.IsNull( Encryption.DecryptStringForPurpose( ChangeCharacter( encrypted, encrypted.Length - 3 ), _purpose1 ) );
@@ -158,6 +212,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringForPurposeRejectsMissingAuthenticationCode()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( _plainText3, _purpose1 );
             var withoutCode = encrypted.Substring( 0, encrypted.LastIndexOf( '.' ) );
 
@@ -194,6 +250,8 @@ namespace Rock.Tests.Security
         [DataRow( "~/Content/Themes/Rock/" )]
         public void DecryptRootFolderReturnsRootFolderEncryptedForRootFolders( string rootFolder )
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptRootFolder( rootFolder );
 
             Assert.AreEqual( rootFolder, Encryption.DecryptRootFolder( encrypted ) );
@@ -221,6 +279,8 @@ namespace Rock.Tests.Security
         [DataRow( "~/Content/Themes/Rock/Assets" )]
         public void DecryptRootFolderAllowsContentFolderEncryptedWithoutPurpose( string rootFolder )
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptString( rootFolder );
 
             Assert.AreEqual( rootFolder, Encryption.DecryptRootFolder( encrypted ) );
@@ -246,6 +306,8 @@ namespace Rock.Tests.Security
         [DataRow( "C:\\inetpub\\wwwroot\\Content" )]
         public void DecryptRootFolderRejectsOtherFoldersEncryptedWithoutPurpose( string rootFolder )
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptString( rootFolder );
 
             Assert.IsNull( Encryption.DecryptRootFolder( encrypted ) );
@@ -254,6 +316,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptRootFolderRejectsTextEncryptedForOtherPurpose()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptStringForPurpose( "~/App_Data", _purpose1 );
 
             Assert.IsNull( Encryption.DecryptRootFolder( encrypted ) );
@@ -262,6 +326,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptRootFolderRejectsModifiedEncryptedText()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptRootFolder( "~/App_Data/TemporaryFiles" );
 
             Assert.IsNull( Encryption.DecryptRootFolder( ChangeCharacter( encrypted, 5 ) ) );
@@ -271,6 +337,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void DecryptStringDoesNotReturnRootFolder()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted = Encryption.EncryptRootFolder( "~/App_Data/TemporaryFiles" );
 
             Assert.AreNotEqual( "~/App_Data/TemporaryFiles", Encryption.DecryptString( encrypted ) );
@@ -279,6 +347,8 @@ namespace Rock.Tests.Security
         [TestMethod]
         public void EncryptRootFolderProducesDifferentTextEachTime()
         {
+            using var app = TestHelper.CreateScopedRockApp();
+
             var encrypted1 = Encryption.EncryptRootFolder( "~/Content" );
             var encrypted2 = Encryption.EncryptRootFolder( "~/Content" );
 

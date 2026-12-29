@@ -45,9 +45,23 @@ namespace Rock.Model
                     {
                         var workflowLogs = RockContext.Set<WorkflowLog>();
 
+                        /*
+                            12/3/26 - CLAUDE
+
+                            Link each log to the workflow through the navigation
+                            property, not WorkflowId. A workflow that is being
+                            added in this save still has Id 0. EF6 matched a
+                            foreign key of 0 to the added workflow, but EF Core
+                            keeps its own temporary key for added entities, so
+                            the log was inserted with WorkflowId 0 and failed the
+                            foreign key. Setting the navigation lets both fill in
+                            the real id when the workflow is inserted.
+
+                            Reason: EF Core does not match a foreign key of 0 to an added entity.
+                        */
                         foreach ( var logEntry in logEntries )
                         {
-                            workflowLogs.Add( new WorkflowLog { LogDateTime = logEntry.LogDateTime, LogText = logEntry.LogText, WorkflowId = this.Entity.Id } );
+                            workflowLogs.Add( new WorkflowLog { LogDateTime = logEntry.LogDateTime, LogText = logEntry.LogText, Workflow = this.Entity } );
                         }
 
                         logEntries.Clear();

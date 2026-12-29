@@ -46,7 +46,9 @@ namespace Rock.Model
         /// </value>
         [DataMember( IsRequired = true )]
         [MaxLength( 40 )]
+#if NETFRAMEWORK
         [Index( "IX_TransactionKey", IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.Unrestricted )]
         public string TransactionKey { get; set; }
 
@@ -337,7 +339,9 @@ namespace Rock.Model
         /// The amount.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( CurrencyField ) )]
+#endif
         public decimal Amount { get; set; }
 
         /// <summary>

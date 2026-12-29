@@ -65,6 +65,22 @@ namespace Rock.Jobs
             public const string CommandTimeoutSeconds = "CommandTimeoutSeconds";
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs the active communication flows. It sends the next message in each flow to real people, records conversions and unsubscribes, and completes flows that are done.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 300.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "300" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {            

@@ -15,6 +15,7 @@
     import DataViewFilterNode from "./Internal/DataViewFilter/dataViewFilterNode.obs";
     import LoadingIndicator from "@Obsidian/Controls/loadingIndicator.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import { provideSectionContainer } from "@Obsidian/Core/Controls/contentSection";
     import type { Guid } from "@Obsidian/Types";
     import { useSecurityGrantToken } from "@Obsidian/Utility/block";
     import { useHttp } from "@Obsidian/Utility/http";
@@ -45,6 +46,13 @@
 
     const http = useHttp();
     const securityGrantToken = useSecurityGrantToken();
+
+    // Isolate nested ContentSections inside the filter tree so they do not
+    // register blank entries in an enclosing ContentSectionContainer sidebar.
+    provideSectionContainer({
+        addSection: () => { },
+        removeSection: () => { }
+    });
 
     // #region Values
 

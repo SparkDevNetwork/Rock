@@ -6,8 +6,9 @@
 
     <NotificationBox v-if="chargedNotRecordedMessage" alertType="danger">{{ chargedNotRecordedMessage }}</NotificationBox>
 
-    <template v-if="!blockError && registrationViewBag">
-        <Wizard :templateName="registrationViewBag.registrationTemplateName ?? ''"
+    <template v-if="!blockError && (registrationViewBag || isNewRegistration)">
+        <Wizard v-if="registrationViewBag"
+                :templateName="registrationViewBag.registrationTemplateName ?? ''"
                 :templateUrl="registrationViewBag.registrationTemplateUrl ?? ''"
                 :instanceName="registrationViewBag.registrationInstanceName ?? ''"
                 :instanceUrl="registrationViewBag.registrationInstanceUrl ?? ''"
@@ -34,7 +35,8 @@
                      @edit="onEdit"
                      @save="onSave">
             <template #view>
-                <ViewPanel :modelValue="registrationViewBag"
+                <ViewPanel v-if="registrationViewBag"
+                           :modelValue="registrationViewBag"
                            :isEditable="isEditable"
                            v-model:selectedTab="selectedAccountTab"
                            :transactionDetailPageUrl="transactionDetailPageUrl"
@@ -68,7 +70,7 @@
             </template>
         </DetailBlock>
 
-        <template v-if="isViewMode">
+        <template v-if="isViewMode && registrationViewBag">
             <RegistrantPanel v-for="(registrant, index) in registrants"
                              :key="registrant.idKey ?? index"
                              :registrant="registrant"
@@ -138,7 +140,10 @@
      */
     const chargedNotRecordedMessage = ref("");
 
-    const registrationViewBag = ref<RegistrationBag | null>(config.entity ?? null);
+    /** True when the block is adding a registration that has not been saved yet. */
+    const isNewRegistration = !!config.entity && !config.entity.idKey;
+
+    const registrationViewBag = ref<RegistrationBag | null>(isNewRegistration ? null : config.entity ?? null);
     const registrationEditBag = ref<ValidPropertiesBox<RegistrationBag>>({
         bag: {} as RegistrationBag
     });
@@ -172,6 +177,12 @@
         blockConfig: config,
         entity: registrationEditBag
     });
+
+    // A new registration starts in add mode with the edit values from the server.
+    if (isNewRegistration && config.entity) {
+        registrationEditBag.value = { bag: config.entity };
+        panelMode.value = DetailPanelMode.Add;
+    }
 
     // #endregion Values
 
@@ -217,6 +228,10 @@
         return config.navigationUrls?.[NavigationUrlKey.AuditPage] ?? "";
     });
 
+    const parentPageUrl = computed((): string => {
+        return config.navigationUrls?.[NavigationUrlKey.ParentPage] ?? "";
+    });
+
     const addRegistrantUrl = computed((): string => {
         return getKeyedUrl(registrantPageUrl.value, "0");
     });
@@ -250,10 +265,16 @@
 
     /**
      * Event handler for the Cancel button being clicked while in Edit mode.
+     * A new registration has nothing to show in view mode, so it returns to
+     * the page it came from.
      *
-     * @returns true so the panel returns to view mode.
+     * @returns true so the panel returns to view mode; or a string containing a redirect URL.
      */
-    async function onCancelEdit(): Promise<boolean> {
+    async function onCancelEdit(): Promise<boolean | string> {
+        if (isNewRegistration && parentPageUrl.value) {
+            return parentPageUrl.value;
+        }
+
         return true;
     }
 
@@ -340,16 +361,21 @@
     /**
      * Event handler for the Save button being clicked.
      *
-     * @returns true if the panel should leave edit mode; otherwise false.
+     * @returns true if the panel should leave edit mode; false if it should stay in edit mode; or a string containing a redirect URL.
      */
-    async function onSave(): Promise<boolean> {
+    async function onSave(): Promise<boolean | string> {
         errorMessage.value = "";
 
-        const result = await invokeBlockAction<RegistrationActionResultBag>("Save", {
+        const result = await invokeBlockAction<RegistrationActionResultBag | string>("Save", {
             box: registrationEditBag.value
         });
 
-        if (result.isSuccess && result.data?.registration) {
+        // A new registration was created, so the page reloads to show it.
+        if (result.isSuccess && result.statusCode === 201 && typeof result.data === "string") {
+            return result.data;
+        }
+
+        if (result.isSuccess && result.data && typeof result.data !== "string" && result.data.registration) {
             setRegistration(result.data.registration, AccountTab.Account);
 
             // The registration was saved but a follow-up step (such as adding

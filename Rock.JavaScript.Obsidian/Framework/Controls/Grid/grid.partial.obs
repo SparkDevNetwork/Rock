@@ -1307,6 +1307,24 @@ Most styles are redundent from groupedPanel.obs */
     }
 
     /**
+     * Prefixes text cells that begin with a formula character with a single
+     * quote so spreadsheet programs display them as text.
+     *
+     * @param workbook The workbook whose cells will be updated in place.
+     */
+    function neutralizeCsvFormulas(workbook: Workbook): void {
+        workbook.eachSheet(worksheet => {
+            worksheet.eachRow(row => {
+                row.eachCell(cell => {
+                    if (typeof cell.value === "string" && /^[=+\-@\t\r]/.test(cell.value)) {
+                        cell.value = `'${cell.value}`;
+                    }
+                });
+            });
+        });
+    }
+
+    /**
      * Triggers an automatic download of the workbook so it can be saved to
      * the filesystem.
      *
@@ -1316,9 +1334,14 @@ Most styles are redundent from groupedPanel.obs */
      */
     async function downloadWorkbook(workbook: Workbook, title: string, format: "csv" | "xlsx"): Promise<void> {
         // Get the export data.
-        const buffer = format === "xlsx"
-            ? await workbook.xlsx.writeBuffer()
-            : await workbook.csv.writeBuffer({
+        let buffer: ArrayBuffer;
+
+        if (format === "xlsx") {
+            buffer = await workbook.xlsx.writeBuffer();
+        }
+        else {
+            neutralizeCsvFormulas(workbook);
+            buffer = await workbook.csv.writeBuffer({
                 /*
                     11/2/2026 - MSE
 
@@ -1333,6 +1356,7 @@ Most styles are redundent from groupedPanel.obs */
                 dateUTC: true,
                 dateFormat: "YYYY-MM-DD HH:mm:ss"
             });
+        }
 
         const data = new Blob([buffer], {
             type: "application/octet-stream"
@@ -2174,7 +2198,21 @@ Most styles are redundent from groupedPanel.obs */
         // when the filter row wraps, so a fixed offset would overlap them.
         if (gridHeaderElement.value) {
             gridHeaderResizeObserver = new ResizeObserver((entries) => {
-                gridHeaderHeight.value = entries[0].target.clientHeight;
+                /*
+                    11/18/26 - CLAUDE
+
+                    clientHeight rounds to a whole pixel, which can leave the sticky column
+                    header up to 1px below the grid header at fractional zoom or DPR, letting
+                    scrolled rows show through the seam. The border box size keeps the
+                    fractional height.
+
+                    Reason: Avoid a 1px gap between the sticky grid header and column header.
+                */
+                const borderBoxSize = entries[0].borderBoxSize?.[0];
+
+                gridHeaderHeight.value = borderBoxSize
+                    ? borderBoxSize.blockSize
+                    : entries[0].target.getBoundingClientRect().height;
             });
             gridHeaderResizeObserver.observe(gridHeaderElement.value);
         }

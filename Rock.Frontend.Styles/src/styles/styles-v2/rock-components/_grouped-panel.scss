@@ -1,0 +1,271 @@
+// Grouped Panel - Internal panel that shows items grouped as lists, board columns or a grid (Rock Component)
+// Styles Controls/Internal/groupedPanel.obs and its GroupedPanel partials (actionToolbar.obs,
+// groupedBoardView.obs). Used by Connections Hub. The board column styles still live with the
+// Connections Hub block styles in blocks/_blocks-connections.scss.
+
+// =============================================================
+// Table of Content
+//  + Panel
+//  + Panel Header
+//  + Action Toolbar
+//  + Board View
+//  + Board View Drag Preview
+// =============================================================
+
+
+// ======================== PANEL ========================
+
+// From groupedPanel.obs
+.grouped-panel .contentsection-list {
+    gap: var(--spacing-medium);
+}
+
+// ====================== END PANEL ======================
+
+
+// ======================== PANEL HEADER ========================
+
+// From groupedPanel.obs
+/*
+    Allow the header to wrap so the full-width break separator can force the
+    actions onto their own line below the title and count on narrow (< 610px)
+    screens, mirroring the standard Obsidian grid header. At 610px and up the
+    separator and fill are hidden (see the media query below) and everything stays
+    on one line, with the title's flex-grow pushing the count and actions right.
+*/
+.panel-header.grouped-grid-panel-header {
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+// The Group By picker, shown when there is more than one grouping field.
+.grouped-grid-panel-grouping {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xsmall);
+    margin-right: 1rem;
+
+    &-icon {
+        margin-right: var(--spacing-tiny);
+    }
+}
+
+/* Match the grid's badge row: vertically centered and tall enough to give the
+   title row a consistent height when the actions wrap beneath it. The count
+   must not shrink so that a long title truncates before the count does. */
+.grouped-grid-panel-badges {
+    display: flex;
+    align-items: center;
+    height: 56px;
+    flex-shrink: 0;
+    margin-right: 1rem;
+}
+
+/*
+    Truncate the title with an ellipsis instead of letting it grow the header.
+    flex-basis: 0 makes the title claim only the space left over after the count
+    and actions, so a long title ellipsizes within that space rather than pushing
+    the count label (or actions) onto a new line. min-width: 0 is required for a
+    flex item to shrink below its content width.
+*/
+.panel-title.grouped-grid-panel-title {
+    flex-basis: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.grouped-grid-panel-header-fill {
+    flex-grow: 1;
+}
+
+/*
+    Let the actions wrap when they no longer fit on one line - most notably when
+    the quick filter search box expands - the same way the grid's flat header
+    actions wrap.
+
+    height: auto overrides the panel-flex rule that sets the actions to
+    height: 100%. Outside of fullscreen the panel has no definite height, so that
+    100% already collapses to auto; but in fullscreen the panel height is definite
+    and, once the header wraps to multiple rows, the 100% resolves to the full
+    (multi-row) header height. That stretches the actions container over the whole
+    header and floats the buttons in its vertical center. Sizing to content keeps
+    the actions on their own row. The selector is qualified with .panel.panel-flex
+    so it outweighs the equally-structured global rule it is overriding.
+*/
+.panel.panel-flex > .panel-header.grouped-grid-panel-header .panel-header-actions {
+    flex-wrap: wrap;
+    height: auto;
+}
+
+/*
+    Free up space for the panel header when we reach smaller screen widths.
+*/
+@media (max-width: 610px) {
+    .grouped-grid-panel-grouping-label {
+        display: none;
+    }
+
+    /*
+        Board view (type="block") pins the header to a fixed height of 56px. Once the
+        header snaps below 610px and the actions wrap onto their own row, that fixed
+        height clips the wrapped content, because the panel hides vertical overflow in
+        worksurface mode. Let the header grow to fit while keeping 56px as the minimum
+        so the single-row bar height is unchanged. Scoped to .panel-block so only board
+        view is affected.
+    */
+    .panel-block > .panel-header.grouped-grid-panel-header {
+        height: auto;
+        min-height: 56px;
+    }
+}
+
+/*
+    Hide the header break separator and fill at 610px and up so the title, count and
+    actions sit on one line. Below 610px they are visible and force the actions onto
+    their own row. Uses a custom 610px cutoff (matching the action toolbar) rather
+    than the d-md-none utility's 768px.
+*/
+@media (min-width: 610px) {
+    .grouped-grid-panel-header-separator,
+    .grouped-grid-panel-header-fill {
+        display: none;
+    }
+}
+
+// ====================== END PANEL HEADER ======================
+
+
+// ======================== ACTION TOOLBAR ========================
+
+// From actionToolbar.obs. The toolbar keeps the shared action-toolbar class because Connections Hub
+// looks it up by that name.
+.grouped-panel-action-toolbar {
+    padding: var(--spacing-xsmall) var(--spacing-large);
+    border-bottom: 1px solid var(--color-interface-soft);
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xsmall);
+    justify-content: space-between;
+
+    &.selected {
+        background-color: var(--color-info-soft);
+    }
+}
+
+// From groupedPanel.obs
+/*
+    Animates to content size via grid-template-rows 0fr <-> 1fr, driven by
+    Vue's <Transition> enter/leave classes. Vue applies the enter-from class
+    atomically with DOM insertion, so the toolbar never paints at natural
+    height in the panel's fixed-height flex layout.
+
+    This is needed because the groupedBoardView renders the panel with a fixed
+    height, causing the standard TransitionVerticalCollapse pattern to not
+    function correctly
+*/
+.grouped-panel-action-toolbar-slide {
+    display: grid;
+    grid-template-rows: 1fr;
+
+    &-inner {
+        overflow: hidden;
+        min-height: 0;
+    }
+
+    &-enter-active,
+    &-leave-active {
+        transition: grid-template-rows 0.2s ease-in-out;
+    }
+
+    &-enter-from,
+    &-leave-to {
+        grid-template-rows: 0fr;
+    }
+}
+
+// ====================== END ACTION TOOLBAR ======================
+
+
+// ======================== BOARD VIEW ========================
+
+// From groupedBoardView.obs
+.grouped-board-view {
+    display: flex;
+    gap: var(--spacing-large);
+    overflow-x: auto;
+    height: 100%;
+    padding-bottom: var(--spacing-xsmall);
+}
+
+// ====================== END BOARD VIEW ======================
+
+
+// ======================== BOARD VIEW DRAG PREVIEW ========================
+
+// From groupedBoardView.obs. Dragula clones the dragged .board-card-wrapper into the mirror, so
+// these rules are limited to that class and do not restyle other Dragula lists (for example Group
+// Placement, which has its own multi-drag-preview).
+.gu-mirror.board-card-wrapper {
+    cursor: grabbing;
+    box-shadow: 0 0 0 1px var(--color-primary);
+    border-radius: var(--rounded-small);
+    transform: rotate(-5deg);
+}
+
+.gu-transit.board-card-wrapper {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
+// Set on the body by groupedBoardView.obs while a drag is in progress.
+body.is-dragging,
+body.is-dragging * {
+    cursor: grabbing !important;
+}
+
+/* Let the pointer fall through the drag mirror so edge auto-scroll can resolve
+   the column beneath the cursor via elementFromPoint. Dragula hides the mirror
+   during its own hit testing, so this does not affect drop detection. */
+body.is-dragging .gu-mirror.board-card-wrapper {
+    pointer-events: none;
+}
+
+/* Group-drag styling, only applied when multiple selected cards are moving together. */
+.gu-mirror.board-card-wrapper.multi-drag-preview {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--color-interface-softest);
+    border: 1px solid var(--color-primary);
+    border-radius: var(--rounded-small);
+    color: var(--color-primary);
+    opacity: 0.9;
+    pointer-events: none;
+
+    .multi-drag-icon {
+        font-size: var(--font-size-h3);
+    }
+
+    .multi-drag-badge {
+        position: absolute;
+        top: -10px;
+        right: -10px;
+        min-width: 26px;
+        height: 26px;
+        padding: 0 var(--spacing-xsmall);
+        border-radius: 999px;
+        background-color: var(--color-primary);
+        color: var(--color-primary-text, #fff);
+        font-size: var(--font-size-xsmall);
+        font-weight: var(--font-weight-semibold);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 1;
+    }
+}
+
+// ====================== END BOARD VIEW DRAG PREVIEW ======================

@@ -32,6 +32,7 @@ using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Rsvp.RsvpDetail;
 using Rock.ViewModels.Core.Grid;
 using Rock.ViewModels.Utility;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Blocks.Rsvp
@@ -56,7 +57,7 @@ namespace Rock.Blocks.Rsvp
     [Rock.SystemGuid.EntityTypeGuid( "0BB9EC61-395F-4FF3-9F2A-3BEB6B5443CC" )]
     // was [Rock.SystemGuid.BlockTypeGuid( "0B382E97-6619-4DD0-B010-CCC6652DC516" )]
     [Rock.SystemGuid.BlockTypeGuid( Rock.SystemGuid.BlockType.RSVP_DETAIL )]
-    public class RsvpDetail : RockBlockType
+    public class RsvpDetail : RockBlockType, IBreadCrumbBlock
     {
         #region Keys
 
@@ -86,6 +87,27 @@ namespace Rock.Blocks.Rsvp
         #endregion Keys
 
         #region Methods
+
+        /// <inheritdoc/>
+        public BreadCrumbResult GetBreadCrumbs( PageReference pageReference )
+        {
+            var groupKey = pageReference.GetPageParameter( PageParameterKey.GroupId );
+
+            if ( groupKey.IsNullOrWhiteSpace() )
+            {
+                return new BreadCrumbResult();
+            }
+
+            // The page name is already the breadcrumb. The parent page needs
+            // to know which group to link to.
+            return new BreadCrumbResult
+            {
+                AdditionalParameters = new Dictionary<string, string>
+                {
+                    [PageParameterKey.GroupId] = groupKey
+                }
+            };
+        }
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()
@@ -256,14 +278,23 @@ namespace Rock.Blocks.Rsvp
         /// </summary>
         private GridDefinitionBag BuildAttendeesGridDefinition()
         {
+            return GetAttendeesGridBuilder().BuildDefinition();
+        }
+
+        /// <summary>
+        /// Gets the grid builder for the attendees grid, so the grid actions can
+        /// rebuild the same rows that were sent to the client.
+        /// </summary>
+        /// <returns>The grid builder for the attendees grid.</returns>
+        private GridBuilder<RsvpAttendeeBag> GetAttendeesGridBuilder()
+        {
             return new GridBuilder<RsvpAttendeeBag>()
                 .WithBlock( this )
                 .AddTextField( "personIdKey", a => a.PersonIdKey )
                 .AddField( "person", a => a.Person )
                 .AddTextField( "status", a => a.Status )
                 .AddTextField( "declineReasonValueGuid", a => a.DeclineReasonValueGuid )
-                .AddTextField( "declineNote", a => a.DeclineNote )
-                .BuildDefinition();
+                .AddTextField( "declineNote", a => a.DeclineNote );
         }
 
         /// <summary>
@@ -610,10 +641,12 @@ namespace Rock.Blocks.Rsvp
 
             RockContext.SaveChanges();
 
+#if REVIEW_NETFRAMEWORK
             if ( occurrence.LocationId.HasValue )
             {
                 Rock.CheckIn.KioskLocationAttendance.Remove( occurrence.LocationId.Value );
             }
+#endif
 
             return ActionOk( BuildAttendeeCounts( occurrence.Id ) );
         }
@@ -633,7 +666,12 @@ namespace Rock.Blocks.Rsvp
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            if ( !TryGetInviteeGridEntityKeys( out var allowedEntityKeys, out var error ) )
+            {
+                return error;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, entitySet.EntityTypeKey.IsNotNullOrWhiteSpace() ? allowedEntityKeys : null );
 
             if ( rockEntitySet == null )
             {
@@ -657,7 +695,12 @@ namespace Rock.Blocks.Rsvp
                 return ActionBadRequest( "No communication data was provided." );
             }
 
-            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext );
+            if ( !TryGetInviteeGridEntityKeys( out var allowedEntityKeys, out var error ) )
+            {
+                return error;
+            }
+
+            var rockCommunication = GridHelper.CreateCommunication( communication, RequestContext, allowedEntityKeys );
 
             if ( rockCommunication == null )
             {
@@ -670,6 +713,66 @@ namespace Rock.Blocks.Rsvp
         #endregion Block Actions
 
         #region Helpers
+
+        /// <summary>
+        /// Gets the keys of the people in the Invitees grid that the grid actions
+        /// may use, after checking the current person may view the page's group.
+        /// </summary>
+        /// <param name="keys">On success, the keys of the invitees of the page's occurrence. Empty when there is no occurrence.</param>
+        /// <param name="error">On failure, the action result to return.</param>
+        /// <returns><c>true</c> if the keys were loaded; otherwise, <c>false</c>.</returns>
+        private bool TryGetInviteeGridEntityKeys( out GridEntityKeys keys, out BlockActionResult error )
+        {
+            keys = new GridEntityKeys();
+            error = null;
+
+            var group = GetGroup();
+            if ( group == null )
+            {
+                error = ActionBadRequest( "A valid group is required." );
+                return false;
+            }
+
+            if ( !group.IsAuthorized( Authorization.VIEW, GetCurrentPerson() ) )
+            {
+                error = ActionForbidden( EditModeMessage.NotAuthorizedToView( Rock.Model.Group.FriendlyTypeName ) );
+                return false;
+            }
+
+            var occurrence = GetOccurrence();
+
+            // The OccurrenceId and GroupId page parameters are independent, so make
+            // sure the occurrence really belongs to the page's group.
+            if ( occurrence != null && occurrence.GroupId != group.Id )
+            {
+                error = ActionBadRequest( "The AttendanceOccurrence does not exist." );
+                return false;
+            }
+
+            /*
+                11/30/2026 - MSE
+
+                The Invitees grid rows are built from LoadAttendees, so the same
+                rows are rebuilt here and only their person keys may be used by
+                the grid actions. Keys of people who are not invitees of this
+                occurrence are dropped.
+
+                Reason: Limit grid entity sets and communications to the invitees the grid showed.
+            */
+            if ( occurrence != null )
+            {
+                GridHelper.AddGridEntityKeys(
+                    keys,
+                    GetAttendeesGridBuilder().Build( LoadAttendees( occurrence.Id ) ),
+                    new GridEntityKeyOptions
+                    {
+                        EntityTypeId = EntityTypeCache.GetId<Person>(),
+                        RowKeyFieldPaths = new[] { "personIdKey" }
+                    } );
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Determines whether the current person can edit the occurrences and RSVP responses of the group.

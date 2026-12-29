@@ -132,7 +132,7 @@
 <script setup lang="ts">
     import CurrencyBox from "@Obsidian/Controls/currencyBox.obs";
     import DisplayCard from "@Obsidian/Controls/displayCard.obs";
-    import InlineCheckbox from "@Obsidian/Controls/inlineCheckbox.obs";
+    import InlineCheckbox from "@Obsidian/Controls/inlineCheckBox.obs";
     import RadioButtonList from "@Obsidian/Controls/radioButtonList.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import RockForm from "@Obsidian/Controls/rockForm.obs";

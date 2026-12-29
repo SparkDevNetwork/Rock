@@ -37,7 +37,9 @@ namespace Rock.Blocks
         /// <summary>
         /// Gets or sets the set of additional parameters that should be
         /// provided to parent pages. Any duplicate existing parameters will
-        /// be replaced by these new ones.
+        /// be replaced by these new ones. They are also used in the link of a
+        /// parent page's own breadcrumb when they provide all of the parameters
+        /// for one of its routes.
         /// </summary>
         /// <value>
         /// The set of additional parameters that should be provided to parent pages.

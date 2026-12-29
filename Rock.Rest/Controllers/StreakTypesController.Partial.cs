@@ -122,6 +122,8 @@ namespace Rock.Rest.Controllers
                 personId = GetCurrentPersonId();
             }
 
+            EnsureCanActForPerson( streakTypeCache, personId.Value );
+
             // Create the enrollment
             var streakTypeService = Service as StreakTypeService;
             var streak = streakTypeService.Enroll( streakTypeCache, personId.Value, out var errorMessage, enrollmentDate, locationId );
@@ -336,6 +338,8 @@ namespace Rock.Rest.Controllers
                 personId = GetCurrentPersonId();
             }
 
+            EnsureCanActForPerson( streakTypeCache, personId.Value );
+
             // Mark the engagement
             var streakTypeService = Service as StreakTypeService;
             streakTypeService.MarkInteractionEngagement( streakTypeCache, personId.Value, interactionEngagementArgs, out var errorMessage, dateOfEngagement );
@@ -394,6 +398,8 @@ namespace Rock.Rest.Controllers
                 personId = GetCurrentPersonId();
             }
 
+            EnsureCanActForPerson( streakTypeCache, personId.Value );
+
             // Mark the engagement
             var streakTypeService = Service as StreakTypeService;
             streakTypeService.MarkAttendanceEngagement( streakTypeCache, personId.Value, attendanceEngagementArgs, out var errorMessage, dateOfEngagement );
@@ -416,6 +422,41 @@ namespace Rock.Rest.Controllers
             {
                 return ControllerContext.Request.CreateResponse( HttpStatusCode.Created );
             }
+        }
+
+        /// <summary>
+        /// Ensures the current person may write streak data for the target person: their own record,
+        /// or anyone else when they have EDIT on the streak type. Otherwise responds with a 403.
+        /// </summary>
+        /// <param name="streakTypeCache">The streak type being written.</param>
+        /// <param name="targetPersonId">The person the streak data is written for.</param>
+        private void EnsureCanActForPerson( StreakTypeCache streakTypeCache, int targetPersonId )
+        {
+            /*
+                12/04/2026 - MSE
+
+                REST Edit on the Enroll and Mark Engagement actions only says the caller may use the
+                endpoint, so a self-service grant must not let the caller write streaks for someone
+                else. Acting for another person needs Edit on the streak type, the same right the
+                Streak Type Detail block asks staff for. Person has no per-record rule a self-service
+                grant could be scoped by, so the streak type is the gate. The read actions are left
+                as they are because the Streak Engagement badge reads them for the viewed person.
+
+                Reason: Any person allowed on these actions could write streak data for any person.
+            */
+            var currentPerson = GetPerson( Service.Context as RockContext );
+            if ( currentPerson != null && currentPerson.Id == targetPersonId )
+            {
+                return;
+            }
+
+            if ( streakTypeCache.IsAuthorized( Rock.Security.Authorization.EDIT, currentPerson ) )
+            {
+                return;
+            }
+
+            var errorResponse = ControllerContext.Request.CreateErrorResponse( HttpStatusCode.Forbidden, "You are not authorized to act for this person." );
+            throw new HttpResponseException( errorResponse );
         }
 
         /// <summary>

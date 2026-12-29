@@ -198,13 +198,21 @@ namespace Rock.Reporting.DataFilter.Group
                     if ( geoString.StartsWith( "POLYGON" ) )
                     {
                         // GeoFence
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                     else if ( geoString.StartsWith( "POINT" ) )
                     {
                         // GeoPoint
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoPoint( DbGeography.FromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
+#else
+                        var location = locationService.GetByGeoPoint( Rock.Core.Geography.GeographyHelpers.ParsePoint( geoString ) );
+#endif
                         locationGuid = location.Guid.ToString();
                     }
                 }
@@ -277,6 +285,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -374,6 +383,7 @@ function() {
                 numberBox.Text = selectionValues[2];
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

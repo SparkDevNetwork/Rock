@@ -54,7 +54,11 @@ internal sealed partial class GroupSkill
         }
         else
         {
+#if NET
+            groupMember = rockContext.Set<GroupMember>().CreateProxy();
+#else
             groupMember = rockContext.Set<GroupMember>().Create();
+#endif
             new GroupMemberService( rockContext ).Add( groupMember );
 
             groupMember.GroupMemberStatus = GroupMemberStatus.Active;

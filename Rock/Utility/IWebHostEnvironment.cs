@@ -15,7 +15,7 @@
 // </copyright>
 //
 
-#if WEBFORMS
+#if NETFRAMEWORK
 namespace Microsoft.AspNetCore.Hosting
 {
     /// <summary>

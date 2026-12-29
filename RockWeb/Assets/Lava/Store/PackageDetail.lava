@@ -22,7 +22,7 @@
         {% if Package.IsFree == true %}
           Free
         {% elseif Package.Price != null %}
-          ${{ Package.Cost }}
+          ${{ Package.Price | Format:'#,##0.00' }}
         {% endif %}
       </div>
     </p>

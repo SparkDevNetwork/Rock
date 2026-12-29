@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Data.Entity;
 using System.Linq;
 
 using Microsoft.Extensions.Logging;
@@ -72,6 +73,22 @@ internal sealed partial class GroupSkill : AgentSkillComponent
     #endregion
 
     #region Fields
+
+    /// <summary>
+    /// The number of group finder matches read per query when checking group VIEW.
+    /// </summary>
+    private const int GroupViewCheckBatchSize = 100;
+
+    /// <summary>
+    /// The most group finder matches that will be checked for group VIEW in one search.
+    /// </summary>
+    private const int GroupViewCheckCandidateLimit = 1000;
+
+    /// <summary>
+    /// The note added to a group finder result when the search stopped at
+    /// <see cref="GroupViewCheckCandidateLimit"/>.
+    /// </summary>
+    private static readonly string GroupViewCheckCandidateLimitNote = $"Only the {GroupViewCheckCandidateLimit} nearest matching groups were checked, so this list may be incomplete and more groups may exist farther away. To find more, narrow the search with maxDistanceMiles, groupTypeIdKey, campusIdKey, daysOfWeek, earliestTime, or latestTime.";
 
     /// <summary>
     /// The logger for this instance.
@@ -264,11 +281,14 @@ internal sealed partial class GroupSkill : AgentSkillComponent
     /// </summary>
     /// <param name="options">The prepared group finder options. The origin point must already be resolved.</param>
     /// <param name="filters">The filters to apply.</param>
+    /// <param name="requireGroupView">When <c>true</c>, only groups the current person is authorized to VIEW are returned.</param>
     /// <param name="travelWarning">On exit, a message describing why travel details could not be calculated, or <c>null</c> when none was requested or it succeeded.</param>
+    /// <param name="isCandidateLimitReached">On exit, <c>true</c> when the group VIEW check stopped at <see cref="GroupViewCheckCandidateLimit"/> before the page was full.</param>
     /// <returns>The matching groups ordered by distance from the origin.</returns>
-    private List<NearbyGroupResult> ExecuteGroupFinderSearch( GroupFinderOptions options, List<GroupFinderFilter> filters, out string travelWarning )
+    private List<NearbyGroupResult> ExecuteGroupFinderSearch( GroupFinderOptions options, List<GroupFinderFilter> filters, bool requireGroupView, out string travelWarning, out bool isCandidateLimitReached )
     {
         travelWarning = null;
+        isCandidateLimitReached = false;
 
         var rockContext = AgentRequestContext.RockContext;
         var finderHelper = new GroupFinderHelper( rockContext );
@@ -278,16 +298,29 @@ internal sealed partial class GroupSkill : AgentSkillComponent
 
         var sourcePoint = options.OriginPoint.ToDatabase();
 
-        var results = groupQuery
+        var orderedQuery = groupQuery
             .Select( x => new GroupProximityResult
             {
                 StraightLineDistanceInMeters = x.Location.GeoPoint.Distance( sourcePoint ),
                 Group = x.Group,
                 Location = x.Location
             } )
-            .OrderBy( x => x.StraightLineDistanceInMeters )
-            .Take( options.MaxResults )
-            .ToList();
+            .OrderBy( x => x.StraightLineDistanceInMeters );
+
+        var currentPerson = AgentRequestContext.CurrentPerson;
+        List<GroupProximityResult> results;
+
+        if ( requireGroupView )
+        {
+            var personActiveRoleIdsByGroupId = GetPersonActiveRoleIdsByGroupId( currentPerson, options.GroupTypeIds, rockContext );
+
+            // Group Id breaks distance ties so each batch reads a stable page.
+            results = GetViewableProximityResults( orderedQuery.ThenBy( x => x.Group.Id ), options.MaxResults, currentPerson, personActiveRoleIdsByGroupId, out isCandidateLimitReached );
+        }
+        else
+        {
+            results = orderedQuery.Take( options.MaxResults ).ToList();
+        }
 
         if ( options.TravelMode.HasValue && results.Count > 0 )
         {
@@ -307,6 +340,88 @@ internal sealed partial class GroupSkill : AgentSkillComponent
         }
 
         return results.Select( r => ToNearbyGroupResult( r, rockContext ) ).ToList();
+    }
+
+    /// <summary>
+    /// Reads the ordered proximity matches in batches and keeps only the groups
+    /// the person is authorized to VIEW. Stops when the page is full, when there
+    /// are no more matches, or after <see cref="GroupViewCheckCandidateLimit"/>
+    /// matches have been checked.
+    /// </summary>
+    /// <param name="orderedQuery">The proximity matches in a stable order.</param>
+    /// <param name="maxResults">The most results to return.</param>
+    /// <param name="currentPerson">The person whose VIEW access is checked.</param>
+    /// <param name="personActiveRoleIdsByGroupId">The person's active group member role ids keyed by GroupId.</param>
+    /// <param name="isCandidateLimitReached">On exit, <c>true</c> when the search stopped at <see cref="GroupViewCheckCandidateLimit"/> before the page was full and more matches may exist.</param>
+    /// <returns>The viewable matches, in the same order as <paramref name="orderedQuery"/>.</returns>
+    private static List<GroupProximityResult> GetViewableProximityResults( IOrderedQueryable<GroupProximityResult> orderedQuery, int maxResults, Rock.Model.Person currentPerson, Dictionary<int, List<int>> personActiveRoleIdsByGroupId, out bool isCandidateLimitReached )
+    {
+        var results = new List<GroupProximityResult>();
+        var skip = 0;
+        var isLastBatchFull = false;
+
+        while ( results.Count < maxResults && skip < GroupViewCheckCandidateLimit )
+        {
+            // Read one page of matches per query, in the stable order.
+            var batch = orderedQuery.Skip( skip ).Take( GroupViewCheckBatchSize ).ToList();
+
+            var viewableItems = batch
+                .Where( x => x.Group.IsAuthorized( Authorization.VIEW, currentPerson, personActiveRoleIdsByGroupId ) )
+                .Take( maxResults - results.Count )
+                .ToList();
+
+            results.AddRange( viewableItems );
+            skip += GroupViewCheckBatchSize;
+            isLastBatchFull = batch.Count == GroupViewCheckBatchSize;
+
+            if ( !isLastBatchFull )
+            {
+                break;
+            }
+        }
+
+        isCandidateLimitReached = isLastBatchFull
+            && results.Count < maxResults
+            && skip >= GroupViewCheckCandidateLimit;
+
+        return results;
+    }
+
+    /// <summary>
+    /// Gets the person's active group member role ids for the groups of the
+    /// specified group types, keyed by GroupId, using a single query.
+    /// </summary>
+    /// <param name="currentPerson">The person whose memberships are loaded. May be <c>null</c>.</param>
+    /// <param name="groupTypeIds">The group types whose groups are included.</param>
+    /// <param name="rockContext">The context to use when accessing the database.</param>
+    /// <returns>The active role ids keyed by GroupId, or an empty dictionary when there is no person.</returns>
+    private static Dictionary<int, List<int>> GetPersonActiveRoleIdsByGroupId( Rock.Model.Person currentPerson, List<int> groupTypeIds, Data.RockContext rockContext )
+    {
+        var personActiveRoleIdsByGroupId = new Dictionary<int, List<int>>();
+
+        if ( currentPerson == null )
+        {
+            return personActiveRoleIdsByGroupId;
+        }
+
+        var candidateGroupIdQuery = new GroupService( rockContext )
+            .Queryable()
+            .AsNoTracking()
+            .Where( g => groupTypeIds.Contains( g.GroupTypeId ) )
+            .Select( g => g.Id );
+
+        personActiveRoleIdsByGroupId = new GroupMemberService( rockContext )
+            .Queryable()
+            .AsNoTracking()
+            .Where( m => m.PersonId == currentPerson.Id
+                && candidateGroupIdQuery.Contains( m.GroupId )
+                && m.GroupMemberStatus == GroupMemberStatus.Active )
+            .Select( m => new { m.GroupId, m.GroupRoleId } )
+            .ToList()
+            .GroupBy( m => m.GroupId )
+            .ToDictionary( g => g.Key, g => g.Select( m => m.GroupRoleId ).ToList() );
+
+        return personActiveRoleIdsByGroupId;
     }
 
     /// <summary>
@@ -414,12 +529,13 @@ internal sealed partial class GroupSkill : AgentSkillComponent
     /// <param name="travelWarning">A travel calculation warning, or <c>null</c>.</param>
     /// <param name="requestedMaxResults">The number of results the caller asked for.</param>
     /// <param name="maxResultsCap">The hard cap that was applied.</param>
+    /// <param name="isCandidateLimitReached"><c>true</c> when the search stopped at <see cref="GroupViewCheckCandidateLimit"/>, so a note is added.</param>
     /// <returns>The tool result.</returns>
-    private AgentToolResult BuildFinderResult( List<NearbyGroupResult> results, string travelWarning, int requestedMaxResults, int maxResultsCap )
+    private AgentToolResult BuildFinderResult( List<NearbyGroupResult> results, string travelWarning, int requestedMaxResults, int maxResultsCap, bool isCandidateLimitReached )
     {
         if ( results.Count == 0 )
         {
-            return NoData();
+            return isCandidateLimitReached ? NoData().WithInstructions( GroupViewCheckCandidateLimitNote ) : NoData();
         }
 
         var result = Success( results );
@@ -427,6 +543,11 @@ internal sealed partial class GroupSkill : AgentSkillComponent
         if ( travelWarning.IsNotNullOrWhiteSpace() )
         {
             result.WithInstructions( travelWarning );
+        }
+
+        if ( isCandidateLimitReached )
+        {
+            result.WithInstructions( GroupViewCheckCandidateLimitNote );
         }
 
         if ( requestedMaxResults > maxResultsCap )

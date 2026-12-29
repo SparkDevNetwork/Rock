@@ -26,6 +26,13 @@
  * the GradePicker control.
  */
 export type GradePickerGetGradesOptionsBag = {
+    /**
+     * The values of the grades that are currently selected in the picker.
+     * These grades are included in the results even if they are inactive,
+     * so that an existing selection is not lost.
+     */
+    selectedValues?: string[] | null;
+
     /** Type of the container the components are within */
     useAbbreviation: boolean;
 

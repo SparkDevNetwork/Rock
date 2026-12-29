@@ -243,7 +243,7 @@ namespace Rock.Lava.Blocks
                 }
 
                 var personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie( context,
-                    System.Web.HttpContext.Current,
+                    LavaPersonalizationHelper.GetCurrentRequest(),
                     person );
 
                 var requiredSegmentIdList = PersonalizationSegmentCache.GetByKeys( segmentParameterString )

@@ -20,7 +20,7 @@
                  class="col-md-6">
                 <dl>
                     <dt>{{ detail.value }}</dt>
-                    <dd v-html="parse(detail.text ?? '')"></dd>
+                    <dd v-html="detail.text ?? ''"></dd>
                 </dl>
             </div>
         </div>
@@ -39,7 +39,6 @@
     import EditEventList from "./editEventList.partial.obs";
     import ValueDetailList from "@Obsidian/Controls/valueDetailList.obs";
     import { ValueDetailListItemBuilder } from "@Obsidian/Core/Controls/valueDetailListItemBuilder";
-    import { parse } from "@Obsidian/Libs/marked";
     import { ValueDetailListItem } from "@Obsidian/Types/Controls/valueDetailListItem";
     import { AutomationTriggerBag } from "@Obsidian/ViewModels/Blocks/Core/AutomationTriggerDetail/automationTriggerBag";
     import { AutomationTriggerDetailOptionsBag } from "@Obsidian/ViewModels/Blocks/Core/AutomationTriggerDetail/automationTriggerDetailOptionsBag";

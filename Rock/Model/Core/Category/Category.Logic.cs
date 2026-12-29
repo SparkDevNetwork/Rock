@@ -65,6 +65,21 @@ namespace Rock.Model
                     return ParentCategory;
                 }
 
+                /*
+                    12/07/26 - JMH
+
+                    REST controllers load categories with proxy creation turned off, so the
+                    ParentCategory navigation is null even when ParentCategoryId is set.
+                    Falling back to the cached parent keeps the security check walking up
+                    the whole category tree instead of stopping at the entity type.
+
+                    Reason: Inherit parent category security when the navigation isn't loaded.
+                */
+                if ( ParentCategoryId.HasValue )
+                {
+                    return CategoryCache.Get( ParentCategoryId.Value ) ?? base.ParentAuthority;
+                }
+
                 return base.ParentAuthority;
             }
         }

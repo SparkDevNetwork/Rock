@@ -40,7 +40,12 @@ using Rock.Web.Cache;
 using Rock.Security;
 using Rock.Configuration;
 
-#if WEBFORMS
+#if REVIEW_NET
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+#endif
+
+#if NETFRAMEWORK
 using BadRequestErrorMessageResult = System.Web.Http.Results.BadRequestErrorMessageResult;
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
@@ -51,6 +56,8 @@ using OkResult = System.Web.Http.Results.OkResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
 using StatusCodeResult = System.Web.Http.Results.StatusCodeResult;
+#else
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 #endif
 
 namespace Rock.Rest.v2
@@ -104,8 +111,19 @@ namespace Rock.Rest.v2
         [Authenticate]
         [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
         [Rock.SystemGuid.RestActionGuid( "05EAF919-0D36-496E-8924-88DC50A9CD8E" )]
+#if REVIEW_NETFRAMEWORK
         public async Task<IActionResult> BlockActionAsPost( Guid pageGuid, Guid blockGuid, string actionName, [NakedBody] string parameters )
         {
+#else
+        public async Task<IActionResult> BlockActionAsPost( Guid pageGuid, Guid blockGuid, string actionName )
+        {
+            string parameters;
+
+            using ( var reader = new StreamReader( HttpContext.Request.Body ) )
+            {
+                parameters = await reader.ReadToEndAsync();
+            }
+#endif
             if ( parameters == string.Empty )
             {
                 return await ProcessAction( this, pageGuid, blockGuid, actionName, null, _serviceProvider );
@@ -156,10 +174,17 @@ namespace Rock.Rest.v2
 
                 Reason: Block actions could be run from a cross-site GET link (CSRF).
             */
+#if REVIEW_NETFRAMEWORK
             if ( controller.Request.Method != HttpMethod.Post )
             {
                 return new StatusCodeResult( HttpStatusCode.MethodNotAllowed, controller );
             }
+#else
+            if ( !HttpMethods.IsPost( controller.Request.Method ) )
+            {
+                return controller.StatusCode( StatusCodes.Status405MethodNotAllowed );
+            }
+#endif
 
             try
             {
@@ -176,7 +201,11 @@ namespace Rock.Rest.v2
 
                 if ( blockCache == null )
                 {
+#if REVIEW_NETFRAMEWORK
                     return new NotFoundResult( controller );
+#else
+                    return controller.NotFound();
+#endif
                 }
 
                 // Find the page.
@@ -194,7 +223,11 @@ namespace Rock.Rest.v2
 
                 if ( blockCache == null || pageCache == null )
                 {
+#if REVIEW_NETFRAMEWORK
                     return new NotFoundResult( controller );
+#else
+                    return controller.NotFound();
+#endif
                 }
                 
                 // Matches how PageCache.Blocks gathers page, layout and site blocks.
@@ -204,22 +237,51 @@ namespace Rock.Rest.v2
 
                 if ( !isBlockOnPage )
                 {
+#if REVIEW_NETFRAMEWORK
                     return new NotFoundResult( controller );
+#else
+                    return controller.NotFound();
+#endif
+                }
+
+                /*
+                    10/28/26 - CLAUDE
+
+                    A page-scoped UserToken (rckipid) session is checked against
+                    its token's page on page loads only, so it could run the
+                    block actions of any page its person can view. A block action
+                    carries its page, so check it here. A miss ends the session
+                    and clears the identity, and the permission checks below then
+                    run the action as an anonymous visitor, the same as loading
+                    that page would.
+
+                    Reason: A page-scoped token must not reach another page's block actions.
+                */
+                var requestSession = controller.RockRequestContext?.PersonSession;
+
+                if ( requestSession?.CreationSource == Enums.Security.PersonSessionCreationSource.UserToken )
+                {
+                    using ( var rockContext = RockApp.Current.CreateRockContext() )
+                    {
+                        new PersonSessionService( rockContext ).RevalidateUserTokenSession( controller.RockRequestContext, pageCache.Id );
+                    }
                 }
 
                 if ( controller.RockRequestContext?.IsClientForbidden( pageCache ) == true )
                 {
+#if REVIEW_NETFRAMEWORK
                     return new StatusCodeResult( HttpStatusCode.Forbidden, controller );
+#else
+                    return controller.StatusCode( StatusCodes.Status403Forbidden );
+#endif
                 }
 
                 //
                 // Get the authenticated person and make sure it's cached.
                 //
                 var person = GetPerson( controller, null );
-#if WEBFORMS
+#if NETFRAMEWORK
                 System.Web.HttpContext.Current.AddOrReplaceItem( "CurrentPerson", person );
-#else
-#error Not implemented yet.
 #endif
 
                 // Ensure the user has access to both the page and block. For
@@ -232,7 +294,11 @@ namespace Rock.Rest.v2
 
                 if ( !pageCache.IsAuthorized( Security.Authorization.VIEW, person ) || !canViewBlock )
                 {
+#if REVIEW_NETFRAMEWORK
                     return new StatusCodeResult( HttpStatusCode.Unauthorized, controller );
+#else
+                    return controller.Unauthorized();
+#endif
                 }
 
                 // Check if we need to apply rate limiting to this request.
@@ -245,7 +311,11 @@ namespace Rock.Rest.v2
 
                     if ( !canProcess )
                     {
+#if REVIEW_NETFRAMEWORK
                         return new StatusCodeResult( ( HttpStatusCode ) 429, controller );
+#else
+                        return controller.StatusCode( StatusCodes.Status429TooManyRequests );
+#endif
                     }
                 }
 
@@ -257,7 +327,11 @@ namespace Rock.Rest.v2
 
                 if ( !( block is Blocks.IRockBlockType rockBlock ) )
                 {
+#if REVIEW_NETFRAMEWORK
                     return new NotFoundResult( controller );
+#else
+                    return controller.NotFound();
+#endif
                 }
 
                 var requestContext = controller.RockRequestContext;
@@ -333,17 +407,28 @@ namespace Rock.Rest.v2
                     }
                     catch
                     {
+#if REVIEW_NETFRAMEWORK
                         return new BadRequestErrorMessageResult( "Invalid parameter data.", controller );
+#else
+                        return controller.BadRequest( "Invalid parameter data." );
+#endif
                     }
                 }
 
                 //
                 // Parse any query string parameter data.
                 //
+#if REVIEW_NETFRAMEWORK
                 foreach ( var q in controller.Request.GetQueryNameValuePairs() )
                 {
                     actionParameters.AddOrReplace( q.Key, JToken.FromObject( q.Value.ToString() ) );
                 }
+#else
+                foreach ( var q in controller.Request.Query )
+                {
+                    actionParameters.AddOrReplace( q.Key, JToken.FromObject( q.Value.ToString() ) );
+                }
+#endif
 
                 /*
                     8/24/2026 - NA
@@ -360,15 +445,19 @@ namespace Rock.Rest.v2
                     https://github.com/SparkDevNetwork/Rock/issues/6988
                 */
                 Rock.Web.PageReference pageReference = null;
+#if REVIEW_NETFRAMEWORK
                 var referringUri = controller.Request?.Headers?.Referrer;
+#else
+                Uri.TryCreate( controller.Request?.Headers?.Referer.ToString(), UriKind.RelativeOrAbsolute, out var referringUri );
+#endif
                 if ( referringUri != null )
                 {
                     try
                     {
-#if WEBFORMS
+#if REVIEW_NETFRAMEWORK
                         var applicationPath = System.Web.HttpContext.Current?.Request?.ApplicationPath;
 #else
-#error Not implemented yet.
+                        var applicationPath = "/";
 #endif
                         var referringReference = new Rock.Web.PageReference( referringUri, applicationPath );
 
@@ -393,12 +482,17 @@ namespace Rock.Rest.v2
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogApiException( ex, controller.Request, GetPerson( controller, null )?.PrimaryAlias );
 
-#if WEBFORMS
                 return new System.Web.Http.Results.NegotiatedContentResult<System.Web.Http.HttpError>( HttpStatusCode.InternalServerError, new System.Web.Http.HttpError( ex.Message ), controller );
 #else
-#error Not implemented yet.
+                ExceptionLogService.LogException( ex );
+
+                return new ObjectResult( ex.Message )
+                {
+                    StatusCode = StatusCodes.Status500InternalServerError
+                };
 #endif
             }
         }
@@ -431,7 +525,11 @@ namespace Rock.Rest.v2
                 }
                 catch
                 {
+#if REVIEW_NETFRAMEWORK
                     return new BadRequestErrorMessageResult( "Invalid parameter data.", controller );
+#else
+                    return controller.BadRequest( "Invalid parameter data." );
+#endif
                 }
             }
 
@@ -445,7 +543,11 @@ namespace Rock.Rest.v2
 
             if ( actions.Count == 0 )
             {
+#if REVIEW_NETFRAMEWORK
                 return new NotFoundResult( controller );
+#else
+                return controller.NotFound();
+#endif
             }
 
             var action = FindBestActionForParameters( actions, actionParameters );
@@ -477,7 +579,11 @@ namespace Rock.Rest.v2
                     }
                     else
                     {
+#if REVIEW_NETFRAMEWORK
                         return new BadRequestErrorMessageResult( $"Parameter '{methodParameters[i].Name}' is required.", controller );
+#else
+                        return controller.BadRequest( $"Parameter '{methodParameters[i].Name}' is required." );
+#endif
                     }
 
                     continue;
@@ -509,7 +615,11 @@ namespace Rock.Rest.v2
                     {
                         System.Diagnostics.Debug.WriteLine( ex.Message );
 
+#if REVIEW_NETFRAMEWORK
                         return new BadRequestErrorMessageResult( $"Parameter type mismatch for '{methodParameters[i].Name}'.", controller );
+#else
+                        return controller.BadRequest( $"Parameter type mismatch for '{methodParameters[i].Name}'." );
+#endif
                     }
                 }
                 else if ( methodParameters[i].IsOptional )
@@ -518,7 +628,11 @@ namespace Rock.Rest.v2
                 }
                 else
                 {
+#if REVIEW_NETFRAMEWORK
                     return new BadRequestErrorMessageResult( $"Parameter '{methodParameters[i].Name}' is required.", controller );
+#else
+                    return controller.BadRequest( $"Parameter '{methodParameters[i].Name}' is required." );
+#endif
                 }
             }
 
@@ -545,19 +659,28 @@ namespace Rock.Rest.v2
             }
             catch ( TargetInvocationException ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogApiException( ex.InnerException, controller.Request, GetPerson( controller, null )?.PrimaryAlias );
+#else
+                ExceptionLogService.LogException( ex.InnerException );
+#endif
                 Activity.Current?.AddException( ex );
                 Activity.Current?.SetStatus( ActivityStatusCode.Error, ex.Message );
                 result = new BlockActionResult( HttpStatusCode.InternalServerError, GetMessageForClient( ex ) );
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogApiException( ex, controller.Request, GetPerson( controller, null )?.PrimaryAlias );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 Activity.Current?.AddException( ex );
                 Activity.Current?.SetStatus( ActivityStatusCode.Error, ex.Message );
                 result = new BlockActionResult( HttpStatusCode.InternalServerError, GetMessageForClient( ex ) );
             }
 
+#if REVIEW_NETFRAMEWORK
             var defaultContentNegotiator = new System.Net.Http.Formatting.DefaultContentNegotiator();
             var validFormatters = new List<System.Net.Http.Formatting.MediaTypeFormatter>()
             {
@@ -566,6 +689,7 @@ namespace Rock.Rest.v2
                 new System.Net.Http.Formatting.FormUrlEncodedMediaTypeFormatter(),
                 new System.Web.Http.ModelBinding.JQueryMvcFormUrlEncodedFormatter()
             };
+#endif
 
             // Handle the result type.
             if ( result is IActionResult httpActionResult )
@@ -574,18 +698,26 @@ namespace Rock.Rest.v2
             }
             else if ( result is BlockActionResult actionResult )
             {
+#if REVIEW_NETFRAMEWORK
                 return await actionResult.ExecuteAsync( controller, defaultContentNegotiator, validFormatters, System.Threading.CancellationToken.None );
+#else
+                return await actionResult.ExecuteAsync( System.Threading.CancellationToken.None );
+#endif
             }
             else if ( action.ReturnType == typeof( void ) )
             {
+#if REVIEW_NETFRAMEWORK
                 return new OkResult( controller );
+#else
+                return controller.Ok();
+#endif
             }
             else
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 return new System.Web.Http.Results.OkNegotiatedContentResult<object>( result, defaultContentNegotiator, controller.Request, validFormatters );
 #else
-#error Not implemented yet.
+                return controller.Ok( result );
 #endif
             }
         }

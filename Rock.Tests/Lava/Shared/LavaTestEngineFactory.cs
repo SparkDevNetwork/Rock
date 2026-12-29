@@ -22,6 +22,7 @@ using System.Linq;
 
 using Rock.Lava;
 using Rock.Lava.Fluid;
+using Rock.Tests.Shared.Utility;
 
 namespace Rock.Tests.Lava.Shared
 {
@@ -48,7 +49,7 @@ namespace Rock.Tests.Lava.Shared
         /// The culture a test engine formats its output with, unless the caller
         /// supplies its own configuration.
         /// </summary>
-        public static CultureInfo EngineCulture { get; } = CultureInfo.GetCultureInfo( "en-US" );
+        public static CultureInfo EngineCulture { get; } = TestConfigurationHelper.GetEnglishCulture();
 
         #endregion Properties
 

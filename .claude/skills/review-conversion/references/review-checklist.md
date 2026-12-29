@@ -90,7 +90,7 @@ Work through each category below. Check every item against both the WebForms sou
 - [ ] `int.Parse` / `int.TryParse` used correctly (not swapped, not missing error handling)
 - [ ] Entity lookups handle "not found" case (null check after `.Get()`)
 - [ ] String comparisons use `StringComparison.OrdinalIgnoreCase` where appropriate
-- [ ] No `System.Web` references outside `#if WEBFORMS` blocks
+- [ ] No `System.Web` references outside `#if NETFRAMEWORK` or `#if REVIEW_NETFRAMEWORK` blocks
 - [ ] `RockDateTime` used instead of `DateTime`
 
 ### TypeScript / Vue
@@ -145,7 +145,7 @@ Work through each category below. Check every item against both the WebForms sou
 ### C# Block Structure
 - [ ] Correct base class used (`RockBlockType`, `RockDetailBlockType`, `RockListBlockType`, or `RockEntityDetailBlockType`)
 - [ ] `[BlockType]` attribute has correct `Name`, `Category`, `Description`
-- [ ] `[SystemGuid.BlockType]` attribute present with valid GUID
+- [ ] `[SystemGuid.BlockType]` attribute present and equal to the WebForms block's `[BlockTypeGuid]` (reused so Rock converts existing block instances in place; a new GUID orphans them unless the developer approved it)
 - [ ] `[SystemGuid.EntityType]` attribute present with valid GUID
 - [ ] `GetObsidianBlockInitialization` populates both bags correctly
 - [ ] Block actions decorated with `[BlockAction]`

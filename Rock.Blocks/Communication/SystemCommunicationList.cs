@@ -186,7 +186,7 @@ namespace Rock.Blocks.Communication
                     return ActionBadRequest( $"{SystemCommunication.FriendlyTypeName} not found." );
                 }
 
-                if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                if ( !BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {SystemCommunication.FriendlyTypeName}." );
                 }

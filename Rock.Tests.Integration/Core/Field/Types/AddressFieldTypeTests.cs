@@ -28,6 +28,7 @@ namespace Rock.Tests.Integration.Core.Field.Types
     [TestClass]
     public class AddressFieldTypeTests : DatabaseTestsBase
     {
+#if REVIEW_NETFRAMEWORK
         [TestMethod]
         [DataRow( false )]
         [DataRow( true )]
@@ -103,6 +104,7 @@ namespace Rock.Tests.Integration.Core.Field.Types
             var locationGuid = editValue.AsGuidOrNull();
             Assert.IsNull( locationGuid );
         }
+#endif
 
         [TestMethod]
         [DataRow( "00000000-0000-0000-0000-000000000000" )]

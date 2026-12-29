@@ -236,7 +236,8 @@ namespace Rock.Blocks.Core
             }
 
             var bag = GetCommonEntityBag( entity );
-            bag.Description = entity.Description.ConvertMarkdownToHtml();
+            bag.Description = entity.Description.ConvertMarkdownToSanitizedHtml();
+            bag.HelpText = entity.HelpText.SanitizeHtml( strict: false );
 
             bag.DefinedTypeAttributes = GetAttributes( entity.Id, RockContext ).ConvertAll( a => PublicAttributeHelper.GetPublicEditableAttribute( a ) );
             bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: true );

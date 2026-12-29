@@ -56,6 +56,7 @@ namespace Rock.Personalization
 
         #endregion Configuration
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
@@ -69,6 +70,7 @@ namespace Rock.Personalization
                 return !isInRange;
             }
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

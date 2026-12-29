@@ -247,6 +247,7 @@ namespace Rock.Reporting.DataSelect.Person
             return SelectExpressionExtractor.Extract( personLocationQuery, entityIdProperty, "p" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -362,6 +363,7 @@ namespace Rock.Reporting.DataSelect.Person
                 addressPartRadioButtonList.SetValue( values[1] );
             }
         }
+#endif
 
         #endregion
     }

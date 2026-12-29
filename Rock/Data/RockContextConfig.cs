@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity;
 
 using EF6.TagWith;
@@ -44,3 +45,4 @@ namespace Rock.Data
         }
     }
 }
+#endif

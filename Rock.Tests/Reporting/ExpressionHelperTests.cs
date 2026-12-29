@@ -21,6 +21,9 @@ using System.Linq.Expressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
+#if NET
+using Rock.Enums.Reporting;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility;

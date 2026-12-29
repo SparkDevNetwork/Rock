@@ -146,6 +146,9 @@ namespace Rock.Model
         /// </summary>
         public GroupLocationScheduleConfiguration()
         {
+#if NET
+            this.HasKey( k => new { k.GroupLocationId, k.ScheduleId } );
+#endif
             this.HasRequired( a => a.GroupLocation ).WithMany( a => a.GroupLocationScheduleConfigs ).HasForeignKey( a => a.GroupLocationId ).WillCascadeOnDelete( true );
             this.HasRequired( a => a.Schedule ).WithMany().HasForeignKey( a => a.ScheduleId ).WillCascadeOnDelete( true );
         }

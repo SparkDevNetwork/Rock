@@ -90,6 +90,24 @@ namespace Rock.Rest.Controllers
                 var person = new PersonAliasService( rockContext ).GetPerson( personAliasId.Value );
                 if ( person != null )
                 {
+                    /*
+                        12/04/2026 - MSE
+
+                        REST Edit on this action only says the caller may use the endpoint. Tying
+                        a device, and its interactions that have no person, to someone other than
+                        the caller needs Edit on the personal device, so presence integrations that
+                        attribute devices to others must be granted that right. This throws before
+                        SaveChanges, so a refused call saves nothing.
+
+                        Reason: Any person allowed on this action could tie a device to any person.
+                    */
+                    var currentPerson = GetPerson( rockContext );
+                    if ( ( currentPerson == null || currentPerson.Id != person.Id )
+                        && !personalDevice.IsAuthorized( Rock.Security.Authorization.EDIT, currentPerson ) )
+                    {
+                        throw new HttpResponseException( System.Net.HttpStatusCode.Forbidden );
+                    }
+
                     if ( personalDevice.PersonAlias == null || personalDevice.PersonAlias.PersonId != person.Id )
                     {
                         personalDevice.PersonAliasId = personAliasId.Value;

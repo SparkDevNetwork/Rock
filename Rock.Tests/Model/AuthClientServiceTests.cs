@@ -374,5 +374,126 @@ namespace Rock.Tests.Model
         }
 
         #endregion
+
+        #region Scope Approval Cookie
+
+        private static readonly AuthClient ScopeClient = new AuthClient { ClientId = "consent-app", AllowedScopes = "[\"profile\",\"email\"]" };
+
+        private static readonly UserLogin ScopeUserLogin = new UserLogin { Id = 42 };
+
+        private static readonly string[] ScopeClientAllowedScopes = new[] { "profile", "email" };
+
+        private static string GetApprovalCookie( params string[] approvedScopes )
+        {
+            return AuthClientService.GetScopeCookieValue( null, ScopeClient, ScopeUserLogin, approvedScopes, ScopeClientAllowedScopes );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_AcceptsApprovedScopes()
+        {
+            var cookieValue = GetApprovalCookie( "profile", "email" );
+
+            Assert.IsTrue( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile", "email" } ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_AcceptsSubsetOfApprovedScopes()
+        {
+            var cookieValue = GetApprovalCookie( "profile", "email" );
+
+            Assert.IsTrue( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" } ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_RejectsScopeNotApproved()
+        {
+            var cookieValue = GetApprovalCookie( "profile" );
+
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile", "email" } ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_IgnoresOpenId()
+        {
+            var cookieValue = GetApprovalCookie( "profile" );
+
+            Assert.IsTrue( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "openid", "profile" } ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_AcceptsSignInOnlyApproval()
+        {
+            var cookieValue = GetApprovalCookie( "openid" );
+
+            Assert.IsTrue( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new string[0] ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_RejectsAnotherClient()
+        {
+            var cookieValue = GetApprovalCookie( "profile" );
+            var otherClient = new AuthClient { ClientId = "other-app", AllowedScopes = ScopeClient.AllowedScopes };
+
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, otherClient, ScopeUserLogin, new[] { "profile" } ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_RejectsAnotherLogin()
+        {
+            var cookieValue = GetApprovalCookie( "profile" );
+
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, new UserLogin { Id = 43 }, new[] { "profile" } ) );
+        }
+
+        [TestMethod]
+        public void IsScopeCookieValueValid_RejectsAllowedScopesFormat()
+        {
+            var cookieValue = Rock.Security.Encryption.EncryptString( "{\"ClientId\":\"consent-app\",\"UserLoginId\":42,\"AllowedScopes\":\"[\\\"profile\\\",\\\"email\\\"]\"}" );
+
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" } ) );
+        }
+
+        [TestMethod]
+        [DataRow( null )]
+        [DataRow( "" )]
+        [DataRow( "not-a-cookie" )]
+        public void IsScopeCookieValueValid_RejectsMissingOrUnreadableValue( string cookieValue )
+        {
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" } ) );
+        }
+
+        [TestMethod]
+        public void GetScopeCookieValue_KeepsEarlierApprovals()
+        {
+            var earlierCookieValue = GetApprovalCookie( "profile", "email" );
+
+            var cookieValue = AuthClientService.GetScopeCookieValue( earlierCookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" }, ScopeClientAllowedScopes );
+
+            Assert.IsTrue( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile", "email" } ) );
+        }
+
+        [TestMethod]
+        public void GetScopeCookieValue_IgnoresAnotherLoginsApprovals()
+        {
+            var otherLoginCookieValue = AuthClientService.GetScopeCookieValue( null, ScopeClient, new UserLogin { Id = 43 }, new[] { "email" }, ScopeClientAllowedScopes );
+
+            var cookieValue = AuthClientService.GetScopeCookieValue( otherLoginCookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" }, ScopeClientAllowedScopes );
+
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "email" } ) );
+        }
+
+        [TestMethod]
+        public void GetScopeCookieValue_DropsEarlierApprovalsTheClientNoLongerAllows()
+        {
+            var earlierCookieValue = GetApprovalCookie( "profile", "email" );
+
+            // The client loses "email", signs the individual in for "profile", then regains "email".
+            var cookieValue = AuthClientService.GetScopeCookieValue( earlierCookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" }, new[] { "profile" } );
+
+            Assert.IsTrue( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile" } ) );
+            Assert.IsFalse( AuthClientService.IsScopeCookieValueValid( cookieValue, ScopeClient, ScopeUserLogin, new[] { "profile", "email" } ) );
+        }
+
+        #endregion
     }
 }

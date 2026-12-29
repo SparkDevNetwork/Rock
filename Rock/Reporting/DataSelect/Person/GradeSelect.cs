@@ -81,6 +81,7 @@ namespace Rock.Reporting.DataSelect.Person
             get { return typeof( int? ); }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -94,6 +95,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             return result;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -158,6 +160,7 @@ namespace Rock.Reporting.DataSelect.Person
             return GetGlobalGradeLabel();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Handles the OnFormatDataValue event of the CallbackField control.
         /// </summary>
@@ -170,7 +173,8 @@ namespace Rock.Reporting.DataSelect.Person
             fakePerson.GraduationYear = e.DataValue as int?;
             e.FormattedValue = fakePerson.GradeFormatted;
         }
-        
+#endif
+
         /// <summary>
         /// Gets the expression.
         /// </summary>
@@ -190,6 +194,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectGradeExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -230,6 +235,7 @@ namespace Rock.Reporting.DataSelect.Person
         {
             // nothing to do
         }
+#endif
 
         #endregion
     }

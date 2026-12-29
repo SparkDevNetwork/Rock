@@ -37,7 +37,7 @@ namespace Rock.Communication.VideoEmbed
         /// <summary>
         /// Regex to check if is a YouTube video and extract information
         /// </summary>
-        public override string RegexFilter => @"^((?:https?:)?\/\/)?((?:www|m)\.)?((?:youtube\.com|youtu.be))(\/(?:[\w\-]+\?v=|embed\/|v\/)?)([\w\-]+)(\S+)?$";
+        public override string RegexFilter => @"^((?:https?:)?\/\/)?((?:www|m)\.)?((?:youtube\.com|youtu.be))(\/(?:[\w\-]+\?v=|embed\/|v\/)?)([\w\-]+)(?:[^\w\-\s]\S*)?$";
 
         /// <summary>
         /// Generates the thumbnail from video url
@@ -46,6 +46,9 @@ namespace Rock.Communication.VideoEmbed
         /// <returns>Thumbnail url</returns>
         public override string GetThumbnail( string videoUrl )
         {
+#if REVIEW_NET
+            return string.Empty;
+#else
             var match = Regex.Match( videoUrl, RegexFilter );
             var videoId = match.Groups[5].Value;
 
@@ -75,6 +78,7 @@ namespace Rock.Communication.VideoEmbed
                     }
                 }
             }
+#endif
         }
     }
 }

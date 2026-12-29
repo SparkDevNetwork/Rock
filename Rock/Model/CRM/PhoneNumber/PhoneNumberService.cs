@@ -117,5 +117,35 @@ namespace Rock.Model
             int mobilePhoneTypeId = DefinedValueCache.Get( definedValueGuid ).Id;
             return Queryable().Where( p => p.PersonId == personId && p.NumberTypeValueId == mobilePhoneTypeId ).FirstOrDefault();
         }
+
+        /// <summary>
+        /// Returns the PersonIds of people who have a phone number whose digits
+        /// equal the given digits, either as the number alone or as the
+        /// country code followed by the number. A number stored with the
+        /// default country code at its start also matches the digits without it.
+        /// </summary>
+        /// <param name="phoneNumber">The phone number. Everything but digits is removed before matching.</param>
+        /// <returns>A queryable list of <see cref="System.Int32"/> PersonIds.</returns>
+        internal IQueryable<int> GetPersonIdsByExactDigits( string phoneNumber )
+        {
+            var cleaned = PhoneNumber.CleanNumber( phoneNumber );
+
+            if ( cleaned.IsNullOrWhiteSpace() )
+            {
+                return Queryable().Where( n => n.Id == -1 ).Select( n => n.PersonId );
+            }
+
+            // Also match a number stored with the default country code at the
+            // start of Number, as long as the record uses the default country code.
+            var defaultCountryCode = PhoneNumber.DefaultCountryCode();
+            var numberWithDefaultCountryCode = defaultCountryCode + cleaned;
+
+            return Queryable()
+                .Where( n => n.Number == cleaned
+                    || ( n.CountryCode + n.Number ) == cleaned
+                    || ( n.Number == numberWithDefaultCountryCode && ( n.CountryCode == defaultCountryCode || n.CountryCode == null || n.CountryCode == "" ) ) )
+                .Select( n => n.PersonId )
+                .Distinct();
+        }
     }
 }

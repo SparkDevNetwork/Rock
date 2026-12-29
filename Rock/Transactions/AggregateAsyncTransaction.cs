@@ -56,6 +56,15 @@ namespace Rock.Transactions
         }
 
         /// <inheritdoc/>
+        public void OnDiscard()
+        {
+            // The items are shared by every queued instance. They are only
+            // discarded together, when the whole queue is cleared.
+            while ( _items.TryDequeue( out _ ) )
+                ;
+        }
+
+        /// <inheritdoc/>
         public void Execute()
         {
             throw new NotImplementedException();

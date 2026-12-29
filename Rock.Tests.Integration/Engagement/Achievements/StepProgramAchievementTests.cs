@@ -2,6 +2,9 @@ using System;
 using System.Data.Entity;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Achievement;
@@ -136,11 +139,6 @@ namespace Rock.Tests.Integration.Engagement.Achievements
         [ClassCleanup]
         public static void ClassCleanup()
         {
-            if ( !IsContainersEnabled )
-            {
-                DeleteTestData();
-            }
-
             _rockContext = null;
             _stepProgramService = null;
         }

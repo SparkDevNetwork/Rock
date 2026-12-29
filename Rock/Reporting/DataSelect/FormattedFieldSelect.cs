@@ -18,8 +18,10 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Core.Metadata.Edm;
 using System.Data.Entity.Infrastructure;
+#endif
 using System.Linq;
 using System.Linq.Expressions;
 using System.Runtime.Serialization;
@@ -247,6 +249,7 @@ namespace Rock.Reporting.DataSelect
             return data.Property;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -267,6 +270,7 @@ namespace Rock.Reporting.DataSelect
 
             return result;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )
@@ -321,6 +325,7 @@ namespace Rock.Reporting.DataSelect
             return SelectExpressionExtractor.Extract( query, entityIdProperty, "o" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -365,6 +370,7 @@ namespace Rock.Reporting.DataSelect
 
             return new System.Web.UI.Control[] { ddlProperty, ddlSortProperty, codeEditor };
         }
+#endif
 
         private IEnumerable<string> GetPropertyList()
         {
@@ -413,6 +419,7 @@ namespace Rock.Reporting.DataSelect
             return new List<string>();
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Populate the list of available sort sub-properties when the user changes the
         /// selected property index.
@@ -519,6 +526,7 @@ namespace Rock.Reporting.DataSelect
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Get the names of all the Navigation Properties for a given Entity Type. These are
@@ -528,6 +536,7 @@ namespace Rock.Reporting.DataSelect
         /// <returns>A list of strings that represent the property names.</returns>
         static public List<string> GetNavigationPropertyNames( Type entityType )
         {
+#if REVIEW_NETFRAMEWORK
             var dbContext = Rock.Reflection.GetDbContextForEntityType( entityType );
             var workspace = ( ( IObjectContextAdapter ) RockApp.Current.CreateRockContext() ).ObjectContext.MetadataWorkspace;
             var itemCollection = ( ObjectItemCollection ) ( workspace.GetItemCollection( DataSpace.OSpace ) );
@@ -536,6 +545,9 @@ namespace Rock.Reporting.DataSelect
                 .Single( e => itemCollection.GetClrType( e ) == entityType );
 
             return metaEntityType.NavigationProperties.Select( p => p.Name ).ToList();
+#else
+            throw new NotImplementedException( "GetNavigationPropertyNames is not implemented for this platform." );
+#endif
         }
 
         /// <summary>

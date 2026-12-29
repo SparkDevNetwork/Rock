@@ -5,6 +5,8 @@
 // =============================================================
 // Table of Content
 //  + Base Style
+//  + Simple Card
+//  + Person Card Header
 // =============================================================
 
 // ======================== BASE STYLE ========================
@@ -58,3 +60,65 @@
 }
 
 // ======================== END BASE STYLE ========================
+
+
+// ======================== SIMPLE CARD ========================
+
+// From Controls/Internal/card.obs, the card frame the internal person card is built on.
+.simple-card {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--color-interface-soft);
+    background-color: var(--color-interface-softest);
+}
+
+// ====================== END SIMPLE CARD ======================
+
+
+// ======================== PERSON CARD HEADER ========================
+
+// From Controls/Internal/personCard.obs (used by the Connections Hub board cards).
+.person-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-tiny);
+    padding: var(--spacing-small);
+}
+
+// The avatar and name.
+.person-card-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-small);
+    min-width: 0;
+}
+
+.person-card-name {
+    font-size: var(--font-size-regular);
+    font-weight: var(--font-weight-semibold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+// The campus label and the menu toggle.
+.person-card-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-tiny);
+}
+
+.person-card-menu-toggle {
+    cursor: pointer;
+}
+
+// The secondary actions menu inside the drop down.
+.person-card-menu {
+    display: flex;
+    flex-direction: column;
+    background-color: var(--color-interface-softest);
+    font-size: var(--font-size-small);
+}
+
+// ====================== END PERSON CARD HEADER ======================

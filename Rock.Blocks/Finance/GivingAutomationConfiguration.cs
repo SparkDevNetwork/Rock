@@ -26,6 +26,7 @@ using Rock.Data;
 using Rock.Enums.Core;
 using Rock.Model;
 using Rock.Obsidian.UI;
+using Rock.Security;
 using Rock.Utility.Settings.Giving;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Finance.GivingAutomationConfiguration;
@@ -65,6 +66,12 @@ namespace Rock.Blocks.Finance
         #endregion Keys
 
         #region Methods
+
+        /// <summary>
+        /// Gets a value indicating whether the current person can change the giving automation
+        /// settings and alert types. Requires EDIT on the block.
+        /// </summary>
+        private bool CanEdit => BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
 
         /// <inheritdoc/>
         public override object GetObsidianBlockInitialization()
@@ -181,6 +188,7 @@ namespace Rock.Blocks.Finance
                 AmountSensitivityDescriptions = GetSensitivityDescriptions( isAmount: true ),
                 FrequencySensitivityDescriptions = GetSensitivityDescriptions( isAmount: false ),
                 IsCampusColumnVisible = CampusCache.All().Count > 1,
+                IsEditable = CanEdit,
                 ParentPageUrl = this.GetParentPageUrl()
             };
         }
@@ -281,6 +289,11 @@ namespace Rock.Blocks.Finance
         [BlockAction]
         public BlockActionResult SaveConfiguration( GivingAutomationConfigurationBag bag, bool isFilterChangeConfirmed )
         {
+            if ( !CanEdit )
+            {
+                return ActionForbidden( "Not authorized to change giving automation." );
+            }
+
             var hasRequiredJourneyValues = bag != null
                 && bag.NewGiverContributionCountMinimum.HasValue
                 && bag.NewGiverContributionCountMaximum.HasValue
@@ -410,6 +423,11 @@ namespace Rock.Blocks.Finance
         [BlockAction]
         public BlockActionResult SaveAlertType( FinancialTransactionAlertTypeBag bag )
         {
+            if ( !CanEdit )
+            {
+                return ActionForbidden( "Not authorized to change giving automation." );
+            }
+
             if ( bag == null )
             {
                 return ActionBadRequest( "No alert type was provided." );
@@ -425,6 +443,30 @@ namespace Rock.Blocks.Finance
                 if ( alertType == null )
                 {
                     return ActionNotFound( "The selected alert type was not found." );
+                }
+            }
+
+            // The data view and workflow type pickers only offer items the person can view,
+            // so a newly selected item must be viewable. An unchanged selection is kept as is.
+            var dataViewGuid = bag.PersonDataView?.Value.AsGuidOrNull();
+            if ( dataViewGuid.HasValue )
+            {
+                var dataView = DataViewCache.Get( dataViewGuid.Value );
+                var isDataViewChanged = dataView == null || dataView.Id != alertType?.DataViewId;
+                if ( isDataViewChanged && ( dataView == null || !dataView.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) ) )
+                {
+                    return ActionBadRequest( "You are not authorized to use the selected data view." );
+                }
+            }
+
+            var workflowTypeGuid = bag.WorkflowType?.Value.AsGuidOrNull();
+            if ( workflowTypeGuid.HasValue )
+            {
+                var workflowType = WorkflowTypeCache.Get( workflowTypeGuid.Value );
+                var isWorkflowTypeChanged = workflowType == null || workflowType.Id != alertType?.WorkflowTypeId;
+                if ( isWorkflowTypeChanged && ( workflowType == null || !workflowType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) ) )
+                {
+                    return ActionBadRequest( "You are not authorized to use the selected workflow type." );
                 }
             }
 
@@ -473,6 +515,11 @@ namespace Rock.Blocks.Finance
         [BlockAction]
         public BlockActionResult DeleteAlertType( string key )
         {
+            if ( !CanEdit )
+            {
+                return ActionForbidden( "Not authorized to change giving automation." );
+            }
+
             var service = new FinancialTransactionAlertTypeService( RockContext );
             var alertType = service.Get( key, !PageCache.Layout.Site.DisablePredictableIds );
 
@@ -501,6 +548,11 @@ namespace Rock.Blocks.Finance
         [BlockAction]
         public BlockActionResult ReorderAlertType( string key, string beforeKey )
         {
+            if ( !CanEdit )
+            {
+                return ActionForbidden( "Not authorized to change giving automation." );
+            }
+
             var alertTypes = GetOrderedAlertTypes();
 
             if ( !alertTypes.ReorderEntity( key, beforeKey ) )

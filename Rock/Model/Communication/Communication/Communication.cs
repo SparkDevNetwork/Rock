@@ -653,6 +653,21 @@ namespace Rock.Model
         /// </summary>
         public CommunicationConfiguration()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 never maps AdditionalMergeFields (a List<string>), but EF Core tries to and
+                cannot build the model. It is ignored here rather than with
+                [NotMapped] so the attribute stays off the property: Rock code
+                checks for [NotMapped] by reflection (for example report
+                property lists and entity export), and that code must see the
+                same properties on both platforms.
+
+                Reason: Keep AdditionalMergeFields out of the EF Core model without changing reflection.
+            */
+            Builder.Ignore( p => p.AdditionalMergeFields );
+#endif
             this.HasOptional( c => c.SenderPersonAlias ).WithMany().HasForeignKey( c => c.SenderPersonAliasId ).WillCascadeOnDelete( false );
             this.HasOptional( c => c.ReviewerPersonAlias ).WithMany().HasForeignKey( c => c.ReviewerPersonAliasId ).WillCascadeOnDelete( false );
             this.HasOptional( c => c.SmsFromSystemPhoneNumber ).WithMany().HasForeignKey( c => c.SmsFromSystemPhoneNumberId ).WillCascadeOnDelete( false );

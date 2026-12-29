@@ -148,6 +148,7 @@ namespace Rock.Reporting.DataSelect.Person
             return SelectExpressionExtractor.Extract( personFamilyNameQuery, entityIdProperty, "p" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -188,6 +189,7 @@ namespace Rock.Reporting.DataSelect.Person
         {
             // nothing to do
         }
+#endif
 
         #endregion
     }

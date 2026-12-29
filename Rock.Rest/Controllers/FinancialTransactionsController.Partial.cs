@@ -300,6 +300,11 @@ namespace Rock.Rest.Controllers
             AttributeReturnType attributeReturnType = AttributeReturnType.Raw
             )
         {
+            if ( dataViewId.HasValue )
+            {
+                ValidateDataView( DataViewCache.Get( dataViewId.Value ) );
+            }
+
             // limit to 'API Max Items Per Page' global attribute
             int maxPageSize = GlobalAttributesCache.Get().GetValue( "core_ExportAPIsMaxItemsPerPage" ).AsIntegerOrNull() ?? 1000;
             var actualPageSize = Math.Min( pageSize, maxPageSize );

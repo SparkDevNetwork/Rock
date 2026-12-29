@@ -305,7 +305,11 @@ namespace Rock.Web.Cache
                     .Where( pv => pv.DataViewId == Id )
                     .Select( pv => pv.EntityId );
 
+#if REVIEW_NET
+                var qry = Reflection.GetQueryableForEntityType( entityType, ( Data.DbContext ) rockContext );
+#else
                 var qry = Reflection.GetQueryableForEntityType( entityType, ( DbContext ) rockContext );
+#endif
 
                 qry = qry.Where( a => entityIdQry.Contains( a.Id ) );
                 qry = GetSortedQueryable( qry, options.SortProperty );

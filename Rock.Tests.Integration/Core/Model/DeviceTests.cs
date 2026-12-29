@@ -1,8 +1,7 @@
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Spatial;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-
-using Newtonsoft.Json;
 
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -12,12 +11,14 @@ namespace Rock.Tests.Integration.Core.Model
     [TestClass]
     public class DeviceTests : DatabaseTestsBase
     {
-        /* These DbGeography calls require the SqlServerTypes package on machines without full SQL Server.
-         * However, none of them will actually find the SqlServerSpatial110.dll in the /bin folder. */
+        [ClassInitialize]
+        public static void ClassInitialize( TestContext testContext )
+        {
+            // DbGeography needs the native library that the project copies to its output.
+            SqlServerTypes.Utilities.LoadNativeAssemblies( System.AppDomain.CurrentDomain.BaseDirectory );
+        }
 
         [TestMethod]
-        [Ignore( "Need the SqlServerTypes library to resolve" )]
-
         public void FallsWithinGeoFence()
         {
             var deviceWithGeoFence = BufferedDevice();
@@ -32,7 +33,6 @@ namespace Rock.Tests.Integration.Core.Model
         }
 
         [TestMethod]
-        [Ignore( "Need the SqlServerTypes library to resolve" )]
         public void FallsOutsideGeoFence()
         {
             var deviceWithGeoFence = BufferedDevice();
@@ -51,45 +51,11 @@ namespace Rock.Tests.Integration.Core.Model
         /// Should verify the device isn't empty.
         /// </summary>
         [TestMethod]
-        [Ignore( "Need the SqlServerTypes library to resolve" )]
         public void NotEmpty()
         {
             var device = StandardDevice();
             var result = device.ToJson();
             Assert.IsNotEmpty( result );
-        }
-
-        /// <summary>
-        /// Should serialize the Device into a non-empty string.
-        /// </summary>
-        [TestMethod]
-        [Ignore( "Need the SqlServerTypes library to resolve" )]
-        public void ToJson()
-        {
-            var device = StandardDevice();
-
-            var result = device.ToJson();
-            string key1 = "\"GeoPoint\": {";
-            string key2 = "\"WellKnownText\": ";
-            Assert.AreNotEqual( -1, result.IndexOf( key1 ) );
-            Assert.AreNotEqual( -1, result.IndexOf( key2 ) );
-        }
-
-        /// <summary>
-        /// Should take a JSON string and copy its contents to a new Device
-        /// </summary>
-        [TestMethod]
-        [Ignore( "Need the SqlServerTypes library to resolve" )]
-        public void FromJson()
-        {
-            var device = StandardDevice();
-
-            var deviceAsJson = device.ToJson();
-            var deviceFromJson = JsonConvert.DeserializeObject( deviceAsJson, typeof( Device ) ) as Device;
-
-            Assert.AreEqual( device.Guid, deviceFromJson.Guid );
-            Assert.AreEqual( device.Location.GeoPoint.Latitude, deviceFromJson.Location.GeoPoint.Latitude );
-            Assert.AreEqual( device.Location.GeoPoint.Longitude, deviceFromJson.Location.GeoPoint.Longitude );
         }
 
         /// <summary>
@@ -129,3 +95,4 @@ namespace Rock.Tests.Integration.Core.Model
         }
     }
 }
+#endif

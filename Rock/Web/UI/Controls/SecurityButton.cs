@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.ComponentModel;
 using System.Web;
 using System.Web.UI;
@@ -100,20 +101,39 @@ namespace Rock.Web.UI.Controls
                 title = $"{SECURE_TITLE} {title}";
             }
 
-            /*
-             * 01/26/2024 - KA
-             * Any existing ampersand is 'encoded' before calling HttpUtility.UrlEncode because Asp.Net's
-             * HttpRequestBase decodes the url and interprets the encoded '&' as a query parameter delimiter
-             * which results in null values when parsing to the QueryString parameter on HttpRequestBase.
-             * However in this scenario the '&' has to be included as the value for the 't' key.
-             * See https://stackoverflow.com/questions/3667902/c-sharp-asp-net-httpwebrequest-automatically-decodes-ampersand-values-from-q.
-             *
-            */
-            title = title.Replace( "&", "%26" );
-            string url = this.Page.ResolveUrl( string.Format( "~/Secure/{0}/{1}?t={2}&pb=&sb=Done", EntityTypeId, EntityId, HttpUtility.UrlEncode( title.EscapeQuotes() ) ) );
-            this.HRef = "javascript: Rock.controls.modal.show($(this), '" + url + "')";
+            this.HRef = GetSecureDialogHref( EntityTypeId, EntityId, title, this.Page.ResolveUrl );
 
             base.RenderControl( writer );
+        }
+
+        /// <summary>
+        /// Gets the javascript: link that opens the Secure dialog for an entity.
+        /// Used by both the <see cref="SecurityButton"/> and the <see cref="SecurityField"/> grid column.
+        /// </summary>
+        /// <param name="entityTypeId">The entity type identifier.</param>
+        /// <param name="entityId">The entity identifier.</param>
+        /// <param name="title">The dialog title, passed to the Secure page as the "t" parameter.</param>
+        /// <param name="resolveUrl">The function that resolves an app-relative (~/) URL.</param>
+        /// <returns>The value for the href attribute.</returns>
+        internal static string GetSecureDialogHref( int entityTypeId, int entityId, string title, Func<string, string> resolveUrl )
+        {
+            /*
+                11/30/2026 - MSE
+
+                The title is often a record name that a person with only EDIT access can change.
+                The browser percent-decodes the body of a javascript: link before it runs, so
+                escaping only the quotes in the title (the old EscapeQuotes approach) let an
+                encoded backslash or quote end the JavaScript string early. Encode the URL as a
+                JavaScript string, then double every percent sign so that the decoded script
+                still holds the URL text exactly as it was built. An ampersand in the title is
+                handled by UrlEncode (%26 becomes %2526 here, %26 after the browser decodes it),
+                so the 01/26/2024 ampersand workaround is no longer needed.
+
+                Reason: Prevent a record name from running as script in the Secure link.
+            */
+            string url = resolveUrl( string.Format( "~/Secure/{0}/{1}?t={2}&pb=&sb=Done", entityTypeId, entityId, HttpUtility.UrlEncode( title ) ) );
+            string script = HttpUtility.JavaScriptStringEncode( url ).Replace( "%", "%25" );
+            return "javascript: Rock.controls.modal.show($(this), '" + script + "')";
         }
     }
 }

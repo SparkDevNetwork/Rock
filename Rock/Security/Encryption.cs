@@ -22,9 +22,6 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Web;
-
-using Microsoft.IdentityModel.Tokens;
 
 namespace Rock.Security
 {
@@ -98,6 +95,28 @@ namespace Rock.Security
                      */
                     var tempDictionary = new Dictionary<string, byte[]>();
 
+#if REVIEW_NET
+                    /*
+                        11/17/26 - CLAUDE
+
+                        ConfigurationManager.AppSettings is empty on .NET Core,
+                        so the keys come from the initialization settings, which
+                        load them in the same order and stop at the first
+                        missing one. The dictionary key is the setting name
+                        (OldDataEncryptionKey, OldDataEncryptionKey1, ...)
+                        because it is also used to derive the purpose keys.
+
+                        Reason: Read the encryption keys on .NET Core.
+                    */
+                    var oldKeys = Rock.Configuration.RockApp.Current?.InitializationSettings?.OldDataEncryptionKeys ?? new List<string>();
+
+                    for ( var index = 0; index < oldKeys.Count; index++ )
+                    {
+                        var appSettingKey = index == 0 ? "OldDataEncryptionKey" : $"OldDataEncryptionKey{index}";
+                        Rfc2898DeriveBytes key = new Rfc2898DeriveBytes( oldKeys[index], _salt );
+                        tempDictionary.Add( appSettingKey, key.GetBytes( 32 ) );
+                    }
+#else
                     int i = 0;
                     var appSettingKey = "OldDataEncryptionKey";
                     var dataEncryptionKey = ConfigurationManager.AppSettings[appSettingKey];
@@ -110,6 +129,7 @@ namespace Rock.Security
                         appSettingKey = $"OldDataEncryptionKey{i}";
                         dataEncryptionKey = ConfigurationManager.AppSettings[appSettingKey];
                     }
+#endif
 
                     _oldDataEncryptionKeyBytesBacker = tempDictionary;
                 }
@@ -159,7 +179,12 @@ namespace Rock.Security
         /// <returns></returns>
         private static string GetDataEncryptionKey()
         {
+#if REVIEW_NET
+            // ConfigurationManager.AppSettings is empty on .NET Core.
+            return Rock.Configuration.RockApp.Current?.InitializationSettings?.DataEncryptionKey;
+#else
             return ConfigurationManager.AppSettings["DataEncryptionKey"];
+#endif
         }
 
         /// <summary>
@@ -394,7 +419,7 @@ namespace Rock.Security
         }
 
         /// <summary>
-        /// Decrypt the given string.  Assumes the string was encrypted using 
+        /// Decrypt the given string.  Assumes the string was encrypted using
         /// EncryptString(), using an identical sharedSecret.
         /// </summary>
         /// <returns>decrypted string; otherwise <c>null</c>.</returns>
@@ -405,6 +430,27 @@ namespace Rock.Security
         /// (or similar) then you would NOT know it was encrypted with non-legacy encryption.</param>
         public static string DecryptString( string cipherText, bool isLegacyAllowed )
         {
+            return DecryptString( cipherText, isLegacyAllowed, out _ );
+        }
+
+        /// <summary>
+        /// Decrypts the given string and reports whether the current
+        /// <c>DataEncryptionKey</c> was sufficient or whether an
+        /// <c>OldDataEncryptionKey{n}</c> had to be tried.
+        /// </summary>
+        /// <param name="cipherText">The text to decrypt.</param>
+        /// <param name="isLegacyAllowed">When true, legacy decryption can be used to check the encrypted string.</param>
+        /// <param name="decryptedWithCurrentKey">
+        /// <c>true</c> when the decryption succeeded on the current
+        /// <c>DataEncryptionKey</c>; <c>false</c> when it succeeded only via
+        /// an <c>OldDataEncryptionKey{n}</c> rotation fallback, or when
+        /// decryption failed.
+        /// </param>
+        /// <returns>The decrypted plaintext, or <c>null</c> when decryption failed for every key.</returns>
+        internal static string DecryptString( string cipherText, bool isLegacyAllowed, out bool decryptedWithCurrentKey )
+        {
+            decryptedWithCurrentKey = false;
+
             string plainText = null;
 
             try
@@ -416,8 +462,15 @@ namespace Rock.Security
                 // Intentionally left blank
             }
 
+            // Use a plain null check here (not IsNotNullOrWhiteSpace) so a
+            // legitimately whitespace-only or empty-string plaintext still
+            // round-trips. The asymmetric IsNotNullOrWhiteSpace gate on the
+            // old-keys loop below is an intentional sanity check that pre-dates
+            // this overload; only the current-key path treats whatever the
+            // primitive returned as the canonical answer.
             if ( plainText != null )
             {
+                decryptedWithCurrentKey = true;
                 return plainText;
             }
 
@@ -455,7 +508,7 @@ namespace Rock.Security
         /// <param name="plainText">The text to encrypt.</param>
         /// <param name="purpose">The purpose the encrypted text will be used for.</param>
         /// <returns>The encrypted text.</returns>
-        internal static string EncryptStringForPurpose( string plainText, string purpose )
+        public static string EncryptStringForPurpose( string plainText, string purpose )
         {
             var keyBytes = _dataEncryptionKeyBytes;
             var cipherText = EncryptString( plainText, GetPurposeKeyBytes( "DataEncryptionKey", keyBytes, PurposeEncryptionKeyUse, purpose ) );
@@ -479,8 +532,25 @@ namespace Rock.Security
         /// <param name="cipherText">The text to decrypt.</param>
         /// <param name="purpose">The purpose the encrypted text is being used for.</param>
         /// <returns>The decrypted text; otherwise <c>null</c>.</returns>
-        internal static string DecryptStringForPurpose( string cipherText, string purpose )
+        public static string DecryptStringForPurpose( string cipherText, string purpose )
         {
+            return DecryptStringForPurpose( cipherText, purpose, out _ );
+        }
+
+        /// <summary>
+        /// Decrypts text that was encrypted by <see cref="EncryptStringForPurpose(string, string)"/>
+        /// with the same purpose, and reports whether the current data
+        /// encryption key was used. Callers use this to re-encrypt values
+        /// after the key has been rotated.
+        /// </summary>
+        /// <param name="cipherText">The text to decrypt.</param>
+        /// <param name="purpose">The purpose the encrypted text is being used for.</param>
+        /// <param name="decryptedWithCurrentKey"><c>true</c> when the current data encryption key decrypted the text; <c>false</c> when an old key did, or when decryption failed.</param>
+        /// <returns>The decrypted text; otherwise <c>null</c>.</returns>
+        public static string DecryptStringForPurpose( string cipherText, string purpose, out bool decryptedWithCurrentKey )
+        {
+            decryptedWithCurrentKey = false;
+
             if ( string.IsNullOrWhiteSpace( cipherText ) )
             {
                 return null;
@@ -502,6 +572,7 @@ namespace Rock.Security
 
                 if ( plainText != null )
                 {
+                    decryptedWithCurrentKey = true;
                     return plainText;
                 }
             }
@@ -606,7 +677,8 @@ namespace Rock.Security
                 return false;
             }
 
-            return segments.Skip( 1 ).All( s => s.Length > 0 && s.Trim( '.', ' ' ).Length > 0 && s.IndexOfAny( Path.GetInvalidFileNameChars() ) < 0 );
+            // Path.GetInvalidFileNameChars() allows almost everything on Linux, so use the list that is the same on every platform.
+            return segments.Skip( 1 ).All( s => s.Length > 0 && s.Trim( '.', ' ' ).Length > 0 && s.IndexOfAny( Rock.Configuration.RockAppExtensions.InvalidPathSegmentChars ) < 0 );
         }
 
         /// <summary>
@@ -1074,8 +1146,17 @@ namespace Rock.Security
                 throw new SystemException( "Stream did not contain properly formatted byte array" );
             }
 
-            byte[] buffer = new byte[BitConverter.ToInt32( rawLength, 0 )];
-            if ( s.Read( buffer, 0, buffer.Length ) != buffer.Length )
+            var length = BitConverter.ToInt32( rawLength, 0 );
+
+            // The length comes from the data itself, so check it against the bytes left before allocating.
+            var isLengthAvailable = length >= 0 && length <= s.Length - s.Position;
+            if ( !isLengthAvailable )
+            {
+                throw new SystemException( "Stream did not contain properly formatted byte array" );
+            }
+
+            byte[] buffer = new byte[length];
+            if ( s.Read( buffer, 0, length ) != length )
             {
                 throw new SystemException( "Did not read byte array properly" );
             }
@@ -1091,7 +1172,12 @@ namespace Rock.Security
         /// <exception cref="System.Configuration.ConfigurationErrorsException">Account encoding requires a 'PasswordKey' app setting</exception>
         public static string GetSHA1Hash( string plainText )
         {
+#if REVIEW_NET
+            // ConfigurationManager.AppSettings is empty on .NET Core.
+            string passwordKey = Rock.Configuration.RockApp.Current?.InitializationSettings?.PasswordKey;
+#else
             string passwordKey = ConfigurationManager.AppSettings["PasswordKey"];
+#endif
             if ( String.IsNullOrWhiteSpace( passwordKey ) )
             {
                 throw new ConfigurationErrorsException( "Account encoding requires a 'PasswordKey' app setting" );

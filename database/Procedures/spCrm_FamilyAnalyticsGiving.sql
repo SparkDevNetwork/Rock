@@ -75,7 +75,7 @@ BEGIN
 
 	-- Update Existing values before inserting to reduce number of logical reads.
 	UPDATE av SET
-		av.[Value] = f.[FirstContributionDate],
+		av.[Value] = CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[FirstContributionDate]), 126),
 		av.[ValueAsDateTime] = f.[FirstContributionDate],
 		av.[IsPersistedValueDirty] = 1
 	FROM dbo.[AttributeValue] av
@@ -94,7 +94,7 @@ BEGIN
         , [IsPersistedValueDirty])
 	SELECT f.[PersonId]
 		, @FirstGaveAttributeId
-		, f.[FirstContributionDate]
+		, CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[FirstContributionDate]), 126)
 		, 0
 		, newid()
 		, @Now
@@ -152,7 +152,7 @@ BEGIN
 
 	-- Update Existing values before inserting to reduce number of logical reads.
 	UPDATE av SET
-		av.[Value] = f.[FirstContributionDate],
+		av.[Value] = CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[FirstContributionDate]), 126),
 		av.[ValueAsDateTime] = f.[FirstContributionDate],
 		av.[IsPersistedValueDirty] = 1
 	FROM dbo.[AttributeValue] av
@@ -171,7 +171,7 @@ BEGIN
         , [IsPersistedValueDirty])
 	SELECT f.[PersonId]
 		, @FirstGaveAttributeId
-		, f.[FirstContributionDate]
+		, CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[FirstContributionDate]), 126)
 		, 0
 		, newid()
 		, @Now
@@ -230,7 +230,7 @@ BEGIN
 
 	-- Update Existing values before inserting to reduce number of logical reads.
 	UPDATE av SET
-		av.[Value] = f.[LastContributionDate],
+		av.[Value] = CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[LastContributionDate]), 126),
 		av.[ValueAsDateTime] = f.[LastContributionDate],
 		av.[IsPersistedValueDirty] = 1
 	FROM dbo.[AttributeValue] av
@@ -249,7 +249,7 @@ BEGIN
         , [IsPersistedValueDirty])
 	SELECT f.[PersonId]
 		, @LastGaveAttributeId
-		, f.[LastContributionDate]
+		, CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[LastContributionDate]), 126)
 		, 0
 		, newid()
 		, @Now
@@ -307,7 +307,7 @@ BEGIN
 
 	-- Update Existing values before inserting to reduce number of logical reads.
 	UPDATE av SET
-		av.[Value] = f.[LastContributionDate],
+		av.[Value] = CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[LastContributionDate]), 126),
 		av.[ValueAsDateTime] = f.[LastContributionDate],
 		av.[IsPersistedValueDirty] = 1
 	FROM dbo.[AttributeValue] av
@@ -326,7 +326,7 @@ BEGIN
         , [IsPersistedValueDirty])
 	SELECT f.[PersonId]
 		, @LastGaveAttributeId
-		, f.[LastContributionDate]
+		, CONVERT(nvarchar(50), CONVERT(datetime2(7), f.[LastContributionDate]), 126)
 		, 0
 		, newid()
 		, @Now
@@ -364,7 +364,7 @@ BEGIN
 			AND [RecordTypeValueId] = @PersonRecordTypeValueId  -- person record type (not business)
 	    )
 
-		SELECT [PersonId], [GiftCountDurationShort], av.[Id] AttributeValueId, av.[ValueAsDateTime] ExistingValue
+		SELECT [PersonId], [GiftCountDurationShort], av.[Id] AttributeValueId, av.[ValueAsNumeric] ExistingValue
 		INTO #giftCountShortWithGroup
 		FROM 
 	    	(SELECT 
@@ -444,7 +444,7 @@ BEGIN
 			AND [RecordTypeValueId] = @PersonRecordTypeValueId  -- person record type (not business)
 	    )
 
-		SELECT [PersonId], [GiftCountDurationShort], av.[Id] AttributeValueId, av.[ValueAsDateTime] ExistingValue
+		SELECT [PersonId], [GiftCountDurationShort], av.[Id] AttributeValueId, av.[ValueAsNumeric] ExistingValue
 		INTO #giftCountShortWithoutGroup
 		FROM 
 	    	(SELECT 
@@ -525,7 +525,7 @@ BEGIN
 			AND [RecordTypeValueId] = @PersonRecordTypeValueId  -- person record type (not business)
 	  )
 
-		SELECT [PersonId], [GiftCountDurationLong], av.[Id] AttributeValueId, av.[ValueAsDateTime] ExistingValue
+		SELECT [PersonId], [GiftCountDurationLong], av.[Id] AttributeValueId, av.[ValueAsNumeric] ExistingValue
 		INTO #giftCountLongWithGroup
 		FROM 
 	    	(SELECT 
@@ -605,7 +605,7 @@ BEGIN
 			AND [RecordTypeValueId] = @PersonRecordTypeValueId  -- person record type (not business)
 	    )
 
-		SELECT [PersonId], [GiftCountDurationLong], av.[Id] AttributeValueId, av.[ValueAsDateTime] ExistingValue
+		SELECT [PersonId], [GiftCountDurationLong], av.[Id] AttributeValueId, av.[ValueAsNumeric] ExistingValue
 		INTO #giftCountLongWithoutGroup
 		FROM 
 	    	(SELECT 

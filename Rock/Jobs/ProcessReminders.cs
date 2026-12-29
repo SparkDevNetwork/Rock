@@ -160,6 +160,30 @@ namespace Rock.Jobs
 
         #endregion Private Fields
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Handles reminders that are due. It emails people about their reminders, starts the workflow on reminder types that use one, completes reminders that are set to complete on their own, and updates each person's reminder count.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 300.
+                - ReminderNotification: Guid of a system communication, from ListSystemCommunications. Blank uses the default reminder email, so emails are still sent.
+                - MaxRemindersPerEntityType: most reminders of each entity type to list in one email.
+                - ReminderTypesInclude: Guids of reminder types separated by commas, from LookupReminderTypes. Only these are handled. Blank handles all.
+                - ReminderTypesExclude: Guids of reminder types separated by commas, from LookupReminderTypes. These are skipped. It works only when ReminderTypesInclude is blank.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "CommandTimeout", "value": "300" },
+                    { "key": "ReminderNotification", "value": "7899958C-BC2F-499E-A5CC-11DE1EF8DF20" },
+                    { "key": "MaxRemindersPerEntityType", "value": "20" },
+                    { "key": "ReminderTypesInclude", "value": "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002" },
+                    { "key": "ReminderTypesExclude", "value": "" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

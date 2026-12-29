@@ -45,6 +45,16 @@ namespace Rock.Transactions
         }
 
         /// <summary>
+        /// Clears the index requests that are waiting to be processed. This
+        /// should only be used during unit testing.
+        /// </summary>
+        internal static void ClearQueue()
+        {
+            while ( EntityIndexInfoQueue.TryDequeue( out _ ) )
+                ;
+        }
+
+        /// <summary>
         /// Execute method to index the document.
         /// </summary>
         public void Execute()

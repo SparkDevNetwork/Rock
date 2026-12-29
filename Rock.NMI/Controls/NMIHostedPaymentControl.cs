@@ -531,11 +531,11 @@ namespace Rock.NMI.Controls
 
                 if ( tokenResponse.HasValidationError() )
                 {
-                    hostedGatewayPaymentControlTokenEventArgs.ErrorMessage = FriendlyMessageHelper.GetFriendlyMessage( tokenResponse.ValidationMessage );
+                    hostedGatewayPaymentControlTokenEventArgs.ErrorMessage = FriendlyMessageHelper.GetFriendlyMessage( tokenResponse.ValidationMessage ).EncodeHtml();
                 }
                 else
                 {
-                    hostedGatewayPaymentControlTokenEventArgs.ErrorMessage = FriendlyMessageHelper.GetFriendlyMessage( tokenResponse?.ErrorMessage ?? "null response from GetHostedPaymentInfoToken" );
+                    hostedGatewayPaymentControlTokenEventArgs.ErrorMessage = FriendlyMessageHelper.GetFriendlyMessage( tokenResponse?.ErrorMessage ?? "null response from GetHostedPaymentInfoToken" ).EncodeHtml();
                 }
             }
             else

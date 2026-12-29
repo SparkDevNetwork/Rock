@@ -23,9 +23,13 @@
 
 import { GridResultsBag } from "@Obsidian/ViewModels/Blocks/Reporting/DynamicData/gridResultsBag";
 import { LavaTemplateResultsBag } from "@Obsidian/ViewModels/Blocks/Reporting/DynamicData/lavaTemplateResultsBag";
+import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
 
 /** A bag that contains information about loaded data for the dynamic data block. */
 export type GetDynamicDataResponseBag = {
+    /** Gets or sets the grid row data, if the rows were already loaded to build this response. */
+    gridData?: GridDataBag | null;
+
     /** Gets or sets the grid results. */
     gridResults?: GridResultsBag | null;
 

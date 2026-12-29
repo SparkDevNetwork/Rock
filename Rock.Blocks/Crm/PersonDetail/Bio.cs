@@ -23,6 +23,8 @@ using System.Linq;
 using Humanizer;
 
 using Rock.Attribute;
+using Rock.Enums.Security;
+using Rock.Field.Types;
 using Rock.Model;
 using Rock.Security;
 using Rock.Tasks;
@@ -33,7 +35,7 @@ using Rock.ViewModels.Crm;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 
 using Rock.Data;
@@ -423,7 +425,7 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return;
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             /*
                 7/6/26 - MSE
 
@@ -737,6 +739,13 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return;
             }
 
+            // An email link session cannot start an impersonation, see
+            // PersonSessionService.ImpersonatePerson.
+            if ( RequestContext.PersonSession?.CreationSource == PersonSessionCreationSource.UserToken )
+            {
+                return;
+            }
+
             box.IsImpersonateVisible = true;
             box.IsImpersonateEnabled = person.IsPersonTokenUsageAllowed();
         }
@@ -846,9 +855,19 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return new List<BioSocialLinkBag>();
             }
 
-            var attributes = person.Attributes.Where( p => p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
+            var attributes = person.Attributes.Where( p => p.Value.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) && p.Value.Categories.Select( c => c.Guid ).Contains( socialCategoryGuid.Value ) );
             var result = attributes.Join( person.AttributeValues, a => a.Key, v => v.Key, ( a, v ) => new { Attribute = a.Value, Value = v.Value, QualifierValues = a.Value.QualifierValues } );
 
+            /*
+                12/01/2026 - MSE
+
+                Social media values are rendered as link hrefs, so a stored javascript
+                (or other script) URL would run in the session of whoever clicks the icon.
+                Use the same safe URL the field type renders and skip values that can't
+                be made safe.
+
+                Reason: Prevent stored script links in the social media icons.
+            */
             return result
                 .Where( r =>
                     r.Value != null &&
@@ -860,12 +879,13 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 .OrderBy( r => r.Attribute.Order )
                 .Select( r => new BioSocialLinkBag
                 {
-                    Url = r.Value.Value,
+                    Url = SocialMediaAccountFieldType.GetSafeUrl( r.Value.Value ),
                     Name = r.QualifierValues[NameQualifierKey].Value,
                     IconCssClass = r.Attribute.QualifierValues[IconCssClassQualifierKey].Value.Contains( "ti-fw" )
                         ? r.Attribute.QualifierValues[IconCssClassQualifierKey].Value
                         : r.Attribute.QualifierValues[IconCssClassQualifierKey].Value + " ti-fw"
                 } )
+                .Where( l => l.Url.IsNotNullOrWhiteSpace() )
                 .ToList();
         }
 
@@ -1083,22 +1103,40 @@ Because the contents of this setting will be rendered inside a &lt;ul&gt; elemen
                 return ActionForbidden( "Impersonation is not allowed for this person." );
             }
 
-            var impersonationToken = person.GetImpersonationToken( RockDateTime.Now.AddMinutes( 5 ), 1, null );
-            var queryParams = new Dictionary<string, string>
+            if ( !person.PrimaryAliasId.HasValue )
             {
-                ["rckipid"] = impersonationToken
-            };
+                return ActionBadRequest( "The person cannot be impersonated because they have no primary alias." );
+            }
 
+            // Admin impersonation is now a cookie-based handoff through
+            // PersonSessionService.ImpersonatePerson: it creates an Impersonation-source
+            // PersonSession, writes the new .ROCK cookie on this response, and records the
+            // HistoryLogin. It replaces the legacy GetImpersonationToken path (which minted a
+            // PersonToken row and carried an rckipid in the redirect URL); the URL now carries no token.
+            try
+            {
+                PersonSessionService.ImpersonatePerson( RequestContext, person.PrimaryAliasId.Value );
+            }
+            catch ( InvalidOperationException ex )
+            {
+                // The admin's own session/InteractionSession was not available
+                // (e.g. it expired between rendering the button and clicking it).
+                return ActionBadRequest( ex.Message );
+            }
+
+            // The redirect URL carries no token. Framework route keys such as
+            // MS_SubRoutes are filtered out of page parameters at the source
+            // (RockRequestContext), so the current-page fallback stays clean.
             var url = GetAttributeValue( AttributeKey.ImpersonationStartPage ).IsNotNullOrWhiteSpace()
-                ? this.GetLinkedPageUrl( AttributeKey.ImpersonationStartPage, queryParams )
-                : this.GetCurrentPageUrl( queryParams );
+                ? this.GetLinkedPageUrl( AttributeKey.ImpersonationStartPage )
+                : this.GetCurrentPageUrl();
 
             return ActionOk( url );
         }
 
         #endregion Block Actions
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         #region Custom Settings Providers
 

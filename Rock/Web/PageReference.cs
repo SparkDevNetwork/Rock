@@ -20,8 +20,16 @@ using System.Collections.Specialized;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Routing;
 using System.Web.Security.AntiXss;
+#else
+using System.Collections.Concurrent;
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Template;
+#endif
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,6 +37,7 @@ using Rock.Blocks;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI;
@@ -68,6 +77,7 @@ namespace Rock.Web
         /// </value>
         public NameValueCollection QueryString { get; set; } = new NameValueCollection();
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets or sets the bread crumbs.
         /// </summary>
@@ -75,6 +85,7 @@ namespace Rock.Web
         /// The bread crumbs.
         /// </value>
         public List<BreadCrumb> BreadCrumbs { get; set; } = new List<BreadCrumb>();
+#endif
 
         /// <summary>
         /// Gets a value indicating whether this instance is valid.
@@ -133,6 +144,14 @@ namespace Rock.Web
         /// known identifier name with an alternate of "PersonGuid".
         /// </summary>
         private static readonly Lazy<Dictionary<string, (int EntityTypeId, List<string> Names)>> _allEntityParameterNames = new Lazy<Dictionary<string, (int EntityTypeId, List<string> Names)>>( BuildEntityParameterNames );
+
+#if REVIEW_NET
+        /// <summary>
+        /// The matchers for each route, since parsing a route is much slower
+        /// than matching it. The value is <c>null</c> if the route is not valid.
+        /// </summary>
+        private static readonly ConcurrentDictionary<string, TemplateMatcher> _routeMatchers = new ConcurrentDictionary<string, TemplateMatcher>( StringComparer.OrdinalIgnoreCase );
+#endif
 
         #endregion
 
@@ -265,6 +284,9 @@ namespace Rock.Web
         {
             Parameters = new Dictionary<string, string>();
 
+#if REVIEW_NET
+            SetPageFromUri( uri, applicationPath );
+#else
             var routeInfo = new Rock.Web.RouteInfo( uri, applicationPath );
             if ( routeInfo != null )
             {
@@ -308,12 +330,127 @@ namespace Rock.Web
                     }
                 }
             }
+#endif
 
             // Add query parameters.
             QueryString = HttpUtility.ParseQueryString( uri.Query );
         }
 
         #endregion
+
+#if REVIEW_NET
+        #region Private Methods
+
+        /// <summary>
+        /// Finds the page and route that a URL refers to and sets the page,
+        /// route and route parameters of this reference.
+        /// </summary>
+        /// <param name="uri">The full URL.</param>
+        /// <param name="applicationPath">The path that Rock runs from, such as <c>/</c>.</param>
+        private void SetPageFromUri( Uri uri, string applicationPath )
+        {
+            // Only web addresses have a path that starts with a slash.
+            if ( !uri.AbsolutePath.StartsWith( "/" ) )
+            {
+                return;
+            }
+
+            var path = new PathString( uri.AbsolutePath );
+            var basePath = applicationPath.IsNotNullOrWhiteSpace() ? applicationPath.TrimEnd( '/' ) : string.Empty;
+
+            if ( basePath.StartsWith( "/" ) && path.StartsWithSegments( basePath, out var remainingPath ) )
+            {
+                path = remainingPath;
+            }
+
+            /*
+                12/25/2026 - CLAUDE
+
+                WebForms adds the page routes to the route table in this order
+                and uses the first one that matches. A brace sorts after letters
+                and digits, so "person/new" is found before "person/{PersonId}".
+
+                Reason: Find the same page that WebForms does.
+            */
+            var matchingRoutes = PageCache.All()
+                .SelectMany( p => p.PageRoutes )
+                .Where( r => TryMatchRoute( r.Route, path, out _ ) )
+                .Where( r => PageCache.Get( r.PageId )?.Layout?.Site?.SiteType == SiteType.Web )
+                .OrderBy( r => r.Route, StringComparer.OrdinalIgnoreCase )
+                .ToList();
+
+            var routeTemplate = matchingRoutes.FirstOrDefault()?.Route ?? "page/{PageId}";
+
+            if ( !TryMatchRoute( routeTemplate, path, out var routeValues ) )
+            {
+                return;
+            }
+
+            if ( routeValues.TryGetValue( "PageId", out var pageId ) )
+            {
+                PageId = pageId.ToStringSafe().AsInteger();
+                return;
+            }
+
+            // The same route can exist on more than one site.
+            var candidateRoutes = matchingRoutes
+                .Where( r => r.Route.Equals( routeTemplate, StringComparison.OrdinalIgnoreCase ) )
+                .ToList();
+
+            if ( candidateRoutes.Count > 1 )
+            {
+                var siteId = SiteCache.GetSiteByDomain( uri.Host )?.Id;
+
+                candidateRoutes = candidateRoutes
+                    .Where( r => siteId.HasValue && PageCache.Get( r.PageId )?.Layout?.SiteId == siteId )
+                    .ToList();
+            }
+
+            var pageRoute = candidateRoutes.FirstOrDefault();
+
+            if ( pageRoute != null )
+            {
+                PageId = pageRoute.PageId;
+                RouteId = pageRoute.Id;
+            }
+
+            foreach ( var routeValue in routeValues )
+            {
+                Parameters.Add( routeValue.Key, ( string ) routeValue.Value );
+            }
+        }
+
+        /// <summary>
+        /// Determines if a path matches a route and gets the values of its
+        /// parameters.
+        /// </summary>
+        /// <param name="route">The route, such as <c>person/{PersonId}</c>.</param>
+        /// <param name="path">The path of the URL.</param>
+        /// <param name="values">On return, contains the values of the route parameters.</param>
+        /// <returns><c>true</c> if the path matches the route; otherwise, <c>false</c>.</returns>
+        private static bool TryMatchRoute( string route, PathString path, out RouteValueDictionary values )
+        {
+            values = new RouteValueDictionary();
+
+            var matcher = _routeMatchers.GetOrAdd( route ?? string.Empty, r =>
+            {
+                try
+                {
+                    return new TemplateMatcher( TemplateParser.Parse( r ), new RouteValueDictionary() );
+                }
+                catch ( ArgumentException )
+                {
+                    // Routes are typed in by people. One that is not valid can
+                    // never match and must not stop the others from working.
+                    return null;
+                }
+            } );
+
+            return matcher?.TryMatch( path, values ) == true;
+        }
+
+        #endregion
+#endif
 
         #region Public Methods
 
@@ -439,12 +576,14 @@ namespace Rock.Web
                 }
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current != null )
             {
                 // add base path to url -- Fixed bug #84
                 url = ( HttpContext.Current.Request.ApplicationPath == "/" ) ? "/" + url : HttpContext.Current.Request.ApplicationPath + "/" + url;
             }
             else
+#endif
             {
                 url = "/" + url;
             }
@@ -528,7 +667,11 @@ namespace Rock.Web
         /// <returns></returns>
         public string BuildUrlEncoded( bool removeMagicToken )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             return AntiXssEncoder.HtmlEncode( BuildUrl( removeMagicToken ), false );
+#endif
         }
 
         /// <summary>
@@ -540,6 +683,7 @@ namespace Rock.Web
         {
             string routeUrl = string.Empty;
 
+#if REVIEW_NETFRAMEWORK
             foreach ( var route in RouteTable.Routes.OfType<Route>() )
             {
                 if ( route != null && route.DataTokens != null && route.DataTokens.ContainsKey( "PageRoutes" ) )
@@ -552,6 +696,9 @@ namespace Rock.Web
                     }
                 }
             }
+#else
+            routeUrl = PageCache.Get( PageId )?.PageRoutes.FirstOrDefault( r => r.Id == RouteId )?.Route ?? string.Empty;
+#endif
 
             // get dictionary of parms in the route
             Dictionary<string, string> routeParms = new Dictionary<string, string>();
@@ -845,6 +992,7 @@ namespace Rock.Web
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the page references and their breadcrumbs that make up the
         /// current page and it's tree of parent pages.
@@ -863,6 +1011,11 @@ namespace Rock.Web
 
             // Get previous page references in nav history.
             var key = BuildStorageKey( keySuffix );
+            if ( HttpContext.Current?.Session != null )
+            {
+                ResetPageReferenceHistoryForNewPerson( key, rockPage?.CurrentPersonId );
+            }
+
             var pageReferenceHistory = ( Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)> ) HttpContext.Current?.Session?[key];
             var newPageReferenceHistory = new Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)>();
 
@@ -887,6 +1040,9 @@ namespace Rock.Web
                 }
             }
 
+            // The parameters that blocks have provided for the parent pages.
+            var additionalPageParameters = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+
             var currentParentPages = initialPage.GetPageHierarchy();
             using ( var scope = RockApp.Current.CreateScope() )
             {
@@ -896,12 +1052,21 @@ namespace Rock.Web
                 {
                     var pageBlocks = page.Blocks.Where( b => b.BlockLocation == BlockLocation.Page );
 
+                    // Get these before checking the blocks on this page, because the parameters
+                    // they provide are only meant for the pages above this one.
+                    var providedPageParameters = GetProvidedPageParameters( page, additionalPageParameters );
+
                     BreadCrumb pageBreadCrumb = null;
                     var blockBreadCrumbs = new List<BreadCrumb>();
 
                     // Check the blocks that support the new breadcrumb behavior.
                     foreach ( var block in pageBlocks )
                     {
+                        if ( rockPage != null && !IsBlockRenderedFor( block, rockPage.CurrentPerson ) )
+                        {
+                            continue;
+                        }
+
                         var compiledType = block.BlockType.GetCompiledType();
 
                         if ( compiledType == null || !typeof( IBreadCrumbBlock ).IsAssignableFrom( compiledType ) )
@@ -918,6 +1083,7 @@ namespace Rock.Web
                             instanceAsRockBlockType.RockContext = rockContext;
                             instanceAsRockBlockType.BlockCache = block;
                             instanceAsRockBlockType.PageCache = page;
+                            instanceAsRockBlockType.RequestContext = rockPage?.RequestContext;
                         }
                         else if ( instance is RockBlock instanceAsRockBlock )
                         {
@@ -955,6 +1121,7 @@ namespace Rock.Web
                             foreach ( var ap in crumbResult.AdditionalParameters )
                             {
                                 trackedPageParameters.AddOrReplace( ap.Key, ap.Value );
+                                additionalPageParameters.AddOrReplace( ap.Key, ap.Value );
                             }
                         }
                     }
@@ -984,11 +1151,16 @@ namespace Rock.Web
                         }
                         else
                         {
-                            var blockPageReference = page.Id == initialPage.Id ? new PageReference( initialPageReference ) : new PageReference( page.Id );
+                            var blockPageReference = page.Id == initialPage.Id ? new PageReference( initialPageReference ) : new PageReference( page.Id, 0, providedPageParameters );
 
                             // Check the legacy blocks for custom breadcrumbs.
                             foreach ( var block in pageBlocks.Where( b => b.BlockType.Path.IsNotNullOrWhiteSpace() ) )
                             {
+                                if ( !IsBlockRenderedFor( block, rockPage.CurrentPerson ) )
+                                {
+                                    continue;
+                                }
+
                                 try
                                 {
                                     System.Web.UI.Control control = rockPage.TemplateControl.LoadControl( block.BlockType.Path );
@@ -1013,7 +1185,19 @@ namespace Rock.Web
                                 pageBreadCrumb = new BreadCrumb( page.BreadCrumbText, blockPageReference.BuildUrl() );
                             }
 
-                            newPageReferenceHistory.Add( page.Id, (pageBreadCrumb, blockPageReference.BreadCrumbs) );
+                            /*
+                                12/22/2026 - CLAUDE
+
+                                Breadcrumbs built from provided parameters are not saved. They belong to the
+                                record being viewed right now and are built again on every request. If they
+                                were saved, the next child page would show the link of the previous record.
+
+                                Reason: Saved breadcrumbs must not point at the wrong record.
+                            */
+                            if ( providedPageParameters.Count == 0 )
+                            {
+                                newPageReferenceHistory.Add( page.Id, (pageBreadCrumb, blockPageReference.BreadCrumbs) );
+                            }
                         }
                     }
                     else
@@ -1022,7 +1206,7 @@ namespace Rock.Web
                         {
                             var pageRef = page.Id == initialPage.Id
                                 ? new PageReference( initialPageReference )
-                                : new PageReference( page.Id );
+                                : new PageReference( page.Id, 0, providedPageParameters );
 
                             pageBreadCrumb = new BreadCrumb( page.BreadCrumbText, pageRef.BuildUrl() );
                         }
@@ -1050,11 +1234,90 @@ namespace Rock.Web
 
             return pageReferences;
         }
+#endif
+
+        /// <summary>
+        /// Gets the parameters that blocks on child pages have provided for the
+        /// routes of <paramref name="page"/>. A route is only considered when all
+        /// of its parameters have been provided.
+        /// </summary>
+        /// <param name="page">The page whose breadcrumb link is being built.</param>
+        /// <param name="additionalParameters">The <see cref="BreadCrumbResult.AdditionalParameters"/> from the blocks on all the pages below <paramref name="page"/>, with case-insensitive keys.</param>
+        /// <returns>A new dictionary of the parameters to use in the link to the page. The keys match the casing used by the route.</returns>
+        private static Dictionary<string, string> GetProvidedPageParameters( PageCache page, Dictionary<string, string> additionalParameters )
+        {
+            /*
+                12/22/2026 - CLAUDE
+
+                The provided parameters are passed along to every page above the block, all the
+                way to the home page. Only those that complete one of the page's routes are used
+                so that unrelated pages do not end up with links such as "/Admin?GroupId=2".
+
+                Reason: Keep provided parameters off of pages that do not use them.
+            */
+            var parameters = new Dictionary<string, string>( StringComparer.OrdinalIgnoreCase );
+
+            var completeRoutes = page.PageRoutes
+                .Where( r => r.Parameters.All( name => additionalParameters.TryGetValue( name, out var value ) && value.IsNotNullOrWhiteSpace() ) );
+
+            foreach ( var name in completeRoutes.SelectMany( r => r.Parameters ) )
+            {
+                parameters.TryAdd( name, additionalParameters[name] );
+            }
+
+            return parameters;
+        }
+
+        /// <summary>
+        /// Empties the saved breadcrumb history when it was saved for a different person.
+        /// </summary>
+        /// <param name="key">The session key of the breadcrumb history.</param>
+        /// <param name="currentPersonId">The person viewing the page, or <c>null</c> for an anonymous visitor.</param>
+        private static void ResetPageReferenceHistoryForNewPerson( string key, int? currentPersonId )
+        {
+            /*
+                12/4/26 - JMH
+
+                The session outlives sign-in and sign-out, and saved crumbs are not checked
+                against the current person again. So the history remembers whose it is and is
+                emptied when someone else signs in. The history keeps its session key and type
+                because blocks such as Group Member Detail read it directly.
+
+                Reason: Saved breadcrumbs must not carry over to the next person on a browser.
+            */
+#if REVIEW_NETFRAMEWORK
+            var session = HttpContext.Current.Session;
+            var personKey = $"{key}PersonId";
+
+            if ( session[personKey] as int? == currentPersonId )
+            {
+                return;
+            }
+
+            session[key] = new Dictionary<int, (BreadCrumb pageBreadCrumb, List<BreadCrumb> blockBreadCrumbs)>();
+            session[personKey] = currentPersonId;
+#endif
+        }
+
+        /// <summary>
+        /// Determines whether the page would render the block for the person.
+        /// </summary>
+        /// <param name="block">The block on the page.</param>
+        /// <param name="person">The person viewing the page, or <c>null</c> for an anonymous visitor.</param>
+        /// <returns><c>true</c> when the person may view, edit or administrate the block.</returns>
+        /// <remarks>Matches the check <see cref="RockPage"/> makes before it adds a block to the page.</remarks>
+        private static bool IsBlockRenderedFor( BlockCache block, Person person )
+        {
+            return block.IsAuthorized( Authorization.ADMINISTRATE, person )
+                || block.IsAuthorized( Authorization.EDIT, person )
+                || block.IsAuthorized( Authorization.VIEW, person );
+        }
 
         #endregion
 
         #region Public Static Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the parent page references.
         /// </summary>
@@ -1083,6 +1346,7 @@ namespace Rock.Web
         {
             return new List<PageReference>();
         }
+#endif
 
         /// <summary>
         /// Saves the history.

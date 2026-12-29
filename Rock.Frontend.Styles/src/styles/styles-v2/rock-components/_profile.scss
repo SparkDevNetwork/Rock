@@ -171,8 +171,6 @@
     align-items: center;
     padding: var(--spacing-small) var(--spacing-xsmall) var(--spacing-small) var(--spacing-medium);
     font-weight: var(--font-weight-semibold);
-    border-top-left-radius: var(--rounded-small);
-    border-top-right-radius: var(--rounded-small);
 
     .card-title {
         margin: 0 auto 0 0;
@@ -245,14 +243,14 @@
   position: relative;
   width: 100%;
   padding-bottom: 60%;
-  border-radius: var(--rounded-small) var(--rounded-small) 0 0;
+  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 
   .fluid-crop {
-    border-radius: var(--rounded-small) var(--rounded-small) 0 0;
+    border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
   }
 
   img {
-    border-radius: var(--rounded-small) var(--rounded-small) 0 0;
+    border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
   }
 }
 
@@ -811,5 +809,27 @@ background: var(--color-interface-softer);
 
   dd {
     color: var(--color-interface-medium);
+  }
+}
+
+// Person Profile cards follow the panel radius. These sit on `.card.card-profile` so they win over the
+// generic `.card` radius, which stays small for every other card in the system.
+.card.card-profile {
+  border-radius: var(--panel-radius);
+
+  > .card-header,
+  > .card-header:first-child {
+    border-top-left-radius:   calc(var(--panel-radius) - 1px);
+    border-top-right-radius:  calc(var(--panel-radius) - 1px);
+  }
+
+  // A header, section or body that is the last child (a card with no content below it) closes the card, so it
+  // takes the bottom corners too, otherwise its square background pokes out of the rounded border.
+  > .card-header:last-child,
+  > .card-section:last-child,
+  > .card-body:last-child,
+  > .card-footer:last-child {
+    border-bottom-left-radius:  calc(var(--panel-radius) - 1px);
+    border-bottom-right-radius: calc(var(--panel-radius) - 1px);
   }
 }

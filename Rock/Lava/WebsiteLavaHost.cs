@@ -36,11 +36,32 @@ namespace Rock.Lava
 
         #region ILava Host implementation
 
+#if REVIEW_NETFRAMEWORK
         internal virtual HttpRequest GetCurrentRequest()
         {
             var request = HttpContext.Current?.Request;
             return request;
         }
+
+        /// <summary>
+        /// Determines if there is a web request to resolve URLs for.
+        /// </summary>
+        /// <returns><c>true</c> if there is a current web request; otherwise, <c>false</c>.</returns>
+        internal virtual bool HasCurrentRequest()
+        {
+            return GetCurrentRequest() != null;
+        }
+#else
+        /// <summary>
+        /// Determines if there is a web request to resolve URLs for.
+        /// </summary>
+        /// <returns><c>true</c> if there is a current web request; otherwise, <c>false</c>.</returns>
+        internal virtual bool HasCurrentRequest()
+        {
+            // Background work can have a context too, but it has no request address.
+            return RockRequestContextAccessor.Current?.RequestUri != null;
+        }
+#endif
 
         /// <inheritdoc />
         public bool TryGetConfigurationSetting( string settingKey, out string value )
@@ -78,6 +99,7 @@ namespace Rock.Lava
         /// <returns></returns>
         protected virtual string GetCurrentThemeName()
         {
+#if REVIEW_NETFRAMEWORK
             // Get the theme from the current page.
             if ( HttpContext.Current?.Handler is RockPage page )
             {
@@ -90,6 +112,7 @@ namespace Rock.Lava
                     return page.Site.Theme;
                 }
             }
+#endif
 
             var requestContext = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext;
 
@@ -127,7 +150,6 @@ namespace Rock.Lava
             }
 
             var theme = GetCurrentThemeName();
-            var httpRequest = GetCurrentRequest();
 
             // Resolve theme references.
             if ( input.StartsWith( "~~" ) )
@@ -138,7 +160,7 @@ namespace Rock.Lava
 
             // Resolve relative references.
             string url;
-            if ( httpRequest != null )
+            if ( HasCurrentRequest() )
             {
                 url = ResolveVirtualPath( input );
             }

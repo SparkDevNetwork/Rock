@@ -248,7 +248,7 @@ namespace Rock.Web
             {
                 attribute = new Rock.Model.Attribute
                 {
-                    FieldTypeId = FieldTypeCache.Get( new Guid( SystemGuid.FieldType.TEXT ) ).Id,
+                    FieldTypeId = FieldTypeCache.Get( new Guid( SystemGuid.FieldType.TEXT ), rockContext ).Id,
                     EntityTypeQualifierColumn = Rock.Model.Attribute.SYSTEM_SETTING_QUALIFIER,
                     EntityTypeQualifierValue = string.Empty,
                     Key = key,
@@ -285,6 +285,7 @@ namespace Rock.Web
             return System.Configuration.ConfigurationManager.AppSettings[key] ?? string.Empty;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Sets the value to web configuration.
         /// </summary>
@@ -347,6 +348,7 @@ namespace Rock.Web
                 ExceptionLogService.LogException( ex, null );
             }
         }
+#endif
 
         /// <summary>
         /// Loads/Reload the system settings from the database

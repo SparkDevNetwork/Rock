@@ -38,7 +38,9 @@ namespace Rock.Jobs
     public class ConnectionRequestWorkflowTriggers : RockJob
     {
         private const string SOURCE_OF_CHANGE = "Connection Request Workflow Triggers";
+#if REVIEW_NETFRAMEWORK
         private HttpContext _httpContext = null;
+#endif
 
         #region Keys
 
@@ -61,10 +63,22 @@ namespace Rock.Jobs
 
         #region Methods
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Finds connection requests in the Future Follow Up state whose follow-up date has come. It makes them active, adds an activity, and starts the workflows that are set to run at that point.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
+#if REVIEW_NETFRAMEWORK
             _httpContext = HttpContext.Current;
+#endif
 
             // Get all the workflows from cache
             var cachedWorkflows = ConnectionWorkflowService.GetCachedTriggers();
@@ -177,7 +191,11 @@ namespace Rock.Jobs
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to trigger future follow-up workflow: {connectionRequestId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to trigger future follow-up workflow: {connectionRequestId}.", ex ) );
+#endif
                         recordsWithError++;
                     }
                 }
@@ -187,7 +205,11 @@ namespace Rock.Jobs
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
 
                 return ex.Messages().AsDelimited( "; " );
             }

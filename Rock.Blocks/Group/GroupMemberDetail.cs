@@ -1325,6 +1325,21 @@ namespace Rock.Blocks.Group
         }
 
         /// <summary>
+        /// Formats a group member validation failure as HTML with one encoded error per line.
+        /// </summary>
+        /// <param name="exception">The validation exception whose message joins each error with "; ".</param>
+        /// <returns>The encoded errors separated by line breaks.</returns>
+        private static string GetValidationErrorHtml( GroupMemberValidationException exception )
+        {
+            // Split before encoding, since encoded entities such as &amp; end in a semicolon.
+            return exception.Message
+                .Split( new[] { "; " }, StringSplitOptions.None )
+                .Select( message => message.EncodeHtml() )
+                .ToList()
+                .AsDelimited( "<br>" );
+        }
+
+        /// <summary>
         /// Gets the URL that reloads this page in add mode after a Save Then
         /// Add, carrying the same parameters the WebForms block did.
         /// </summary>
@@ -1492,8 +1507,8 @@ namespace Rock.Blocks.Group
         /// <summary>
         /// Validates the signed document file the client sent. Any file other
         /// than the one already on the person's current signed document must
-        /// be a fresh upload: still flagged temporary and of the template's
-        /// file type. This stops a crafted request from attaching an arbitrary
+        /// be a fresh upload: still flagged temporary, of the template's
+        /// file type and not uploaded by somebody else. This stops a crafted request from attaching an arbitrary
         /// binary file by guid, which the save would later mark for deletion.
         /// Must run before the entity is updated so the current document is
         /// read unmodified.
@@ -1524,16 +1539,28 @@ namespace Rock.Blocks.Group
                 return true;
             }
 
-            var binaryFile = new BinaryFileService( RockContext )
+            var binaryFileService = new BinaryFileService( RockContext );
+            var binaryFile = binaryFileService
                 .Queryable().AsNoTracking()
                 .Where( f => f.Guid == binaryFileGuid.Value )
                 .Select( f => new { f.IsTemporary, f.BinaryFileTypeId } )
                 .FirstOrDefault();
 
+            /*
+                11/25/2026 - MSE
+
+                A temporary file is not enough: it must also not have been uploaded
+                by somebody else, or an editor could attach another person's pending
+                upload by its guid.
+
+                Reason: Only the current file or the editor's own upload may be attached.
+            */
+
             // The uploader creates files as temporary, and only this save clears the flag, so temporary means just uploaded.
             var isFreshUpload = binaryFile != null
                 && binaryFile.IsTemporary
-                && ( !template.BinaryFileTypeId.HasValue || binaryFile.BinaryFileTypeId == template.BinaryFileTypeId.Value );
+                && ( !template.BinaryFileTypeId.HasValue || binaryFile.BinaryFileTypeId == template.BinaryFileTypeId.Value )
+                && binaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFileGuid, currentBinaryFileGuid, RequestContext.CurrentPerson );
 
             if ( !isFreshUpload )
             {
@@ -2084,7 +2111,7 @@ namespace Rock.Blocks.Group
                 [PageParameterKey.GroupMemberId] = Rock.Utility.IdHasher.Instance.GetHash( info.Id )
             };
             var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-            var breadCrumb = new BreadCrumbLink( info.PersonName, breadCrumbPageRef );
+            var breadCrumb = new BreadCrumbLink( info.PersonName.EncodeHtml(), breadCrumbPageRef );
 
             return new BreadCrumbResult
             {
@@ -2187,7 +2214,7 @@ namespace Rock.Blocks.Group
                 return ActionOk( new SaveGroupMemberResponseBag
                 {
                     IsRestorePromptShown = true,
-                    // The message renders as HTML on the client, so the data-driven parts are encoded.
+                    // The client shows this message as text, so the names are not encoded here.
                     RestorePromptMessage = $"{entity.Person.FullName} has an archived record as a {role.Name} in this group.",
                     ArchivedGroupMemberIdKey = archivedGroupMember.IdKey
                 } );
@@ -2224,7 +2251,7 @@ namespace Rock.Blocks.Group
             catch ( GroupMemberValidationException ex )
             {
                 // The model's own rules (duplicate member, capacity, etc.) failed; the break lets the client list each error separately.
-                return ActionBadRequest( ex.Message.Replace( "; ", "<br>" ) );
+                return ActionBadRequest( GetValidationErrorHtml( ex ) );
             }
 
             return ActionOk( new SaveGroupMemberResponseBag
@@ -2266,7 +2293,7 @@ namespace Rock.Blocks.Group
 
             if ( !entity.IsValidGroupMember( RockContext ) )
             {
-                return ActionBadRequest( entity.ValidationResults.Select( r => r.ErrorMessage ).ToList().AsDelimited( "<br>" ) );
+                return ActionBadRequest( entity.ValidationResults.Select( r => r.ErrorMessage.EncodeHtml() ).ToList().AsDelimited( "<br>" ) );
             }
 
             RockContext.SaveChanges();
@@ -2432,7 +2459,7 @@ namespace Rock.Blocks.Group
             catch ( GroupMemberValidationException ex )
             {
                 // The destination group's own rules (capacity, duplicates, requirements) rejected the new member; the transaction rolled back.
-                return ActionBadRequest( ex.Message.Replace( "; ", "<br>" ) );
+                return ActionBadRequest( GetValidationErrorHtml( ex ) );
             }
 
             // Only the new member's id rides along; a stale GroupId or returnUrl from the
@@ -3014,7 +3041,7 @@ namespace Rock.Blocks.Group
 
             if ( memberSmsNumber == null )
             {
-                validationErrors.Add( $"No SMS-enabled phone number is available for {entity.Person.FullName}." );
+                validationErrors.Add( $"No SMS-enabled phone number is available for {entity.Person.FullName.EncodeHtml()}." );
             }
 
             // One authorized number sends without a selection; more than one requires the client's choice.
@@ -3049,7 +3076,7 @@ namespace Rock.Blocks.Group
 
             if ( !smsMessage.Send( out var sendErrors ) )
             {
-                return ActionBadRequest( sendErrors.Any() ? sendErrors.AsDelimited( "<br>" ) : "Unable to send the SMS message." );
+                return ActionBadRequest( sendErrors.Any() ? sendErrors.Select( error => error.EncodeHtml() ).ToList().AsDelimited( "<br>" ) : "Unable to send the SMS message." );
             }
 
             return ActionOk();
@@ -3092,7 +3119,7 @@ namespace Rock.Blocks.Group
 
             if ( !entity.Person.IsEmailActive || !entity.Person.CanReceiveEmail() )
             {
-                validationErrors.Add( $"No email address is available for {entity.Person.FullName}." );
+                validationErrors.Add( $"No email address is available for {entity.Person.FullName.EncodeHtml()}." );
             }
 
             if ( validationErrors.Any() )
@@ -3120,7 +3147,7 @@ namespace Rock.Blocks.Group
 
             if ( !emailMessage.Send( out var sendErrors ) )
             {
-                return ActionBadRequest( sendErrors.Any() ? sendErrors.AsDelimited( "<br>" ) : "Unable to send the email." );
+                return ActionBadRequest( sendErrors.Any() ? sendErrors.Select( error => error.EncodeHtml() ).ToList().AsDelimited( "<br>" ) : "Unable to send the email." );
             }
 
             return ActionOk();

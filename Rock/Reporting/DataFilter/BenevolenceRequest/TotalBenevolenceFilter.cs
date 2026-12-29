@@ -166,6 +166,7 @@ namespace Rock.Reporting.DataFilter.BenevolenceRequest
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -252,6 +253,7 @@ namespace Rock.Reporting.DataFilter.BenevolenceRequest
                 currencyBox.Text = values[1];
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

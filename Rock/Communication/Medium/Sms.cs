@@ -30,7 +30,9 @@ using Rock.Model;
 using Rock.Tasks;
 using Rock.ViewModels.Communication;
 using Rock.Web.Cache;
+#if REVIEW_NETFRAMEWORK
 using Rock.Web.UI.Controls.Communication;
+#endif
 
 using CommunicationType = Rock.Model.CommunicationType;
 
@@ -76,6 +78,7 @@ namespace Rock.Communication.Medium
         /// </value>
         public override CommunicationType CommunicationType { get { return CommunicationType.SMS; } }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the control.
         /// </summary>
@@ -87,6 +90,7 @@ namespace Rock.Communication.Medium
             smsControl.CharacterLimit = this.GetAttributeValue( "CharacterLimit" ).AsIntegerOrNull() ?? 160;
             return smsControl;
         }
+#endif
 
         /// <summary>
         /// Processes the response.
@@ -349,6 +353,20 @@ namespace Rock.Communication.Medium
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
+                /*
+                    12/11/26 - ZK
+
+                    Send Test now leaves the test communication as Transient so the
+                    Rock Cleanup job removes it later, instead of deleting it while the
+                    user waits. A reply must not be linked to one of those, because
+                    CommunicationResponse.RelatedCommunicationId does not cascade on
+                    delete, so the link would make the cleanup job's delete fail every
+                    time it runs. Skipping Transient communications keeps the behavior
+                    replies had when the test communication was deleted right away.
+
+                    Reason: A reply to a test SMS must not block the Rock Cleanup job.
+                */
+
                 // Limit to SMS sent from this number so a later email or a
                 // text from another number doesn't hide the text being answered.
                 return new CommunicationRecipientService( rockContext )
@@ -356,8 +374,13 @@ namespace Rock.Communication.Medium
                     .AsNoTracking()
                     .Where( r => r.PersonAliasId == fromPersonAliasId
                         && r.MediumEntityTypeId == smsMediumEntityTypeId
+                        && r.Communication.Status != CommunicationStatus.Transient
                         && r.Communication.SmsFromSystemPhoneNumberId == fromPhone.Id
+#if REVIEW_NETFRAMEWORK
                         && r.CreatedDateTime >= DbFunctions.AddDays( RockDateTime.Now, -daysPastToSearch ) )
+#else
+                        && r.CreatedDateTime >= RockDateTime.Now.AddDays( -daysPastToSearch ) )
+#endif
                     .OrderByDescending( r => r.CreatedDateTime )
                     .Select( r => ( int? ) r.CommunicationId )
                     .FirstOrDefault();
@@ -449,7 +472,11 @@ namespace Rock.Communication.Medium
             //
             var activeCodes = new CommunicationRecipientService( rockContext ).Queryable()
                                     .Where( c => c.MediumEntityTypeId == smsEntityTypeId )
+#if REVIEW_NET
+                                    .Where( c => c.ResponseCode.Left( 1 ) == "@" )
+#else
                                     .Where( c => System.Data.Entity.DbFunctions.Left( c.ResponseCode, 1 ) == "@")
+#endif
                                     .Where( c => c.CreatedDateTime.HasValue && c.CreatedDateTime > tokenStartDate )
                                     .Select( c => c.ResponseCode )
                                     .ToList();

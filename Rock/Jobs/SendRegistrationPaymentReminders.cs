@@ -56,6 +56,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails people who still owe money on an event registration. The timing and the email come from each registration template.
+
+                Settings:
+                - CutoffDate: a number of days, not a date. Registrations that closed more than this many days ago get no reminder.
+
+                Example settings:
+                [
+                    { "key": "CutoffDate", "value": "30" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -89,7 +105,11 @@ namespace Rock.Jobs
                                                          && r.RegistrationInstance.RegistrationTemplate.PaymentReminderEmailTemplate != null && r.RegistrationInstance.RegistrationTemplate.PaymentReminderEmailTemplate.Length > 0
                                                          && r.RegistrationInstance.RegistrationTemplate.PaymentReminderFromEmail != null && r.RegistrationInstance.RegistrationTemplate.PaymentReminderFromEmail.Length > 0
                                                          && r.RegistrationInstance.RegistrationTemplate.PaymentReminderSubject != null && r.RegistrationInstance.RegistrationTemplate.PaymentReminderSubject.Length > 0
+#if REVIEW_NETFRAMEWORK
                                                          && (r.RegistrationInstance.EndDateTime == null || currentDate <= System.Data.Entity.SqlServer.SqlFunctions.DateAdd("day", cutoffDays,  r.RegistrationInstance.EndDateTime) ) )
+#else
+                                                         && ( r.RegistrationInstance.EndDateTime == null || currentDate <= r.RegistrationInstance.EndDateTime.Value.AddDays( cutoffDays ) ) )
+#endif
                                                  .ToList();
 
                 registrationInstanceCount = registrations.Select( r => r.RegistrationInstance.Id ).Distinct().Count();
@@ -141,8 +161,12 @@ namespace Rock.Jobs
                     string errorMessage = sb.ToString();
                     this.Result += errorMessage;
                     var exception = new Exception( errorMessage );
+#if REVIEW_NETFRAMEWORK
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( exception, context2 );
+#else
+                    ExceptionLogService.LogException( exception );
+#endif
                     throw exception;
                 }
             }

@@ -24,6 +24,7 @@ using Rock.Data;
 using Rock.Enums.Lms;
 using Rock.Model;
 using Rock.Net;
+using Rock.Security;
 
 namespace Rock.Lms
 {
@@ -89,7 +90,18 @@ namespace Rock.Lms
                 {
                     var mergeFields = requestContext.GetCommonMergeFields();
 
-                    contentHtml = contentHtml.ResolveMergeFields( mergeFields );
+                    /*
+                        12/16/26 - JMH
+
+                        The content is written by class facilitators,
+                        so it renders with no Lava commands and with person tokens turned off.
+
+                        Reason: Class facilitators are not trusted Lava authors.
+                    */
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        contentHtml = contentHtml.ResolveMergeFields( mergeFields, new List<string>() );
+                    }
                 }
 
                 return new Dictionary<string, string>

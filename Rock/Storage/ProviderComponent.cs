@@ -101,6 +101,7 @@ namespace Rock.Storage
                 catch { }
 
                 Uri uri = null;
+#if REVIEW_NETFRAMEWORK
                 try
                 {
                     if ( HttpContext.Current != null && HttpContext.Current.Request != null )
@@ -109,6 +110,7 @@ namespace Rock.Storage
                     }
                 }
                 catch { }
+#endif
 
                 if ( uri == null )
                 {

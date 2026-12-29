@@ -96,8 +96,12 @@ namespace Rock.Model
         {
             this.HasOptional( c => c.Device ).WithMany().HasForeignKey( c => c.DeviceId ).WillCascadeOnDelete( false );
 
+#if NETFRAMEWORK
+            // EFCORE: Moved to Attendance with reverse relationship setup.
+
             // the Migration will manually add a ON DELETE SET NULL for AttendanceCheckInSessionId
             this.HasMany( c => c.Attendances ).WithOptional( a => a.AttendanceCheckInSession ).HasForeignKey( a => a.AttendanceCheckInSessionId ).WillCascadeOnDelete( true );
+#endif
         }
     }
 }

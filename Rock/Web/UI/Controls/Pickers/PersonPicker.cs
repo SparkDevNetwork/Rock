@@ -648,6 +648,7 @@ namespace Rock.Web.UI.Controls
 
             _btnSelect = new HtmlButton();
             Controls.Add( _btnSelect );
+            _btnSelect.Attributes["type"] = "button";
             _btnSelect.Attributes["class"] = "btn btn-xs btn-primary js-personpicker-select";
             _btnSelect.ID = "btnSelect";
             _btnSelect.InnerText = "Select";

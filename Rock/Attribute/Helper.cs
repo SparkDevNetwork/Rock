@@ -374,18 +374,28 @@ namespace Rock.Attribute
                 attribute.ModifiedDateTime = RockDateTime.Now;
             }
 
+            // Update the qualifiers in place so that the ones that did not change
+            // are left alone.
             foreach ( var qualifier in attribute.AttributeQualifiers.ToList() )
             {
-                attributeQualifierService.Delete( qualifier );
+                if ( !property.FieldConfigurationValues.ContainsKey( qualifier.Key ) )
+                {
+                    attributeQualifierService.Delete( qualifier );
+                    attribute.AttributeQualifiers.Remove( qualifier );
+                }
             }
-            attribute.AttributeQualifiers.Clear();
 
             foreach ( var configValue in property.FieldConfigurationValues )
             {
-                var qualifier = new Model.AttributeQualifier();
-                qualifier.Key = configValue.Key;
+                var qualifier = attribute.AttributeQualifiers.FirstOrDefault( q => q.Key == configValue.Key );
+
+                if ( qualifier == null )
+                {
+                    qualifier = new Model.AttributeQualifier { Key = configValue.Key };
+                    attribute.AttributeQualifiers.Add( qualifier );
+                }
+
                 qualifier.Value = configValue.Value.Value;
-                attribute.AttributeQualifiers.Add( qualifier );
             }
 
             // Try to set the field type by searching for an existing field type with the same assembly and class name
@@ -393,6 +403,21 @@ namespace Rock.Attribute
             {
                 attribute.FieldType = fieldTypeService.Queryable()
                     .FirstOrDefault( f => f.Guid == property.FieldTypeGuid );
+            }
+
+            if ( attribute.FieldType != null )
+            {
+                attribute.FieldTypeId = attribute.FieldType.Id;
+            }
+
+            // These values are all declared in code, so they are trusted whoever
+            // the current person is. Mark every qualifier, even if it did not
+            // change, because the field type might have.
+            rockContext.MarkTrusted( attribute, TrustReason.CompiledCode );
+
+            foreach ( var qualifier in attribute.AttributeQualifiers )
+            {
+                rockContext.MarkTrusted( qualifier, TrustReason.CompiledCode );
             }
 
             // Set all additional settings.
@@ -1463,6 +1488,7 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
 
         #region Save Attributes
 
+#if NETFRAMEWORK
         /// <summary>
         /// Saves any attribute edits made using an Attribute Editor control
         /// </summary>
@@ -1502,6 +1528,7 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
 
             return SaveAttributeEdits( newAttribute, entityTypeId, entityTypeQualifierColumn, entityTypeQualifierValue, rockContext );
         }
+#endif
 
         /// <summary>
         /// Saves any attribute edits made using a view model.
@@ -1733,7 +1760,13 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
             // Add any new qualifiers
             foreach ( var addedQualifier in addedQualifiers )
             {
-                attribute.AttributeQualifiers.Add( new AttributeQualifier { Key = addedQualifier.Key, Value = addedQualifier.Value, IsSystem = addedQualifier.IsSystem } );
+                var qualifier = new AttributeQualifier { Key = addedQualifier.Key, Value = addedQualifier.Value, IsSystem = addedQualifier.IsSystem };
+
+                attribute.AttributeQualifiers.Add( qualifier );
+
+                // The qualifier that was passed in is not the one that is saved,
+                // so if system code vouched for it then hand that over.
+                rockContext.MoveTrustMark( addedQualifier, qualifier );
             }
 
             // Delete any deleted qualifiers
@@ -1750,6 +1783,16 @@ INNER JOIN @AttributeId attributeId ON attributeId.[Id] = AV.[AttributeId]",
                 var existingQualifier = attribute.AttributeQualifiers.Where( a => a.Key == modifiedQualifier.Key ).FirstOrDefault();
                 if ( existingQualifier != null )
                 {
+                    // A text box can change line endings and trim the value when
+                    // something else on the attribute is edited. Keep the saved
+                    // value, so that isn't treated as editing the list source.
+                    if ( Rock.Field.Helper.IsListSourceKey( existingQualifier.Key )
+                        && Rock.Field.Helper.IsDynamicListSource( existingQualifier.Value )
+                        && Rock.Field.Helper.IsSameListSource( existingQualifier.Value, modifiedQualifier.Value ) )
+                    {
+                        continue;
+                    }
+
                     existingQualifier.Value = modifiedQualifier.Value;
                 }
             }
@@ -3122,6 +3165,7 @@ INSERT INTO [AttributeValueReferencedEntity] ([AttributeValueId], [EntityTypeId]
             }
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Adds edit controls for each of the item's attributes
         /// </summary>
@@ -3576,7 +3620,7 @@ INSERT INTO [AttributeValueReferencedEntity] ([AttributeValueId], [EntityTypeId]
                         value = item.AttributeValues[attribute.Key].Value;
                     }
 
-                    string controlHtml = attribute.FieldType.Field.FormatValueAsHtml( parentControl, attribute.EntityTypeId, item.Id, value, attribute.QualifierValues );
+                    string controlHtml = attribute.FieldType.Field.FormatValueAsHtml( attribute.EntityTypeId, item.Id, value, attribute.ConfigurationValues );
 
                     // If the Attribute Value has some content, display it.
                     if ( !string.IsNullOrWhiteSpace( controlHtml ) )
@@ -3677,6 +3721,7 @@ INSERT INTO [AttributeValueReferencedEntity] ([AttributeValueId], [EntityTypeId]
 
             return result;
         }
+#endif
 
         /// <summary>
         /// Gets the attribute value expression.

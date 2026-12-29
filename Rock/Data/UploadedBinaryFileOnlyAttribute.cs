@@ -30,19 +30,28 @@ namespace Rock.Data
     /// which a client may only point at a file it uploaded. The v1 and v2 REST
     /// write endpoints refuse the save when a marked property is set to a file
     /// other than the one already stored or a temporary file uploaded by the
-    /// current person. Clearing the value is always allowed. Server code can
+    /// current person. Clearing a nullable value is always allowed. Server code can
     /// still set the property.
     /// </summary>
     /// <remarks>
-    /// Only place this on <c>int?</c> properties that hold a binary file identifier.
+    /// Only place this on <c>int</c> or <c>int?</c> properties that hold a binary file identifier.
     /// </remarks>
     [AttributeUsage( AttributeTargets.Property, Inherited = true, AllowMultiple = false )]
-    internal sealed class UploadedBinaryFileOnlyAttribute : System.Attribute
+    public sealed class UploadedBinaryFileOnlyAttribute : System.Attribute
     {
         /// <summary>
         /// The names of the marked properties, cached by model type.
         /// </summary>
         private static readonly ConcurrentDictionary<Type, IReadOnlyCollection<string>> _propertyNamesByType = new ConcurrentDictionary<Type, IReadOnlyCollection<string>>();
+
+        /// <summary>
+        /// Gets or sets a value indicating whether the property may also be set
+        /// to a new check image: a permanent Contribution Image file the current
+        /// person uploaded that no transaction image uses yet. The Check Scanner
+        /// uploads its images as permanent files before it attaches them.
+        /// </summary>
+        /// <value><c>true</c> to also allow a new check image; otherwise <c>false</c>.</value>
+        public bool AllowNewCheckImage { get; set; }
 
         /// <summary>
         /// Gets the names of the properties on the model type that are marked
@@ -94,7 +103,13 @@ namespace Rock.Data
 
             foreach ( var name in names )
             {
-                if ( !entry.CurrentValues.PropertyNames.Contains( name ) )
+#if REVIEW_NET
+                var hasProperty = entry.CurrentValues.Properties.Any( p => p.Name == name );
+#else
+                var hasProperty = entry.CurrentValues.PropertyNames.Contains( name );
+#endif
+
+                if ( !hasProperty )
                 {
                     continue;
                 }
@@ -102,13 +117,64 @@ namespace Rock.Data
                 var binaryFileId = ( int? ) entry.CurrentValues[name];
                 var storedBinaryFileId = hasStoredValues ? ( int? ) entry.OriginalValues[name] : null;
 
-                if ( !binaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFileId, storedBinaryFileId, person ) )
+                if ( binaryFileService.IsUploadedBinaryFileAllowedForPerson( binaryFileId, storedBinaryFileId, person ) )
+                {
+                    continue;
+                }
+
+                /*
+                    12/02/2026 - MSE
+
+                    The Check Scanner uploads each check image as a permanent file and then
+                    posts the transaction image. A permanent file is accepted only when the
+                    person uploaded it, it is a Contribution Image, and no transaction image
+                    uses it yet. Any other permanent file may belong to another record.
+
+                    Reason: Keep the Check Scanner working while refusing other people's files.
+                */
+                var property = modelType.GetProperty( name, BindingFlags.Public | BindingFlags.Instance );
+                var attribute = property?.GetCustomAttribute<UploadedBinaryFileOnlyAttribute>( true );
+
+                if ( attribute?.AllowNewCheckImage != true || !IsNewCheckImageOfPerson( ( RockContext ) context, binaryFileId, person ) )
                 {
                     return false;
                 }
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Determines whether the binary file is a Contribution Image that the
+        /// person uploaded and that no transaction image uses yet.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="binaryFileId">The binary file identifier.</param>
+        /// <param name="person">The person saving the entity.</param>
+        /// <returns><c>true</c> if the file is a new check image the person uploaded; otherwise <c>false</c>.</returns>
+        private static bool IsNewCheckImageOfPerson( RockContext rockContext, int? binaryFileId, Person person )
+        {
+            if ( !binaryFileId.HasValue || person == null )
+            {
+                return false;
+            }
+
+            var id = binaryFileId.Value;
+            var personId = person.Id;
+            var contributionImageTypeGuid = SystemGuid.BinaryFiletype.CONTRIBUTION_IMAGE.AsGuid();
+
+            var isOwnCheckImage = new BinaryFileService( rockContext ).Queryable()
+                .Any( f => f.Id == id
+                    && f.BinaryFileType.Guid == contributionImageTypeGuid
+                    && f.CreatedByPersonAlias.PersonId == personId );
+
+            if ( !isOwnCheckImage )
+            {
+                return false;
+            }
+
+            return !new FinancialTransactionImageService( rockContext ).Queryable()
+                .Any( i => i.BinaryFileId == id );
         }
     }
 }

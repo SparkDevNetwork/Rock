@@ -29,6 +29,12 @@ export type UtilityPaymentEntryConfirmationResponseBag = {
      */
     bodyHtml?: string | null;
 
+    /**
+     * Gets or sets the single-use proof that the confirmation step passed its CAPTCHA check, which
+     * the client sends back with the charge. Empty when no CAPTCHA applies.
+     */
+    confirmationToken?: string | null;
+
     /** Gets or sets the messages shown to the giver when the entry could not be confirmed. */
     errorMessages?: string[] | null;
 

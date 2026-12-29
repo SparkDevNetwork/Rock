@@ -47,7 +47,9 @@ namespace Rock.Jobs
     public class DataAutomation : RockJob
     {
         private const string SOURCE_OF_CHANGE = "Data Automation";
+#if REVIEW_NETFRAMEWORK
         private HttpContext _httpContext = null;
+#endif
         private int commandTimeout;
 
         #region AttributeKeys
@@ -77,10 +79,28 @@ namespace Rock.Jobs
         #endregion Constructor
 
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs the person clean-up rules from the Data Automation settings page. It can make people active or inactive, change family campus, move adult children to their own family, fill in gender, and change connection and family status. The rules are set on that page, not on this job.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
+#if REVIEW_NETFRAMEWORK
             _httpContext = HttpContext.Current;
+#endif
             commandTimeout = GetAttributeValue( AttributeKey.CommandTimeout ).AsIntegerOrNull() ?? 180;
             string reactivateResult = ReactivatePeople();
             string inactivateResult = InactivatePeople();
@@ -181,7 +201,11 @@ Update Family Status: {updateFamilyStatus}
                 catch ( Exception ex )
                 {
                     // log but don't throw
+#if REVIEW_NETFRAMEWORK
                     ExceptionLogService.LogException( new Exception( $"Exception occurred trying to autofill gender for PersonId:{person.Id}.", ex ), _httpContext );
+#else
+                    ExceptionLogService.LogException( new Exception( $"Exception occurred trying to autofill gender for PersonId:{person.Id}.", ex ) );
+#endif
                     recordsWithError += 1;
                 }
             }
@@ -357,7 +381,11 @@ Update Family Status: {updateFamilyStatus}
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to activate PersonId:{personId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to activate PersonId:{personId}.", ex ) );
+#endif
                     }
                 }
 
@@ -367,7 +395,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
 
                 return ex.Messages().AsDelimited( "; " );
             }
@@ -547,7 +579,11 @@ Update Family Status: {updateFamilyStatus}
                         catch ( Exception ex )
                         {
                             // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                             ExceptionLogService.LogException( new Exception( $"Exception occurred trying to inactivate PersonId:{personId}.", ex ), _httpContext );
+#else
+                            ExceptionLogService.LogException( new Exception( $"Exception occurred trying to inactivate PersonId:{personId}.", ex ) );
+#endif
                         }
                     }
                 }
@@ -558,7 +594,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 return ex.Messages().AsDelimited( "; " );
             }
         }
@@ -867,7 +907,11 @@ Update Family Status: {updateFamilyStatus}
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update campus for GroupId:{familyId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update campus for GroupId:{familyId}.", ex ) );
+#endif
                     }
                 }
 
@@ -877,7 +921,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 return ex.Messages().AsDelimited( "; " );
             }
         }
@@ -1191,7 +1239,11 @@ Update Family Status: {updateFamilyStatus}
                     catch ( Exception ex )
                     {
                         // Log exception and keep on trucking.
+#if REVIEW_NETFRAMEWORK
                         ExceptionLogService.LogException( new Exception( $"Exception occurred trying to check for adult child mode on PersonId:{personId}.", ex ), _httpContext );
+#else
+                        ExceptionLogService.LogException( new Exception( $"Exception occurred trying to check for adult child mode on PersonId:{personId}.", ex ) );
+#endif
                     }
                 }
 
@@ -1201,7 +1253,11 @@ Update Family Status: {updateFamilyStatus}
             catch ( Exception ex )
             {
                 // Log exception and return the exception messages.
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, _httpContext );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 return ex.Messages().AsDelimited( "; " );
             }
         }
@@ -1297,7 +1353,11 @@ Update Family Status: {updateFamilyStatus}
                         catch ( Exception ex )
                         {
                             // log but don't throw
+#if REVIEW_NETFRAMEWORK
                             ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update connection status for PersonId:{person.Id}.", ex ), _httpContext );
+#else
+                            ExceptionLogService.LogException( new Exception( $"Exception occurred trying to update connection status for PersonId:{person.Id}.", ex ) );
+#endif
                             recordsWithError += 1;
                         }
                     }
@@ -1535,13 +1595,24 @@ Update Family Status: {updateFamilyStatus}
             {
                 var startDate = RockDateTime.Now.AddDays( -periodInDays );
 
-                return new UserLoginService( rockContext )
+                /*
+                    12/10/26 - CLAUDE
+
+                    Admin impersonation and email-link (user token) sessions
+                    are not the person signing in, so they do not count. This
+                    matches the legacy UserLogin.LastActivityDateTime source,
+                    which was never updated for impersonated or rckipid
+                    requests. Normal logins, upgraded legacy cookies and API
+                    key requests still count, as they did before.
+
+                    Reason: Only count sessions where the person actually signed in.
+                */
+                return new PersonSessionService( rockContext )
                     .Queryable().AsNoTracking()
-                    .Where( u =>
-                        u.LastActivityDateTime >= startDate ||
-                        u.LastActivityDateTime >= startDate )
-                    .Where( u => u.PersonId != null )
-                    .Select( u => u.PersonId ?? 0 )
+                    .Where( s => s.LastActivityDateTime >= startDate
+                        && s.CreationSource != Rock.Enums.Security.PersonSessionCreationSource.Impersonation
+                        && s.CreationSource != Rock.Enums.Security.PersonSessionCreationSource.UserToken )
+                    .Select( s => s.PersonAlias.PersonId )
                     .Distinct()
                     .ToList();
             }

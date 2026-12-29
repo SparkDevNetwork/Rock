@@ -18,21 +18,20 @@
 import { InjectionKey, Ref } from "vue";
 
 /**
- * Lets the cards in a KPI container share one value size. A card that needs the
- * small size (set explicitly, or too narrow for the default size) registers that
- * need, and every card without an explicit size follows the container's answer.
+ * Lets cards report their value size needs and whether they have anything to show.
+ * Cards without an explicit value size follow the container's answer.
  */
 export type KpiContainerValueSize = {
     /** `true` when any card in the container needs the small value size. */
     isSmall: Ref<boolean>;
 
     /**
-     * Registers whether a card needs the small value size.
+     * Registers the reactive state of a card.
      *
      * @param key A key unique to the card.
-     * @param needsSmall `true` while the card needs the small value size.
+     * @param state The card's value size and empty state refs.
      */
-    register(key: string, needsSmall: Ref<boolean>): void;
+    register(key: string, state: KpiContainerCardState): void;
 
     /**
      * Removes a card's registration.
@@ -40,6 +39,14 @@ export type KpiContainerValueSize = {
      * @param key The key the card registered with.
      */
     unregister(key: string): void;
+};
+
+export type KpiContainerCardState = {
+    /** `true` while the card needs the small value size. */
+    needsSmallValue: Ref<boolean>;
+
+    /** `true` while the card has no data and is neither loading nor in error. */
+    isEmpty: Ref<boolean>;
 };
 
 /**

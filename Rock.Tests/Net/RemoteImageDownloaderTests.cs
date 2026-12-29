@@ -57,6 +57,31 @@ namespace Rock.Tests.Net
         }
 
         [TestMethod]
+        [DataRow( null )]
+        [DataRow( "" )]
+        [DataRow( "not a url" )]
+        [DataRow( "/relative/picture.jpg" )]
+        [DataRow( "http://example.com/picture.jpg" )]
+        [DataRow( "ftp://example.com/picture.jpg" )]
+        [DataRow( "file:///C:/Windows/win.ini" )]
+        [DataRow( "https://example.com:8443/picture.jpg" )]
+        [DataRow( "https://user:pass@example.com/picture.jpg" )]
+        [DataRow( "https://127.0.0.1/" )]
+        [DataRow( "https://localhost/" )]
+        [DataRow( "https://10.0.0.1/" )]
+        [DataRow( "https://169.254.169.254/latest/meta-data/" )]
+        [DataRow( "https://[::1]/" )]
+        [DataRow( "https://[::ffff:10.0.0.1]/" )]
+        public void TryDownloadPublicBytes_WithDisallowedUrl_ReturnsFalse( string url )
+        {
+            var result = RemoteImageDownloader.TryDownloadPublicBytes( url, out var bytes, out var mimeType );
+
+            Assert.IsFalse( result );
+            Assert.IsNull( bytes );
+            Assert.IsNull( mimeType );
+        }
+
+        [TestMethod]
         [DataRow( "0.0.0.0" )]
         [DataRow( "0.1.2.3" )]
         [DataRow( "10.0.0.1" )]
@@ -85,6 +110,13 @@ namespace Rock.Tests.Net
         [DataRow( "::ffff:127.0.0.1" )]
         [DataRow( "::ffff:10.0.0.1" )]
         [DataRow( "::ffff:169.254.169.254" )]
+        [DataRow( "::7f00:1" )]
+        [DataRow( "::a9fe:a9fe" )]
+        [DataRow( "::ffff:0:a9fe:a9fe" )]
+        [DataRow( "64:ff9b::a9fe:a9fe" )]
+        [DataRow( "64:ff9b:1::a00:1" )]
+        [DataRow( "2002:a9fe:a9fe::1" )]
+        [DataRow( "2001:0:4136:e378:8000:63bf:3fff:fdd2" )]
         public void IsPublicAddress_WithNonPublicAddress_ReturnsFalse( string address )
         {
             Assert.IsFalse( RemoteImageDownloader.IsPublicAddress( IPAddress.Parse( address ) ) );
@@ -103,6 +135,7 @@ namespace Rock.Tests.Net
         [DataRow( "198.20.0.1" )]
         [DataRow( "223.255.255.255" )]
         [DataRow( "2606:4700:4700::1111" )]
+        [DataRow( "2001:4860:4860::8888" )]
         [DataRow( "::ffff:8.8.8.8" )]
         public void IsPublicAddress_WithPublicAddress_ReturnsTrue( string address )
         {

@@ -457,7 +457,7 @@ namespace Rock.Web.UI.Controls
             _defaultSeriesName = defaultSeriesName;
 
             // Reset the chart data.
-            _hfChartData.Value = null;
+            ViewState["ChartDataJson"] = null;
         }
 
         /// <summary>
@@ -466,7 +466,7 @@ namespace Rock.Web.UI.Controls
         public void SetChartDataItems( List<ChartJsTimeSeriesDataset> datasets )
         {
             _chartDataSource = datasets;
-            _hfChartData.Value = null;
+            ViewState["ChartDataJson"] = null;
         }
 
         /// <summary>
@@ -475,7 +475,7 @@ namespace Rock.Web.UI.Controls
         public void SetChartDataItems( List<ChartJsCategorySeriesDataset> datasets )
         {
             _chartDataSource = datasets;
-            _hfChartData.Value = null;
+            ViewState["ChartDataJson"] = null;
         }
 
         /// <summary>
@@ -484,7 +484,7 @@ namespace Rock.Web.UI.Controls
         public void SetChartDataItems( ChartJsCategorySeriesDataset dataset )
         {
             _chartDataSource = dataset;
-            _hfChartData.Value = null;
+            ViewState["ChartDataJson"] = null;
         }
 
         #region Events
@@ -819,17 +819,16 @@ function plotChart (chartData, plotSelector, yaxisLabelText)
         protected string GetChartDataJson()
         {
             string json;
-            if ( string.IsNullOrWhiteSpace( _hfChartData.Value )
-                 && _chartDataSource != null )
+            if ( _chartDataSource != null )
             {
                 json = OnGenerateChartJson( _chartDataSource, _defaultSeriesName );
 
-                // Store the data as Base64 encoded in a hidden field on the page.
-                _hfChartData.Value = Convert.ToBase64String( Encoding.UTF8.GetBytes( json ) );
+                // Keep the generated data in ViewState so it survives a postback.
+                ViewState["ChartDataJson"] = json;
             }
             else
             {
-                json = Encoding.UTF8.GetString( Convert.FromBase64String( _hfChartData.Value ) );
+                json = ViewState["ChartDataJson"] as string;
             }
 
             if ( string.IsNullOrWhiteSpace( json ) )

@@ -275,20 +275,20 @@ namespace Rock.Blocks.Finance
         }
 
         /// <summary>
-        /// Queries the transactions for the target person's giving unit and builds the grid data for
-        /// the supplied filter selections.
+        /// Gets the query for the transactions of the target person's giving unit that match the
+        /// supplied filter selections.
         /// </summary>
         /// <param name="lowerDate">The inclusive lower bound of the transaction date range, or <c>null</c>.</param>
         /// <param name="upperDate">The upper bound of the transaction date range, or <c>null</c>.</param>
         /// <param name="accountGuids">The accounts to filter by; <c>null</c> or empty includes all accounts.</param>
-        /// <returns>The grid data describing the matching transactions.</returns>
-        private GridDataBag GetTransactionGridData( DateTime? lowerDate, DateTime? upperDate, List<Guid> accountGuids )
+        /// <returns>The query for the matching transactions, or <c>null</c> when there is no target person.</returns>
+        private IQueryable<FinancialTransaction> GetTransactionQuery( DateTime? lowerDate, DateTime? upperDate, List<Guid> accountGuids )
         {
             var targetPerson = GetTargetPerson();
 
             if ( targetPerson == null )
             {
-                return GetGridBuilder().Build( new List<TransactionReportRow>() );
+                return null;
             }
 
             // Scope to every alias in the target person's giving unit so a family's giving is reported together.
@@ -334,6 +334,26 @@ namespace Rock.Blocks.Finance
             if ( transactionTypeIds.Any() )
             {
                 transactionQuery = transactionQuery.Where( t => transactionTypeIds.Contains( t.TransactionTypeValueId ) );
+            }
+
+            return transactionQuery;
+        }
+
+        /// <summary>
+        /// Queries the transactions for the target person's giving unit and builds the grid data for
+        /// the supplied filter selections.
+        /// </summary>
+        /// <param name="lowerDate">The inclusive lower bound of the transaction date range, or <c>null</c>.</param>
+        /// <param name="upperDate">The upper bound of the transaction date range, or <c>null</c>.</param>
+        /// <param name="accountGuids">The accounts to filter by; <c>null</c> or empty includes all accounts.</param>
+        /// <returns>The grid data describing the matching transactions.</returns>
+        private GridDataBag GetTransactionGridData( DateTime? lowerDate, DateTime? upperDate, List<Guid> accountGuids )
+        {
+            var transactionQuery = GetTransactionQuery( lowerDate, upperDate, accountGuids );
+
+            if ( transactionQuery == null )
+            {
+                return GetGridBuilder().Build( new List<TransactionReportRow>() );
             }
 
             var rows = transactionQuery
@@ -432,7 +452,20 @@ namespace Rock.Blocks.Finance
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            // With no date or account filter the grid query returns the widest
+            // set of transactions the grid can show for the target person.
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace() )
+            {
+                var transactionIds = GetTransactionQuery( null, null, null )?
+                    .Select( t => t.Id )
+                    .ToList() ?? new List<int>();
+
+                allowedEntityKeys = new GridEntityKeys();
+                allowedEntityKeys.AddKeys( EntityTypeCache.Get<FinancialTransaction>().Id, transactionIds.Select( id => id.ToString() ) );
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {

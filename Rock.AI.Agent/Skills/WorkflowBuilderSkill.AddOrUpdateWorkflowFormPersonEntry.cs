@@ -176,7 +176,11 @@ internal sealed partial class WorkflowBuilderSkill
         {
             // Created through the context rather than with new, so Entity Framework
             // hands back a proxy and can track the navigation properties set later.
+#if NET
+            form = rockContext.Set<WorkflowActionForm>().CreateProxy();
+#else
             form = rockContext.Set<WorkflowActionForm>().Create();
+#endif
 
             // Rock's default single button, so a new form can be submitted before any
             // buttons are configured.

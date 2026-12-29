@@ -5,7 +5,8 @@
            titleIconCssClass="ti ti-gift"
            v-model:quickFilterValue="searchText">
         <template #headerActions>
-            <RockButton :btnType="BtnType.Default"
+            <RockButton v-if="config.isRevokeEnabled"
+                        :btnType="BtnType.Default"
                         :btnSize="BtnSize.ExtraSmall"
                         :isLoading="isRevoking"
                         @click="onRevokeStoreKey">

@@ -70,6 +70,22 @@ internal class EventItemOccurrenceResult : EntityResultBase
     public string ScheduleDescription { get; set; }
 
     /// <summary>
+    /// The date the schedule of this event item occurrence starts.
+    /// </summary>
+    public DateTime? ScheduleStartDate { get; set; }
+
+    /// <summary>
+    /// The date the schedule of this event item occurrence ends. This is
+    /// <c>null</c> if the schedule never ends.
+    /// </summary>
+    public DateTime? ScheduleEndDate { get; set; }
+
+    /// <summary>
+    /// The additional notes about this event item occurrence.
+    /// </summary>
+    public string Note { get; set; }
+
+    /// <summary>
     /// The list of linkages that associate this event item occurrence with
     /// specific groups and registration instances.
     /// </summary>

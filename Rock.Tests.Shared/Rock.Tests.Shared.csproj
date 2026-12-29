@@ -2,18 +2,21 @@
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net472</TargetFramework>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
     <IsPackable>True</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Rock.Tests" />
+    <InternalsVisibleTo Include="Rock.Data.Migrations.Tests.Integration" />
     <InternalsVisibleTo Include="Rock.Tests.Integration" />
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Needed at runtime by Rock.Lava.Fluid. Update it together with Rock.Lava.Fluid.csproj. -->
+    <PackageReference Include="Fluid.Core" Version="2.25.0" />
     <PackageReference Include="Moq" Version="4.20.72" />
-    <PackageReference Include="MSTest.TestFramework" Version="4.0.2" />
+    <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -21,5 +24,37 @@
     <ProjectReference Include="..\Rock.Enums\Rock.Enums.csproj" />
     <ProjectReference Include="..\Rock\Rock.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- Rock references this without copying it, so it has to be named here to be packed. -->
+    <Reference Include="Rock.Common.Mobile">
+      <HintPath>..\RockWeb\Bin\Rock.Common.Mobile.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <!--
+    Rock.dll needs some assemblies that are not in any NuGet package, such as Rock.Lava and
+    Quartz. We don't publish them because plugins should not build against them. Tests still
+    need them to run, so they are packed as files that are only copied to the output folder
+    of the test project. See PackageAssets\RockRMS.Rock.Tests.Shared.targets.
+  -->
+  <PropertyGroup>
+    <!-- The projects that are published as their own packages. -->
+    <_PublishedRockAssemblies>;Rock;Rock.Common;Rock.Enums;Rock.Lava.Shared;Rock.ViewModels;</_PublishedRockAssemblies>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_AddRuntimeOnlyAssembliesToPackage</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="_AddRuntimeOnlyAssembliesToPackage" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <_RuntimeOnlyAssembly Include="@(ReferenceCopyLocalPaths)" Condition="'%(Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.NuGetPackageId)' == ''" />
+      <_RuntimeOnlyAssembly Remove="@(_RuntimeOnlyAssembly)" Condition="$(_PublishedRockAssemblies.Contains(';%(Filename);'))" />
+
+      <TfmSpecificPackageFile Include="@(_RuntimeOnlyAssembly)" PackagePath="runtimeonly\$(TargetFramework)\" />
+      <TfmSpecificPackageFile Include="PackageAssets\RockRMS.Rock.Tests.Shared.targets" PackagePath="build\$(TargetFramework)\" />
+      <TfmSpecificPackageFile Include="PackageAssets\RockRMS.Rock.Tests.Shared.targets" PackagePath="buildTransitive\$(TargetFramework)\" />
+    </ItemGroup>
+
+    <Message Importance="high" Text="Runtime-only assemblies: @(_RuntimeOnlyAssembly->'%(Filename)', ', ')" />
+  </Target>
 
 </Project>

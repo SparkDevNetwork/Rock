@@ -297,7 +297,10 @@ namespace Rock.Model
         public BinaryFileConfiguration()
         {
             this.HasRequired( f => f.BinaryFileType ).WithMany().HasForeignKey( f => f.BinaryFileTypeId ).WillCascadeOnDelete( false );
+#if NETFRAMEWORK
+            // EFCORE: Moved to BinaryFileData with reverse relationship.
             this.HasOptional( f => f.DatabaseData ).WithRequired().WillCascadeOnDelete();
+#endif
         }
     }
 

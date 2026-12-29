@@ -193,7 +193,7 @@ namespace Rock.Blocks.Rsvp
             {
                 BreadCrumbs = new List<IBreadCrumb>
                 {
-                    new BreadCrumbLink( group.Name, pageReference )
+                    new BreadCrumbLink( group.Name.EncodeHtml(), pageReference )
                 }
             };
         }

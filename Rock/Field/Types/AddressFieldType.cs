@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 #endif
 
@@ -204,6 +204,7 @@ namespace Rock.Field.Types
 
         #region Filter Control
 
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the control needed to filter (query) values using this field type.
         /// </summary>
@@ -217,6 +218,7 @@ namespace Rock.Field.Types
             // This field type does not support filtering
             return null;
         }
+#endif
 
         /// <summary>
         /// Determines whether this filter has a filter control
@@ -297,22 +299,7 @@ namespace Rock.Field.Types
         #endregion
 
         #region WebForms
-#if WEBFORMS
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the control(s) necessary for prompting user for a new value ( as Guid )

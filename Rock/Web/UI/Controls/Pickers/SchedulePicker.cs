@@ -22,6 +22,7 @@ using System.Web.UI.WebControls;
 
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace Rock.Web.UI.Controls
@@ -207,6 +208,24 @@ namespace Rock.Web.UI.Controls
         public void SetValues( IEnumerable<Schedule> schedules )
         {
             SetValuesFromCache( schedules.Select( a => NamedScheduleCache.Get( a.Id ) ).ToList() );
+        }
+
+        /// <summary>
+        /// Determines whether the person may view the selected schedule.
+        /// </summary>
+        /// <param name="itemId">The schedule identifier posted by the browser.</param>
+        /// <returns><c>true</c> if the schedule may be selected; otherwise, <c>false</c>.</returns>
+        protected override bool IsSelectedItemAuthorized( string itemId )
+        {
+            var id = itemId.AsIntegerOrNull();
+            if ( !id.HasValue || id.Value <= 0 )
+            {
+                return true;
+            }
+
+            var schedule = new ScheduleService( new RockContext() ).Get( id.Value );
+
+            return schedule != null && schedule.IsAuthorized( Authorization.VIEW, SelectingPerson );
         }
 
         /// <summary>

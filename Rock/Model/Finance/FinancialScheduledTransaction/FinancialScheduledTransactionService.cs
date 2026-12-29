@@ -48,7 +48,11 @@ namespace Rock.Model
         /// </returns>
         public IQueryable<FinancialScheduledTransaction> Get( int? personId, int? givingGroupId, bool includeInactive )
         {
+#if REVIEW_NET
+            IQueryable<FinancialScheduledTransaction> qry = Queryable()
+#else
             var qry = Queryable()
+#endif
                 .Include( a => a.ScheduledTransactionDetails )
                 .Include( a => a.FinancialPaymentDetail.CurrencyTypeValue )
                 .Include( a => a.FinancialPaymentDetail.CreditCardTypeValue );

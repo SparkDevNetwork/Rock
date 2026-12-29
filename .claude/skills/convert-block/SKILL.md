@@ -128,6 +128,8 @@ Load reference files progressively — only when needed for the current phase.
 
 8. **Identify the matching canonical reference block** from the "Canonical Reference Blocks" table in `common-patterns.md`. You will read the specific canonical block files later when implementing — not now.
 
+9. **Record the WebForms BlockTypeGuid** from the `.ascx.cs` `[Rock.SystemGuid.BlockTypeGuid( "..." )]` attribute. The Obsidian block reuses it (see `common-patterns.md` § "GUID Assignment Rules"). If the attribute is missing, flag it for Phase 2.
+
 ### Phase 1 Quality Gate
 
 Before presenting results, verify:
@@ -137,6 +139,7 @@ Before presenting results, verify:
 - [ ] Page parameter entity/cache lookups identified and flagged for IdKey conversion (or confirmed none)
 - [ ] Classification justified with specific evidence from the code
 - [ ] Base class selected with reasoning (use the "Base Class Selection" table in `common-patterns.md`)
+- [ ] WebForms BlockTypeGuid recorded for reuse (or its absence flagged)
 - [ ] `common-patterns.md` and type-specific reference loaded
 
 Present Phase 1 results in this format:
@@ -147,6 +150,7 @@ Present Phase 1 results in this format:
 - **Performance issues:** [list N+1 patterns, cache misuse, lazy-load traps with line numbers, or "None found"]
 - **Page parameter lookups:** [list each `PageParameter(...)` entity/cache fetch with line numbers and the IdKey-aware resolution to use, or "None found"]
 - **Canonical reference:** [block name from table]
+- **BlockTypeGuid (reused):** [GUID from the WebForms `[BlockTypeGuid]` attribute, or "missing: ask"]
 
 Wait for user input before continuing.
 
@@ -258,9 +262,9 @@ Files: [list each bag file with its full path]
 Path: `Rock.JavaScript.Obsidian/Framework/ViewModels/Blocks/[Category]/[BlockName]/`
 One per bag. Follow the type mapping table from implementation-details.md.
 
-### Step 5: Generate GUIDs
-Run: `node .claude/skills/convert-block/scripts/generate-guids.js`
-Use the output VERBATIM for EntityTypeGuid and BlockTypeGuid.
+### Step 5: GUIDs
+BlockTypeGuid: [the WebForms block's GUID from Phase 1, uppercase]. Reuse it; do NOT generate a new one. Rock converts the existing block type in place when the GUIDs match, so every page keeps its block. See `references/common-patterns.md` § "GUID Assignment Rules".
+EntityTypeGuid: run `node .claude/skills/convert-block/scripts/generate-guids.js` and use its output VERBATIM.
 Do NOT fabricate GUIDs. Both values must be uppercase.
 
 ### Step 6: Create C# block

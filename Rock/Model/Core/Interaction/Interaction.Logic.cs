@@ -44,7 +44,12 @@ namespace Rock.Model
             {
                 NameValueCollection urlParams;
 
-                if ( Uri.TryCreate( url, UriKind.Absolute, out var uri ) )
+                // A path like "/page/1" is an absolute file URI on Linux but
+                // not on Windows, so it must be excluded to be handled the same
+                // on every platform. "//host/page" is absolute on both.
+                var isLocalPath = url[0] == '/' && ( url.Length == 1 || ( url[1] != '/' && url[1] != '\\' ) );
+
+                if ( !isLocalPath && Uri.TryCreate( url, UriKind.Absolute, out var uri ) )
                 {
                     urlParams = System.Web.HttpUtility.ParseQueryString( uri.Query );
                 }

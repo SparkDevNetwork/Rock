@@ -378,9 +378,9 @@ namespace Rock.Lava
                 if ( rockTimeZone.SupportsDaylightSavingTime )
                 {
                     var utcOffset = rockTimeZone.GetUtcOffset( dto );
-                    var dstOffsetString = ( utcOffset.Hours < 0 ? "-" : "+" ) + ( utcOffset.Hours > 9 ? "" : "0" ) + Math.Abs( utcOffset.Hours ) + ":" + ( utcOffset.Minutes > 9 ? "" : "0" ) + Math.Abs( utcOffset.Minutes );
+                    var dstOffsetString = ( utcOffset < TimeSpan.Zero ? "-" : "+" ) + utcOffset.ToString( @"hh\:mm" );
 
-                    isParsed = DateTimeOffset.TryParse( stringValue + " " + dstOffsetString, out dto );
+                    isParsed = DateTimeOffset.TryParse( stringValue + " " + dstOffsetString, cultureInfo, DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal, out dto );
                 }
             }
             else

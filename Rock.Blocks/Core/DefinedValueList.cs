@@ -74,6 +74,12 @@ namespace Rock.Blocks.Core
         /// </summary>
         private DefinedType _definedType;
 
+        /// <summary>
+        /// Indicates if <see cref="_definedType"/> has already been loaded, so
+        /// a missing or unauthorized Defined Type is not loaded again.
+        /// </summary>
+        private bool _isDefinedTypeLoaded;
+
         #endregion
 
         #region Methods
@@ -168,6 +174,7 @@ namespace Rock.Blocks.Core
             {
                 definedValues = new DefinedValueService( rockContext ).Queryable()
                     .Include( dv => dv.Category )
+                    .Include( dv => dv.DefinedType )
                     .Where( dv => dv.DefinedTypeId == definedType.Id );
             }
 
@@ -178,6 +185,13 @@ namespace Rock.Blocks.Core
         protected override IQueryable<DefinedValue> GetOrderedListQueryable( IQueryable<DefinedValue> queryable, RockContext rockContext )
         {
             return queryable.OrderBy( dv => dv.Order );
+        }
+
+        /// <inheritdoc/>
+        protected override List<DefinedValue> GetListItems( IQueryable<DefinedValue> queryable, RockContext rockContext )
+        {
+            var items = queryable.ToList();
+            return items.Where( dv => dv.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) ).ToList();
         }
 
         /// <inheritdoc/>
@@ -217,19 +231,27 @@ namespace Rock.Blocks.Core
         /// <returns></returns>
         private DefinedType GetDefinedType()
         {
-            if ( _definedType == null )
+            if ( !_isDefinedTypeLoaded )
             {
                 var definedTypeService = new DefinedTypeService( RockContext );
+                DefinedType definedType;
 
                 // A configured defined type takes precedence over any definedTypeId param value that is passed in.
                 if ( Guid.TryParse( GetAttributeValue( AttributeKey.DefinedType ), out Guid definedTypeGuid ) )
                 {
-                    _definedType = definedTypeService.GetInclude( definedTypeGuid, dt => dt.Category );
+                    definedType = definedTypeService.GetInclude( definedTypeGuid, dt => dt.Category );
                 }
                 else
                 {
-                    _definedType = definedTypeService.GetInclude( PageParameter( PageParameterKey.DefinedTypeId ), dt => dt.Category );
+                    definedType = definedTypeService.GetInclude( PageParameter( PageParameterKey.DefinedTypeId ), dt => dt.Category );
                 }
+
+                if ( definedType != null && definedType.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                {
+                    _definedType = definedType;
+                }
+
+                _isDefinedTypeLoaded = true;
             }
 
             return _definedType;
@@ -264,15 +286,25 @@ namespace Rock.Blocks.Core
 
         /// <summary>
         /// Determines whether the defined value belongs to the defined type
-        /// that this block is displaying.
+        /// that this block is displaying and the current person can view it.
         /// </summary>
         /// <param name="definedValue">The defined value to check.</param>
-        /// <returns><c>true</c> if the defined value belongs to the defined type; otherwise, <c>false</c>.</returns>
+        /// <returns><c>true</c> if the defined value belongs to the defined type and can be viewed; otherwise, <c>false</c>.</returns>
         private bool IsValueOfDefinedType( DefinedValue definedValue )
         {
             var definedType = GetDefinedType();
 
-            return definedType != null && definedValue.DefinedTypeId == definedType.Id;
+            /*
+                12/03/2026 - MSE
+
+                The list hides values the person cannot view, so the edit, save
+                and delete actions must not act on one either.
+
+                Reason: A hidden value's key must not reveal or change it.
+            */
+            return definedType != null
+                && definedValue.DefinedTypeId == definedType.Id
+                && definedValue.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
         }
 
         #endregion
@@ -298,12 +330,18 @@ namespace Rock.Blocks.Core
             qry = GetOrderedListQueryable( qry, RockContext );
 
             // Get the entities from the database.
-            var items = GetListItems( qry, RockContext );
+            var allItems = qry.ToList();
+            var items = GetListItems( allItems.AsQueryable(), RockContext );
 
+            // Both keys must be values the person can view.
             if ( !items.ReorderEntity( key, beforeKey ) )
             {
                 return ActionBadRequest( "Invalid reorder attempt." );
             }
+
+            // Renumber every value, so the values hidden from this person keep
+            // their place instead of tying with a visible value's new Order.
+            allItems.ReorderEntity( key, beforeKey );
 
             RockContext.SaveChanges();
 
@@ -368,6 +406,11 @@ namespace Rock.Blocks.Core
             {
                 var definedType = GetDefinedType();
 
+                if ( definedType == null )
+                {
+                    return ActionBadRequest( $"{DefinedType.FriendlyTypeName} not found." );
+                }
+
                 entity = new DefinedValue
                 {
                     Id = 0,
@@ -396,6 +439,11 @@ namespace Rock.Blocks.Core
             if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
             {
                 return ActionBadRequest( $"Not authorized to edit {DefinedValue.FriendlyTypeName}." );
+            }
+
+            if ( definedType == null )
+            {
+                return ActionBadRequest( $"{DefinedType.FriendlyTypeName} not found." );
             }
 
             if ( bag.IdKey.IsNullOrWhiteSpace() )

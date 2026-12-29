@@ -16,6 +16,9 @@
 //
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Enums.Security;
+using Rock.Model;
+using Rock.Net;
 using Rock.Transactions;
 
 namespace Rock.Tests.Core.Transactions
@@ -39,6 +42,23 @@ namespace Rock.Tests.Core.Transactions
         public void GetInteractionSummaryFromPageTitle_EncodedTitle_ReturnsPlainText( string title, string expected )
         {
             Assert.AreEqual( expected, InteractionTransactionInfo.GetInteractionSummaryFromPageTitle( title ) );
+        }
+
+        /// <summary>
+        /// Interactions link to the session of the request, except that an API
+        /// key session is never linked because it reports on other people.
+        /// </summary>
+        [TestMethod]
+        [DataRow( PersonSessionCreationSource.Component, 5 )]
+        [DataRow( PersonSessionCreationSource.Legacy, 5 )]
+        [DataRow( PersonSessionCreationSource.ApiKey, null )]
+        public void GetPersonSessionIdForInteraction_DependsOnTheSession( PersonSessionCreationSource creationSource, int? expected )
+        {
+            var requestContext = new RockRequestContext();
+            requestContext.SetPersonSession( new PersonSession { Id = 5, CreationSource = creationSource } );
+
+            Assert.AreEqual( expected, InteractionService.GetPersonSessionIdForInteraction( requestContext ) );
+            Assert.IsNull( InteractionService.GetPersonSessionIdForInteraction( null ) );
         }
 
         /// <summary>

@@ -22,6 +22,7 @@ using System.Linq;
 using Rock;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 
 namespace Rock.Utility.EntityCoding
 {
@@ -116,7 +117,7 @@ namespace Rock.Utility.EntityCoding
                             {
                                 entity = CreateNewEntity( encodedEntity );
                             }
-                            catch ( Exception e )
+                            catch ( Exception e ) when ( !( e is PropertyValidationException ) )
                             {
                                 throw new Exception( String.Format( "Error importing encoded entity: {0}", encodedEntity.ToJson() ), e );
                             }
@@ -142,6 +143,16 @@ namespace Rock.Utility.EntityCoding
                     }
 
                     return true;
+                }
+                catch ( PropertyValidationException e )
+                {
+                    transaction.Rollback();
+
+                    // The message is written for the person who is importing. The
+                    // entity and the stack trace would only distract from it.
+                    messages.Add( e.Message );
+
+                    return false;
                 }
                 catch ( Exception e )
                 {

@@ -22,5 +22,10 @@ namespace Rock.ViewModels.Blocks.Finance.ScheduledPaymentDownload
     /// </summary>
     public class ScheduledPaymentDownloadInitializationBag
     {
+        /// <summary>
+        /// Gets or sets a value indicating whether the current person may download transactions, which requires Edit on
+        /// the block.
+        /// </summary>
+        public bool CanDownload { get; set; }
     }
 }

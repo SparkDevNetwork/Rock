@@ -86,14 +86,6 @@ namespace Rock.Jobs
         Order = 5 )]
 
     [BooleanField(
-        "Refresh Power BI Account Tokens",
-        Key = AttributeKey.RefreshPowerBIAccountTokens,
-        Description = "Refresh any Power BI Account Tokens to prevent them from expiring.",
-        DefaultBooleanValue = true,
-        Category = "",
-        Order = 6 )]
-
-    [BooleanField(
         "Process Giving Unit BI Analytics",
         Key = AttributeKey.ProcessGivingUnitBIAnalytics,
         Description = "Do the BI Analytics tasks related to Giving Units",
@@ -132,7 +124,6 @@ namespace Rock.Jobs
             public const string ProcessCampusBIAnalytics = "ProcessCampusBIAnalytics";
             public const string ProcessFinancialTransactionBIAnalytics = "ProcessFinancialTransactionBIAnalytics";
             public const string ProcessAttendanceBIAnalytics = "ProcessAttendanceBIAnalytics";
-            public const string RefreshPowerBIAccountTokens = "RefreshPowerBIAccountTokens";
             public const string CommandTimeout = "CommandTimeout";
             public const string SaveSQLForDebug = "SaveSQLForDebug";
             public const string ProcessGivingUnitBIAnalytics = "ProcessGivingUnitBIAnalytics";
@@ -194,6 +185,36 @@ namespace Rock.Jobs
 
         #region Shared Methods
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates the BI analytics tables for people, families, campuses, giving, and attendance. It adds and removes columns in those tables to match the attributes marked for analytics. It is a heavy job, so run it once a day, off hours.
+
+                Settings:
+                - ProcessPersonBIAnalytics: True or False.
+                - ProcessFamilyBIAnalytics: True or False.
+                - ProcessCampusBIAnalytics: True or False.
+                - ProcessFinancialTransactionBIAnalytics: True or False.
+                - ProcessAttendanceBIAnalytics: True or False.
+                - ProcessGivingUnitBIAnalytics: True or False.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+                - SaveSQLForDebug: True or False. True saves the SQL it makes to files on the server. Use it only to find a problem.
+
+                Example settings:
+                [
+                    { "key": "ProcessPersonBIAnalytics", "value": "True" },
+                    { "key": "ProcessFamilyBIAnalytics", "value": "True" },
+                    { "key": "ProcessCampusBIAnalytics", "value": "True" },
+                    { "key": "ProcessFinancialTransactionBIAnalytics", "value": "True" },
+                    { "key": "ProcessAttendanceBIAnalytics", "value": "True" },
+                    { "key": "ProcessGivingUnitBIAnalytics", "value": "True" },
+                    { "key": "CommandTimeout", "value": "3600" },
+                    { "key": "SaveSQLForDebug", "value": "False" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {
@@ -248,8 +269,12 @@ namespace Rock.Jobs
                 }
                 catch ( System.Exception ex )
                 {
+#if REVIEW_NETFRAMEWORK
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( ex, context2 );
+#else
+                    ExceptionLogService.LogException( ex );
+#endif
                     throw;
                 }
             }
@@ -266,31 +291,13 @@ namespace Rock.Jobs
                 }
                 catch ( System.Exception ex )
                 {
+#if REVIEW_NETFRAMEWORK
                     HttpContext context2 = HttpContext.Current;
                     ExceptionLogService.LogException( ex, context2 );
+#else
+                    ExceptionLogService.LogException( ex );
+#endif
                     throw;
-                }
-            }
-
-            // "Refresh Power BI Account Tokens"
-            if ( GetAttributeValue( AttributeKey.RefreshPowerBIAccountTokens ).AsBoolean() )
-            {
-                var powerBiAccountsDefinedType = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.POWERBI_ACCOUNTS.AsGuid() );
-                if ( powerBiAccountsDefinedType?.DefinedValues?.Any() == true )
-                {
-                    foreach ( var powerBiAccount in powerBiAccountsDefinedType.DefinedValues )
-                    {
-                        string message;
-                        var token = PowerBiUtilities.GetAccessToken( powerBiAccount.Guid, out message );
-                        if ( token.IsNullOrWhiteSpace() )
-                        {
-                            results.AppendLine( $"Unable to refresh Power BI Access token for {powerBiAccount.Value}: {message}." );
-                        }
-                        else
-                        {
-                            results.AppendLine( $"Refreshed Power BI Access token for {powerBiAccount.Value}." );
-                        }
-                    }
                 }
             }
 
@@ -539,11 +546,11 @@ namespace Rock.Jobs
                         object attributeValue;
                         if ( UseFormatValueForUpdate( attribute ) )
                         {
-                            attributeValue = attribute.FieldType.Field.FormatValue( null, modelAttributeValue, attribute.QualifierValues, false );
+                            attributeValue = attribute.FieldType.Field.FormatValue( modelAttributeValue, attribute.ConfigurationValues, false );
                         }
                         else
                         {
-                            attributeValue = attribute.FieldType.Field.ValueAsFieldType( null, modelAttributeValue, attribute.QualifierValues );
+                            attributeValue = attribute.FieldType.Field.ValueAsFieldType( modelAttributeValue, attribute.QualifierValues );
                         }
 
                         // mass update the value for the Attribute in the Analytics table records 
@@ -709,7 +716,7 @@ UPDATE [{analyticsTableName}]
                     var personAttributeValues = attributeValuesQry.Distinct().ToList();
                     foreach ( var personAttributeValue in personAttributeValues )
                     {
-                        var formattedValue = attribute.FieldType.Field.FormatValue( null, personAttributeValue, attribute.QualifierValues, false );
+                        var formattedValue = attribute.FieldType.Field.FormatValue( personAttributeValue, attribute.ConfigurationValues, false );
 
                         // mass update any AnalyticsSourcePersonHistorical records that need to be marked as History for this Attribute's Value
                         var markAsHistorySQL = $@"
@@ -765,7 +772,7 @@ UPDATE [AnalyticsSourcePersonHistorical]
                     var personAttributeValues = attributeValuesQry.Distinct().ToList();
                     foreach ( var personAttributeValue in personAttributeValues )
                     {
-                        var formattedValue = attribute.FieldType.Field.FormatValue( null, personAttributeValue, attribute.QualifierValues, false );
+                        var formattedValue = attribute.FieldType.Field.FormatValue( personAttributeValue, attribute.ConfigurationValues, false );
 
                         // unformatted values over this length are filtered out. Prevent truncated string SQL errors here by checking the formatted value against the max length.
                         if ( formattedValue.Length > _maxAttributeValueLength )
@@ -1229,11 +1236,11 @@ WHERE asph.CurrentRowIndicator = 1 AND (
                         object attributeValue;
                         if ( UseFormatValueForUpdate( attribute ) )
                         {
-                            attributeValue = attribute.FieldType.Field.FormatValue( null, familyAttributeValue, attribute.QualifierValues, false );
+                            attributeValue = attribute.FieldType.Field.FormatValue( familyAttributeValue, attribute.ConfigurationValues, false );
                         }
                         else
                         {
-                            attributeValue = attribute.FieldType.Field.ValueAsFieldType( null, familyAttributeValue, attribute.QualifierValues );
+                            attributeValue = attribute.FieldType.Field.ValueAsFieldType( familyAttributeValue, attribute.QualifierValues );
                         }
 
                         // mass update any AnalyticsSourceFamilyHistorical records that need to be marked as History for this Attribute's Value

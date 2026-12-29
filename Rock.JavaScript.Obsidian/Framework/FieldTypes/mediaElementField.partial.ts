@@ -19,6 +19,7 @@ import { Component } from "vue";
 import { defineAsyncComponent } from "@Obsidian/Utility/component";
 import { FieldTypeBase } from "./fieldType";
 import { escapeHtml } from "@Obsidian/Utility/stringUtils";
+import { isUrlSchemeSafe } from "@Obsidian/Utility/url";
 
 export const enum ConfigurationKey {
     MediaPickerLabel = "mediaPickerLabel",
@@ -53,10 +54,11 @@ export class MediaElementFieldType extends FieldTypeBase {
 
         if (value) {
             const thumbnailUrl = configurationValues[ConfigurationKey.ThumbnailUrl] ?? "";
-            html = `<img src='${thumbnailUrl}' alt='${value}' class='img-responsive grid-img' />`;
+            const safeUrl = thumbnailUrl && isUrlSchemeSafe(thumbnailUrl) ? thumbnailUrl : "";
+            html = `<img src='${escapeHtml(safeUrl)}' alt='${escapeHtml(value)}' class='img-responsive grid-img' />`;
 
             if (isEscaped) {
-                escapeHtml(html);
+                return escapeHtml(html);
             }
         }
 

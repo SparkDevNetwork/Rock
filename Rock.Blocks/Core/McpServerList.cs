@@ -29,7 +29,7 @@ using Rock.ViewModels.Blocks.Core.McpServerList;
 using Rock.Web.Cache;
 using Rock.Web.Cache.Entities;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 
 using Rock.Web;
@@ -135,7 +135,7 @@ namespace Rock.Blocks.Core
 
         #endregion
 
-#if WEBFORMS
+#if NETFRAMEWORK
         #region Custom Settings
 
         /// <summary>

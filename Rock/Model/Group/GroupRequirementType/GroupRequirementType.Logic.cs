@@ -40,6 +40,24 @@ namespace Rock.Model
             return mergeObjects;
         }
 
+        /// <summary>
+        /// Gets the SQL parameters that can be used in the SQL Expression and Warning SQL Expression as @PersonId,
+        /// @GroupId, @GroupTypeId and @GroupRequirementTypeId. A missing value is passed as a database null.
+        /// </summary>
+        /// <param name="group">The group.</param>
+        /// <param name="person">The person, or <c>null</c> when not checking a specific person.</param>
+        /// <returns>The parameters, keyed by name without the @ prefix.</returns>
+        internal Dictionary<string, object> GetSqlParameters( Group group, Person person )
+        {
+            return new Dictionary<string, object>
+            {
+                ["PersonId"] = ( object ) person?.Id ?? DBNull.Value,
+                ["GroupId"] = ( object ) group?.Id ?? DBNull.Value,
+                ["GroupTypeId"] = ( object ) group?.GroupTypeId ?? DBNull.Value,
+                ["GroupRequirementTypeId"] = this.Id
+            };
+        }
+
         #endregion
     }
 }

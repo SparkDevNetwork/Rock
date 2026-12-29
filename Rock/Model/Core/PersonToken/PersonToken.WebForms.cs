@@ -36,8 +36,32 @@ namespace Rock.Model
         /// <returns></returns>
         public static string ObfuscateRockMagicToken( string url )
         {
+#if REVIEW_NET
+            /*
+                12/16/26 - CLAUDE
+
+                This only handles the query string. The .NET Framework version also
+                looks up the route of the URL and replaces a {rckipid} route value.
+                Add that here once page routing on .NET supports rckipid routes.
+
+                Reason: Route lookup is not available on .NET yet.
+            */
+            if ( string.IsNullOrWhiteSpace( url ) )
+            {
+                return url;
+            }
+
+            var match = rckipidRegEx.Match( url );
+            if ( match.Success )
+            {
+                return rckipidRegEx.Replace( url, "rckipid=XXXXXXXXXXXXXXXXXXXXXXXXXXXX" );
+            }
+
+            return url;
+#else
             // obfuscate rock magic token
             return ObfuscateRockMagicToken( url, null );
+#endif
         }
 
         /// <summary>
@@ -52,6 +76,7 @@ namespace Rock.Model
             return rckipidRegEx.Replace( url, "" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Obfuscates the rock magic token.
         /// </summary>
@@ -90,6 +115,7 @@ namespace Rock.Model
 
             return url;
         }
+#endif
 
         #endregion
     }

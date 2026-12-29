@@ -24,6 +24,6 @@
     { "path": "./src/Tv" },
     { "path": "./src/Utility" },
     { "path": "./src/WebFarm" },
-    { "path": "./src/WorkFlow" }
+    { "path": "./src/Workflow" }
   ]
 }

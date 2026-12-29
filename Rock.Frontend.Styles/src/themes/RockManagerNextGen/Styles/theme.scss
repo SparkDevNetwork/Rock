@@ -1,5 +1,5 @@
 @import "../../../Styles/summernote/summernote.min.css";
-@import "../../../Styles/styles-v2/sass-variable";
+@import "../../../styles/styles-v2/sass-variable";
 @import "../../../Styles/styles-v2/core.css";
 
 // @import "../../../Styles/style-v2/icons/fontawesome-icon.css";
@@ -91,7 +91,7 @@ html {
     align-items: center;
     color: var(--color-interface-strong);
     background-color: var(--color-interface-softest);
-    border-radius: var(--rounded-medium);
+    border-radius: var(--panel-radius);
     border: 1px solid var(--color-interface-soft);
     padding: var(--spacing-medium) var(--spacing-large);
     margin: 0 0 var(--spacing-large) 0;
@@ -1005,8 +1005,8 @@ html {
 
 .profile-photo-container {
   box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .1);
-  border-top-left-radius: var(--rounded-medium);
-  border-top-right-radius: var(--rounded-medium);
+  border-top-left-radius: calc(var(--panel-radius) - 1px);
+  border-top-right-radius: calc(var(--panel-radius) - 1px);
 
   .photo {
     position: relative;
@@ -1043,8 +1043,8 @@ html {
           height: 100%;
           object-fit: cover;
           opacity: 1;
-          border-top-left-radius: var(--rounded-medium);
-          border-top-right-radius: var(--rounded-medium);
+          border-top-left-radius: calc(var(--panel-radius) - 1px);
+          border-top-right-radius: calc(var(--panel-radius) - 1px);
         }
 
       }
@@ -1202,7 +1202,7 @@ html {
   }
 
   .table-responsive {
-    border-radius: var(--rounded-medium);
+    border-radius: calc(var(--panel-radius) - 1px);
     overflow: clip;
   }
 
@@ -1269,7 +1269,7 @@ html {
 
   .list-group {
     overflow: clip;
-    border-radius: var(--rounded-medium);
+    border-radius: calc(var(--panel-radius) - 1px);
 
     .list-group-item {
       border-bottom: 1px solid var(--color-interface-soft);
@@ -1356,32 +1356,6 @@ html {
       justify-content: center;
     }
 
-  }
-
-  .grid table {
-    border-top-left-radius: var(--rounded-medium);
-    border-top-right-radius: var(--rounded-medium);
-    overflow: clip;
-  }
-
-  @media (max-width: $screen-small) {
-    .grid table tbody {
-
-      tr:last-child {
-
-        td {
-
-          &.tags-and-schedules {
-            border-bottom-right-radius: var(--rounded-medium);
-          }
-
-          &.mobile-icon {
-            border-bottom-left-radius: var(--rounded-medium);
-          }
-
-        }
-      }
-    }
   }
 
 }

@@ -28,19 +28,6 @@
     </div>
 </template>
 
-<style scoped>
-.reminder-card :deep(.reminder-type-dot) {
-    background: transparent;
-    padding: 0;
-    border: 0;
-}
-
-.reminder-card :deep(.reminder-type-dot i) {
-    color: var(--reminder-type-color, currentColor);
-    font-size: 1.25em;
-}
-</style>
-
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import DisplayCard from "@Obsidian/Controls/displayCard.obs";

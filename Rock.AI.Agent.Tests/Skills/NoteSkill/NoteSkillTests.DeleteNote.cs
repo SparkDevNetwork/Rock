@@ -33,6 +33,9 @@ public partial class NoteSkillTests
 {
     #region DeleteNote
 
+#if REVIEW_NETFRAMEWORK
+    // Deleting a note loads its replies with raw SQL. The mocked context can
+    // only answer that on EF6, because FromSqlRaw needs a real EF Core set.
     [TestMethod]
     public void DeleteNote_ByCreator_DeletesNote()
     {
@@ -52,6 +55,7 @@ public partial class NoteSkillTests
         Assert.AreEqual( ToolStatus.Success, result.GetStatus() );
         Assert.IsFalse( rockContext.Set<Note>().Any( n => n.Id == note.Id ) );
     }
+#endif
 
     [TestMethod]
     public void DeleteNote_ByNonCreatorWithNoteTypeEdit_ReturnsError()

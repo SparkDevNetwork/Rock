@@ -255,6 +255,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.
         /// Implement this version of CreateChildControls if your DataFilterComponent works the same in all filter modes
@@ -397,6 +398,7 @@ function() {
             rlbWebsites.SetValues( selectionConfig.TransactionAlertTypeIds );
             dateRange.DelimitedValues = selectionConfig.DelimitedDateRangeValues;
         }
+#endif
 
         /// <summary>
         /// Creates a Linq Expression that can be applied to an IQueryable to filter the result set.

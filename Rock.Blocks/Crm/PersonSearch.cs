@@ -364,7 +364,7 @@ namespace Rock.Blocks.Crm
                     .Where( gl => gl.GroupLocationTypeValueId == homeAddressTypeId )
                     .Select( gl => gl.Location ),
                 PhoneNumbers = p.PhoneNumbers
-                    .Where( n => n.NumberTypeValueId.HasValue )
+                    .Where( n => n.NumberTypeValueId.HasValue && !n.IsUnlisted )
                     .Select( n => new PersonSearchResultPhone
                     {
                         NumberTypeValueId = n.NumberTypeValueId.Value,
@@ -772,7 +772,7 @@ namespace Rock.Blocks.Crm
         /// <summary>
         /// Gets the giving envelope number attribute when the envelope column should be shown; otherwise <c>null</c>.
         /// The column requires the giving envelope feature to be globally enabled, the block setting to be on, and
-        /// the envelope attribute to exist.
+        /// the envelope attribute to exist and be viewable by the current person.
         /// </summary>
         /// <returns>The envelope number <see cref="AttributeCache"/> when the column is visible; otherwise <c>null</c>.</returns>
         private AttributeCache GetVisibleEnvelopeNumberAttribute()
@@ -787,7 +787,9 @@ namespace Rock.Blocks.Crm
                 return null;
             }
 
-            return AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() );
+            var attribute = AttributeCache.Get( Rock.SystemGuid.Attribute.PERSON_GIVING_ENVELOPE_NUMBER.AsGuid() );
+
+            return attribute != null && attribute.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) ? attribute : null;
         }
 
         /// <summary>

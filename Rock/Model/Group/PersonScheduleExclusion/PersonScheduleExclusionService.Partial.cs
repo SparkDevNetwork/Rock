@@ -47,7 +47,11 @@ namespace Rock.Model
             .AsNoTracking()
             .Where ( e => e.PersonAlias.PersonId == personId )
             .Where ( e => e.GroupId == groupId || e.GroupId == null )
+#if REVIEW_NET
+            .Where( e => e.StartDate >= date.Date && e.EndDate <= date.Date )
+#else
             .Where( e => e.StartDate <= DbFunctions.TruncateTime( date ) && e.EndDate >= DbFunctions.TruncateTime( date )  )
+#endif
             .Select( e => e.Id )
             .ToList();
 

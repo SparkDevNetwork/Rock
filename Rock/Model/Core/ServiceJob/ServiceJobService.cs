@@ -102,7 +102,11 @@ namespace Rock.Model
                 var runNowSchedulerName = ( "RunNow:" + job.Guid.ToString( "N" ) ).Truncate( 40 );
                 scheduleConfig.Add( StdSchedulerFactory.PropertySchedulerInstanceName, runNowSchedulerName );
                 var schedulerFactory = new StdSchedulerFactory( scheduleConfig );
+#if REVIEW_NET
+                var sched = await new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#else
                 var sched = new StdSchedulerFactory( scheduleConfig ).GetScheduler();
+#endif
 
                 if ( sched.IsStarted )
                 {
@@ -148,7 +152,11 @@ namespace Rock.Model
                     .Build();
 
                 // schedule the job
+#if REVIEW_NET
+                await sched.ScheduleJob( jobDetail, jobTrigger );
+#else
                 sched.ScheduleJob( jobDetail, jobTrigger );
+#endif
 
                 // set up the listener to report back from the job when it completes
                 var listener = new RunNowRockJobListener( job.Id );
@@ -163,14 +171,22 @@ namespace Rock.Model
                 sched.ListenerManager.AddTriggerListener( new RockTriggerListener(), EverythingMatcher<TriggerKey>.AllTriggers() );
 
                 // start the scheduler
+#if REVIEW_NET
+                await sched.Start();
+#else
                 sched.Start();
+#endif
 
                 // Wait up to 10 seconds for the job to complete. If the job
                 // hasn't completed yet, the Shutdown call below will wait.
                 await Task.WhenAny( listener.JobCompletedTask, Task.Delay( 10 * 1000 ) );
 
                 // stop the scheduler when done with job
+#if REVIEW_NET
+                await sched.Shutdown( true );
+#else
                 sched.Shutdown( true );
+#endif
 
                 return true;
             }
@@ -282,6 +298,39 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Gets the first time after the given time that the cron expression
+        /// will fire. This uses the same time zone as the job scheduler.
+        /// </summary>
+        /// <param name="cronExpression">The cron expression.</param>
+        /// <param name="afterDateTime">The Rock date and time to start from. This time itself is not included.</param>
+        /// <returns>The next Rock date and time, or <c>null</c> if the expression is not valid or will never fire again.</returns>
+        internal static DateTime? GetNextScheduledDateTime( string cronExpression, DateTime afterDateTime )
+        {
+            if ( cronExpression.IsNullOrWhiteSpace() || !IsValidCronDescription( cronExpression ) )
+            {
+                return null;
+            }
+
+            var expression = new CronExpression( cronExpression )
+            {
+                TimeZone = RockDateTime.OrgTimeZoneInfo
+            };
+
+            // Job dates are stored without an offset, in the organization's time
+            // zone. Add the offset so daylight saving changes come out right.
+            var unspecifiedDateTime = DateTime.SpecifyKind( afterDateTime, DateTimeKind.Unspecified );
+            var offset = RockDateTime.OrgTimeZoneInfo.GetUtcOffset( unspecifiedDateTime );
+            var nextDateTime = expression.GetNextValidTimeAfter( new DateTimeOffset( unspecifiedDateTime, offset ) );
+
+            if ( !nextDateTime.HasValue )
+            {
+                return null;
+            }
+
+            return TimeZoneInfo.ConvertTime( nextDateTime.Value, RockDateTime.OrgTimeZoneInfo ).DateTime;
+        }
+
+        /// <summary>
         /// Gets a friendly cron description, or 'Invalid Cron Expression' if it isn't valid.
         /// </summary>
         /// <param name="cronExpression">The cron expression.</param>
@@ -294,9 +343,12 @@ namespace Rock.Model
         }
 
         /// <summary>
-        /// Get the job types
+        /// Gets every class that can be scheduled as a job, in order of full name.
+        /// This also makes sure that the attributes of each class exist. A class
+        /// whose attributes cannot be updated is left out.
         /// </summary>
-        internal static List<ServiceJobOptionsBag> GetJobTypeOptions()
+        /// <returns>A list of job classes.</returns>
+        internal static List<Type> GetJobTypes()
         {
 #pragma warning disable CS0618 // Type or member is obsolete
             var jobs = Rock.Reflection.FindTypes( typeof( Quartz.IJob ) ).Values
@@ -316,8 +368,20 @@ namespace Rock.Model
                 }
             }
 
+            return jobsList
+                .OrderBy( a => a.FullName )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the options that describe every job type an administrator can
+        /// pick when adding a job.
+        /// </summary>
+        /// <returns>A list of job type options.</returns>
+        internal static List<ServiceJobOptionsBag> GetJobTypeOptions()
+        {
             var jobTypeOptions = new List<ServiceJobOptionsBag>();
-            foreach ( var job in jobsList.OrderBy( a => a.FullName ) )
+            foreach ( var job in GetJobTypes() )
             {
                 var friendlyName = GetJobTypeFriendlyName( job.FullName );
                 var description = Rock.Reflection.GetDescription( job ) ?? string.Empty;
@@ -404,7 +468,11 @@ namespace Rock.Model
         [RockInternal( "1.15" )]
         public static void ShutdownQuartzScheduler()
         {
+#if REVIEW_NET
+            QuartzScheduler?.Shutdown().Wait();
+#else
             QuartzScheduler?.Shutdown();
+#endif
         }
 
         /// <summary>
@@ -413,13 +481,21 @@ namespace Rock.Model
         /// <value>The quartz scheduler.</value>
         internal static IScheduler QuartzScheduler { get; private set; } = null;
 
+#if REVIEW_NET
+        internal static async Task InitializeJobScheduler()
+#else
         internal static void InitializeJobScheduler()
+#endif
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 // create scheduler
                 ISchedulerFactory schedulerFactory = new StdSchedulerFactory();
+#if REVIEW_NET
+                QuartzScheduler = await schedulerFactory.GetScheduler();
+#else
                 QuartzScheduler = schedulerFactory.GetScheduler();
+#endif
 
                 // get list of active jobs
                 ServiceJobService jobService = new ServiceJobService( rockContext );
@@ -441,7 +517,11 @@ namespace Rock.Model
                         // Schedule the job (unless the cron expression is set to never run for an on-demand job like rebuild streaks)
                         if ( job.CronExpression != ServiceJob.NeverScheduledCronExpression )
                         {
+#if REVIEW_NET
+                            await QuartzScheduler.ScheduleJob( jobDetail, jobTrigger );
+#else
                             QuartzScheduler.ScheduleJob( jobDetail, jobTrigger );
+#endif
                         }
 
                         //// if the last status was an error, but we now loaded successful, clear the error

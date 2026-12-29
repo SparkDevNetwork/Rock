@@ -217,14 +217,14 @@
 
 .btn.btn-success {
   color:              var(--base-interface-softest);
-  background-color:   var(--color-success-strong);
-  border-color:       var(--color-success-strong);
+  background-color:   var(--base-success);
+  border-color:       var(--base-success);
 
   &:focus,
   &.focus {
       color:            var(--base-interface-softest);
-      background-color: var(--color-success-strong);
-      border-color:     var(--color-success-strong);
+      background-color: var(--base-success);
+      border-color:     var(--base-success);
   }
   &:hover {
       color:            var(--base-interface-softest);
@@ -236,7 +236,7 @@
   .open > .dropdown-toggle & {
       color:            var(--base-interface-softest);
       background-color: var(--color-interface-softest);
-      border-color:     var(--color-success-strong);
+      border-color:     var(--base-success);
       background-image: none;
 
       &:hover,
@@ -253,8 +253,8 @@
       &:hover,
       &:focus,
       &.focus {
-        background-color: var(--color-success-strong);
-        border-color:     var(--color-success-strong);
+        background-color: var(--base-success);
+        border-color:     var(--base-success);
       }
   }
 
@@ -265,20 +265,20 @@
 
   .badge {
       color:            var(--color-success-strong);
-      background-color: var(--color-success-strong);
+      background-color: var(--base-success);
   }
 }
 
 .btn.btn-info{
   color:            var(--base-interface-softest);
-  background-color: var(--color-info-strong);
-  border-color:     var(--color-info-strong);
+  background-color: var(--base-info);
+  border-color:     var(--base-info);
 
   &:focus,
   &.focus {
       color:            var(--base-interface-softest);
-      background-color: var(--color-info-strong);
-      border-color:     var(--color-info-strong);
+      background-color: var(--base-info);
+      border-color:     var(--base-info);
   }
   &:hover {
     color:            var(--base-interface-softest);
@@ -289,8 +289,8 @@
   &.active,
   .open > .dropdown-toggle & {
       color:            var(--base-interface-softest);
-      background-color: var(--color-info-strong);
-      border-color:     var(--color-info-strong);
+      background-color: var(--base-info);
+      border-color:     var(--base-info);
       background-image: none;
 
       &:hover,
@@ -307,8 +307,8 @@
     &:hover,
     &:focus,
     &.focus {
-      background-color: var(--color-info-strong);
-      border-color:     var(--color-info-strong);
+      background-color: var(--base-info);
+      border-color:     var(--base-info);
       }
   }
 
@@ -319,20 +319,20 @@
 
   .badge {
       color:            var(--color-info-strong);
-      background-color: var(--color-info-strong);
+      background-color: var(--base-info);
   }
 }
 
 .btn.btn-warning{
   color:            var(--base-interface-softest);
-  background-color: var(--color-warning-strong);
-  border-color:     var(--color-warning-strong);
+  background-color: var(--base-warning);
+  border-color:     var(--base-warning);
 
   &:focus,
   &.focus {
       color:            var(--base-interface-softest);
-      background-color: var(--color-warning-strong);
-      border-color:     var(--color-warning-strong);
+      background-color: var(--base-warning);
+      border-color:     var(--base-warning);
   }
   &:hover {
     color:            var(--base-interface-softest);
@@ -344,7 +344,7 @@
   .open > .dropdown-toggle & {
       color:            var(--base-interface-softest);
       background-color: var(--color-interface-softest);
-      border-color:     var(--color-warning-strong);
+      border-color:     var(--base-warning);
       background-image: none;
 
       &:hover,
@@ -361,8 +361,8 @@
     &:hover,
     &:focus,
     &.focus {
-      background-color: var(--color-warning-strong);
-      border-color:     var(--color-warning-strong);
+      background-color: var(--base-warning);
+      border-color:     var(--base-warning);
       }
   }
 
@@ -373,21 +373,21 @@
 
   .badge {
       color:            var(--base-warning-strong);
-      background-color: var(--color-warning-strong);
+      background-color: var(--base-warning);
   }
 }
 
 .btn.btn-danger,
 .btn-danger-solid {
   color:            var(--base-interface-softest);
-  background-color: var(--color-danger-strong);
-  border-color:     var(--color-danger-strong);
+  background-color: var(--base-danger);
+  border-color:     var(--base-danger);
 
   &:focus,
   &.focus {
       color:            var(--base-interface-softest);
-      background-color: var(--color-danger-strong);
-      border-color:     var(--color-danger-strong);
+      background-color: var(--base-danger);
+      border-color:     var(--base-danger);
   }
   &:hover {
     color:            var(--base-interface-softest);
@@ -400,7 +400,7 @@
       color:            var(--base-interface-softest);
       background-color: var(--color-interface-softest);
       background-image: none;
-      border-color:     var(--color-danger-strong);
+      border-color:     var(--base-danger);
 
       &:hover,
       &:focus,
@@ -416,8 +416,8 @@
     &:hover,
     &:focus,
     &.focus {
-      background-color: var(--color-danger-strong);
-      border-color:     var(--color-danger-strong);
+      background-color: var(--base-danger);
+      border-color:     var(--base-danger);
       }
   }
 
@@ -428,7 +428,7 @@
 
   .badge {
       color:            var(--base-danger-strong);
-      background-color: var(--color-danger-strong);
+      background-color: var(--base-danger);
   }
 }
 
@@ -560,23 +560,23 @@
   }
 
   .btn-success.active {
-    background-color: var(--color-success-strong);
-    border-color:     var(--color-success-strong);
+    background-color: var(--base-success);
+    border-color:     var(--base-success);
   }
 
   .btn-info.active {
-    background-color: var(--color-info-strong);
-    border-color:     var(--color-info-strong);
+    background-color: var(--base-info);
+    border-color:     var(--base-info);
   }
 
   .btn-warning.active {
-    background-color: var(--color-warning-strong);
-    border-color:     var(--color-warning-strong);
+    background-color: var(--base-warning);
+    border-color:     var(--base-warning);
   }
 
   .btn-danger.active {
-    background-color: var(--color-danger-strong);
-    border-color:     var(--color-danger-strong);
+    background-color: var(--base-danger);
+    border-color:     var(--base-danger);
   }
 }
 

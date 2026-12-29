@@ -121,6 +121,7 @@ namespace Rock.Tests.Rest
 
         #region Signatures
 
+#if NETFRAMEWORK
         [TestMethod]
         public void LaunchWorkflow_PublicSignatures_AreUnchanged()
         {
@@ -147,7 +148,9 @@ namespace Rock.Tests.Rest
                 Assert.AreEqual( typeof( Dictionary<string, string> ), method.GetParameters()[3].ParameterType );
             }
         }
+#endif
 
+#if NETFRAMEWORK
         [TestMethod]
         public void WorkflowEntry_PublicSignature_IsUnchanged()
         {
@@ -158,10 +161,11 @@ namespace Rock.Tests.Rest
                 .Where( m => m.Name == "WorkflowEntry" )
                 .ToList();
 
-            Assert.AreEqual( 1, methods.Count );
+            Assert.HasCount( 1, methods );
             Assert.AreEqual( "Int32", GetParameterList( methods[0] ) );
             Assert.AreEqual( typeof( Rock.Model.Workflow ), methods[0].ReturnType );
         }
+#endif
 
         #endregion
     }

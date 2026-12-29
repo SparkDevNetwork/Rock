@@ -976,7 +976,10 @@ namespace Rock.Model
 
             // In the case of Group as a property (not a collection), we DO want to fetch the group record even if it is archived, so ensure that AllowPropertyFilter = false;
             // NOTE: This is not specific to Group, it is for any Filtered Model (currently just Group and GroupMember)
+#if REVIEW_NETFRAMEWORK
+            // NET5: This doesn't seem to exist in ZZZ tools for EF Core.
             Z.EntityFramework.Plus.QueryFilterManager.AllowPropertyFilter = false;
+#endif
         }
     }
 

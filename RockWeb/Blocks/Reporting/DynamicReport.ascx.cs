@@ -375,6 +375,12 @@ namespace RockWeb.Blocks.Reporting
                                 {
                                     selection = selectionUserPreference;
                                 }
+
+                                // The viewer can write their own preference, so it must not name data they cannot view.
+                                if ( !component.IsSelectionAuthorizedForEdit( reportEntityTypeModel, selection, CurrentPerson ) )
+                                {
+                                    selection = filter.Selection;
+                                }
                             }
 
                             if ( component is Rock.Reporting.DataFilter.IUpdateSelectionFromRockRequestContext )
@@ -427,7 +433,12 @@ namespace RockWeb.Blocks.Reporting
                                 filterControl.SetSelection( filter.Selection );
                                 filterControl.OriginalSelection = filterControl.GetSelection();
 
-                                if ( selection != filter.Selection )
+                                // The person writes their own preferences, and SetSelection makes the value a trusted
+                                // server selection, so a preference they may not use falls back to the saved filter.
+                                var isSelectionChangeAllowed = selection != filter.Selection
+                                    && component.IsSelectionAuthorizedForEdit( reportEntityTypeModel, selection, CurrentPerson );
+
+                                if ( isSelectionChangeAllowed )
                                 {
                                     filterControl.SetSelection( selection );
                                 }
@@ -442,7 +453,8 @@ namespace RockWeb.Blocks.Reporting
                         if ( !filterIsConfigurable )
                         {
                             // not configurable so just label it with the selection summary
-                            defaultFilterLabel = component.FormatSelection( reportEntityTypeModel, filter.Selection );
+                            // (plain text that can include saved filter values and entity names, so encode it for the Label HTML).
+                            defaultFilterLabel = component.FormatSelection( reportEntityTypeModel, filter.Selection ).EncodeHtml();
 
                             // configuration not visible, so set the selection to what it was in the dataview when it was saved, even if setSelection=False
                             filterControl.SetSelection( filter.Selection );
@@ -911,9 +923,9 @@ namespace RockWeb.Blocks.Reporting
                 }
 
                 lFilterDetails.Text = new DescriptionList()
-                    .Add( "Filter", filterInfo.TitlePath )
-                    .Add( "Summary", filterInfo.Summary )
-                    .Add( "Parent Data View", filterInfo.FromDataViewName )
+                    .Add( "Filter", filterInfo.TitlePath.EncodeHtml() )
+                    .Add( "Summary", filterInfo.Summary.EncodeHtml() )
+                    .Add( "Parent Data View", filterInfo.FromDataViewName.EncodeHtml() )
                     .Html;
             }
         }

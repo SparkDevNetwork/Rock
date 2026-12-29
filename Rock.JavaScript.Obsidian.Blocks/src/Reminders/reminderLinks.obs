@@ -44,15 +44,6 @@
     </template>
 </template>
 
-<style scoped>
-.reminder-link-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-}
-</style>
-
 <script setup lang="ts">
     import { computed, onBeforeUnmount, onMounted, ref } from "vue";
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, useReloadBlock } from "@Obsidian/Utility/block";

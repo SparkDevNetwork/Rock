@@ -15,6 +15,7 @@
 //  + Panel Worksurface
 //  + Drawer Pull
 //  + Panel Footer Content
+//  + Detail Photo
 //  + Panel Help
 //  + Panel Waterfall
 // =============================================================
@@ -172,7 +173,7 @@
       .panel-secondary-actions:last-child .btn-panel-action,
       .quick-filter:last-child,
       .quick-filter:last-child .btn-panel-action {
-        border-top-right-radius: var(--rounded-small);
+        border-top-right-radius: calc(var(--panel-radius) - 1px);
       }
 
       .quick-filter:last-child.quick-filter-active {
@@ -184,7 +185,7 @@
 
         .quick-filter-open,
         .quick-filter-open * {
-          border-top-right-radius: var(--rounded-small);
+          border-top-right-radius: calc(var(--panel-radius) - 1px);
         }
       }
       // If the panel's quick filter has an immediate sibling to the right that's NOT a .btn-panel-action, add a right margin.
@@ -302,14 +303,25 @@
   &.panel-collapsed {
     .panel-heading,
     .panel-header,
-    .panel-sub-header,
+    .panel-sub-header {
+      border-radius: calc(var(--panel-radius) - 1px);
+      border-bottom: none;
+    }
+    // The help button sits inside the header actions, so it is not a flush panel band and keeps its own radius.
     .panel-action-help {
       border-radius: var(--rounded-medium);
       border-bottom: none;
     }
     .panel-drawer,
     .tabbed-bar {
-      border-radius: var(--rounded-medium);
+      border-radius: calc(var(--panel-radius) - 1px);
+    }
+    // Only the first band touches the panel's top edge, so a band that follows another one keeps square top corners.
+    .panel-sub-header:not(:first-child),
+    .panel-drawer:not(:first-child),
+    .tabbed-bar:not(:first-child) {
+      border-top-left-radius: 0;
+      border-top-right-radius: 0;
     }
     .panel-drawer > .drawer-pull {
       border-bottom: none;
@@ -328,7 +340,7 @@
     .panel-heading,
     .panel-header {
       border-bottom: none;
-      border-radius: var(--rounded-medium);
+      border-radius: calc(var(--panel-radius) - 1px);
     }
   }
 
@@ -393,7 +405,7 @@
   box-shadow:             0 0 1px 0 rgba(0,0,0,0.03), 0 1px 3px 0 rgba(0,0,0,0.08);
   background:             var(--color-interface-softest);
   border:                 1px solid var(--color-interface-soft);
-  border-radius:          var(--rounded-small);
+  border-radius:          var(--panel-radius);
   margin-bottom:          var(--spacing-large);
   /* The sidebar panel content spans 1 of the 4 columns of the 1st row. */
   > .panel-sidebar-content {
@@ -501,7 +513,9 @@
     padding:        var(--spacing-medium) 0;
     margin:         0;
     background:     var(--color-interface-softest);
+    border:         0;
     border-bottom:  1px solid var(--color-interface-soft);
+    border-radius:  0;
   }
 
 
@@ -588,7 +602,9 @@
     padding:        var(--spacing-medium) 0;
     margin:         0;
     background:     var(--color-interface-softest);
+    border:         0;
     border-bottom:  1px solid var(--color-interface-soft);
+    border-radius:  0;
   }
 
 
@@ -630,6 +646,21 @@
 
 }
 
+// A grid pulled flush against a panel-block body edge sits inside the panel's 1px border, so its corners follow the panel's inner radius.
+// The Obsidian grid sets its own radius, so target both the wrapper and descendant directly.
+.panel-block .panel-body {
+  .grid.grid-panel,
+  .grid.grid-panel .grid-obsidian {
+    --grid-radius: calc(var(--panel-radius) - 1px);
+  }
+
+  // The pulled-flush wrapper already closes the panel, so the Obsidian grid inside must not add its own bottom margin as a gap.
+  .panel-fullwidth:last-child > .grid-obsidian,
+  .grid.grid-panel:last-child > .grid-obsidian {
+    margin-bottom: 0;
+  }
+}
+
 .panel-block,
 .panel-section,
 .panel-note {
@@ -640,8 +671,8 @@
     align-content:            center;
     align-items:              center;
     // Have to add these before the border was overlapping each other.
-    border-top-left-radius:   var(--rounded-medium);
-    border-top-right-radius:  var(--rounded-medium);
+    border-top-left-radius:   calc(var(--panel-radius) - 1px);
+    border-top-right-radius:  calc(var(--panel-radius) - 1px);
 
     .row {
       width:          100%;
@@ -668,6 +699,13 @@
       .btn {
         vertical-align: baseline;
       }
+    }
+
+    // Obsidian panels always render a .panel-header-actions container, even when no action buttons are visible. When it
+    // is empty, nothing else supplies the right-side spacing, so the labels would sit flush against the panel edge.
+    // Add spacing to match the title inset. :has() can't be nested inside another :has(), so it is applied to the header.
+    &:has(> .panel-header-actions):not(:has(> .panel-header-actions > *)) > .panel-labels {
+      margin-right:   var(--spacing-large);
     }
 
     > .description {
@@ -753,8 +791,8 @@
   padding: var(--spacing-medium);
   background: var(--color-interface-softer);
   border-top: 1px solid var(--color-interface-soft);
-  border-bottom-left-radius: var(--rounded-medium);
-  border-bottom-right-radius: var(--rounded-medium);
+  border-bottom-left-radius: calc(var(--panel-radius) - 1px);
+  border-bottom-right-radius: calc(var(--panel-radius) - 1px);
 }
 
 .panel-sidebar-footer-content {
@@ -762,6 +800,25 @@
 }
 
 // ===================== END PANEL FOOTER CONTENT =====================
+
+// ======================= DETAIL PHOTO =======================
+
+// Image shown in the view mode of a detail block (for example Group Detail). The
+// height is capped so a tall portrait image does not stretch the panel. Width stays
+// automatic so the aspect ratio is preserved and the image is only ever scaled
+// down, never stretched. The image sits in a column flexbox, so align-self keeps
+// it from stretching to the full width of the panel.
+.detail-photo {
+  display:                block;
+  align-self:             flex-start;
+  width:                  auto;
+  height:                 auto;
+  max-width:              100%;
+  max-height:             300px;
+  border-radius:          var(--rounded-small);
+}
+
+// ===================== END DETAIL PHOTO =====================
 
 // ===================== PANEL HELP =====================
 
@@ -864,7 +921,12 @@
 
 .docked-panel-container[data-position="right"] .docked-panel {
   right: 0;
-  border-radius: var(--rounded-large) 0 0 var(--rounded-large);
+  border-radius: var(--panel-radius) 0 0 var(--panel-radius);
+}
+
+.docked-panel-container[data-position="left"] .docked-panel {
+  left: 0;
+  border-radius: 0 var(--panel-radius) var(--panel-radius) 0;
 }
 
 .docked-panel-header,

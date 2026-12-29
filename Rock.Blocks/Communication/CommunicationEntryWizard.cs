@@ -3176,6 +3176,8 @@ namespace Rock.Blocks.Communication
                     // store the CurrentPerson's current Email and SMS number so we can restore it after changing them to the Test Email/SMS Number
                     var testPersonId = currentPerson.Id;
                     var testPersonOriginalEmailAddress = currentPerson.Email;
+                    var testPersonOriginalIsEmailActive = currentPerson.IsEmailActive;
+                    var testPersonOriginalEmailNote = currentPerson.EmailNote;
                     var testPersonOriginalSMSPhoneNumber = currentPerson.PhoneNumbers
                                             .Where( p => p.IsMessagingEnabled )
                                             .Select( a => a.Number )
@@ -3294,25 +3296,28 @@ namespace Rock.Blocks.Communication
                     {
                         try
                         {
-                            // make sure we delete the test communication record we created to send the test
+                            // make sure the test communication record we created to send the test gets cleaned up
                             if ( communicationService != null && testCommunication != null )
                             {
                                 var testCommunicationId = testCommunication.Id;
-                                var pushMediumEntityTypeGuid = Rock.SystemGuid.EntityType.COMMUNICATION_MEDIUM_PUSH_NOTIFICATION.AsGuid();
 
-                                if ( testCommunication.GetMediums().Any( a => a.EntityType.Guid == pushMediumEntityTypeGuid ) )
-                                {
-                                    // We can't actually delete the test communication since if it is an
-                                    // action type of "Show Details" then they won't be able to view the
-                                    // communication on their device to see how it looks. Instead we switch
-                                    // the communication to be transient so the cleanup job will take care
-                                    // of it later.
-                                    testCommunication.Status = CommunicationStatus.Transient;
-                                }
-                                else
-                                {
-                                    communicationService.Delete( testCommunication );
-                                }
+                                /*
+                                    12/11/26 - ZK
+
+                                    The test communication used to be deleted here for every medium
+                                    except push notifications. Deleting a Communication cascades to
+                                    CommunicationRecipient, and on databases with a very large
+                                    CommunicationRecipient table SQL Server can choose a plan that
+                                    scans the whole table. That made Send Test wait 5 to 30 seconds,
+                                    and when the delete timed out the test communication was left
+                                    behind as Approved. Now we always switch it to Transient, as was
+                                    already done for push notifications (so a "Show Details" push can
+                                    still be viewed on the device). Transient communications are hidden
+                                    from the communication list and the Rock Cleanup job deletes them.
+
+                                    Reason: Send Test should not wait on, or depend on, a slow delete.
+                                */
+                                testCommunication.Status = CommunicationStatus.Transient;
 
                                 rockContext.SaveChanges( disablePrePostProcessing: true );
 
@@ -3349,7 +3354,32 @@ namespace Rock.Blocks.Communication
                                 {
                                     if ( personToUpdate.Email != testPersonOriginalEmailAddress )
                                     {
+                                        /*
+                                            12/17/26 - ZK
+
+                                            While the test is sent, the test address is saved as this
+                                            person's email. If that address bounces (for example a typo),
+                                            the email transport's webhook finds this person by the bounced
+                                            address and marks their email inactive with a bounce note. So
+                                            we also put back the email active setting and note we started
+                                            with, not just the address.
+
+                                            A bounce can still land after the person is loaded above and
+                                            before this save. Then the loaded copy would match the values we
+                                            started with and the change would not be seen. We mark both
+                                            properties as modified so they are always written.
+
+                                            Reason: A bounce on a Send Test address must not deactivate
+                                            the sender's own email.
+                                        */
                                         personToUpdate.Email = testPersonOriginalEmailAddress;
+                                        personToUpdate.IsEmailActive = testPersonOriginalIsEmailActive;
+                                        personToUpdate.EmailNote = testPersonOriginalEmailNote;
+
+                                        var personToUpdateEntry = restorePersonContext.Entry( personToUpdate );
+                                        personToUpdateEntry.Property( p => p.IsEmailActive ).IsModified = true;
+                                        personToUpdateEntry.Property( p => p.EmailNote ).IsModified = true;
+
                                         restorePersonContext.SaveChanges( disablePrePostProcessing: true );
                                     }
                                 }

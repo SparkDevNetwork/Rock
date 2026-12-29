@@ -21,7 +21,6 @@ using System.ComponentModel;
 using Rock.Attribute;
 using Rock.Model;
 using Rock.Security;
-using Rock.Tasks;
 using Rock.ViewModels.Blocks;
 using Rock.ViewModels.Blocks.Security.Logout;
 using Rock.Web.UI.Controls;
@@ -105,17 +104,6 @@ namespace Rock.Blocks.Security
 
             if ( currentPerson != null )
             {
-                if ( RequestContext.CurrentUser != null )
-                {
-                    var updateUserLastActivityMsg = new UpdateUserLastActivity.Message
-                    {
-                        UserId = RequestContext.CurrentUser.Id,
-                        LastActivityDate = RockDateTime.Now,
-                        IsOnline = false
-                    };
-                    updateUserLastActivityMsg.Send();
-                }
-
                 // Resolve the Lava message before signing out so CurrentPerson is available.
                 var redirectPageUrl = this.GetLinkedPageUrl( AttributeKey.RedirectPage );
 
@@ -135,7 +123,15 @@ namespace Rock.Blocks.Security
                     bag.RedirectUrl = redirectPageUrl;
                 }
 
-                Authorization.SignOut();
+                new Model.PersonSessionService( RockContext ).SignOut( RequestContext );
+
+                // Regenerate the browser-session identifier so the next
+                // interaction-tracking call creates a fresh InteractionSession
+                // row rather than continuing to write activity against the
+                // row tied to the just-logged-out PersonSession. Matches the
+                // "Logout | Create new" row of the spec's InteractionSession
+                // sync table.
+                RequestContext.RegenerateBrowserSessionId();
             }
 
             return bag;

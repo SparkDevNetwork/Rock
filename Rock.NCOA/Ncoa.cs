@@ -1,11 +1,22 @@
 using System;
 using System.Collections.Generic;
+#if NETFRAMEWORK
 using System.Data.Entity;
 using System.Data.Entity.Spatial;
+#endif
+#if REVIEW_NET
+using System.Globalization;
+#endif
 using System.IO;
 using System.Linq;
 
 using CsvHelper;
+
+#if REVIEW_NET
+using Microsoft.EntityFrameworkCore;
+
+using Rock.Core.Geography;
+#endif
 
 using Rock.Configuration;
 using Rock.Data;
@@ -15,6 +26,12 @@ using Rock.SystemKey;
 using Rock.Utility.Settings.SparkData;
 using Rock.ViewModels.Blocks.Communication.NcoaProcess;
 using Rock.Web.Cache;
+
+#if NETFRAMEWORK
+using Point = System.Data.Entity.Spatial.DbGeography;
+#else
+using Point = NetTopologySuite.Geometries.Point;
+#endif
 
 namespace Rock.NCOA
 {
@@ -391,9 +408,9 @@ namespace Rock.NCOA
         /// Gets the Geo points of all the campuses.
         /// </summary>
         /// <returns></returns>
-        private List<DbGeography> GetCampusGeoPoints()
+        private List<Point> GetCampusGeoPoints()
         {
-            List<DbGeography> campusGeoPoints = new List<DbGeography>();
+            var campusGeoPoints = new List<Point>();
             var campusLocations = CampusCache.All( false ).Select( c => c.Location );
             if ( campusLocations != null )
             {
@@ -403,7 +420,11 @@ namespace Rock.NCOA
                     {
                         if ( campusLocation.Longitude != null && campusLocation.Latitude != null )
                         {
+#if REVIEW_NETFRAMEWORK
                             var geo = DbGeography.PointFromText( string.Format( "POINT({0} {1})", campusLocation.Longitude, campusLocation.Latitude ), DbGeography.DefaultCoordinateSystemId );
+#else
+                            var geo = Location.GetGeoPoint( campusLocation.Latitude.Value, campusLocation.Longitude.Value );
+#endif
                             if ( geo != null )
                             {
                                 campusGeoPoints.Add( geo );
@@ -626,7 +647,7 @@ namespace Rock.NCOA
         /// <param name="previousValueId">The previous value identifier.</param>
         /// <param name="ncoaReturnRecords">The NCOA return records.</param>
         /// <param name="campusGeoPoints">The campus Geo points.</param>
-        private string ProcessNcoaResultsFamilyMove( DefinedValueCache inactiveReason, decimal? minMoveDistance, int? homeValueId, int? previousValueId, List<NcoaReturnRecord> ncoaReturnRecords, List<DbGeography> campusGeoPoints )
+        private string ProcessNcoaResultsFamilyMove( DefinedValueCache inactiveReason, decimal? minMoveDistance, int? homeValueId, int? previousValueId, List<NcoaReturnRecord> ncoaReturnRecords, List<Point> campusGeoPoints )
         {
             List<int> ncoaIds = null;
             // Process 'Move' NCOA Types (The 'Family' move types will be processed first)
@@ -781,7 +802,7 @@ namespace Rock.NCOA
         /// <param name="campusGeoPoints">The Geo points of all the campuses.</param>
         /// <param name="ncoaReturnRecords">The NCOA return records.</param>
         /// <returns></returns>
-        private bool IsCloseToCampus( NcoaHistory ncoaHistory, decimal? minMoveDistance, List<DbGeography> campusGeoPoints, List<NcoaReturnRecord> ncoaReturnRecords )
+        private bool IsCloseToCampus( NcoaHistory ncoaHistory, decimal? minMoveDistance, List<Point> campusGeoPoints, List<NcoaReturnRecord> ncoaReturnRecords )
         {
             if ( ncoaHistory.MoveDistance.HasValue && minMoveDistance.HasValue &&
                 ncoaHistory.MoveDistance.Value >= minMoveDistance.Value )
@@ -805,13 +826,38 @@ namespace Rock.NCOA
                 {
                     try
                     {
+#if REVIEW_NETFRAMEWORK
                         var geoPoint = DbGeography.PointFromText( string.Format( "POINT({0} {1})", ncoaReturnRecord.Longitude, ncoaReturnRecord.Latitude ), DbGeography.DefaultCoordinateSystemId );
+#else
+                        // This throws if a coordinate is not a number, the same as
+                        // PointFromText does, so the fail safe state is returned.
+                        var geoPoint = Location.GetGeoPoint(
+                            double.Parse( ncoaReturnRecord.Latitude, CultureInfo.InvariantCulture ),
+                            double.Parse( ncoaReturnRecord.Longitude, CultureInfo.InvariantCulture ) );
+#endif
                         if ( geoPoint != null )
                         {
                             foreach ( var campusGeoPoint in campusGeoPoints )
                             {
 
-                                var distance = campusGeoPoint.Distance( geoPoint ) ?? 0.0D * 0.00062137505D;
+#if REVIEW_NETFRAMEWORK
+                                /*
+                                    11/23/26 - CLAUDE
+
+                                    The parentheses make the meters-to-miles conversion apply to the
+                                    distance itself. Before, the ?? operator bound looser than the
+                                    multiply, so only the 0.0 fallback was converted. The distance
+                                    stayed in meters and was compared to a setting in miles. A new
+                                    address only counted as close if it was within N meters of a
+                                    campus (N being the setting in miles), so almost no family or
+                                    individual was treated as close to a campus.
+
+                                    Reason: Convert the campus distance to miles before comparing it.
+                                */
+                                var distance = ( campusGeoPoint.Distance( geoPoint ) ?? 0.0D ) * Location.MilesPerMeter;
+#else
+                                var distance = GeographyHelpers.GetDistanceInMeters( campusGeoPoint, geoPoint ) * Location.MilesPerMeter;
+#endif
                                 if ( distance < ( double ) minMoveDistance.Value )
                                 {
                                     isCloseToCampus = true;
@@ -916,7 +962,7 @@ namespace Rock.NCOA
         /// <param name="previousValueId">The previous value identifier.</param>
         /// <param name="ncoaReturnRecords">The NCOA return records.</param>
         /// <param name="campusGeoPoints">The campus Geo points.</param>
-        private string ProcessNcoaResultsIndividualMove( DefinedValueCache inactiveReason, decimal? minMoveDistance, int? homeValueId, int? previousValueId, List<NcoaReturnRecord> ncoaReturnRecords, List<DbGeography> campusGeoPoints )
+        private string ProcessNcoaResultsIndividualMove( DefinedValueCache inactiveReason, decimal? minMoveDistance, int? homeValueId, int? previousValueId, List<NcoaReturnRecord> ncoaReturnRecords, List<Point> campusGeoPoints )
         {
             List<int> ncoaIds = null;
             // Process 'Move' NCOA Types (For the remaining Individual move types that weren't updated with the family move)

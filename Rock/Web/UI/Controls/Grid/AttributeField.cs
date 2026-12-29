@@ -153,12 +153,12 @@ namespace Rock.Web.UI.Controls
                             return boolValue ? "<i class=\"ti ti-check\"></i>" : string.Empty;
                         }
 
-                        string resultHtml = attrib.FieldType.Field.FormatValueAsHtml( null, attrib.EntityTypeId, dataItem.Id, rawValue, attrib.QualifierValues, condensed );
+                        string resultHtml = attrib.FieldType.Field.FormatValueAsHtml( attrib.EntityTypeId, dataItem.Id, rawValue, attrib.ConfigurationValues, condensed );
                         return new HtmlString( resultHtml ?? string.Empty );
                     }
                     else
                     {
-                        string result = attrib.FieldType.Field.FormatValue( null, attrib.EntityTypeId, dataItem.Id, rawValue, attrib.QualifierValues, condensed );
+                        string result = attrib.FieldType.Field.FormatValue( attrib.EntityTypeId, dataItem.Id, rawValue, attrib.ConfigurationValues, condensed );
                         return result ?? string.Empty;
                     }
                 }

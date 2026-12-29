@@ -216,7 +216,7 @@ namespace Rock.Blocks.Cms
 
             if ( loadAttributes )
             {
-                bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeIncluded );
+                bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => IsAttributeIncluded( a ) && IsAttributeViewable( a ) );
             }
 
             return bag;
@@ -239,7 +239,7 @@ namespace Rock.Blocks.Cms
 
             if ( loadAttributes )
             {
-                bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeIncluded );
+                bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => IsAttributeIncluded( a ) && IsAttributeEditable( a ) );
             }
 
             return bag;
@@ -273,7 +273,7 @@ namespace Rock.Blocks.Cms
                 {
                     entity.LoadAttributes( rockContext );
 
-                    entity.SetPublicAttributeValues( box.Entity.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeIncluded );
+                    entity.SetPublicAttributeValues( box.Entity.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: a => IsAttributeIncluded( a ) && IsAttributeEditable( a ) );
                 } );
 
             return true;
@@ -382,6 +382,53 @@ namespace Rock.Blocks.Cms
         {
             // Don't include the special attributes "Order" and "Active".
             return attribute.Key != "Order" && attribute.Key != "Active";
+        }
+
+        /*
+            12/03/2026 - MSE
+
+            This block is secured by block security, not entity security, so the
+            attribute helpers are called with enforceSecurity: false. Turning it on
+            would fall back to entity and Global Default security when an attribute
+            has no rule of its own, which would hide attributes from people the
+            block already allows. Instead these filters apply only the rules set
+            explicitly on the attribute itself (AuthorizedForEntity without the
+            parent authority walk). When the attribute has no rule for the action
+            the block security that was already checked decides. Attributes that
+            are viewable but not editable are left out of the edit form, and their
+            stored values are kept on save.
+
+            Reason: Honor attribute-level View and Edit security.
+        */
+
+        /// <summary>
+        /// Determines if the current person is allowed to view the attribute
+        /// on this block. Only security rules defined directly on the attribute
+        /// are considered; otherwise the block security applies.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be viewed; otherwise <c>false</c>.</returns>
+        private bool IsAttributeViewable( AttributeCache attribute )
+        {
+            return Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, RequestContext.CurrentPerson ) ?? true;
+        }
+
+        /// <summary>
+        /// Determines if the current person is allowed to edit the attribute
+        /// on this block. The attribute must also be viewable. Only security
+        /// rules defined directly on the attribute are considered; otherwise
+        /// the block security applies.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be edited; otherwise <c>false</c>.</returns>
+        private bool IsAttributeEditable( AttributeCache attribute )
+        {
+            if ( !IsAttributeViewable( attribute ) )
+            {
+                return false;
+            }
+
+            return Authorization.AuthorizedForEntity( attribute, Authorization.EDIT, RequestContext.CurrentPerson ) ?? true;
         }
 
         /// <inheritdoc/>

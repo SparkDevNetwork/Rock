@@ -25,6 +25,7 @@ using System.Linq;
 using Rock.Attribute;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemKey;
 using Rock.Utility.Settings.DataAutomation;
 using Rock.ViewModels.Blocks.Administration.DataAutomationSettings;
@@ -49,6 +50,16 @@ namespace Rock.Blocks.Administration
     [Rock.SystemGuid.BlockTypeGuid( "E34C45E9-97CA-4902-803B-1EFAC9174083" )]
     public class DataAutomationSettings : RockBlockType
     {
+        #region Fields
+
+        /// <summary>
+        /// The data view identifiers already stored in the settings when a save
+        /// starts. These are kept on save even when the person may not view them.
+        /// </summary>
+        private HashSet<int> _savedDataViewIds = new HashSet<int>();
+
+        #endregion Fields
+
         #region Methods
 
         /// <inheritdoc/>
@@ -66,8 +77,44 @@ namespace Rock.Blocks.Administration
                 KnownRelationshipGroupTypeGuid = knownRelationshipGroupType?.Guid,
 
                 // The campus update section only makes sense when more than one campus exists.
-                IsUpdateFamilyCampusVisible = CampusCache.All().Count > 1
+                IsUpdateFamilyCampusVisible = CampusCache.All().Count > 1,
+                IsEditable = CanEdit()
             };
+        }
+
+        /// <summary>
+        /// Determines whether the current person may change the settings.
+        /// Requires EDIT or ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may save the settings; otherwise <c>false</c>.</returns>
+        private bool CanEdit()
+        {
+            return BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+                || BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Gets the identifiers of every data view the stored settings use.
+        /// </summary>
+        /// <returns>The stored data view identifiers.</returns>
+        private HashSet<int> GetSavedDataViewIds()
+        {
+            var reactivateSettings = Rock.Web.SystemSettings.GetValue( SystemSetting.DATA_AUTOMATION_REACTIVATE_PEOPLE ).FromJsonOrNull<ReactivatePeople>() ?? new ReactivatePeople();
+            var inactivateSettings = Rock.Web.SystemSettings.GetValue( SystemSetting.DATA_AUTOMATION_INACTIVATE_PEOPLE ).FromJsonOrNull<InactivatePeople>() ?? new InactivatePeople();
+            var connectionStatusSettings = Rock.Web.SystemSettings.GetValue( SystemSetting.DATA_AUTOMATION_UPDATE_PERSON_CONNECTION_STATUS ).FromJsonOrNull<UpdatePersonConnectionStatus>() ?? new UpdatePersonConnectionStatus();
+            var familyStatusSettings = Rock.Web.SystemSettings.GetValue( SystemSetting.DATA_AUTOMATION_UPDATE_FAMILY_STATUS ).FromJsonOrNull<UpdateFamilyStatus>() ?? new UpdateFamilyStatus();
+
+            var dataViewIds = new List<int?>
+            {
+                reactivateSettings.IncludeDataView,
+                reactivateSettings.ExcludeDataView,
+                inactivateSettings.NotInDataview
+            };
+
+            dataViewIds.AddRange( connectionStatusSettings.ConnectionStatusValueIdDataviewIdMapping?.Values ?? Enumerable.Empty<int?>() );
+            dataViewIds.AddRange( familyStatusSettings.GroupStatusValueIdDataviewIdMapping?.Values ?? Enumerable.Empty<int?>() );
+
+            return new HashSet<int>( dataViewIds.Where( id => id.HasValue ).Select( id => id.Value ) );
         }
 
         /// <summary>
@@ -474,14 +521,39 @@ namespace Rock.Blocks.Administration
         }
 
         /// <summary>
-        /// Resolves the data view id from a list item bag.
+        /// Resolves the data view id from a list item bag. The data view must be
+        /// of the expected entity type, and one the person may view unless it
+        /// is already stored in the settings.
         /// </summary>
         /// <param name="bag">The list item bag containing a data view unique identifier.</param>
-        /// <returns>The data view id, or <c>null</c> when it cannot be resolved.</returns>
-        private int? ResolveDataViewId( ListItemBag bag )
+        /// <param name="entityTypeGuid">The unique identifier of the entity type the data view must be for.</param>
+        /// <returns>The data view id, or <c>null</c> when it cannot be resolved or may not be used.</returns>
+        private int? ResolveDataViewId( ListItemBag bag, string entityTypeGuid )
         {
             var guid = bag?.Value.AsGuidOrNull();
-            return guid.HasValue ? DataViewCache.Get( guid.Value )?.Id : null;
+            var dataView = guid.HasValue ? DataViewCache.Get( guid.Value ) : null;
+
+            if ( dataView == null || dataView.EntityTypeId != EntityTypeCache.GetId( entityTypeGuid.AsGuid() ) )
+            {
+                return null;
+            }
+
+            /*
+                12/08/2026 - MSE
+
+                The data view pickers only offer data views the person may view,
+                but the posted value is not limited to them. A data view already
+                stored in the settings is kept so an editor who cannot view it does
+                not wipe it out by saving other changes.
+
+                Reason: Editors must not attach data views they may not view.
+            */
+            if ( _savedDataViewIds.Contains( dataView.Id ) )
+            {
+                return dataView.Id;
+            }
+
+            return dataView.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) ? dataView.Id : ( int? ) null;
         }
 
         #endregion Conversion Helpers
@@ -496,10 +568,25 @@ namespace Rock.Blocks.Administration
         [BlockAction]
         public BlockActionResult SaveSettings( DataAutomationSettingsBag bag )
         {
+            /*
+                12/08/2026 - MSE
+
+                The settings page can be viewed by people who are not meant to
+                change how the Data Automation job updates records.
+
+                Reason: Only people who can edit the block may save the settings.
+            */
+            if ( !CanEdit() )
+            {
+                return ActionForbidden( "You are not authorized to change the data automation settings." );
+            }
+
             if ( bag == null )
             {
                 return ActionBadRequest( "Settings are required." );
             }
+
+            _savedDataViewIds = GetSavedDataViewIds();
 
             Rock.Web.SystemSettings.SetValue( SystemSetting.GENDER_AUTO_FILL_CONFIDENCE, bag.GenderAutoFillConfidence?.ToString( CultureInfo.InvariantCulture ) ?? string.Empty );
             Rock.Web.SystemSettings.SetValue( SystemSetting.DATA_AUTOMATION_REACTIVATE_PEOPLE, BuildReactivateSettings( bag.ReactivatePeople ).ToJson() );
@@ -545,9 +632,9 @@ namespace Rock.Blocks.Administration
                 PersonAttributes = ToAttributeIds( bag.PersonAttributes ),
                 PersonAttributesDays = bag.PersonAttributesDays ?? 0,
                 IsIncludeDataViewEnabled = bag.IsIncludeDataViewEnabled,
-                IncludeDataView = ResolveDataViewId( bag.IncludeDataView ),
+                IncludeDataView = ResolveDataViewId( bag.IncludeDataView, Rock.SystemGuid.EntityType.PERSON ),
                 IsExcludeDataViewEnabled = bag.IsExcludeDataViewEnabled,
-                ExcludeDataView = ResolveDataViewId( bag.ExcludeDataView ),
+                ExcludeDataView = ResolveDataViewId( bag.ExcludeDataView, Rock.SystemGuid.EntityType.PERSON ),
                 IsInteractionsEnabled = bag.IsInteractionsEnabled,
                 Interactions = BuildInteractionItems( bag.Interactions )
             };
@@ -581,7 +668,7 @@ namespace Rock.Blocks.Administration
                 PersonAttributes = ToAttributeIds( bag.PersonAttributes ),
                 NoPersonAttributesDays = bag.NoPersonAttributesDays ?? 0,
                 IsNotInDataviewEnabled = bag.IsNotInDataViewEnabled,
-                NotInDataview = ResolveDataViewId( bag.NotInDataView ),
+                NotInDataview = ResolveDataViewId( bag.NotInDataView, Rock.SystemGuid.EntityType.PERSON ),
                 IsNoInteractionsEnabled = bag.IsNoInteractionsEnabled,
                 NoInteractions = BuildInteractionItems( bag.NoInteractions )
             };
@@ -684,10 +771,12 @@ namespace Rock.Blocks.Administration
 
             foreach ( var row in bag.StatusDataViews ?? new List<StatusDataViewMappingBag>() )
             {
-                var statusValueId = DefinedValueCache.Get( row.Status?.Value.AsGuid() ?? Guid.Empty )?.Id;
-                if ( statusValueId.HasValue )
+                var statusValue = DefinedValueCache.Get( row.Status?.Value.AsGuid() ?? Guid.Empty );
+
+                // Only values of the connection status defined type belong in this mapping.
+                if ( statusValue?.DefinedType?.Guid == Rock.SystemGuid.DefinedType.PERSON_CONNECTION_STATUS.AsGuid() )
                 {
-                    settings.ConnectionStatusValueIdDataviewIdMapping.AddOrReplace( statusValueId.Value, ResolveDataViewId( row.DataView ) );
+                    settings.ConnectionStatusValueIdDataviewIdMapping.AddOrReplace( statusValue.Id, ResolveDataViewId( row.DataView, Rock.SystemGuid.EntityType.PERSON ) );
                 }
             }
 
@@ -707,10 +796,12 @@ namespace Rock.Blocks.Administration
 
             foreach ( var row in bag.StatusDataViews ?? new List<StatusDataViewMappingBag>() )
             {
-                var statusValueId = DefinedValueCache.Get( row.Status?.Value.AsGuid() ?? Guid.Empty )?.Id;
-                if ( statusValueId.HasValue )
+                var statusValue = DefinedValueCache.Get( row.Status?.Value.AsGuid() ?? Guid.Empty );
+
+                // Only values of the family status defined type belong in this mapping.
+                if ( statusValue?.DefinedType?.Guid == Rock.SystemGuid.DefinedType.FAMILY_GROUP_STATUS.AsGuid() )
                 {
-                    settings.GroupStatusValueIdDataviewIdMapping.AddOrReplace( statusValueId.Value, ResolveDataViewId( row.DataView ) );
+                    settings.GroupStatusValueIdDataviewIdMapping.AddOrReplace( statusValue.Id, ResolveDataViewId( row.DataView, Rock.SystemGuid.EntityType.GROUP ) );
                 }
             }
 

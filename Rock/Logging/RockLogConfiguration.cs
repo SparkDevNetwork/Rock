@@ -134,7 +134,7 @@ namespace Rock.Logging
                 MaxFileSize = Math.Max( rockSettings.MaxFileSize, 1 );
             }
 
-            LogPath = System.IO.Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "App_Data\\Logs\\Rock.log" );
+            LogPath = System.IO.Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "App_Data", "Logs", "Rock.log" );
             LastUpdated = RockDateTime.Now;
         }
 

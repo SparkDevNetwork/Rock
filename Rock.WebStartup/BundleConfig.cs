@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System.Configuration;
 using System.Web.Optimization;
 
@@ -107,3 +108,4 @@ public class BundleConfig
         }
 	}
 }
+#endif

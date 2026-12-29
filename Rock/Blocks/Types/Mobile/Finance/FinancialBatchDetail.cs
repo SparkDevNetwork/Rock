@@ -378,7 +378,9 @@ namespace Rock.Blocks.Types.Mobile.Finance
 
             if ( isCheck )
             {
-                _ = Task.Run( () => ExtractAndPopulateMicrDataAsync( imageId, financialTransaction.IdKey ) );
+                // Runs with a background copy of the request context so the
+                // transaction update is credited to the person scanning.
+                _ = RequestContext.RunInBackground( () => ExtractAndPopulateMicrDataAsync( imageId, financialTransaction.IdKey ) );
             }
 
             // Create the FinancialTransactionImage
@@ -654,6 +656,11 @@ namespace Rock.Blocks.Types.Mobile.Finance
             if ( !TryGetEntityForEditAction( key, RockContext, out var batch, out var actionError ) )
             {
                 return actionError;
+            }
+
+            if ( !batch.IsAuthorized( Rock.Security.Authorization.DELETE, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( $"Not authorized to delete {FinancialBatch.FriendlyTypeName}." );
             }
 
             if ( !financialBatchService.CanDelete( batch, out var errorMessage ) )

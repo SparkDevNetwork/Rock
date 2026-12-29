@@ -46,7 +46,26 @@ namespace Rock.Utility
                 if ( _instancePropertyInfoLookup == null && _instance != null )
                 {
                     var rockDynamicType = typeof( RockDynamic );
-                    _instancePropertyInfoLookup = _instance.GetType().GetProperties().Where( a => a.DeclaringType != rockDynamicType ).ToDictionary( k => k.Name, v => v );
+                    var isEntityProxy = _instance != this && _instance is IEntity;
+
+                    // A wrapped entity exposes only the properties Lava can read on the entity itself.
+                    IEnumerable<PropertyInfo> properties;
+                    if ( isEntityProxy )
+                    {
+                        var entityType = _instance.GetType();
+                        if ( entityType.IsDynamicProxyType() )
+                        {
+                            entityType = entityType.BaseType;
+                        }
+
+                        properties = LavaHelper.GetLavaProperties( entityType );
+                    }
+                    else
+                    {
+                        properties = _instance.GetType().GetProperties();
+                    }
+
+                    _instancePropertyInfoLookup = properties.Where( a => a.DeclaringType != rockDynamicType ).ToDictionary( k => k.Name, v => v );
                 }
 
                 return _instancePropertyInfoLookup;

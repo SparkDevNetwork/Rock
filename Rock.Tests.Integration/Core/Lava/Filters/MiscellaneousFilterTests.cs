@@ -152,6 +152,8 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
 
         #region ZebraPhoto
 
+#if REVIEW_NETFRAMEWORK
+        // The filter is not implemented on .NET yet.
         [TestMethod]
         public void ZebraPhoto_WithParameters_ReturnsEncodedImageInfo()
         {
@@ -172,6 +174,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
                 Assert.StartsWith( "^FS ~DYR:LOGO,P,P,", output );
             } );
         }
+#endif
 
         #endregion
 
@@ -202,7 +205,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
 
             var template = @"
 <p>Entity Command Example</p>
-{%- person where:'LastName == ""Decker""' limit:'2' iterator:'People' -%}
+{%- person where:'LastName == ""Decker""' sort:'Id' limit:'2' iterator:'People' -%}
   {%- assign followedItems = People | AppendFollowing -%}
 <ul>
   {%- for item in followedItems -%}

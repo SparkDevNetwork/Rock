@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System.Data.Entity;
 using System.Threading.Tasks;
 
 using Rock.Configuration;
@@ -147,7 +148,7 @@ namespace Rock.Model
                     }
 
                     // Ensure the Entity is marked as modified so that it gets saved with the approval status change.
-                    rockContext.Entry( Entity ).State = System.Data.Entity.EntityState.Modified;
+                    rockContext.Entry( Entity ).State = EntityState.Modified;
 
                     var disablePrePostProcessing = true;
                     rockContext.SaveChanges( disablePrePostProcessing );

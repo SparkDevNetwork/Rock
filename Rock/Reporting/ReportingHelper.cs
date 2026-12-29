@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
@@ -39,6 +40,7 @@ namespace Rock.Reporting
     /// </summary>
     public static class ReportingHelper
     {
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// 
         /// </summary>
@@ -84,7 +86,76 @@ namespace Rock.Reporting
             /// </value>
             public bool IsCommunication { get; set; }
         }
+#endif
 
+        /// <summary>
+        /// The report viewer set by <see cref="UseReportViewer(Person)"/> for the current execution context.
+        /// </summary>
+        private static readonly AsyncLocal<ReportViewerHolder> _reportViewer = new AsyncLocal<ReportViewerHolder>();
+
+        /// <summary>
+        /// Sets the person viewing a report for the current execution context until the returned object is disposed.
+        /// </summary>
+        /// <param name="viewer">The person viewing the report, or <c>null</c> for an anonymous viewer.</param>
+        /// <returns>An object that restores the previous viewer when disposed.</returns>
+        internal static IDisposable UseReportViewer( Person viewer )
+        {
+            var previousViewer = _reportViewer.Value;
+
+            _reportViewer.Value = new ReportViewerHolder { Viewer = viewer };
+
+            return new ReportViewerScope( previousViewer );
+        }
+
+        /// <summary>
+        /// Gets the person viewing the report that is being built.
+        /// </summary>
+        /// <param name="viewer">The person viewing the report, or <c>null</c> for an anonymous viewer or when there is no viewer.</param>
+        /// <returns>
+        ///   <c>true</c> if a viewer is known and report columns should limit their values to what it may view;
+        ///   <c>false</c> if the report is running in the background with no viewer.
+        /// </returns>
+        /// <remarks>
+        /// A viewer set by <see cref="UseReportViewer(Person)"/> is used first, then the person of the current web request.
+        /// </remarks>
+        internal static bool TryGetReportViewer( out Person viewer )
+        {
+            var viewerHolder = _reportViewer.Value;
+
+            if ( viewerHolder != null )
+            {
+                viewer = viewerHolder.Viewer;
+                return true;
+            }
+
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current;
+
+            if ( requestContext != null )
+            {
+                viewer = requestContext.CurrentPerson;
+                return true;
+            }
+
+            viewer = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Gets the identifiers of the note types the viewer may view.
+        /// </summary>
+        /// <param name="viewer">The person viewing the report, or <c>null</c> for an anonymous viewer.</param>
+        /// <param name="entityTypeId">The entity type the note types must belong to, or <c>null</c> for every entity type.</param>
+        /// <returns>The identifiers of the note types the viewer may view.</returns>
+        internal static List<int> GetViewableNoteTypeIds( Person viewer, int? entityTypeId )
+        {
+            return NoteTypeCache.All()
+                .Where( nt => ( !entityTypeId.HasValue || nt.EntityTypeId == entityTypeId.Value )
+                    && nt.IsAuthorized( Authorization.VIEW, viewer ) )
+                .Select( nt => nt.Id )
+                .ToList();
+        }
+
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Binds the grid.
         /// </summary>
@@ -217,9 +288,9 @@ namespace Rock.Reporting
                     }
 
                     var attribute = AttributeCache.Get( attributeGuid.Value, rockContext );
-                    if ( attribute == null || !attribute.IsActive )
+                    if ( attribute == null || !attribute.IsActive || !attribute.IsAuthorized( Authorization.VIEW, currentPerson ) )
                     {
-                        // if the attribute doesn't exist (or no longer exists), or if the active is not active, just ignore this field
+                        // if the attribute doesn't exist (or no longer exists), is not active, or the current person may not view it, just ignore this field
                         continue;
                     }
 
@@ -249,7 +320,7 @@ namespace Rock.Reporting
                             {
                                 // If the field has no maximum length specified, show the default condensed value.
                                 var condensed = !maximumLength.HasValue;
-                                resultHtml = attribute.FieldType.Field.FormatValueAsHtml( gReport, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                                resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
                                 if ( maximumLength.HasValue )
                                 {
                                     resultHtml = resultHtml.TruncateHtml( maximumLength.Value );
@@ -416,7 +487,9 @@ namespace Rock.Reporting
                     SortProperty = sortProperty,
                     DataViewFilterOverrides = bindGridOptions?.DataViewFilterOverrides,
                     DatabaseTimeoutSeconds = bindGridOptions?.DatabaseTimeoutSeconds ?? 180,
-                    IsCommunication = bindGridOptions?.IsCommunication ?? false
+                    IsCommunication = bindGridOptions?.IsCommunication ?? false,
+                    CurrentPerson = currentPerson,
+                    IsCurrentPersonKnown = true
                 };
 
                 dynamic qry = report.GetQueryable( reportGetQueryableArgs );
@@ -457,6 +530,7 @@ namespace Rock.Reporting
                 throw;
             }
         }
+#endif
 
         /// <summary>
         /// If there is a Sql Timeout Exception, returns a <seealso cref="System.Data.SqlClient.SqlException"/>, otherwise returns null
@@ -555,6 +629,7 @@ namespace Rock.Reporting
                 || value.Contains( "/*" );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the filter overrides from controls.
         /// </summary>
@@ -1237,6 +1312,46 @@ namespace Rock.Reporting
             public Guid? AttributeGuid { get; set; }
 
             public int? MaximumLength { get; set; }
+        }
+#endif
+
+        /// <summary>
+        /// Holds the person viewing a report, which may be <c>null</c> for an anonymous viewer.
+        /// </summary>
+        private class ReportViewerHolder
+        {
+            /// <summary>
+            /// Gets or sets the person viewing the report.
+            /// </summary>
+            /// <value>
+            /// The person viewing the report, or <c>null</c> for an anonymous viewer.
+            /// </value>
+            public Person Viewer { get; set; }
+        }
+
+        /// <summary>
+        /// Restores the previous report viewer when disposed.
+        /// </summary>
+        private class ReportViewerScope : IDisposable
+        {
+            private readonly ReportViewerHolder _previousViewer;
+
+            /// <summary>
+            /// Initializes a new instance of the <see cref="ReportViewerScope"/> class.
+            /// </summary>
+            /// <param name="previousViewer">The viewer to restore when disposed, or <c>null</c> when none was set.</param>
+            public ReportViewerScope( ReportViewerHolder previousViewer )
+            {
+                _previousViewer = previousViewer;
+            }
+
+            /// <summary>
+            /// Restores the previous report viewer.
+            /// </summary>
+            public void Dispose()
+            {
+                _reportViewer.Value = _previousViewer;
+            }
         }
     }
 }

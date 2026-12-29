@@ -8,6 +8,7 @@ using Rock.Data;
 using Rock.Jobs;
 using Rock.Model;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.Tests.Shared.Constants;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Integration.Core.Jobs
@@ -24,6 +25,7 @@ namespace Rock.Tests.Integration.Core.Jobs
         /// Verify that the test data in the target database is valid.
         /// </summary>
         [TestMethod]
+        [IsolatedTestDatabase]
         public void SendFollowingEventNotification()
         {
             var rockContext = RockApp.Current.CreateRockContext();
@@ -40,11 +42,23 @@ namespace Rock.Tests.Integration.Core.Jobs
             var smallGroupType = groupTypeService.Get( smallGroupGuid );
             Assert.IsNotNull( smallGroupType );
 
-            // Get Admin Person
-            var admin = personService.GetByEmail( "admin@organization.com" ).FirstOrDefault();
-            Assert.IsNotNull( admin );
+            /*
+                12/1/26 - CLAUDE
 
-            var adminAlias = admin.Aliases.First();
+                The follower is Bill Marble, who is not in the Staff group, the
+                job's eligible followers. The test database has no SMTP server,
+                so an eligible follower with a notice (such as the test person's
+                birthday) would make the job fail when it sends email. The
+                legacy sample data's Admin, who this test used before, was not
+                staff either. Alisha Marble, Rock's administrator in the sample
+                data, is staff.
+
+                Reason: Keep the job from sending email in the test.
+            */
+            var follower = personService.Get( TestGuids.TestPeople.BillMarble.AsGuid() );
+            Assert.IsNotNull( follower );
+
+            var followerAlias = follower.Aliases.First();
 
             var personGuid = "B1550760-3793-4419-BA43-24E02AB9AF67".AsGuid();
             var person = personService.Get( personGuid );
@@ -100,25 +114,42 @@ namespace Rock.Tests.Integration.Core.Jobs
                 rockContext.SaveChanges();
             }
 
-            // Admin event subscription
-            var adminEventSubscriptionGuid = "50874360-8A6C-4FC3-8A94-C1BEDE874664".AsGuid();
-            var adminEventSubscription = followingEventSubscriptionService.Get( adminEventSubscriptionGuid );
+            // Follower event subscription
+            var followerEventSubscriptionGuid = "50874360-8A6C-4FC3-8A94-C1BEDE874664".AsGuid();
+            var followerEventSubscription = followingEventSubscriptionService.Get( followerEventSubscriptionGuid );
 
-            if ( adminEventSubscription == null )
+            if ( followerEventSubscription == null )
             {
-                adminEventSubscription = new FollowingEventSubscription
+                followerEventSubscription = new FollowingEventSubscription
                 {
-                    Guid = adminEventSubscriptionGuid,
-                    PersonAliasId = adminAlias.Id,
+                    Guid = followerEventSubscriptionGuid,
+                    PersonAliasId = followerAlias.Id,
                     EventTypeId = eventType.Id
                 };
 
-                followingEventSubscriptionService.Add( adminEventSubscription );
+                followingEventSubscriptionService.Add( followerEventSubscription );
                 rockContext.SaveChanges();
             }
 
-            // Add following
+            /*
+                12/1/26 - CLAUDE
+
+                The sample data has staff following people who have real
+                following events, so the job would send email for them, and the
+                test database has no SMTP server. Only the following added below
+                is wanted, so the sample data's followings are removed first.
+                The test runs on an isolated database, so no other test sees this.
+
+                Reason: Run the job against the test's own following only.
+            */
             var followingService = new FollowingService( rockContext );
+            var sampleDataFollowings = followingService.Queryable()
+                .Where( following => following.ForeignKey.StartsWith( "SampleData:" ) )
+                .ToList();
+            followingService.DeleteRange( sampleDataFollowings );
+            rockContext.SaveChanges();
+
+            // Add following
             var personAliasEntityType = EntityTypeCache.Get( typeof( Rock.Model.PersonAlias ) );
 
             var followingGuid = "1F70FF92-D382-4D38-8BD1-F64F7B537334".AsGuid();
@@ -130,7 +161,7 @@ namespace Rock.Tests.Integration.Core.Jobs
                     Guid = followingGuid,
                     EntityTypeId = personAliasEntityType.Id,
                     EntityId = personAlias.Id, // folowee
-                    PersonAliasId = adminAlias.Id // follower
+                    PersonAliasId = followerAlias.Id
                 };
 
                 followingService.Add( following );

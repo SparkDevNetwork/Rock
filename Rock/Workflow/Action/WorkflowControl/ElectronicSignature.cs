@@ -368,7 +368,11 @@ namespace Rock.Workflow.Action
             var assignedToPersonAliasId = GetAssignedToPersonAliasId( rockContext, action );
 
             // Create the document.
+#if REVIEW_NETFRAMEWORK
             var document = rockContext.Set<SignatureDocument>().Create();
+#else
+            var document = rockContext.Set<SignatureDocument>().CreateProxy();
+#endif
             document.SignatureDocumentTemplateId = template.Id;
             document.Status = SignatureDocumentStatus.Signed;
             document.Name = signatureDocumentName;
@@ -515,7 +519,7 @@ namespace Rock.Workflow.Action
             catch ( PdfGeneratorException pdfGeneratorException )
             {
                 ExceptionLogService.LogException( pdfGeneratorException );
-                errorMessage = pdfGeneratorException.Message;
+                errorMessage = "Unable to generate the signed document. Please try again later.";
                 return null;
             }
 

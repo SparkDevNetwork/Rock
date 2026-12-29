@@ -34,6 +34,7 @@ using Rock.Enums.Lms;
 using Rock.Lava;
 using Rock.Logging;
 using Rock.Model;
+using Rock.Security;
 
 using CommunicationType = Rock.Model.CommunicationType;
 
@@ -83,6 +84,22 @@ namespace Rock.Jobs
         /// </summary>
         public SendLearningNotifications()
         {
+        }
+
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends class announcements that have not been sent, by email or SMS, and emails students a digest of their newly available activities.
+
+                Settings:
+                - SystemCommunication: Guid of a system communication, from ListSystemCommunications. It is used for the class announcements.
+
+                Example settings:
+                [
+                    { "key": "SystemCommunication", "value": "8824EE58-CB4C-47E8-BB86-1944C64C6C95" }
+                ]
+                """;
         }
 
         /// <inheritdoc cref="RockJob.Execute()"/>
@@ -196,9 +213,30 @@ namespace Rock.Jobs
                     // We have to make a copy of the announcement for each recipient
                     // so that we can pre-resolve the description HTML with Lava for
                     // the CurrentPerson.
+#if REVIEW_NETFRAMEWORK
                     var recipientAnnouncement = rockContext.Set<LearningClassAnnouncement>().Create();
+#else
+                    var recipientAnnouncement = rockContext.Set<LearningClassAnnouncement>().CreateProxy();
+#endif
                     recipientAnnouncement.CopyPropertiesFrom( announcement );
-                    recipientAnnouncement.Description = announcement.Description.ResolveMergeFields( mergeObjects );
+
+                    /*
+                        12/16/26 - JMH
+
+                        Announcements are written by LMS staff,
+                        so they render with no Lava commands and with person tokens turned off.
+                        A text message renders the finished message again when it's sent,
+                        so any Lava left in the title or the description is removed first.
+                        The system communication around them is written by administrators and is not limited.
+
+                        Reason: LMS staff are not trusted Lava authors.
+                    */
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        recipientAnnouncement.Description = announcement.Description.ResolveMergeFields( mergeObjects, new List<string>() ).SanitizeLava();
+                    }
+
+                    recipientAnnouncement.Title = announcement.Title.SanitizeLava();
 
                     mergeObjects.Add( "Person", recipient.Person );
                     mergeObjects.Add( "Announcement", recipientAnnouncement );
@@ -689,7 +727,11 @@ namespace Rock.Jobs
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 ExceptionLogService.LogException( ex, HttpContext.Current );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 _errors.Add( $"Unable to send Learning Activity Available Notifications to {personProgramInfo.Person.FullName}. '{ex.Message}'" );
             }
 
@@ -751,7 +793,7 @@ namespace Rock.Jobs
 
                     if ( smsMessage.CurrentPerson == null )
                     {
-                        smsMessage.CurrentPerson = HttpContext.Current?.Items["CurrentPerson"] as Person;
+                        smsMessage.CurrentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
                     }
 
                     if ( smsMessage.FromSystemPhoneNumber == null )

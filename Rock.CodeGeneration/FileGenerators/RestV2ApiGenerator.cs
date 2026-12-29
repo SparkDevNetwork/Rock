@@ -70,7 +70,7 @@ namespace Rock.CodeGeneration.FileGenerators
             usingMaps.Add( ("HttpDeleteAttribute", "System.Web.Http.HttpDeleteAttribute") );
 
             // Emit all the mappings used for compatibility with webforms.
-            codeBuilder.AppendLine( "#if WEBFORMS" );
+            codeBuilder.AppendLine( "#if NETFRAMEWORK" );
             foreach ( var (name, source) in usingMaps )
             {
                 codeBuilder.AppendLine( $"    using {name} = {source};" );
@@ -395,7 +395,7 @@ namespace Rock.CodeGeneration.FileGenerators
             }
             else
             {
-                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE )]" );
+                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]" );
                 codeBuilder.AppendLine( "[ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_UNRESTRICTED_READ )]" );
             }
 
@@ -451,7 +451,7 @@ namespace Rock.CodeGeneration.FileGenerators
             }
             else
             {
-                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE )]" );
+                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]" );
                 codeBuilder.AppendLine( "[ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_UNRESTRICTED_READ )]" );
             }
 
@@ -565,7 +565,7 @@ namespace Rock.CodeGeneration.FileGenerators
             }
             else
             {
-                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE )]" );
+                codeBuilder.AppendLine( "[Secured( Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]" );
                 codeBuilder.AppendLine( "[ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_UNRESTRICTED_READ )]" );
             }
 

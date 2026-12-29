@@ -352,6 +352,29 @@ so you can customize this to be exactly what you want.</p>
         /// </summary>
         string _markup = string.Empty;
 
+        /*
+            12/04/2026 - MSE
+
+            The player options include media and thumbnail links taken from the
+            Media Element, which a media editor sets. The default serializer leaves
+            angle brackets alone, so a value could close the inline script block.
+            EscapeHtml writes those characters as unicode escapes, which the
+            browser reads back unchanged.
+
+            Reason: Prevent stored XSS through the media player options.
+        */
+        /// <summary>
+        /// The serializer settings used to write the player options into the script block.
+        /// </summary>
+        private static readonly Lazy<Newtonsoft.Json.JsonSerializerSettings> _scriptSerializerSettings = new Lazy<Newtonsoft.Json.JsonSerializerSettings>( () =>
+        {
+            var settings = Rock.JsonExtensions.CreateSerializerSettings( false, false, false );
+
+            settings.StringEscapeHandling = Newtonsoft.Json.StringEscapeHandling.EscapeHtml;
+
+            return settings;
+        } );
+
         #endregion
 
         #region Methods
@@ -385,7 +408,9 @@ so you can customize this to be exactly what you want.</p>
             Guid? sessionGuid;
             try
             {
-                sessionGuid = ( HttpContext.Current?.Handler as RockPage )?.Session["RockSessionId"]?.ToString().AsGuidOrNull();
+                // The browser-session identifier now lives on the request
+                // context (cookie-backed), not ASP.NET Session["RockSessionId"].
+                sessionGuid = Rock.Net.RockRequestContextAccessor.Current?.SessionGuid;
             }
             catch
             {
@@ -445,16 +470,9 @@ so you can customize this to be exactly what you want.</p>
             // First check for a person override value included in lava context
             var currentPerson = context.GetMergeField( "CurrentPerson", null ) as Person;
 
-            if ( currentPerson == null )
+            if ( currentPerson == null && context != null )
             {
-                var httpContext = HttpContext.Current;
-
-                if ( context != null
-                    && httpContext != null
-                    && httpContext.Items.Contains( "CurrentPerson" ) )
-                {
-                    currentPerson = httpContext.Items["CurrentPerson"] as Person;
-                }
+                currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
             }
 
             return currentPerson;
@@ -531,7 +549,7 @@ so you can customize this to be exactly what you want.</p>
             // Construct the JavaScript to initialize the player.
             var script = $@"<script>
 (function() {{
-    new Rock.UI.MediaPlayer(""#{elementId}"", {options.ToJson( indentOutput: false )});
+    new Rock.UI.MediaPlayer(""#{elementId}"", {Newtonsoft.Json.JsonConvert.SerializeObject( options, _scriptSerializerSettings.Value )});
 }})();
 </script>";
 
@@ -545,12 +563,14 @@ so you can customize this to be exactly what you want.</p>
             result.WriteLine( $"<div id=\"{elementId}\" style=\"{style}\"${classAttribute}></div>" );
             result.WriteLine( script );
 
+#if REVIEW_NETFRAMEWORK
             // If we have a RockPage related to the current request then
             // register all the JS and CSS links we need.
             if ( HttpContext.Current != null && HttpContext.Current.Handler is System.Web.UI.Page page )
             {
                 Rock.Web.UI.Controls.MediaPlayer.AddLinksForMediaToPage( options.MediaUrl, page );
             }
+#endif
         }
 
         #endregion

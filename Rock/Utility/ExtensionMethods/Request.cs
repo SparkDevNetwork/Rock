@@ -28,6 +28,7 @@ namespace Rock
     public static partial class ExtensionMethods
     {
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns a URL from the request object that checks to see if the request has been proxied from a CDN or
         /// other form of web proxy / load balancers. These devices will convert the Request.Url to be their private
@@ -59,6 +60,7 @@ namespace Rock
         {
             return GetProxySafeUri( request.Url, request.Headers, IsProxySafeSiteDomain, GetProxySafePublicApplicationRoot );
         }
+#endif
 
         /// <summary>
         /// Returns a URL from the request object that checks to see if the request has been proxied from a CDN or
@@ -76,6 +78,7 @@ namespace Rock
             return GetProxySafeUri( request.RequestUri, request.Headers, IsProxySafeSiteDomain, GetProxySafePublicApplicationRoot );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns the URL of the request as the browser or proxy sent it: the forwarded host, scheme and
         /// port when X-Forwarded-Proto and a forwarded host header are present, otherwise the request URL.
@@ -116,6 +119,7 @@ namespace Rock
         {
             return GetForwardedRequestUri( request.Url, request.Headers );
         }
+#endif
 
         /// <summary>
         /// Returns the URL of the request as the browser or proxy sent it: the forwarded host, scheme and
@@ -420,6 +424,7 @@ namespace Rock
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns a common (friendly name) for the URL of the Referrer. This is used for analytics
         /// (e.g. how many refers came from Google). If a friendly name can not be determined then
@@ -480,5 +485,6 @@ namespace Rock
                 return platformVersionHeader.Trim( '"' );
             }
         }
+#endif
     }
 }

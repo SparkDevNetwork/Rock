@@ -18,13 +18,22 @@ using System;
 using System.IO;
 using System.Linq;
 
+#if NETFRAMEWORK
 using Http.TestLibrary;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+#if NET
+using Moq;
+#endif
 
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+#if NET
+using Rock.Net;
+#endif
 using Rock.Storage.AssetStorage;
 using Rock.Tests.Integration.TestFramework.Database;
 
@@ -43,7 +52,15 @@ namespace Rock.Tests.Integration.Core.Storage
     [DeploymentItem( @"TestData\", "TestData" )]
     public class FileSystemComponentTests : DatabaseTestsBase
     {
+        /// <summary>
+        /// The name of the folder, in the root of the web site, that the tests
+        /// create their files in. It is unique so that test runs at the same time,
+        /// such as one for each target framework, don't share files.
+        /// </summary>
+        private static readonly string _rootFolder = $"TestFolder_{Guid.NewGuid():N}";
+
         private static string webContentFolder = string.Empty;
+        private static string physicalWebRoot = string.Empty;
         private static string appDataTempFolder = string.Empty;
 
         [TestInitialize]
@@ -51,17 +68,20 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             // Set up a fake webContentFolder that we will use with the Asset Storage component
             webContentFolder = Path.Combine( TestContext.DeploymentDirectory, "TestData", "Content" );
-            EnsureFolder( webContentFolder );
+            Directory.CreateDirectory( webContentFolder );
 
             appDataTempFolder = Path.Combine( TestContext.DeploymentDirectory, "App_Data", $"{System.Guid.NewGuid()}" );
-            EnsureFolder( appDataTempFolder );
+            Directory.CreateDirectory( appDataTempFolder );
+
+            // The storage component maps its paths to the real web site folder.
+            physicalWebRoot = RockApp.Current.MapPath( "~/" );
         }
 
         [ClassCleanup]
         public static void CleanupFolder()
         {
             // WARNING: Only delete if this is the TestFolder/Content folder we setup.
-            if ( webContentFolder.EndsWith( "\\TestData\\Content" ) )
+            if ( webContentFolder.EndsWith( Path.DirectorySeparatorChar + Path.Combine( "TestData", "Content" ) ) )
             {
                 Directory.Delete( webContentFolder, recursive: true );
             }
@@ -70,6 +90,13 @@ namespace Rock.Tests.Integration.Core.Storage
             {
                 Directory.Delete( appDataTempFolder, recursive: true );
             }
+
+            var physicalRootFolder = Path.Combine( physicalWebRoot, _rootFolder );
+
+            if ( Directory.Exists( physicalRootFolder ) )
+            {
+                Directory.Delete( physicalRootFolder, recursive: true );
+            }
         }
 
         private AssetStorageProvider GetAssetStorageProvider()
@@ -77,7 +104,7 @@ namespace Rock.Tests.Integration.Core.Storage
             var assetStorageService = new AssetStorageProviderService( RockApp.Current.CreateRockContext() );
             AssetStorageProvider assetStorageProvider = assetStorageService.Get( 1 ); // this is the stock, local file system provider
             assetStorageProvider.LoadAttributes();
-            assetStorageProvider.SetAttributeValue( "RootFolder", "TestFolder" );
+            assetStorageProvider.SetAttributeValue( "RootFolder", _rootFolder );
 
             return assetStorageProvider;
         }
@@ -85,13 +112,15 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestCreateFolder()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 Asset asset = new Asset();
-                asset.Name = "TestFolder";
+                asset.Name = _rootFolder;
                 asset.Type = AssetType.Folder;
 
                 Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, asset ) );
@@ -101,19 +130,21 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestCreateFoldersInTestFolder()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Name = "TestFolderA", Type = AssetType.Folder } ) );
-                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = "TestFolder/TestFolderA/A1", Type = AssetType.Folder } ) );
+                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = $"{_rootFolder}/TestFolderA/A1", Type = AssetType.Folder } ) );
                 Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Name = "TestFolderB", Type = AssetType.Folder } ) );
                 Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Name = "TestFolderC", Type = AssetType.Folder } ) );
                 Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Name = "TestFolderD", Type = AssetType.Folder } ) );
-                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = "TestFolder/TestFolderE/E1/E1a", Type = AssetType.Folder } ) );
-                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = "TestFolder/TestFolderE/E2/E2a", Type = AssetType.Folder } ) );
-                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = "TestFolder/TestFolderE/E3/E3a", Type = AssetType.Folder } ) );
+                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = $"{_rootFolder}/TestFolderE/E1/E1a", Type = AssetType.Folder } ) );
+                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = $"{_rootFolder}/TestFolderE/E2/E2a", Type = AssetType.Folder } ) );
+                Assert.IsTrue( fileSystemComponent.CreateFolder( assetStorageProvider, new Asset { Key = $"{_rootFolder}/TestFolderE/E3/E3a", Type = AssetType.Folder } ) );
             }
         }
 
@@ -122,15 +153,17 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             TestCreateFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 Asset asset = new Asset();
                 asset.Type = AssetType.File;
-                asset.Key = ( "TestFolder/TestFolderA/TestUploadObjectByKey.jpg" );
-                asset.AssetStream = new FileStream( @"TestData\test.jpg", FileMode.Open );
+                asset.Key = ( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
+                asset.AssetStream = new FileStream( "TestData/test.jpg", FileMode.Open );
 
                 Assert.IsTrue( fileSystemComponent.UploadObject( assetStorageProvider, asset ) );
             }
@@ -141,7 +174,9 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             TestCreateFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -149,7 +184,7 @@ namespace Rock.Tests.Integration.Core.Storage
                 Asset asset = new Asset();
                 asset.Type = AssetType.File;
                 asset.Name = ( "TestFolderA/TestUploadObjectByName.jpg" );
-                asset.AssetStream = new FileStream( @"TestData\test.jpg", FileMode.Open );
+                asset.AssetStream = new FileStream( "TestData/test.jpg", FileMode.Open );
 
                 Assert.IsTrue( fileSystemComponent.UploadObject( assetStorageProvider, asset ) );
             }
@@ -160,14 +195,16 @@ namespace Rock.Tests.Integration.Core.Storage
         {
             TestCreateFoldersInTestFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
-                var assets = fileSystemComponent.ListFoldersInFolder( assetStorageProvider, new Asset { Key = "~/TestFolder", Type = AssetType.Folder } );
+                var assets = fileSystemComponent.ListFoldersInFolder( assetStorageProvider, new Asset { Key = $"~/{_rootFolder}", Type = AssetType.Folder } );
 
-                Assert.IsTrue( assets.Any( a => a.Key == "~/TestFolder/TestFolderA/" ) );
+                Assert.IsTrue( assets.Any( a => a.Key == $"~/{_rootFolder}/TestFolderA/" ) );
                 Assert.IsTrue( assets.Any( a => a.Name == "TestFolderB" ) );
                 Assert.IsTrue( assets.Any( a => a.Name == "TestFolderC" ) );
                 Assert.IsTrue( assets.Any( a => a.Name == "TestFolderD" ) );
@@ -181,31 +218,39 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestListFilesInFolder()
         {
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByName.jpg" );
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByKey.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
             TestUploadObjectByName();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
-                var assets = fileSystemComponent.ListFilesInFolder( assetStorageProvider, new Asset { Key = "TestFolder/TestFolderA", Type = AssetType.Folder } );
+                var assets = fileSystemComponent.ListFilesInFolder( assetStorageProvider, new Asset { Key = $"{_rootFolder}/TestFolderA", Type = AssetType.Folder } );
 
                 Assert.IsTrue( assets.Any( a => a.Name == "TestUploadObjectByName.jpg" ) );
                 Assert.IsTrue( assets.Any( a => a.Name == "TestUploadObjectByKey.jpg" || a.Name == "TestUploadObjectByKeyRenamed.jpg" ) );
                 Assert.IsFalse( assets.Any( a => a.Name == "A1" ) );
+
+                var uri = new Uri( assets.Single( a => a.Name == "TestUploadObjectByName.jpg" ).Uri );
+
+                Assert.AreEqual( $"/{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg", uri.AbsolutePath );
             }
         }
 
         [TestMethod]
         public void TestListObjects()
         {
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByName.jpg" );
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByKey.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
             TestCreateFoldersInTestFolder();
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
@@ -232,16 +277,18 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestListObjectsInFolder()
         {
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByName.jpg" );
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByKey.jpg" );
-            EnsureFolder( "TestFolder/TestFolderA/A1" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
+            EnsureFolder( $"{_rootFolder}/TestFolderA/A1" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
-                var assets = fileSystemComponent.ListObjectsInFolder( assetStorageProvider, new Asset { Key = "TestFolder/TestFolderA", Type = AssetType.Folder } );
+                var assets = fileSystemComponent.ListObjectsInFolder( assetStorageProvider, new Asset { Key = $"{_rootFolder}/TestFolderA", Type = AssetType.Folder } );
 
                 Assert.IsTrue( assets.Any( a => a.Name == "TestUploadObjectByName.jpg" ) );
                 Assert.IsTrue( assets.Any( a => a.Name == "TestUploadObjectByKey.jpg" || a.Name == "TestUploadObjectByKeyRenamed.jpg" ) );
@@ -252,17 +299,19 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestRenameAsset()
         {
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByKey.jpg" );
-            EnsureFileNotExists( "TestFolder/TestFolderA/TestUploadObjectByKeyRenamed.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg" );
+            EnsureFileNotExists( $"{_rootFolder}/TestFolderA/TestUploadObjectByKeyRenamed.jpg" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 var asset = new Asset();
                 asset.Type = AssetType.File;
-                asset.Key = "TestFolder/TestFolderA/TestUploadObjectByKey.jpg";
+                asset.Key = $"{_rootFolder}/TestFolderA/TestUploadObjectByKey.jpg";
 
                 Assert.IsTrue( fileSystemComponent.RenameAsset( assetStorageProvider, asset, "TestUploadObjectByKeyRenamed.jpg" ) );
             }
@@ -271,16 +320,18 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestGetObject()
         {
-            EnsureFile( "TestFolder/TestFolderA/TestUploadObjectByKeyRenamed.jpg" );
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByKeyRenamed.jpg" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 var asset = new Asset();
                 asset.Type = AssetType.File;
-                asset.Key = "TestFolder/TestFolderA/TestUploadObjectByKeyRenamed.jpg";
+                asset.Key = $"{_rootFolder}/TestFolderA/TestUploadObjectByKeyRenamed.jpg";
 
                 var downloadedAsset = fileSystemComponent.GetObject( assetStorageProvider, asset, false );
 
@@ -295,14 +346,16 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestCreateDownloadLink()
         {
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 var asset = new Asset();
                 asset.Type = AssetType.File;
-                asset.Key = "TestFolder/TestFolderA/TestUploadObjectByKeyRenamed.jpg";
+                asset.Key = $"{_rootFolder}/TestFolderA/TestUploadObjectByKeyRenamed.jpg";
 
                 string link = fileSystemComponent.CreateDownloadLink( assetStorageProvider, asset );
 
@@ -313,19 +366,49 @@ namespace Rock.Tests.Integration.Core.Storage
             }
         }
 
+#if NET
+        [TestMethod]
+        public void TestUrlsUseAddressOfCurrentRequest()
+        {
+            EnsureFile( $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg" );
+
+            var requestContextMock = new Mock<RockRequestContext>( MockBehavior.Loose );
+            requestContextMock.Setup( c => c.RootUrlPath ).Returns( "https://rock.example.com" );
+
+            var accessor = new RockRequestContextAccessor { RockRequestContext = requestContextMock.Object };
+
+            try
+            {
+                var assetStorageProvider = GetAssetStorageProvider();
+                var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
+                var asset = new Asset { Key = $"{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg", Type = AssetType.File };
+                var expectedUrl = $"https://rock.example.com/{_rootFolder}/TestFolderA/TestUploadObjectByName.jpg";
+
+                Assert.AreEqual( expectedUrl, fileSystemComponent.CreateDownloadLink( assetStorageProvider, asset ) );
+                Assert.AreEqual( expectedUrl, fileSystemComponent.GetObject( assetStorageProvider, asset, false ).Uri );
+            }
+            finally
+            {
+                accessor.RockRequestContext = null;
+            }
+        }
+#endif
+
         [TestMethod]
         public void TestDeleteAssetFile()
         {
-            EnsureFile( "TestFolder/DELETEFILE.jpg" );
+            EnsureFile( $"{_rootFolder}/DELETEFILE.jpg" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 var asset = new Asset();
                 asset.Type = AssetType.File;
-                asset.Key = "TestFolder/DELETEFILE.jpg";
+                asset.Key = $"{_rootFolder}/DELETEFILE.jpg";
 
                 Assert.IsTrue( fileSystemComponent.DeleteAsset( assetStorageProvider, asset ) );
             }
@@ -334,16 +417,18 @@ namespace Rock.Tests.Integration.Core.Storage
         [TestMethod]
         public void TestDeleteAssetFolder()
         {
-            EnsureFolder( "TestFolder/TestFolderDELETEME" );
+            EnsureFolder( $"{_rootFolder}/TestFolderDELETEME" );
 
+#if NETFRAMEWORK
             using ( new HttpSimulator( "/", webContentFolder ).SimulateRequest() )
+#endif
             {
                 var assetStorageProvider = GetAssetStorageProvider();
                 var fileSystemComponent = assetStorageProvider.GetAssetStorageComponent();
 
                 var asset = new Asset();
                 asset.Type = AssetType.Folder;
-                asset.Key = "TestFolder/TestFolderDELETEME";
+                asset.Key = $"{_rootFolder}/TestFolderDELETEME";
 
                 Assert.IsTrue( fileSystemComponent.DeleteAsset( assetStorageProvider, asset ) );
             }
@@ -357,13 +442,13 @@ namespace Rock.Tests.Integration.Core.Storage
         /// <param name="file">The file.</param>
         private static void EnsureFile( string file )
         {
-            var pathAndFile = Path.Combine( webContentFolder, file );
+            var pathAndFile = Path.Combine( physicalWebRoot, file );
             var path = Path.GetDirectoryName( pathAndFile );
             var filename = Path.GetFileName( pathAndFile );
             Directory.CreateDirectory( path );
             if ( !string.IsNullOrEmpty( filename ) )
             {
-                File.Copy( @"TestData\test.jpg", pathAndFile, true );
+                File.Copy( "TestData/test.jpg", pathAndFile, true );
             }
         }
 
@@ -373,7 +458,7 @@ namespace Rock.Tests.Integration.Core.Storage
         /// <param name="file">The file.</param>
         private static void EnsureFileNotExists( string file )
         {
-            var pathAndFile = Path.Combine( webContentFolder, file );
+            var pathAndFile = Path.Combine( physicalWebRoot, file );
             if ( File.Exists( pathAndFile ) )
             {
                 File.Delete( pathAndFile );
@@ -386,7 +471,7 @@ namespace Rock.Tests.Integration.Core.Storage
         /// <param name="foldername">The foldername.</param>
         private static void EnsureFolder( string foldername )
         {
-            var path = Path.Combine( webContentFolder, foldername );
+            var path = Path.Combine( physicalWebRoot, foldername );
             Directory.CreateDirectory( path );
         }
         #endregion

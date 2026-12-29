@@ -24,6 +24,53 @@ namespace Rock.Tests.Shared.Utility
     public static class TestConfigurationHelper
     {
         /// <summary>
+        /// Makes en-US the default culture on systems other than Windows, with
+        /// the same number and time formats that Windows has. The tests expect this
+        /// culture, but on Linux the default depends on the environment and is
+        /// often the invariant culture. Does nothing on Windows.
+        /// </summary>
+        public static void SetDefaultCulture()
+        {
+            if ( Environment.OSVersion.Platform == PlatformID.Win32NT )
+            {
+                return;
+            }
+
+            var culture = GetEnglishCulture();
+
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = culture;
+            System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = culture;
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            System.Globalization.CultureInfo.CurrentUICulture = culture;
+        }
+
+        /// <summary>
+        /// Gets the en-US culture with the same number and time formats on every
+        /// platform. These are the formats that Windows has.
+        /// </summary>
+        /// <returns>The en-US culture.</returns>
+        public static System.Globalization.CultureInfo GetEnglishCulture()
+        {
+            if ( Environment.OSVersion.Platform == PlatformID.Win32NT )
+            {
+                return System.Globalization.CultureInfo.GetCultureInfo( "en-US" );
+            }
+
+            var culture = new System.Globalization.CultureInfo( "en-US" );
+
+            // Windows uses 2 digits here, but .NET uses 3 on other systems.
+            culture.NumberFormat.NumberDecimalDigits = 2;
+            culture.NumberFormat.PercentDecimalDigits = 2;
+
+            // Windows has a normal space before AM and PM, but .NET uses a narrow no-break space on other systems.
+            culture.DateTimeFormat.ShortTimePattern = culture.DateTimeFormat.ShortTimePattern.Replace( '\u202F', ' ' );
+            culture.DateTimeFormat.LongTimePattern = culture.DateTimeFormat.LongTimePattern.Replace( '\u202F', ' ' );
+            culture.DateTimeFormat.FullDateTimePattern = culture.DateTimeFormat.FullDateTimePattern.Replace( '\u202F', ' ' );
+
+            return System.Globalization.CultureInfo.ReadOnly( culture );
+        }
+
+        /// <summary>
         /// Sets the RockDateTime timezone to the current system local timezone.
         /// </summary>
         public static void SetRockDateTimeToLocalTimezone()
@@ -51,11 +98,11 @@ namespace Rock.Tests.Shared.Utility
             TimeZoneInfo tz;
 
             // Set to India Standard Time, or an alternative if that is the local timezone in the current environment.
-            tz = TimeZoneInfo.FindSystemTimeZoneById( "India Standard Time" );
+            tz = TimeZoneConverter.TZConvert.GetTimeZoneInfo( "India Standard Time" );
 
             Assert.IsNotNull( tz, "Timezone 'IST' is not available in this environment." );
 
-            if ( tz.Id == TimeZoneInfo.Local.Id )
+            if ( DateTimeTestHelper.IsLocalTimeZone( tz ) )
             {
                 tz = TimeZoneInfo.FindSystemTimeZoneById( "US Mountain Standard Time" );
 
@@ -64,7 +111,7 @@ namespace Rock.Tests.Shared.Utility
 
             // To simplify the process of testing date/time differences, we need to ensure that the selected timezone is not subject to Daylight Saving Time.
             // If a DST-affected timezone is used, some tests will fail when executed across DST boundary dates.
-            Assert.IsFalse( tz.SupportsDaylightSavingTime, "Test Timezone should not be configured for Daylight Saving Time (DST)." );
+            Assert.IsFalse( DateTimeTestHelper.ObservesDaylightSavingTime( tz ), "Test Timezone should not be configured for Daylight Saving Time (DST)." );
 
             return tz;
         }
@@ -75,12 +122,9 @@ namespace Rock.Tests.Shared.Utility
         /// </summary>
         public static TimeZoneInfo GetTestTimeZoneDaylightSaving()
         {
-            var timezoneDst = TimeZoneInfo.GetSystemTimeZones()
-                .FirstOrDefault( x => x.SupportsDaylightSavingTime );
-
-            Assert.IsNotNull( timezoneDst, "A timezone configured for Daylight Saving Time (DST) could not be found in this environment." );
-
-            return timezoneDst;
+            // Always use the same time zone. On Linux the first one that supports
+            // DST can be one that only used it in the past.
+            return DateTimeTestHelper.GetTestTimeZoneForDaylightSaving();
         }
 
         /// <summary>
@@ -134,32 +178,42 @@ namespace Rock.Tests.Shared.Utility
             T result = default( T );
             Exception capturedException = null;
 
+            // Create the culture here so an invalid name still throws on the caller's thread.
+            var culture = new System.Globalization.CultureInfo( cultureName );
+
+            /*
+                11/17/26 - CLAUDE
+
+                The culture is set inside the thread. .NET Core only lets a
+                thread change its own CurrentCulture; setting it on another
+                Thread instance throws InvalidOperationException. .NET Framework
+                allowed it, so this used to be set from the calling thread.
+
+                Reason: Make the culture helpers work on .NET Core.
+            */
             var thread = new System.Threading.Thread( () =>
             {
+                // We MUST preserve the original CurrentCulture otherwise
+                // this thread will infect the pool and other tests will fail.
+                var originalCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+
                 try
                 {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = culture;
                     result = methodFunc();
                 }
                 catch ( Exception ex )
                 {
                     capturedException = ex;
                 }
+                finally
+                {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = originalCulture;
+                }
             } );
 
-            // We MUST preserve the original CurrentCulture otherwise
-            // this thread will infect the pool and other tests will fail.
-            var originalCulture = thread.CurrentCulture;
-
-            try
-            {
-                thread.CurrentCulture = new System.Globalization.CultureInfo( cultureName );
-                thread.Start();
-                thread.Join();
-            }
-            finally
-            {
-                thread.CurrentCulture = originalCulture;
-            }
+            thread.Start();
+            thread.Join();
 
             if ( capturedException != null )
             {
@@ -186,36 +240,38 @@ namespace Rock.Tests.Shared.Utility
         {
             Exception caughtException = null;
 
+            // Create the culture here so an invalid name still throws on the caller's thread.
+            var culture = new System.Globalization.CultureInfo( cultureName );
+
+            // The culture is set inside the thread; see the note in the
+            // ExecuteWithCulture<T> overload above.
             var thread = new System.Threading.Thread( () =>
             {
+                // We MUST preserve the original CurrentCulture otherwise
+                // this thread will infect the pool and other tests will fail.
+                var originalCulture = System.Threading.Thread.CurrentThread.CurrentCulture;
+
                 try
                 {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = culture;
                     action();
                 }
                 catch ( Exception ex )
                 {
                     caughtException = ex;
                 }
+                finally
+                {
+                    System.Threading.Thread.CurrentThread.CurrentCulture = originalCulture;
+                }
             } );
 
-            // We MUST preserve the original CurrentCulture otherwise
-            // this thread will infect the pool and other tests will fail.
-            var originalCulture = thread.CurrentCulture;
+            thread.Start();
+            thread.Join();
 
-            try
+            if ( caughtException != null )
             {
-                thread.CurrentCulture = new System.Globalization.CultureInfo( cultureName );
-                thread.Start();
-                thread.Join();
-
-                if ( caughtException != null )
-                {
-                    throw new Exception( "Exception occurred in culture-specific test thread.", caughtException );
-                }
-            }
-            finally
-            {
-                thread.CurrentCulture = originalCulture;
+                throw new Exception( "Exception occurred in culture-specific test thread.", caughtException );
             }
         }
 

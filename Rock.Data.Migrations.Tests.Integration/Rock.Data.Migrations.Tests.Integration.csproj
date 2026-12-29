@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <!-- Without this, the SDK builds a net472 Exe as 32-bit. -->
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <TargetFrameworks>net472;net10.0</TargetFrameworks>
+    <IsPackable>False</IsPackable>
+
+    <!-- Run one target framework at a time, because each of them starts several
+         SQL Server containers. -->
+    <TestTfmsInParallel>false</TestTfmsInParallel>
+
+    <!-- Test runs leave copies of the output folder here. Without this, the build for one
+         target framework can use assemblies left behind by a test run for the other. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);TestResults\**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="README.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Scripts and JSON data files for the SqlResource and BulkResource tests, embedded by the SqlScript targets in Directory.Build.targets. -->
+    <None Remove="SqlMigrations\Scripts\*.sql;SqlMigrations\Scripts\*.json" />
+    <SqlScript Include="SqlMigrations\Scripts\*.sql;SqlMigrations\Scripts\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" Version="4.5.3" />
+    <PackageReference Include="Testcontainers.MsSql" Version="4.9.0" />
+  </ItemGroup>
+
+  <!--
+    The migration test helpers are shared with Rock.Tests.Integration, which
+    builds its sample data database with the same runner. They are linked
+    rather than referenced so that neither test project takes a dependency on
+    the other, the same way the Lava test framework is shared.
+  -->
+  <ItemGroup>
+    <Compile Include="..\Rock.Tests.Integration\TestFramework\Database\TestMigrationRunner.cs" Link="TestFramework\Linked\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dev Tools\baseline-tool\Rock.BaselineTool.csproj" />
+    <ProjectReference Include="..\Rock.Common\Rock.Common.csproj" />
+    <ProjectReference Include="..\Rock.Data.Migrations\Rock.Data.Migrations.csproj" />
+    <ProjectReference Include="..\Rock.Enums\Rock.Enums.csproj" />
+    <ProjectReference Include="..\Rock.Tests.Shared\Rock.Tests.Shared.csproj" />
+    <ProjectReference Include="..\Rock.Version\Rock.Version.csproj" />
+    <ProjectReference Include="..\Rock.ViewModels\Rock.ViewModels.csproj" />
+    <ProjectReference Include="..\Rock\Rock.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Condition="'$(TargetFramework)' == 'net472'" Include="System.Web" />
+  </ItemGroup>
+
+</Project>

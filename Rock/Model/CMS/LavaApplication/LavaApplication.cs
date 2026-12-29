@@ -210,7 +210,11 @@ namespace Rock.Model
         /// </summary>
         public LavaApplicationConfiguration()
         {
+#if NETFRAMEWORK
+            // This does not change the table name, which comes from the [Table] attribute.
+            // EF Core has no entity set names, so it does not need an equivalent call.
             this.HasEntitySetName( "LavaApplications" );
+#endif
         }
     }
 

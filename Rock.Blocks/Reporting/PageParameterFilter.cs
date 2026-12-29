@@ -19,7 +19,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
 using System.Web;
 using System.Web.Routing;
 #endif
@@ -754,7 +754,7 @@ namespace Rock.Blocks.Reporting
 
                 Reason: Ensure page parameter overrides are accurately applied upon initial page load.
              */
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
             RouteValueDictionary legacyRouteValueDictionary = null;
             if ( HttpContext.Current?.Handler is RockPage rockPage )
             {
@@ -771,7 +771,7 @@ namespace Rock.Blocks.Reporting
 
                 if ( overrideValue.IsNullOrWhiteSpace() )
                 {
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                     // Remove existing parameters whose override value is empty.
                     // Legacy page parameters.
                     if ( legacyRouteValueDictionary?.ContainsKey( overrideKey ) == true )
@@ -789,7 +789,7 @@ namespace Rock.Blocks.Reporting
                     continue;
                 }
 
-#if REVIEW_WEBFORMS
+#if REVIEW_NETFRAMEWORK
                 // Add the new value (which might override an existing value).
                 // Legacy page parameters.
                 if ( legacyRouteValueDictionary != null )

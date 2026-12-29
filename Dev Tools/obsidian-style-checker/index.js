@@ -19,6 +19,12 @@ import { parseArgs } from "node:util";
  * @property {string} to - The final commit in the push.
  */
 
+/**
+ * Commits whose message starts with this are intentional styling work, so they
+ * do not need a task to review them.
+ */
+const skippedCommitPrefix = "- Styling";
+
 const config = parseConfig();
 const repoRoot = runCommand("git", ["rev-parse", "--show-toplevel"]).trim();
 
@@ -237,6 +243,12 @@ function getCurrentFileContent(relPath, from, to) {
  * @returns {boolean} True if styles were modified, false otherwise.
  */
 function detectStyleChanges(filePath, from, to) {
+    // The file may not exist on either side, so its content can't be read unless
+    // it is part of the change.
+    if (!getChangedFiles(from, to).includes(filePath)) {
+        return false;
+    }
+
     const prevContent = getPreviousFileContent(filePath, from, to);
     const currentContent = getCurrentFileContent(filePath, from, to);
 
@@ -266,6 +278,66 @@ function detectStyleChanges(filePath, from, to) {
 }
 
 /**
+ * Determines if the commit should be skipped because of its message.
+ *
+ * @param {string} commit The commit to check.
+ *
+ * @returns {boolean} True if the commit should be skipped, false otherwise.
+ */
+function isSkippedCommit(commit) {
+    return runCommand("git", ["log", "-1", "--pretty=%s", commit], repoRoot).startsWith(skippedCommitPrefix);
+}
+
+/**
+ * Gets what a commit should be compared to in order to see only the changes made
+ * by the commit itself. For a merge this is the merge that git would have made
+ * automatically, so only changes such as resolving a conflict are seen.
+ * Comparing a merge to its parents instead would also see the changes that the
+ * merge brought in.
+ *
+ * @param {string} commit The commit that will be compared.
+ *
+ * @returns {string} The commit or tree to compare to.
+ */
+function getComparisonBase(commit) {
+    const parents = runCommand("git", ["log", "-1", "--pretty=%P", commit], repoRoot).split(" ");
+
+    if (parents.length === 1) {
+        return parents[0];
+    }
+
+    const result = spawnSync("git", ["merge-tree", "--write-tree", parents[0], parents[1]], { cwd: repoRoot, encoding: "utf-8" });
+
+    // A status of 1 means there were conflicts. The tree is still written, with
+    // conflict markers in the files.
+    if (result.status !== 0 && result.status !== 1) {
+        throw new Error(`Unable to recreate merge ${commit}: ${result.stderr}`);
+    }
+
+    return result.stdout.split(/\r?\n/)[0];
+}
+
+/**
+ * Determines if the style changes a merge made to a file came only from skipped
+ * commits. This includes changes made by the merge itself, and by any merges
+ * inside the branch that was merged.
+ *
+ * @param {string} filePath Path to the file relative to the git root.
+ * @param {string} from The first parent of the merge commit.
+ * @param {string} to The merge commit.
+ *
+ * @returns {boolean} True if only skipped commits changed the styles, false otherwise.
+ */
+function isOnlyChangedBySkippedCommits(filePath, from, to) {
+    const styleCommits = runCommand("git", ["rev-list", `${from}..${to}`, "--", filePath], repoRoot)
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .filter(commit => detectStyleChanges(filePath, getComparisonBase(commit), commit));
+
+    return styleCommits.length > 0 && styleCommits.every(isSkippedCommit);
+}
+
+/**
  * Creates an Asana task reporting the style changes.
  *
  * @param {string[]} changedFiles The relative paths to the changed files.
@@ -275,7 +347,7 @@ function detectStyleChanges(filePath, from, to) {
  */
 async function createAsanaTask(changedFiles, to) {
     const shortCommitHash = runCommand("git", ["rev-parse", "--short", to], repoRoot);
-    const commitMessage = runCommand("git", ["log", "-1", "--pretty=%B"], repoRoot);
+    const commitMessage = runCommand("git", ["log", "-1", "--pretty=%B", to], repoRoot);
 
     const tasksApiInstance = new Asana.TasksApi();
     const message = `Commit <a href="https://github.com/SparkDevNetwork/Rock/commit/${to}">${shortCommitHash}</a> made changes to Obsidian style tags.\n\n<pre>${commitMessage}</pre>`;
@@ -309,6 +381,13 @@ async function createAsanaTask(changedFiles, to) {
  * @param {string} to The commit that made the change.
  */
 async function processCommit(from, to) {
+    if (isSkippedCommit(to)) {
+        console.log(`Skipped commit ${to} because its message starts with "${skippedCommitPrefix}".`);
+        return;
+    }
+
+    const parents = runCommand("git", ["log", "-1", "--pretty=%P", to], repoRoot).split(" ");
+    const isMerge = parents.length > 1;
     const changedFiles = getChangedFiles(from, to);
     const changedObsidianFiles = changedFiles.filter(f => f.endsWith(".obs"));
 
@@ -321,9 +400,16 @@ async function processCommit(from, to) {
 
     for (const filePath of changedObsidianFiles) {
         try {
-            if (detectStyleChanges(filePath, from, to)) {
-                reportFiles.push(filePath);
+            if (!detectStyleChanges(filePath, from, to)) {
+                continue;
             }
+
+            if (isMerge && isOnlyChangedBySkippedCommits(filePath, from, to)) {
+                console.log(`Skipped ${filePath} because only "${skippedCommitPrefix}" commits changed its styles.`);
+                continue;
+            }
+
+            reportFiles.push(filePath);
         }
         catch (error) {
             console.error(`Error processing file ${filePath}:`, error);

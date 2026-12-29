@@ -197,7 +197,7 @@ namespace Rock.Tests.Communication
             // a valid looking address and must still be skipped.
             var emails = EmailAddressFieldValidator.GetValidEmailAddresses( "{{1|PersonTokenCreate}}@evil.example", out var hasLavaAddress, out _ );
 
-            Assert.AreEqual( 0, emails.Count );
+            Assert.IsEmpty( emails );
             Assert.IsTrue( hasLavaAddress );
         }
 
@@ -206,7 +206,7 @@ namespace Rock.Tests.Communication
         {
             var emails = EmailAddressFieldValidator.GetValidEmailAddresses( "tester+{{ 7 | Plus:7 }}@example.com", out var hasLavaAddress, out _ );
 
-            Assert.AreEqual( 0, emails.Count );
+            Assert.IsEmpty( emails );
             Assert.IsTrue( hasLavaAddress );
         }
 
@@ -232,8 +232,8 @@ namespace Rock.Tests.Communication
         [TestMethod]
         public void GetValidEmailAddresses_WithEmptyInput_ReturnsEmptyList()
         {
-            Assert.AreEqual( 0, EmailAddressFieldValidator.GetValidEmailAddresses( null, out _, out _ ).Count );
-            Assert.AreEqual( 0, EmailAddressFieldValidator.GetValidEmailAddresses( "  ", out _, out _ ).Count );
+            Assert.IsEmpty( EmailAddressFieldValidator.GetValidEmailAddresses( null, out _, out _ ) );
+            Assert.IsEmpty( EmailAddressFieldValidator.GetValidEmailAddresses( "  ", out _, out _ ) );
         }
 
         [TestMethod]

@@ -93,6 +93,16 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Ends the remote authentication session without authorizing anyone, so
+        /// its code can no longer be used. The caller saves the changes.
+        /// </summary>
+        /// <param name="remoteAuthenticationSession">The remote authentication session.</param>
+        internal void EndRemoteAuthenticationSession( RemoteAuthenticationSession remoteAuthenticationSession )
+        {
+            remoteAuthenticationSession.SessionEndDateTime = RockDateTime.Now;
+        }
+
+        /// <summary>
         /// Generates a usable code.
         /// </summary>
         /// <param name="issueDate">The issue date of the new code.</param>

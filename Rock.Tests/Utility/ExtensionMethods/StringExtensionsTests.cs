@@ -17,6 +17,25 @@ namespace Rock.Tests.Utility.ExtensionMethods
             DateTimeTestHelper.SetRockDateTimeToLocalTimezone();
         }
 
+        #region XxHash
+
+        /// <summary>
+        /// The hash is used in cache keys and to detect changes, so it must not
+        /// depend on the framework. The expected values are the published
+        /// XXH32 results for these strings with a seed of zero.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "", "46947589" )]
+        [DataRow( "a", "1426945110" )]
+        [DataRow( "abc", "852579327" )]
+        [DataRow( "Nobody inspects the spammish repetition", "3794352943" )]
+        public void XxHash_ReturnsStandardHash( string input, string expected )
+        {
+            Assert.AreEqual( expected, input.XxHash() );
+        }
+
+        #endregion
+
         #region AsDateTime
 
         [TestMethod]
@@ -600,7 +619,7 @@ namespace Rock.Tests.Utility.ExtensionMethods
             var result = "7e6286f7-0297-41ff-bdf6-bd5656e1bc53".ToGuidV5( _dnsNamespace ).ToString( "D" );
 
             Assert.AreEqual( '5', result[14], $"Expected version 5 in '{result}'." );
-            StringAssert.Contains( "89ab", result[19].ToString(), $"Expected RFC 4122 variant bits in '{result}'." );
+            Assert.Contains( result[19].ToString(), "89ab", $"Expected RFC 4122 variant bits in '{result}'." );
         }
 
         /// <summary>

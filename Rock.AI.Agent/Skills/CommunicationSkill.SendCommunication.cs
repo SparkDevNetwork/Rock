@@ -29,6 +29,8 @@ using Rock.SystemGuid;
 using Rock.Tasks;
 using Rock.Web.Cache;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.AI.Agent.Skills;
 
 internal partial class CommunicationSkill

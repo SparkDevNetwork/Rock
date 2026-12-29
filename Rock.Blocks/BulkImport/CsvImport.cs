@@ -497,9 +497,11 @@ namespace Rock.Blocks.BulkImport
 
             } );
 
-            // Use Task.Run( async () => ... ) instead of new Task( async () => ... )
+            // Use RunInBackground( async () => ... ) instead of new Task( async () => ... )
             // because the latter compiles to async void, where any unhandled exception crashes the app pool.
-            Task.Run( async () =>
+            // RunInBackground keeps the request's identity so the imported records are
+            // credited to the person who started the import.
+            RequestContext.RunInBackground( async () =>
             {
                 try
                 {

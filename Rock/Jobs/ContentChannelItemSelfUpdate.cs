@@ -68,6 +68,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs the Lava stored in one attribute of each item in a content channel, and saves the result in another attribute of the same item. It overwrites the target attribute on every item.
+
+                Settings:
+                - ContentChannel: Guid of a content channel, from ListContentChannels.
+                - AttributeLinks: pairs of item attribute keys. Each pair is the key that holds the Lava, then ^, then the key that gets the result. Separate pairs with |.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "ContentChannel", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "AttributeLinks", "value": "SummaryTemplate^Summary|TitleTemplate^DisplayTitle" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

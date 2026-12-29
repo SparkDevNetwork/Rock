@@ -26,6 +26,7 @@ using Rock.Enums.Cms;
 using Rock.Security;
 using Rock.SystemKey;
 using Rock.Web;
+using Rock.Web.Cache;
 
 namespace Rock.Utility.CaptchaApi
 {
@@ -52,6 +53,22 @@ namespace Rock.Utility.CaptchaApi
         /// </summary>
         private const string CaptchaTokenEncryptionPurpose = "Rock.Utility.CaptchaApi.ProofOfWork.CaptchaToken";
 
+        /// <summary>
+        /// The rate limiter key that records which challenges have been redeemed.
+        /// </summary>
+        private const string ChallengeRedeemedKey = "captcha-challenge-redeemed";
+
+        /// <summary>
+        /// How long a challenge can be solved and redeemed after it is issued.
+        /// </summary>
+        private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
+        /// How far in the future a challenge's issue date may be, to allow for small clock differences between web
+        /// nodes.
+        /// </summary>
+        private static readonly TimeSpan ChallengeClockSkew = TimeSpan.FromMinutes( 1 );
+
         #endregion Constants
 
         #region ICaptchaProvider Methods
@@ -63,6 +80,7 @@ namespace Rock.Utility.CaptchaApi
             var seed = new ChallengeSeed
             {
                 Guid = Guid.NewGuid(),
+                IssueDate = DateTime.UtcNow,
                 ChallengeCount = DefaultChallengeCount,
                 ChallengeSize = DefaultChallengeSize,
                 ChallengeDifficulty = DefaultChallengeDifficulty
@@ -101,6 +119,22 @@ namespace Rock.Utility.CaptchaApi
                 return Task.FromResult( CaptchaVerifyResult.Fail( "Invalid challenge token." ) );
             }
 
+            /*
+                12/11/2026 - JPH
+
+                The challenge's age is measured in UTC rather than RockDateTime so it is real elapsed time. Local time
+                goes back an hour when daylight saving ends, which would let a challenge outlive its redeemed record
+                below. An issue date in the future is refused for the same reason.
+
+                Reason: Keep the challenge lifetime exact across daylight saving changes.
+            */
+            var challengeAge = DateTime.UtcNow - seed.IssueDate;
+
+            if ( seed.IssueDate == default( DateTime ) || challengeAge > ChallengeLifetime || challengeAge < -ChallengeClockSkew )
+            {
+                return Task.FromResult( CaptchaVerifyResult.Fail( "Challenge expired." ) );
+            }
+
             if ( seed.ChallengeCount <= 0 || seed.ChallengeSize <= 0 || seed.ChallengeDifficulty <= 0 )
             {
                 return Task.FromResult( CaptchaVerifyResult.Fail( "Invalid challenge configuration." ) );
@@ -125,6 +159,24 @@ namespace Rock.Utility.CaptchaApi
             if ( !allValid )
             {
                 return Task.FromResult( CaptchaVerifyResult.Fail( "Invalid challenge solution." ) );
+            }
+
+            /*
+                12/10/2026 - JPH
+
+                Each challenge can be redeemed once, counted only after its
+                solutions check out so a wrong solution does not use up a real
+                challenge. The record lives at least as long as the challenge,
+                so a used challenge cannot be redeemed once the record is gone.
+                Records are kept in memory on each web node. Each node keeps
+                its own record, and a record lost to a restart or cache clear
+                is forgotten, so this is not a hard limit across a web farm.
+
+                Reason: Stop one solved challenge from being replayed for new CAPTCHA tokens.
+            */
+            if ( !RateLimiterCache.TryRecordAction( ChallengeRedeemedKey, seed.Guid.ToString( "N" ), ChallengeLifetime, 1 ) )
+            {
+                return Task.FromResult( CaptchaVerifyResult.Fail( "Challenge already used." ) );
             }
 
             var captchaToken = new CaptchaToken
@@ -261,6 +313,11 @@ namespace Rock.Utility.CaptchaApi
             /// Gets or sets the unique identifier for the challenge seed.
             /// </summary>
             public Guid Guid { get; set; }
+
+            /// <summary>
+            /// Gets or sets when the challenge was issued.
+            /// </summary>
+            public DateTime IssueDate { get; set; }
 
             /// <summary>
             /// Gets or sets the number of challenges completed by the user.

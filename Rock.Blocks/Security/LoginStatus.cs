@@ -23,7 +23,6 @@ using System.Text;
 
 using Rock.Attribute;
 using Rock.Model;
-using Rock.Tasks;
 using Rock.ViewModels.Blocks.Security.LoginStatus;
 using Rock.Web.Cache;
 
@@ -329,17 +328,6 @@ namespace Rock.Blocks.Security
         [BlockAction]
         public BlockActionResult Logout()
         {
-            if ( RequestContext.CurrentUser != null )
-            {
-                var updateUserLastActivityMsg = new UpdateUserLastActivity.Message
-                {
-                    UserId = RequestContext.CurrentUser.Id,
-                    LastActivityDate = RockDateTime.Now,
-                    IsOnline = false
-                };
-                updateUserLastActivityMsg.Send();
-            }
-
             // Check if the current page is viewable by anonymous users.
             // If so, redirect back to the same page; otherwise redirect
             // to the site root.
@@ -354,7 +342,15 @@ namespace Rock.Blocks.Security
                 redirectUrl = "/";
             }
 
-            Authorization.SignOut();
+            new PersonSessionService( RockContext ).SignOut( RequestContext );
+
+            // Regenerate the browser-session identifier so the next
+            // interaction-tracking call creates a fresh InteractionSession row
+            // rather than continuing to write activity against the row tied to
+            // the just-logged-out PersonSession. Matches the "Logout | Create
+            // new" row of the spec's InteractionSession sync table (SignOut
+            // deliberately leaves this to the logout caller).
+            RequestContext.RegenerateBrowserSessionId();
 
             return ActionOk( redirectUrl );
         }

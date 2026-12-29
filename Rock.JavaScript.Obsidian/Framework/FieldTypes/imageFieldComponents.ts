@@ -42,9 +42,27 @@ export const EditComponent = defineComponent({
         // The internal value used by the text editor.
         const internalValue = ref<ListItemBag | null>(null);
 
-        // Configuration attributes passed to the edit control.
+        /*
+            12/17/2026 - MSE
+
+            The server sends the BinaryFileType configuration value as ListItemBag JSON,
+            so read the Guid from the JSON first and fall back to the raw value for older
+            configuration that stored a plain Guid.
+
+            This is the same way it's done in fileFieldComponents.ts.
+
+            Reason: Image uploads must use the File Type configured on the field.
+        */
         const binaryFileType = computed<Guid | null>(() => {
-            return toGuidOrNull(props.configurationValues[ConfigurationKey.BinaryFileType]);
+            const rawValue = props.configurationValues[ConfigurationKey.BinaryFileType] ?? "";
+
+            try {
+                const fileType = JSON.parse(rawValue || "{}") as ListItemBag | null;
+                return toGuidOrNull(fileType?.value);
+            }
+            catch {
+                return toGuidOrNull(rawValue);
+            }
         });
 
         const enableCrop = computed<boolean>(() => {

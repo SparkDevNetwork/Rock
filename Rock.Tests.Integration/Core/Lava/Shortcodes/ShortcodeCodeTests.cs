@@ -31,6 +31,8 @@ namespace Rock.Tests.Integration.Core.Lava.Shortcodes
     [TestClass]
     public partial class ShortcodeCodeTests : LavaIntegrationTestBase
     {
+#if NETFRAMEWORK
+        // {% execute %} is retiring in v21 and is only built for .NET Framework.
         /// <summary>
         /// A shortcode with no specific commands enabled should inherit the enabled commands from the outer scope.
         /// </summary>
@@ -133,6 +135,7 @@ Main Output:
                 Assert.AreEqual( expectedOutput, output );
             } );
         }
+#endif
 
         #region Bootstrap Alert
 

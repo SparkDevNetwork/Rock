@@ -226,25 +226,25 @@ namespace Rock.Tests.Integration.Core.Lava
         public void CalendarEventsCommand_WithCampusAsName_RetrievesEventsWithMatchingCampus()
         {
             // This filter should return the Warrior Youth Event scheduled once on 2018-05-02.
-            var template = GetTestTemplate( "calendarid:'Public' campusids:'Main Campus' startdate:'2018-1-1' daterange:'12m' maxoccurrences:2" );
+            var template = GetTestTemplate( "calendarid:'Public' campusids:'Phoenix' startdate:'2018-1-1' daterange:'12m' maxoccurrences:2" );
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {
                 var output = LavaRenderTestHelper.Render( engine, template, new LavaRenderOptions { EnabledCommands = "calendarevents" } );
 
-                Assert.Contains( "<Campus: Main Campus>", output );
+                Assert.Contains( "<Campus: Phoenix>", output );
             } );
         }
 
         public void CalendarEventsCommand_WithCampusAsMultipleValues_RetrievesEventsWithAnyMatchingCampus()
         {
-            var template = GetTestTemplate( "calendarid:'Public' campusids:'Main Campus,Stepping Stone' startdate:'2020-1-1' daterange:'12m' maxoccurrences:2" );
+            var template = GetTestTemplate( "calendarid:'Public' campusids:'Phoenix,Stepping Stone' startdate:'2020-1-1' daterange:'12m' maxoccurrences:2" );
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
             {
                 var output = LavaRenderTestHelper.Render( engine, template, new LavaRenderOptions { EnabledCommands = "calendarevents" } );
 
-                Assert.Contains( "<Campus: Main Campus>", output );
+                Assert.Contains( "<Campus: Phoenix>", output );
             } );
 
             LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
@@ -269,7 +269,7 @@ namespace Rock.Tests.Integration.Core.Lava
             {
                 var output = LavaRenderTestHelper.Render( engine, template, new LavaRenderOptions { EnabledCommands = "calendarevents" } );
 
-                Assert.Contains( "<Campus: Main Campus>", output );
+                Assert.Contains( "<Campus: Phoenix>", output );
             } );
         }
 
@@ -282,7 +282,7 @@ namespace Rock.Tests.Integration.Core.Lava
             {
                 var output = LavaRenderTestHelper.Render( engine, template, new LavaRenderOptions { EnabledCommands = "calendarevents" } );
 
-                Assert.Contains( "<Campus: Main Campus>", output );
+                Assert.Contains( "<Campus: Phoenix>", output );
             } );
         }
 
@@ -302,7 +302,7 @@ namespace Rock.Tests.Integration.Core.Lava
 
                 // The predecessor helper took a list and required every entry to
                 // be present, which reads as one assertion per entry here.
-                Assert.Contains( "<Campus: Main Campus>", output );
+                Assert.Contains( "<Campus: Phoenix>", output );
                 Assert.Contains( "<Campus: All Campuses>", output );
             } );
         }

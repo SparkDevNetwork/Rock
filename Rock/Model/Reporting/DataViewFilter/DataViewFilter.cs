@@ -154,10 +154,12 @@ namespace Rock.Model
         [DataMember]
         public virtual ICollection<DataViewFilter> ChildFilters
         {
-            get { return _filters ?? ( _filters = new Collection<DataViewFilter>() ); }
-            set { _filters = value; }
+            get { return _childFilters ?? ( _childFilters = new Collection<DataViewFilter>() ); }
+            set { _childFilters = value; }
         }
-        private ICollection<DataViewFilter> _filters;
+
+        // EF Core finds this field by name, so it must match the property.
+        private ICollection<DataViewFilter> _childFilters;
 
         #endregion
 

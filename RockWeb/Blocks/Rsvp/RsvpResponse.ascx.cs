@@ -26,6 +26,7 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 using Rock.Web.UI.Controls;
@@ -827,7 +828,18 @@ $(document).ready(function () {
                 var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( RockPage, CurrentPerson );
                 if ( !string.IsNullOrEmpty( occurrence.AcceptConfirmationMessage ) )
                 {
-                    nbAccept.Text = occurrence.AcceptConfirmationMessage.ResolveMergeFields( mergeFields );
+                    /*
+                        12/16/26 - JMH
+
+                        The accept message is written by whoever manages the group's RSVPs,
+                        so it renders with no Lava commands and with person tokens turned off.
+
+                        Reason: Group leaders are not trusted Lava authors.
+                    */
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        nbAccept.Text = occurrence.AcceptConfirmationMessage.ResolveMergeFields( mergeFields, new List<string>() );
+                    }
                 }
                 else
                 {
@@ -993,7 +1005,18 @@ $(document).ready(function () {
                 var mergeFields = Rock.Lava.LavaHelper.GetCommonMergeFields( RockPage, CurrentPerson );
                 if ( !string.IsNullOrEmpty( occurrence.DeclineConfirmationMessage ) )
                 {
-                    nbDecline.Text = occurrence.DeclineConfirmationMessage.ResolveMergeFields( mergeFields );
+                    /*
+                        12/16/26 - JMH
+
+                        The decline message is written by whoever manages the group's RSVPs,
+                        so it renders with no Lava commands and with person tokens turned off.
+
+                        Reason: Group leaders are not trusted Lava authors.
+                    */
+                    using ( PersonTokenScope.RestrictTo( null ) )
+                    {
+                        nbDecline.Text = occurrence.DeclineConfirmationMessage.ResolveMergeFields( mergeFields, new List<string>() );
+                    }
                 }
                 else
                 {

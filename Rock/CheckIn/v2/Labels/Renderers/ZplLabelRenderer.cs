@@ -671,7 +671,11 @@ namespace Rock.CheckIn.v2.Labels.Renderers
         [ExcludeFromCodeCoverage]
         protected internal virtual ZplImageCache GetImage( byte[] imageData, string dataKey, ZplImageOptions options )
         {
+#if REVIEW_NET
+            var dataHash = dataKey.IsNotNullOrWhiteSpace() ? dataKey : System.IO.Hashing.XxHash32.HashToUInt32( imageData ).ToString();
+#else
             var dataHash = dataKey.IsNotNullOrWhiteSpace() ? dataKey : xxHashSharp.xxHash.CalculateHash( imageData ).ToString();
+#endif
             var cacheKey = $"{dataHash}_{options.Width}_{options.Height}_{options.Brightness}_{options.Dithering}";
 
             return ZplImageCache.GetOrAddExisting( cacheKey, () =>

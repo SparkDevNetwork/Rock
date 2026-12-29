@@ -50,13 +50,21 @@ namespace Rock.Configuration
             ApplicationStartDateTime = RockDateTime.Now;
             MachineName = Environment.MachineName;
 
+#if REVIEW_NET
+            WebRootPath = AppDomain.CurrentDomain.BaseDirectory;
+
+            VirtualRootPath = "/";
+#else
             WebRootPath = System.Web.Hosting.HostingEnvironment.ApplicationPhysicalPath
                 ?? AppDomain.CurrentDomain.BaseDirectory;
 
             VirtualRootPath = System.Web.Hosting.HostingEnvironment.ApplicationVirtualPath?.EnsureTrailingForwardslash()
                 ?? "/";
+#endif
 
+#if REVIEW_NETFRAMEWORK
             IsDevelopmentEnvironment = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment;
+#endif
 
             NodeName = initializationSettings.NodeName;
 
@@ -73,6 +81,7 @@ namespace Rock.Configuration
 
         #region Methods
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the dot net release number from the registry.
         /// </summary>
@@ -92,6 +101,7 @@ namespace Rock.Configuration
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Gets the friendly string of the dot net version.
@@ -99,7 +109,11 @@ namespace Rock.Configuration
         /// <returns></returns>
         internal static string GetDotNetVersion()
         {
+#if NETFRAMEWORK
             return GetDotNetVersion( GetDotNetReleaseNumber() );
+#else
+            return Environment.Version.ToString();
+#endif
         }
 
         /// <summary>
@@ -109,6 +123,7 @@ namespace Rock.Configuration
         /// <returns></returns>
         internal static string GetDotNetVersion( int releaseNumber )
         {
+#if NETFRAMEWORK
             var dotNetReleaseNumberVersionMap = new Dictionary<int, string>
             {
                 { 528040, ".NET Framework 4.8" },
@@ -132,6 +147,9 @@ namespace Rock.Configuration
             }
 
             return "Unknown";
+#else
+            return Environment.Version.ToString();
+#endif
         }
 
         #endregion

@@ -82,6 +82,7 @@ namespace Rock.Tests.Rest
 
         #endregion
 
+#if NETFRAMEWORK
         #region Block Placement
 
         [TestMethod]
@@ -229,6 +230,7 @@ namespace Rock.Tests.Rest
         }
 
         #endregion
+#endif
 
         #region Inline Attribute Qualifiers
 
@@ -248,6 +250,7 @@ namespace Rock.Tests.Rest
             Assert.AreEqual( nameof( Rock.Model.Attribute.AttributeQualifiers ), propertyName );
         }
 
+#if NETFRAMEWORK
         [TestMethod]
         public void AttributesController_DoesNotAllowInlineQualifiers()
         {
@@ -257,6 +260,7 @@ namespace Rock.Tests.Rest
 
             Assert.IsNull( method, "AttributesController must not allow related records to be posted inline." );
         }
+#endif
 
         #endregion
     }

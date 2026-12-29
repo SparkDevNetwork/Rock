@@ -92,7 +92,9 @@ namespace Rock.Data
         /// <value>
         /// A <see cref="System.Guid"/> value that will uniquely identify the entity/object across all implementations of Rock.
         /// </value>
+#if REVIEW_NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [DataMember]
         [IncludeForReporting]
         [NotEmptyGuidAttribute]
@@ -414,11 +416,11 @@ namespace Rock.Data
 
                 if ( this.AdditionalLavaFields != null )
                 {
-                    foreach ( var field in AdditionalLavaFields.Keys )
+                    foreach ( var @field in AdditionalLavaFields.Keys )
                     {
-                        if ( !availableKeys.Contains( field ) )
+                        if ( !availableKeys.Contains( @field ) )
                         {
-                            availableKeys.Add( field );
+                            availableKeys.Add( @field );
                         }
                     }
                 }
@@ -505,6 +507,9 @@ namespace Rock.Data
         /// </value>
         //[LavaIgnore]
         [LavaHidden]
+#if REVIEW_NET
+        [NotMapped]
+#endif
         public virtual Dictionary<string, object> AdditionalLavaFields { get; set; }
 
         /// <summary>

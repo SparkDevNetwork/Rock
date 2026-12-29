@@ -270,7 +270,7 @@ BEGIN
                 Why does this appear to be so complicated?
 
                 Additional cleanup steps are required when updating GroupMember assignments due to
-                the IX_GroupMemberIdLocationIdScheduleId index since you cannot have two
+                the IX_GroupMemberId_LocationId_ScheduleId index since you cannot have two
                 GroupMemberAssignments for the same groupmember, location and schedule.
 
                 Specifically:

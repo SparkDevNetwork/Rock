@@ -87,6 +87,7 @@ namespace Rock.Blocks.Cms
         {
             public const string ContentItemId = "ContentItemId";
             public const string ContentChannelId = "ContentChannelId";
+            public const string ContentChannelGuid = "ContentChannelGuid";
             public const string ReturnUrl = "returnUrl";
             public const string Hierarchy = "Hierarchy";
             public const string EventItemOccurrenceId = "EventItemOccurrenceId";
@@ -537,21 +538,17 @@ namespace Rock.Blocks.Cms
                 resolvedItems.Add( currentItem );
             }
 
+            // Channel from the first resolved item, else the ContentChannelId
+            // parameter.
+            var channel = resolvedItems.FirstOrDefault()?.ContentChannel
+                ?? new ContentChannelService( RockContext ).Get( pageReference.GetPageParameter( PageParameterKey.ContentChannelId ), allowIntegerIds );
+
             // Optional ReturnUrl channel crumb, with the same relative-only
-            // guard as the return URL. Channel name from the first resolved
-            // item, else the ContentChannelId parameter.
+            // guard as the return URL.
             var returnUrl = GetSafeRelativeUrl( pageReference.GetPageParameter( PageParameterKey.ReturnUrl ) );
             if ( returnUrl.IsNotNullOrWhiteSpace() )
             {
-                var channelName = resolvedItems.FirstOrDefault()?.ContentChannel?.Name;
-
-                if ( channelName.IsNullOrWhiteSpace() )
-                {
-                    var channelParam = pageReference.GetPageParameter( PageParameterKey.ContentChannelId );
-                    channelName = new ContentChannelService( RockContext ).Get( channelParam, allowIntegerIds )?.Name;
-                }
-
-                breadCrumbs.Add( new BreadCrumbLink( channelName, returnUrl ) );
+                breadCrumbs.Add( new BreadCrumbLink( channel?.Name, returnUrl ) );
             }
 
             // One crumb per ancestor, with the accumulating IdKey trail.
@@ -572,9 +569,18 @@ namespace Rock.Blocks.Cms
                 breadCrumbs.Add( new BreadCrumbLink( "New Content Item", pageReference ) );
             }
 
+            // The parent page needs to know which channel to link to.
+            var additionalParameters = new Dictionary<string, string>();
+
+            if ( channel != null )
+            {
+                additionalParameters.Add( PageParameterKey.ContentChannelGuid, channel.Guid.ToString() );
+            }
+
             return new BreadCrumbResult
             {
-                BreadCrumbs = breadCrumbs
+                BreadCrumbs = breadCrumbs,
+                AdditionalParameters = additionalParameters
             };
         }
 
@@ -1324,7 +1330,14 @@ namespace Rock.Blocks.Cms
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetRelatedItemsEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {
@@ -2089,6 +2102,33 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
+        /// Gets the content channel item keys of the child and parent items grid rows
+        /// the current person may see for the item in the page parameters.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the keys of the related items listed in the grids.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the related item rows were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetRelatedItemsEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+
+            if ( !TryGetEntityForViewAction( PageParameter( PageParameterKey.ContentItemId ), out var entity, out errorResult ) )
+            {
+                return false;
+            }
+
+            var itemKeys = BuildChildItemRows( entity, out _ )
+                .Select( r => r.IdKey )
+                .Concat( BuildParentItemRows( entity ).Select( r => r.IdKey ) )
+                .ToList();
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<ContentChannelItem>().Id, itemKeys );
+
+            return true;
+        }
+
+        /// <summary>
         /// Returns the child-items grid builder.
         /// </summary>
         private GridBuilder<ChildItemRow> GetChildItemsGridBuilder()
@@ -2386,16 +2426,31 @@ namespace Rock.Blocks.Cms
         }
 
         /// <summary>
-        /// Idempotently associates the item with the EventItemOccurrenceId page parameter, when present.
+        /// Idempotently associates the item with the EventItemOccurrenceId page parameter, when present
+        /// and the item's content channel is on one of the occurrence's event calendars.
         /// </summary>
         private void ApplyOccurrenceAssociation( ContentChannelItem entity )
         {
-            var eventItemOccurrenceId = new EventItemOccurrenceService( RockContext )
+            var occurrence = new EventItemOccurrenceService( RockContext )
                 .GetQueryableByKey( PageParameter( PageParameterKey.EventItemOccurrenceId ), !PageCache.Layout.Site.DisablePredictableIds )
-                .Select( io => io.Id )
+                .Select( io => new { io.Id, io.EventItemId } )
                 .FirstOrDefault();
 
-            if ( eventItemOccurrenceId == 0 )
+            if ( occurrence == null )
+            {
+                return;
+            }
+
+            // Link only to events on a calendar this channel is attached to,
+            // matching the channels the calendar's content list offers for the event.
+            var calendarIds = new EventCalendarItemService( RockContext ).Queryable()
+                .Where( i => i.EventItemId == occurrence.EventItemId )
+                .Select( i => i.EventCalendarId );
+
+            var isChannelOnEventCalendar = new EventCalendarContentChannelService( RockContext ).Queryable()
+                .Any( c => c.ContentChannelId == entity.ContentChannelId && calendarIds.Contains( c.EventCalendarId ) );
+
+            if ( !isChannelOnEventCalendar )
             {
                 return;
             }
@@ -2403,7 +2458,7 @@ namespace Rock.Blocks.Cms
             var occurrenceChannelItemService = new EventItemOccurrenceChannelItemService( RockContext );
 
             var hasAssociation = occurrenceChannelItemService.Queryable()
-                .Any( c => c.ContentChannelItemId == entity.Id && c.EventItemOccurrenceId == eventItemOccurrenceId );
+                .Any( c => c.ContentChannelItemId == entity.Id && c.EventItemOccurrenceId == occurrence.Id );
 
             if ( hasAssociation )
             {
@@ -2413,7 +2468,7 @@ namespace Rock.Blocks.Cms
             occurrenceChannelItemService.Add( new EventItemOccurrenceChannelItem
             {
                 ContentChannelItemId = entity.Id,
-                EventItemOccurrenceId = eventItemOccurrenceId
+                EventItemOccurrenceId = occurrence.Id
             } );
 
             RockContext.SaveChanges();

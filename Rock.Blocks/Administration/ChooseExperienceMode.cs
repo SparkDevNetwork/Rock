@@ -19,6 +19,7 @@ using System.ComponentModel;
 
 using Rock.Attribute;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemKey;
 using Rock.Web;
 
@@ -36,6 +37,30 @@ namespace Rock.Blocks.Administration
     [SystemGuid.BlockTypeGuid( "47418bf9-ddf0-4c12-92a0-667a3c1209d2" )]
     internal class ChooseExperienceMode : RockBlockType
     {
+        #region Methods
+
+        /// <inheritdoc/>
+        public override object GetObsidianBlockInitialization()
+        {
+            return new
+            {
+                CanSave = CanEdit()
+            };
+        }
+
+        /// <summary>
+        /// Determines whether the current person may save the experience mode.
+        /// Requires EDIT or ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may save; otherwise <c>false</c>.</returns>
+        private bool CanEdit()
+        {
+            return BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+                || BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
+        }
+
+        #endregion
+
         #region Block Actions
 
         /// <summary>
@@ -45,6 +70,19 @@ namespace Rock.Blocks.Administration
         [BlockAction]
         public BlockActionResult SaveExperienceMode( bool trailblazerMode )
         {
+            /*
+                12/08/2026 - MSE
+
+                The block is shown to everyone with View on the homepage of a fresh
+                install, but saving changes a system wide setting and deletes the block.
+
+                Reason: Only people who can edit the block may choose the experience mode.
+            */
+            if ( !CanEdit() )
+            {
+                return ActionForbidden( "You are not authorized to choose the experience mode." );
+            }
+
             SystemSettings.SetValue( SystemSetting.TRAILBLAZER_MODE, trailblazerMode.ToString() );
 
             var blockService = new BlockService( RockContext );

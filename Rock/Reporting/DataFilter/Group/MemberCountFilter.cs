@@ -212,6 +212,7 @@ function () {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -348,6 +349,7 @@ function () {
                 ddlMemberStatus.SelectedValue = values[3];
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

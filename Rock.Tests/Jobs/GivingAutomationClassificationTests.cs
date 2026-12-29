@@ -25,6 +25,9 @@ using Rock.Configuration;
 using Rock.Data;
 using Rock.Financial;
 using Rock.Jobs;
+#if NET
+using Rock.Enums.Finance;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility.Settings.Giving;

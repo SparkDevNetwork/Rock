@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -23,6 +24,7 @@ using BenchmarkDotNet.Diagnosers;
 using Rock.Lava;
 using Rock.Lava.Fluid;
 using Rock.Model;
+using Rock.Tests.Shared.TestFramework;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Performance.Benchmarks.Lava
@@ -42,13 +44,30 @@ namespace Rock.Tests.Performance.Benchmarks.Lava
 
         private readonly Person _currentPerson = new Person { NickName = "Ted" };
 
+        /// <summary>
+        /// The RockApp used while the benchmarks run.
+        /// </summary>
+        private IDisposable _rockAppScope;
+
         [GlobalSetup]
         public void Setup()
         {
+            // The global attributes cache needs a RockApp to load from.
+            _rockAppScope = TestHelper.CreateScopedRockApp();
+
             LavaService.SetCurrentEngine( new FluidEngine() );
             GlobalAttributesCache.Get().GetValue( "DefaultEnabledLavaCommands" );
 
             _complexMergeFields.Add( "Items", Enumerable.Range( 1, 100 ).ToList() );
+        }
+
+        /// <summary>
+        /// Restores the RockApp that was current before the benchmarks ran.
+        /// </summary>
+        [GlobalCleanup]
+        public void Cleanup()
+        {
+            _rockAppScope?.Dispose();
         }
 
         [Benchmark( Baseline = true )]

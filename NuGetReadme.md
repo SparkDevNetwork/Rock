@@ -28,7 +28,6 @@
 | Microsoft.AspNet.WebApi.Core | = 5.2.9 | Microsoft.AspNet.WebApi.OData indirectly depends on this version and has no update. |
 | Microsoft.AspNet.WebApi.Cors | = 5.2.9 | Microsoft.AspNet.WebApi.OData indirectly depends on this version and has no update. |
 | Microsoft.AspNet.WebApi.WebHost | = 5.2.9 | Microsoft.AspNet.WebApi.OData indirectly depends on this version and has no update. |
-| Microsoft.IdentityModel.Clients.ActiveDirectory | < 3.0.0 | PowerBiUtilities.cs in Rock requires a version less than this to compile. |
 | Microsoft.Net.Http.Headers | = 2.3.4 | Newer versions are not compatible with .NET Framework. |
 | Microsoft.Owin | = 4.2.3 | Microsoft.AspNet.WebApi.OData depends on version less than 4.3.0 and has no update. |
 | Microsoft.Owin.Cors | = 4.2.3 | Microsoft.AspNet.WebApi.OData depends on version less than 4.3.0 and has no update. |

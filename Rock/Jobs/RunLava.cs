@@ -76,6 +76,24 @@ namespace Rock.Jobs
         #region RockJob Implementation
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Runs a Lava template and saves the output as the job status message. Lava can read data, and with enabled commands it can also change data, run SQL, or call outside web services. Read the template and tell the person what it does before you run it.
+
+                Settings:
+                - LavaTemplate: the Lava to run. It cannot be blank.
+                - EnabledLavaCommands: Lava command names separated by commas, such as RockEntity,Sql. Allow only the commands the template needs. Blank allows none, and All allows every command.
+
+                Example settings:
+                [
+                    { "key": "LavaTemplate", "value": "{% group where:'IsActive == true' count:'true' %}{{ count }} active groups{% endgroup %}" },
+                    { "key": "EnabledLavaCommands", "value": "RockEntity" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         public override void Execute()
         {
             var lavaTemplate = GetAttributeValue( AttributeKey.LavaTemplate );

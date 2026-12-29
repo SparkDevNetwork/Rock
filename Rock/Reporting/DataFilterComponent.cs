@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq.Expressions;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
@@ -97,7 +97,7 @@ namespace Rock.Reporting
         {
             get
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     return HttpContext.Current.Items[$"{this.GetType().FullName}:Options"] as Dictionary<string, object>;
@@ -109,7 +109,7 @@ namespace Rock.Reporting
 
             set
             {
-#if WEBFORMS
+#if NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     HttpContext.Current.Items[$"{this.GetType().FullName}:Options"] = value;
@@ -234,7 +234,7 @@ namespace Rock.Reporting
             return true;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Creates the model representation of the child controls used to display and edit the filter settings.
         /// Implement this version of CreateChildControls if your DataFilterComponent supports different FilterModes

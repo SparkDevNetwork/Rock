@@ -22,8 +22,8 @@
 //
 
 import { Guid } from "@Obsidian/Types";
-import { FormListCategoryBag } from "@Obsidian/ViewModels/Blocks/WorkFlow/FormBuilder/FormList/formListCategoryBag";
-import { FormListItemBag } from "@Obsidian/ViewModels/Blocks/WorkFlow/FormBuilder/FormList/formListItemBag";
+import { FormListCategoryBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormList/formListCategoryBag";
+import { FormListItemBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormList/formListItemBag";
 
 /** Represents the data for the Form List block. */
 export type FormListBag = {

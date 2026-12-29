@@ -17,7 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -76,6 +76,24 @@ namespace Rock.Field.Types
             return formattedValue;
         }
 
+        /// <inheritdoc/>
+        public override object SortValue( string privateValue, Dictionary<string, string> privateConfigurationValues )
+        {
+            if ( !string.IsNullOrWhiteSpace( privateValue ) )
+            {
+                // if there are multiple defined values, just pick the first one as the sort value
+                var guid = privateValue.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ).AsGuidList().FirstOrDefault();
+                var systemPhoneNumber = SystemPhoneNumberCache.Get( guid );
+
+                if ( systemPhoneNumber != null )
+                {
+                    return systemPhoneNumber.Name;
+                }
+            }
+
+            return base.SortValue( privateValue, privateConfigurationValues );
+        }
+
         #endregion
 
         #region Configuration
@@ -91,6 +109,8 @@ namespace Rock.Field.Types
             {
                 phoneNumbers = phoneNumbers.Where( sp => sp.IsActive ).ToList();
             }
+
+            phoneNumbers = phoneNumbers.Where( sp => Helper.IsVisibleInList( sp, sp.Guid, value ) ).ToList();
 
             publicConfigurationValues[VALUES_KEY] = phoneNumbers.OrderBy( v => v.Name )
                 .ToListItemBagList()
@@ -226,7 +246,7 @@ namespace Rock.Field.Types
 
         #endregion
         #region WebForms
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Returns a list of the configuration keys.
@@ -356,45 +376,6 @@ namespace Rock.Field.Types
                     nbRepeatColumns.Text = configurationValues.GetValueOrNull( REPEAT_COLUMNS_KEY );
                 }
             }
-        }
-
-        /// <summary>
-        /// Returns the field's current value(s)
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">Information about the value</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <param name="condensed">Flag indicating if the value should be condensed (i.e. for use in a grid column)</param>
-        /// <returns></returns>
-        public override string FormatValue( Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues, bool condensed )
-        {
-            return !condensed
-                ? GetTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) )
-                : GetCondensedTextValue( value, configurationValues.ToDictionary( cv => cv.Key, cv => cv.Value.Value ) );
-        }
-
-        /// <summary>
-        /// Returns the value that should be used for sorting, using the most appropriate datatype
-        /// </summary>
-        /// <param name="parentControl">The parent control.</param>
-        /// <param name="value">The value.</param>
-        /// <param name="configurationValues">The configuration values.</param>
-        /// <returns></returns>
-        public override object SortValue( System.Web.UI.Control parentControl, string value, Dictionary<string, ConfigurationValue> configurationValues )
-        {
-            if ( !string.IsNullOrWhiteSpace( value ) )
-            {
-                // if there are multiple defined values, just pick the first one as the sort value
-                var guid = value.Split( new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries ).AsGuidList().FirstOrDefault();
-                var systemPhoneNumber = SystemPhoneNumberCache.Get( guid );
-
-                if ( systemPhoneNumber != null )
-                {
-                    return systemPhoneNumber.Name;
-                }
-            }
-
-            return base.SortValue( parentControl, value, configurationValues );
         }
 
         /// <summary>

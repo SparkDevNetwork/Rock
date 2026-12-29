@@ -285,7 +285,18 @@ namespace Rock.Pdf
                 }
                 catch ( Exception ex )
                 {
-                    throw new PdfGeneratorException( $"Unable to connect using '{pdfExternalRenderEndpoint}'", ex );
+                    /*
+                        12/3/26 - JPH
+
+                        The endpoint can carry an access token in its query string, and PuppeteerSharp can echo
+                        the full URL in its own messages. So neither the endpoint nor the original exception is
+                        passed along; only the host and the failure type are kept for the exception log.
+
+                        Reason: Keep the render endpoint's token out of error messages and logs.
+                    */
+                    throw new PdfGeneratorException(
+                        "Unable to connect to the external PDF render endpoint.",
+                        new Exception( $"Connect to '{GetEndpointForLog( pdfExternalRenderEndpoint )}' failed: {ex.GetBaseException().GetType().Name}" ) );
                 }
             }
             else
@@ -307,6 +318,22 @@ namespace Rock.Pdf
 
             _puppeteerPage = _puppeteerBrowser.NewPageAsync().Result;
             _puppeteerPage.EmulateMediaTypeAsync( this.PDFMediaType ).Wait();
+        }
+
+        /// <summary>
+        /// Gets the scheme, host and port of the render endpoint, without any user info, path or query string, so
+        /// it can be logged without exposing an access token.
+        /// </summary>
+        /// <param name="endpoint">The configured external render endpoint.</param>
+        /// <returns>The endpoint's scheme, host and port, or a placeholder when it is not a valid absolute URI.</returns>
+        private static string GetEndpointForLog( string endpoint )
+        {
+            if ( Uri.TryCreate( endpoint, UriKind.Absolute, out var uri ) )
+            {
+                return $"{uri.Scheme}://{uri.Authority}";
+            }
+
+            return "(invalid endpoint)";
         }
 
         /// <summary>

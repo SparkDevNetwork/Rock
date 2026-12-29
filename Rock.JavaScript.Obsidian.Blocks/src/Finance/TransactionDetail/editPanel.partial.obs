@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <fieldset>
+    <fieldset class="transaction-detail-edit">
         <ContentSectionContainer :sidebar="false">
             <ContentSection :light="true">
                 <ContentStack>
@@ -47,8 +47,8 @@
                         <div class="col-md-12">
                             <div class="form-group">
                                 <RockLabel help="Upload images related to this transaction, such as a check image or deposit receipt.">Transaction Images</RockLabel>
-                                <div class="control-wrapper d-flex gap-3 flex-wrap w-100 mt-2">
-                                    <div v-for="(image, index) in imageListItems" :key="index" style="width: fit-content;">
+                                <div class="control-wrapper transaction-detail-edit-images">
+                                    <div v-for="(image, index) in imageListItems" :key="index" class="transaction-detail-edit-image">
                                         <ImageUploader
                                                        :modelValue="image"
                                                        @imageRemoved="onImageRemove(image)" />
@@ -73,7 +73,7 @@
                         {{ transactionDetails.length }} Allocations
                     </span>
                 </template>
-                <ContentStack class="allocation-stack"
+                <ContentStack class="transaction-detail-edit-allocation-stack"
                               description="Distribute portions of this transaction to specific accounts and confirm fees and amounts."
                               headerLocation="left"
                               title="Account Distribution">
@@ -84,7 +84,7 @@
 
                         <Column name="accountName" title="Account">
                             <template #format="{ row }">
-                                <strong v-if="row.isTotalRow">Total</strong>
+                                <strong v-if="row.isTotalRow" class="transaction-detail-total">Total</strong>
                                 <template v-else>
                                     {{ row.account?.text }}
                                 </template>
@@ -95,7 +95,7 @@
 
                         <Column title="Processing Fees" name="feeAmount">
                             <template #format="{ row }">
-                                <strong v-if="row.isTotalRow">{{ toCurrencyOrNull(row.feeAmount, options.currencyInfo) }}</strong>
+                                <strong v-if="row.isTotalRow" class="transaction-detail-total">{{ toCurrencyOrNull(row.feeAmount, options.currencyInfo) }}</strong>
                                 <template v-else>
                                     {{ toCurrencyOrNull(row.feeAmount, options.currencyInfo) }}
                                 </template>
@@ -104,7 +104,7 @@
 
                         <Column title="Amount" name="amount">
                             <template #format="{ row }">
-                                <strong v-if="row.isTotalRow">{{ toCurrencyOrNull(row.amount, options.currencyInfo) }}</strong>
+                                <strong v-if="row.isTotalRow" class="transaction-detail-total">{{ toCurrencyOrNull(row.amount, options.currencyInfo) }}</strong>
                                 <template v-else>
                                     {{ toCurrencyOrNull(row.amount, options.currencyInfo) }}
                                 </template>
@@ -290,22 +290,6 @@
                                @close="onTransactionDetailClose" />
     </fieldset>
 </template>
-
-<style scoped>
-strong {
-    font-weight: var(--font-weight-semibold);
-}
-
-:deep(.contentsection-list) {
-    min-width: 0;
-}
-
-/* Contain the Grid's overflow to just the allocation stack's body on mobile. */
-.allocation-stack :deep(.contentstack-body) {
-    overflow-x: auto;
-    min-width: 0;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, PropType, ref, watch } from "vue";

@@ -75,7 +75,11 @@ internal sealed partial class ContentChannelSkill
         }
         else
         {
+#if NET
+            contentChannelItem = rockContext.Set<ContentChannelItem>().CreateProxy();
+#else
             contentChannelItem = rockContext.Set<ContentChannelItem>().Create();
+#endif
             new ContentChannelItemService( rockContext ).Add( contentChannelItem );
 
             var contentChannel = helper.GetOptionalEntity<ContentChannel>( contentChannelIdKey, checkSecurity: true );

@@ -17,8 +17,6 @@
 using System;
 using System.Collections.Generic;
 
-using Rock.Attribute;
-
 namespace Rock.Utility.HtmlSanitization
 {
     /// <summary>
@@ -35,7 +33,6 @@ namespace Rock.Utility.HtmlSanitization
     /// The edit methods throw <see cref="ArgumentException"/> when asked to
     /// loosen one of them.
     /// </remarks>
-    [RockInternal( "17.12" )]
     public sealed class HtmlSanitizeOptions
     {
         #region Fields

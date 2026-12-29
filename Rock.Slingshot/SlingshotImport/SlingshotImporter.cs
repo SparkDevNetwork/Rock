@@ -487,7 +487,9 @@ namespace Rock.Slingshot
             var slingshotPersonsWithPhotoList = this.SlingshotPersonList.Where( a => !string.IsNullOrEmpty( a.PersonPhotoUrl ) || !string.IsNullOrEmpty( a.FamilyImageUrl ) ).ToList();
             var photoImportList = new ConcurrentBag<Model.PhotoImport>();
 
+#if REVIEW_NETFRAMEWORK
             var mimetypeLookup = ImageCodecInfo.GetImageDecoders().ToDictionary( k => k.FormatID, v => v.MimeType );
+#endif
 
             int slingshotImageCount = this.SlingshotImageFileNames.Count();
             long photoLoadProgress = 0;
@@ -520,10 +522,14 @@ namespace Rock.Slingshot
                         // start or the image can't be decoded.
                         fileStream.Position = 0;
 
+#if REVIEW_NETFRAMEWORK
                         using ( var image = new Bitmap( fileStream ) )
                         {
                             photoImport.MimeType = mimetypeLookup.GetValueOrNull( image.RawFormat.Guid );
                         }
+#else
+                        photoImport.MimeType = Rock.Utility.FileUtilities.GetImageMimeType( fileStream );
+#endif
                     }
                     catch ( Exception ex )
                     {
@@ -532,7 +538,7 @@ namespace Rock.Slingshot
                     }
                     if ( string.IsNullOrEmpty( photoImport.MimeType ) )
                     {
-                        photoImport.MimeType = System.Web.MimeMapping.GetMimeMapping( imageFileInfo.FullName );
+                        photoImport.MimeType = GetMimeTypeFromFileName( imageFileInfo.FullName );
                     }
                 }
 
@@ -724,7 +730,7 @@ namespace Rock.Slingshot
 
                 if ( photoFile.Exists )
                 {
-                    photoImport.MimeType = System.Web.MimeMapping.GetMimeMapping( photoFile.FullName );
+                    photoImport.MimeType = GetMimeTypeFromFileName( photoFile.FullName );
                     photoImport.PhotoData = Convert.ToBase64String( File.ReadAllBytes( photoFile.FullName ) );
                     photoImport.FileName = photoFile.Name;
                 }
@@ -735,6 +741,22 @@ namespace Rock.Slingshot
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Gets the mime type that goes with the extension of a file.
+        /// </summary>
+        /// <param name="fileName">The name or path of the file.</param>
+        /// <returns>The mime type, or <c>application/octet-stream</c> if the extension is not known.</returns>
+        private static string GetMimeTypeFromFileName( string fileName )
+        {
+#if REVIEW_NETFRAMEWORK
+            return System.Web.MimeMapping.GetMimeMapping( fileName );
+#else
+            return new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider().TryGetContentType( fileName, out var mimeType )
+                ? mimeType
+                : System.Net.Mime.MediaTypeNames.Application.Octet;
+#endif
         }
 
         #region Person and Family Notes

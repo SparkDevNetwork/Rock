@@ -43,6 +43,7 @@ namespace Rock.Tests.Integration.Communications
         }
 
         [TestMethod]
+        [IsolatedTestDatabase]
         public void IncomingSms_FromUnknownMobileNumber_CreatesNamelessPerson()
         {
             var message = this.GetTestIncomingSmsMessage( TestGuids.Communications.UnknownPerson1MobileNumber );
@@ -67,20 +68,13 @@ namespace Rock.Tests.Integration.Communications
             Assert.IsNotNull( unnamedPerson.PhoneNumbers.FirstOrDefault( x => x.Number == TestGuids.Communications.UnknownPerson1MobileNumber ) );
 
             //var outcomes = SmsActionService.ProcessIncomingMessage(message);
-
-            // Delete the newly-created unnamed person record.
-            dataContext = RockApp.Current.CreateRockContext();
-            personService = new PersonService( dataContext );
-
-            DeleteNamelessPersonRecord( dataContext, TestGuids.Communications.UnknownPerson1MobileNumber );
-
-            dataContext.SaveChanges();
         }
 
         /// <summary>
         /// An incoming SMS sent from a mobile number that has been previously added as a Nameless Person record, should return the same Nameless Person record.
         /// </summary>
         [TestMethod]
+        [IsolatedTestDatabase]
         public void IncomingSms_FromKnownNamelessPerson_ReturnsMatchedPerson()
         {
             var dataContext = RockApp.Current.CreateRockContext();
@@ -96,11 +90,6 @@ namespace Rock.Tests.Integration.Communications
 
             // Verify that the same record has been retrieved both times.
             Assert.AreEqual( unnamedPerson1.Id, unnamedPerson2.Id, "Multiple Unnamed Person records created for the same mobile number." );
-
-            // Delete the newly-created unnamed person record.
-            DeleteNamelessPersonRecord( dataContext, TestGuids.Communications.UnknownPerson1MobileNumber );
-
-            dataContext.SaveChanges();
         }
 
         /// <summary>
@@ -109,7 +98,9 @@ namespace Rock.Tests.Integration.Communications
         [TestMethod]
         public void IncomingSms_FromKnownNamedPerson_ReturnsMatchedPerson()
         {
-            var message = this.GetTestIncomingSmsMessage( TestGuids.Communications.MobilePhoneTedDecker );
+            // An incoming SMS carries the full number with its country code, as
+            // Twilio sends it. The sample data stores Ted's number with country code 1.
+            var message = this.GetTestIncomingSmsMessage( "+1" + TestGuids.Communications.MobilePhoneTedDecker );
 
             var dataContext = RockApp.Current.CreateRockContext();
 
@@ -122,13 +113,17 @@ namespace Rock.Tests.Integration.Communications
             Assert.AreEqual( namedPerson1.Guid, TestGuids.Communications.TedDeckerPersonGuid.AsGuid(), "Incorrect Person record retrieved by mobile phone number." );
         }
         [TestMethod]
+        [IsolatedTestDatabase]
         public void NamelessPersonRecordType_GetDefaultPersonQuery_DoesNotIncludeNameless()
         {
-            // Verify at least one NamelessPerson Record Type exists.
             var dataContext = RockApp.Current.CreateRockContext();
 
             var personService = new PersonService( dataContext );
 
+            // Add a nameless person, because the sample data does not have one.
+            personService.GetPersonFromMobilePhoneNumber( TestGuids.Communications.UnknownPerson1MobileNumber, createNamelessPersonIfNotFound: true );
+
+            // Verify at least one NamelessPerson Record Type exists.
             var personQueryOptions = new PersonService.PersonQueryOptions();
 
             personQueryOptions.IncludeNameless = true;
@@ -176,93 +171,6 @@ namespace Rock.Tests.Integration.Communications
             message.Message = $"Test Message {RockDateTime.Now:dd-MMM-yy hh:mm:ss}";
 
             return message;
-        }
-
-        /// <summary>
-        /// Delete a Person record associated with the specified mobile phone number.
-        /// </summary>
-        /// <param name="dataContext"></param>
-        /// <param name="mobilePhoneNumber"></param>
-        /// <returns></returns>
-        private bool DeleteNamelessPersonRecord( RockContext dataContext, string mobilePhoneNumber )
-        {
-            var personService = new PersonService( dataContext );
-
-            var namelessPerson = personService.GetPersonFromMobilePhoneNumber( mobilePhoneNumber, createNamelessPersonIfNotFound: false );
-
-            if ( namelessPerson == null )
-            {
-                return false;
-            }
-
-            return DeletePerson( dataContext, namelessPerson.Id );
-        }
-
-        /// <summary>
-        /// Delete a Person record, and all dependent records.
-        /// </summary>
-        /// <param name="dataContext"></param>
-        /// <param name="personId"></param>
-        /// <returns></returns>
-        private bool DeletePerson( RockContext dataContext, int personId )
-        {
-            var personService = new PersonService( dataContext );
-
-            var person = personService.Get( personId );
-
-            if ( person == null )
-            {
-                return false;
-            }
-
-            // Delete Person Views
-            var personViewedService = new PersonViewedService( dataContext );
-
-            var personViewedQuery = personViewedService.Queryable()
-                .Where( x => x.TargetPersonAlias.PersonId == person.Id || x.ViewerPersonAlias.PersonId == person.Id );
-
-            personViewedService.DeleteRange( personViewedQuery );
-
-            // Delete Communications
-            var communicationService = new CommunicationService( dataContext );
-
-            var communicationQuery = communicationService.Queryable()
-                .Where( x => x.SenderPersonAlias.PersonId == person.Id );
-
-            communicationService.DeleteRange( communicationQuery );
-
-            // Delete Communication Recipients
-            var recipientsService = new CommunicationRecipientService( dataContext );
-
-            var recipientsQuery = recipientsService.Queryable()
-                .Where( x => x.PersonAlias.PersonId == person.Id );
-
-            recipientsService.DeleteRange( recipientsQuery );
-
-            // Delete Interactions
-            var interactionService = new InteractionService( dataContext );
-
-            var interactionQuery = interactionService.Queryable()
-                .Where( x => x.PersonAlias.PersonId == person.Id );
-
-            interactionService.DeleteRange( interactionQuery );
-
-            // Delete Person Aliases
-            var personAliasService = new PersonAliasService( dataContext );
-
-            personAliasService.DeleteRange( person.Aliases );
-
-            // Delete Person Search Keys
-            var personSearchKeyService = new PersonSearchKeyService( dataContext );
-
-            var searchKeys = person.GetPersonSearchKeys( dataContext );
-
-            personSearchKeyService.DeleteRange( searchKeys );
-
-            // Delete Person
-            personService.Delete( person );
-
-            return true;
         }
 
         #endregion

@@ -1952,6 +1952,14 @@ namespace Rock.AI.Agent
 
                 _entitiesWithAttributesToSave.Clear();
             }
+            catch ( Exception ex ) when ( ex is PropertyValidationException || ex is AttributeValueValidationException )
+            {
+                // These messages say what is wrong and never include the
+                // rejected value, so they are safe to return.
+                _logger.LogError( ex, "A value could not be saved because it is not valid." );
+
+                AddError( ex.Message );
+            }
             catch ( Exception ex )
             {
                 _logger.LogError( ex, "An error occurred while saving the changes." );

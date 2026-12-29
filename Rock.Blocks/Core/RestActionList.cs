@@ -96,7 +96,7 @@ namespace Rock.Blocks.Core
             if ( controller != null )
             {
                 options.ControllerName = controller.Name.SplitCase();
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 var controllerType = Reflection.FindTypes( typeof( Rock.Rest.ApiControllerBase ) )
                     .Where( a => a.Key.Equals( controller.ClassName ) ).Select( a => a.Value ).FirstOrDefault();
 

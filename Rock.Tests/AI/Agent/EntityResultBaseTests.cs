@@ -73,7 +73,7 @@ namespace Rock.Tests.AI.Agent
             result.Sanitize( null );
 
             Assert.AreEqual( 1, child.SanitizeCount );
-            Assert.AreEqual( 1, result.Children.Length );
+            Assert.HasCount( 1, result.Children );
         }
 
         [TestMethod]
@@ -88,7 +88,7 @@ namespace Rock.Tests.AI.Agent
             result.Sanitize( null );
 
             Assert.AreEqual( 1, child.SanitizeCount );
-            Assert.AreEqual( 1, result.Children.Count );
+            Assert.HasCount( 1, result.Children );
         }
 
         [TestMethod]

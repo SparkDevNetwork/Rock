@@ -71,6 +71,10 @@ Don't invent your own patterns. If you have an alternative or newer pattern, sta
        continue;
     }
     ```
+- In brand new C# files, use a file-scoped namespace (`namespace Rock.Model;`). Do not convert existing files. Exceptions: code compiled as C# 7.3 (see below), HotFix migrations in `Rock/Plugin/HotFixes/`, and files that must declare more than one namespace.
+- In new code, use a `using` statement (`using var rockContext = RockApp.Current.CreateRockContext();`) instead of a `using` block. Keep the block when the object must be disposed before the end of the enclosing scope, or when the code is compiled as C# 7.3 (see below).
+- Never use either feature above under `RockWeb/`. It is always C# 7.3, and it is a website with no `.csproj` to check.
+- For all other code, check the project's `.csproj` before using either feature. They compile only when it is SDK-style (`<Project Sdk="...">`) and targets .NET Framework (`net472`) or modern .NET (`net6.0` or later), or when it sets `LangVersion` to 10 or higher itself. Every other project is C# 7.3, for example `Rock.CodeGeneration` (no `Sdk` attribute) and `Rock.Common.Tv` (targets .NET Standard).
 - In general, use `var`. This is mostly for consistency (see The Prime Directive). It is OK to use the actual type name in some cases such as when the type cannot be inferred from the declaration.
 - Only deprecate methods when agreed upon by the technical lead. When doing so, use the standard `[Obsolete()]` and the custom `[RockObsolete( "X.Y" )]` where `X.Y` means the item is obsoleted as of Rock vX.Y (e.g. `18.0`).
 - When Obsoleting a method, add the reason why as an engineering note above the method.

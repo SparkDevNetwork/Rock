@@ -22,7 +22,6 @@ using System.Linq;
 using Rock.AI.Agent.Annotations;
 using Rock.AI.Agent.Classes.Common;
 using Rock.Model;
-using Rock.Security;
 using Rock.SystemGuid;
 using Rock.Web.Cache;
 
@@ -84,7 +83,7 @@ internal partial class AttendanceSkill
 
             Reason: Prevent summarizing attendance for a secured group by IdKey.
         */
-        helper.GetOptionalEntity<Model.Group>( groupIdKey );
+        ValidateOptionalGroupIdKey( helper, groupIdKey );
 
         helper.RequireAtLeastOneFilter( [
             personIdKey,
@@ -162,15 +161,13 @@ internal partial class AttendanceSkill
             .Select( gc => gc.GroupId.Value )
             .Distinct()
             .ToList();
-        var viewableGroupIds = new HashSet<int>( GroupCache.GetMany( countedGroupIds, AgentRequestContext.RockContext )
-            .Where( g => g.IsAuthorized( Authorization.VIEW, AgentRequestContext.CurrentPerson ) )
-            .Select( g => g.Id ) );
+        var viewableGroupNames = GetViewableGroupNames( countedGroupIds );
 
         groupCounts = groupCounts
-            .Where( gc => gc.GroupId.HasValue && viewableGroupIds.Contains( gc.GroupId.Value ) )
+            .Where( gc => gc.GroupId.HasValue && viewableGroupNames.ContainsKey( gc.GroupId.Value ) )
             .ToList();
 
-        var summary = GetSummaryResult( helper, dimensions, groupCounts );
+        var summary = GetSummaryResult( helper, dimensions, groupCounts, viewableGroupNames );
 
         return Success( summary ).WithoutHistoryContent();
     }
@@ -186,11 +183,12 @@ internal partial class AttendanceSkill
     /// <param name="helper">The helper that will be used to process the data.</param>
     /// <param name="dimensions">The dimensions that will be constructed in order.</param>
     /// <param name="groupCounts">The row counts of all possible group combinations.</param>
+    /// <param name="groupNames">The names of every group in <paramref name="groupCounts"/>, keyed by Id.</param>
     /// <returns>The <see cref="SummaryResult"/> object that can be returned to the language model.</returns>
-    private SummaryResult GetSummaryResult( AgentToolHelper helper, List<string> dimensions, List<SummaryGroupCount> groupCounts )
+    private SummaryResult GetSummaryResult( AgentToolHelper helper, List<string> dimensions, List<SummaryGroupCount> groupCounts, Dictionary<int, string> groupNames )
     {
         List<SummaryGroupResult> groups = null;
-        var state = GetSummaryState( groupCounts );
+        var state = GetSummaryState( groupCounts, groupNames );
         var summary = new SummaryResult
         {
             GroupingDimensions = dimensions,
@@ -235,8 +233,9 @@ internal partial class AttendanceSkill
     /// data.
     /// </summary>
     /// <param name="groupCounts">The row counts of all possible group combinations.</param>
+    /// <param name="groupNames">The names of every group in <paramref name="groupCounts"/>, keyed by Id. These are passed in rather than read from <see cref="GroupCache"/> so archived groups are included.</param>
     /// <returns>A <see cref="SummaryState"/> that can be used to build the results.</returns>
-    private SummaryState GetSummaryState( List<SummaryGroupCount> groupCounts )
+    private SummaryState GetSummaryState( List<SummaryGroupCount> groupCounts, Dictionary<int, string> groupNames )
     {
         var checkInConfigurationIds = groupCounts
             .Where( gc => gc.CheckInConfigurationId.HasValue )
@@ -246,11 +245,6 @@ internal partial class AttendanceSkill
         var areaIds = groupCounts
             .Where( gc => gc.AreaId.HasValue )
             .Select( gc => gc.AreaId.Value )
-            .Distinct()
-            .ToList();
-        var groupIds = groupCounts
-            .Where( gc => gc.GroupId.HasValue )
-            .Select( gc => gc.GroupId.Value )
             .Distinct()
             .ToList();
         var locationIds = groupCounts
@@ -265,8 +259,7 @@ internal partial class AttendanceSkill
                 .ToDictionary( gt => gt.Id, gt => gt.Name ),
             Areas = GroupTypeCache.GetMany( areaIds, AgentRequestContext.RockContext )
                 .ToDictionary( gt => gt.Id, gt => gt.Name ),
-            Groups = GroupCache.GetMany( groupIds, AgentRequestContext.RockContext )
-                .ToDictionary( g => g.Id, g => g.Name ),
+            Groups = groupNames,
             Campuses = CampusCache.All( AgentRequestContext.RockContext ).ToDictionary( c => c.Id, c => c.Name ),
             Locations = NamedLocationCache.GetMany( locationIds, AgentRequestContext.RockContext )
                 .ToDictionary( l => l.Id, l => l.Name ),

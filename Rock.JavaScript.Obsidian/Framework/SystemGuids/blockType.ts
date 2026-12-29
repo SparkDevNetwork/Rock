@@ -65,6 +65,8 @@ export const BlockType = {
     EventRegistrationGroupPlacement: "9AF434D2-FB9B-43D7-8550-DD0B92B7A70A",
     /** Event category Registration Template Detail block type guid */
     EventRegistrationTemplateDetail: "91354899-304E-44C7-BD0D-55F42E6505D3",
+    /** File Asset Manager Block Type Guid */
+    FileAssetManager: "535500A7-967F-4DA3-8FCA-CB844203CB3D",
     /** The financial account search block type */
     FinancialAccountSearch: "867E32A8-786E-4090-BE2B-6BE780440D44",
     /** The gifts assessment block type guid */

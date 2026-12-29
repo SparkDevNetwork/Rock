@@ -15,18 +15,26 @@
 // </copyright>
 //
 using System;
-using System.Linq;
-
-using Rock.Configuration;
-using Rock.Data;
-using Rock.Model;
-using Rock.Security;
 
 namespace Rock.Reporting
 {
+    /*
+        11/25/26 - CLAUDE
+
+        Power BI support was removed from Rock. This type is kept only as a
+        stub so that compiled plugins which reference it still load. Its
+        method throws if it is actually called.
+
+        Reason: Keep plugins that reference the removed Power BI API loadable.
+    */
+
     /// <summary>
-    /// Service class for handling Power BI account operations.
+    /// Service class for handling Power BI account operations. Power BI support
+    /// has been removed from Rock and every member of this class throws a
+    /// <see cref="NotSupportedException"/>.
     /// </summary>
+    [Obsolete( PowerBiUtilities.RemovedMessage )]
+    [RockObsolete( "21.0" )] // IMPORTANT: Refer to the engineering note above.
     public class PowerBiAccountService
     {
         /// <summary>
@@ -38,40 +46,10 @@ namespace Rock.Reporting
         /// <param name="clientSecret">The client secret.</param>
         /// <param name="redirectUrl">The redirect URL.</param>
         /// <param name="currentUrl">The current URL.</param>
-        public static void CreateAccount(string accountName, string accountDescription, string clientId, string clientSecret, string redirectUrl, string currentUrl)
+        /// <exception cref="NotSupportedException">Always thrown.</exception>
+        public static void CreateAccount( string accountName, string accountDescription, string clientId, string clientSecret, string redirectUrl, string currentUrl )
         {
-            var rockContext = RockApp.Current.CreateRockContext();
-            var definedTypeService = new DefinedTypeService(rockContext);
-            var definedValueService = new DefinedValueService(rockContext);
-
-            var powerBiAccountType = definedTypeService.Get(Rock.SystemGuid.DefinedType.POWERBI_ACCOUNTS.AsGuid());
-
-            if (powerBiAccountType == null)
-            {
-                throw new Exception("Power BI Account type not found.");
-            }
-
-            var definedValue = new DefinedValue
-            {
-                DefinedTypeId = powerBiAccountType.Id,
-                Value = accountName,
-                Description = accountDescription,
-                IsSystem = false
-            };
-
-            definedValue.LoadAttributes();
-            definedValue.SetAttributeValue("ClientId", clientId);
-            definedValue.SetAttributeValue("ClientSecret", Encryption.EncryptString(clientSecret));
-            definedValue.SetAttributeValue("RedirectUrl", redirectUrl);
-
-            definedValueService.Add(definedValue);
-            rockContext.SaveChanges();
-
-            definedValue.SaveAttributeValues(rockContext);
-
-            // Redirect to Power BI for authentication
-            var authUrl = $"https://login.microsoftonline.com/common/oauth2/authorize?client_id={clientId}&response_type=code&redirect_uri={redirectUrl}&state={definedValue.Id}";
-            System.Web.HttpContext.Current.Response.Redirect(authUrl);
+            throw new NotSupportedException( PowerBiUtilities.RemovedMessage );
         }
     }
-} 
+}

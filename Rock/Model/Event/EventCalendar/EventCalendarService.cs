@@ -67,7 +67,7 @@ namespace Rock.Model
 
             // Specify the calendar time zone using the Internet Assigned Numbers Authority (IANA) identifier, because
             // most third-party applications require this to interpret event times correctly.
-            var timeZoneId = TZConvert.WindowsToIana( RockDateTime.OrgTimeZoneInfo.Id );
+            var timeZoneId = RockDateTimeHelper.GetIanaTimeZoneId( RockDateTime.OrgTimeZoneInfo );
 
             // If the client is Outlook, do not set the basic event description property.
             var setEventDescription = ( args.ClientDeviceType != "Outlook" );
@@ -459,10 +459,13 @@ namespace Rock.Model
             // Add contact info if it exists.
             if ( eventItemOccurrence.ContactPersonAlias != null )
             {
-                iCalEvent.Organizer = new Organizer( $"MAILTO:{eventItemOccurrence.ContactPersonAlias.Person.Email}" )
+                if ( eventItemOccurrence.ContactEmail.IsNotNullOrWhiteSpace() )
                 {
-                    CommonName = eventItemOccurrence.ContactPersonAlias.Person.FullName
-                };
+                    iCalEvent.Organizer = new Organizer( $"MAILTO:{eventItemOccurrence.ContactEmail}" )
+                    {
+                        CommonName = eventItemOccurrence.ContactPersonAlias.Person.FullName
+                    };
+                }
 
                 // Outlook doesn't seem to use Contacts or Comments.
                 var contactName = !string.IsNullOrEmpty( eventItemOccurrence.ContactPersonAlias.Person.FullName ) ? $"Name: {eventItemOccurrence.ContactPersonAlias.Person.FullName}" : string.Empty;

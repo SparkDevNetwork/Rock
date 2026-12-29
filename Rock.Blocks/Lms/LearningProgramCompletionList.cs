@@ -122,11 +122,7 @@ namespace Rock.Blocks.Lms
         /// <inheritdoc/>
         protected override IQueryable<LearningProgramCompletion> GetListQueryable( RockContext rockContext )
         {
-            var programId = new LearningProgramService( rockContext )
-                .GetSelect(
-                    PageParameter( PageParameterKey.LearningProgramId ),
-                    p => p.Id,
-                    !this.PageCache.Layout.Site.DisablePredictableIds );
+            var programId = GetPageProgramId( rockContext );
 
             var queryable = base.GetListQueryable( rockContext )
                 .Include( a => a.PersonAlias )
@@ -135,6 +131,28 @@ namespace Rock.Blocks.Lms
                 .Where( a => a.LearningProgramId == programId );
 
             return queryable;
+        }
+
+        /// <inheritdoc/>
+        protected override List<LearningProgramCompletion> GetListItems( IQueryable<LearningProgramCompletion> queryable, RockContext rockContext )
+        {
+            return queryable.ToList()
+                .Where( c => c.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Gets the identifier of the learning program named by the page parameter.
+        /// </summary>
+        /// <param name="rockContext">The database context to use.</param>
+        /// <returns>The program identifier, or 0 if the program was not found.</returns>
+        private int GetPageProgramId( RockContext rockContext )
+        {
+            return new LearningProgramService( rockContext )
+                .GetSelect(
+                    PageParameter( PageParameterKey.LearningProgramId ),
+                    p => p.Id,
+                    !this.PageCache.Layout.Site.DisablePredictableIds );
         }
 
         /// <inheritdoc/>
@@ -191,6 +209,12 @@ namespace Rock.Blocks.Lms
                 }
 
                 if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+                {
+                    return ActionBadRequest( $"Not authorized to delete {LearningProgramCompletion.FriendlyTypeName}." );
+                }
+
+                if ( entity.LearningProgramId != GetPageProgramId( rockContext )
+                    || !entity.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                 {
                     return ActionBadRequest( $"Not authorized to delete {LearningProgramCompletion.FriendlyTypeName}." );
                 }

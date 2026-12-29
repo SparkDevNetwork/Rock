@@ -67,6 +67,24 @@ namespace Rock.Jobs
 
         #endregion
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Starts one workflow for each record in a data view. It does this on every run and does not check whether a record already had one. A frequent schedule makes duplicate workflows.
+
+                Settings:
+                - Workflow: Guid of a workflow type, from LookupWorkflowTypes.
+                - DataView: Guid of a data view, from ListDataViews.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "Workflow", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "DataView", "value": "00000000-0000-0000-0000-000000000002" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

@@ -23,6 +23,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Security;
+#endif
 using Rock.Jobs;
 using Rock.Model;
 using Rock.Tests.Integration.Engagement.Interactions;

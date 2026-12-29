@@ -232,7 +232,11 @@ public partial class GroupSkillTests
         {
             Id = 900,
             Guid = Guid.NewGuid(),
+#if REVIEW_NET
+            GeoPoint = ( NetTopologySuite.Geometries.Point ) new GeographyPoint( latitude, longitude ).ToDatabase()
+#else
             GeoPoint = new GeographyPoint( latitude, longitude ).ToDatabase()
+#endif
         };
 
         var familyGroup = new Group

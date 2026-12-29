@@ -16,9 +16,14 @@
 
 .list-as-blocks {
   background-color: var(--color-interface-softer);
-  border-radius:    var(--rounded-medium);
+  border-radius:    var(--nested-radius);
   border:           1px solid var(--color-interface-soft);
   margin-bottom:    var(--spacing-huge);
+
+  // When the tiles container is itself a panel, its header and body corners derive from the same radius.
+  &.panel {
+    --panel-radius: var(--nested-radius);
+  }
   
   h3 {
     display:      inline-block;
@@ -36,6 +41,7 @@
     flex-wrap:        wrap;
     padding:          var(--spacing-large) var(--spacing-medium) 8px var(--spacing-medium);
     list-style:       none;
+    --nested-radius:  var(--rounded-medium); // The tiles sit one level inside the container, so they drop to the next step. Set here, not on .list-as-blocks, which reads the token for its own corners.
 
     li {
       position:       relative;
@@ -83,7 +89,7 @@
         background-color:       var(--color-interface-softest);
         background-clip:        border-box;
         border:                 1px solid var(--color-interface-soft);
-        border-radius:          var(--rounded-small);
+        border-radius:          var(--nested-radius);
         -webkit-transition:     background-color 200ms linear, border-color 200ms linear;
         -moz-transition:        background-color 200ms linear, border-color 200ms linear;
         -ms-transition:         background-color 200ms linear, border-color 200ms linear;

@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
@@ -371,3 +372,4 @@ namespace Rock.Rest
         }
     }
 }
+#endif

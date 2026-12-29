@@ -26,6 +26,12 @@ using Rock.AI.Agent.Classes.Skills.LavaApplicationBuilderSkill;
 using Rock.Configuration;
 using Rock.SystemGuid;
 
+#if NET
+using SpecialRole = Rock.Enums.Core.SpecialRole;
+#else
+using SpecialRole = Rock.Model.SpecialRole;
+#endif
+
 namespace Rock.AI.Agent.Skills;
 
 internal sealed partial class LavaApplicationBuilderSkill
@@ -127,7 +133,7 @@ internal sealed partial class LavaApplicationBuilderSkill
             new AudienceMatchResult
             {
                 Audience = PublicAudienceKeyword,
-                SpecialRole = Rock.Model.SpecialRole.AllUsers.ToString(),
+                SpecialRole = SpecialRole.AllUsers.ToString(),
                 Description = "everyone, including anonymous visitors",
                 Score = 0,
                 Reason = "Always available. Use only when the user explicitly wants the data visible without logging in."
@@ -135,7 +141,7 @@ internal sealed partial class LavaApplicationBuilderSkill
             new AudienceMatchResult
             {
                 Audience = AllAuthenticatedAudienceKeyword,
-                SpecialRole = Rock.Model.SpecialRole.AllAuthenticatedUsers.ToString(),
+                SpecialRole = SpecialRole.AllAuthenticatedUsers.ToString(),
                 Description = "anyone who is logged in",
                 Score = 0,
                 Reason = "Always available. Use when the page is for any logged-in person regardless of role."
@@ -204,7 +210,7 @@ internal sealed partial class LavaApplicationBuilderSkill
             suggestions.Add( new AudienceMatchResult
             {
                 Audience = PublicAudienceKeyword,
-                SpecialRole = Rock.Model.SpecialRole.AllUsers.ToString(),
+                SpecialRole = SpecialRole.AllUsers.ToString(),
                 Description = "everyone, including anonymous visitors",
                 Score = 90,
                 Reason = "The description sounds like everyone, including people who are not logged in. Confirm with the user before making read endpoints public."
@@ -216,7 +222,7 @@ internal sealed partial class LavaApplicationBuilderSkill
             suggestions.Add( new AudienceMatchResult
             {
                 Audience = AllAuthenticatedAudienceKeyword,
-                SpecialRole = Rock.Model.SpecialRole.AllAuthenticatedUsers.ToString(),
+                SpecialRole = SpecialRole.AllAuthenticatedUsers.ToString(),
                 Description = "anyone who is logged in",
                 Score = 90,
                 Reason = "The description sounds like any logged-in person, regardless of role."

@@ -71,6 +71,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates which people are in each personalization segment. It sends no messages.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -89,11 +105,15 @@ namespace Rock.Jobs
                 var pSegmentsWithIntervalForRefresh = personalizationSegmentService.Queryable()
                     .Where( s => s.IsActive && s.PersistedScheduleIntervalMinutes.HasValue )
                     .Where( s => !s.PersistedLastRefreshDateTime.HasValue ||
+#if NETFRAMEWORK
                         System.Data.Entity.SqlServer.SqlFunctions.DateAdd(
                             "mi",
                             s.PersistedScheduleIntervalMinutes.Value,
                             s.PersistedLastRefreshDateTime.Value
                         ) < currentDateTime )
+#else
+                    s.PersistedLastRefreshDateTime.Value.AddMinutes( s.PersistedScheduleIntervalMinutes.Value ) < currentDateTime )
+#endif
                     .Select( s => s.Id )
                     .ToList();
 
@@ -112,7 +132,7 @@ namespace Rock.Jobs
                     var schedule = pSegment.PersistedSchedule;
                     if ( schedule == null )
                     {
-                        resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> {pSegment.Name} (ID: {pSegment.Id}) - Missing schedule (ID: {pSegment.PersistedScheduleId.Value})" );
+                        resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> {pSegment.Name.EncodeHtml()} (ID: {pSegment.Id}) - Missing schedule (ID: {pSegment.PersistedScheduleId.Value})" );
                         continue;
                     }
 
@@ -120,7 +140,7 @@ namespace Rock.Jobs
                     if ( !beginDateTime.HasValue )
                     {
                         // We don't know when this schedule was supposed to start, so ignore it (should never happen).
-                        resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> {pSegment.Name} (ID: {pSegment.Id}) - Skipped: Unable to determine start time." );
+                        resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> {pSegment.Name.EncodeHtml()} (ID: {pSegment.Id}) - Skipped: Unable to determine start time." );
                         continue;
                     }
 
@@ -177,24 +197,24 @@ namespace Rock.Jobs
 
                                 if ( pSegmentUpdateResults.CountAddedSegment == 0 && pSegmentUpdateResults.CountRemovedFromSegment == 0 )
                                 {
-                                    resultsBuilder.AppendLine( $"<i class='fa fa-circle text-muted'></i> {name} - No changes." );
+                                    resultsBuilder.AppendLine( $"<i class='fa fa-circle text-muted'></i> {name.EncodeHtml()} - No changes." );
                                 }
                                 else
                                 {
-                                    resultsBuilder.AppendLine( $"<i class='fa fa-circle text-success'></i> {name} - {pSegmentUpdateResults.CountAddedSegment} added and {pSegmentUpdateResults.CountRemovedFromSegment} removed." );
+                                    resultsBuilder.AppendLine( $"<i class='fa fa-circle text-success'></i> {name.EncodeHtml()} - {pSegmentUpdateResults.CountAddedSegment} added and {pSegmentUpdateResults.CountRemovedFromSegment} removed." );
                                 }
                             }
                             catch ( Exception ex )
                             {
                                 stopwatch.Stop();
                                 errorOccurred = true;
-                                failedPersonalizationSegments.Add( $"{name} (ID: {pSegmentId})" );
+                                failedPersonalizationSegments.Add( $"{name.EncodeHtml()} (ID: {pSegmentId})" );
                                 var errorMessage = $"An error occurred while updating personalization segment '{name}' (ID: {pSegmentId}). Error: {ex.Message}";
                                 var ex2 = new Exception( errorMessage, ex );
                                 exceptions.Add( ex2 );
                                 ExceptionLogService.LogException( ex2, null );
                                 Logger.LogError( ex, errorMessage );
-                                resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> {name} (ID: {pSegmentId}) - Error: {ex.Message}" );
+                                resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> {name.EncodeHtml()} (ID: {pSegmentId}) - Error: {ex.Message.EncodeHtml()}" );
                                 continue;
                             }
                             finally
@@ -223,7 +243,7 @@ namespace Rock.Jobs
             catch ( Exception ex )
             {
                 var errorMessage = $"An error occurred during cleanup: {ex.Message}";
-                resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> Cleanup Error: {ex.Message}" );
+                resultsBuilder.AppendLine( $"<i class='fa fa-circle text-warning'></i> Cleanup Error: {ex.Message.EncodeHtml()}" );
                 exceptions.Add( new Exception( errorMessage, ex ) );
             }
 

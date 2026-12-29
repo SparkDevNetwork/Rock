@@ -240,7 +240,7 @@ namespace RockWeb.Blocks.Prayer
                 caption = note.CreatedByPersonAlias.Person.FullName;
             }
 
-            divDetail.Controls.Add( new LiteralControl( string.Format( "<strong>{0}</strong> <span class='text-muted'>{1}</span>", caption, note.CreatedDateTime.ToRelativeDateString() ) ) );
+            divDetail.Controls.Add( new LiteralControl( string.Format( "<strong>{0}</strong> <span class='text-muted'>{1}</span>", HttpUtility.HtmlEncode( caption ), note.CreatedDateTime.ToRelativeDateString() ) ) );
 
             var paragraphText = new HtmlGenericControl( "p" );
             divDetail.Controls.Add( paragraphText );

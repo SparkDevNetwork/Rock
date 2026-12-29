@@ -546,7 +546,9 @@ namespace Rock.Blocks.Cms
                         continue;
                     }
 
-                    foreach ( var value in values.Where( v => v.IsNotNullOrWhiteSpace() ) )
+                    var allowedValues = new HashSet<string>( filter.Items.Select( i => i.Value ), StringComparer.OrdinalIgnoreCase );
+
+                    foreach ( var value in values.Where( v => v.IsNotNullOrWhiteSpace() && allowedValues.Contains( v ) ) )
                     {
                         fieldValues.Add( new FieldValue
                         {

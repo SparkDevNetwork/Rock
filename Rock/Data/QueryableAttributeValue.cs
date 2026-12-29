@@ -107,6 +107,24 @@ namespace Rock.Data
         /// is automatically calculated by the database.
         /// </summary>
         /// <value>The value checksum.</value>
+#if REVIEW_NET
+        /*
+            11/17/26 - CLAUDE
+
+            The view column comes from AttributeValue.ValueChecksum or
+            Attribute.DefaultValueChecksum, which are computed CHECKSUM()
+            columns. SQL Server reports those columns as nullable because it
+            treats CHECKSUM() as nullable, but CHECKSUM( NULL ) returns
+            2147483647, so the value is never null. Both of those properties are int, and the
+            EF Core CHECKSUM function mapping returns int, so this matches
+            them on EF Core. EF6 keeps int? so plugins built against it
+            are not broken.
+
+            Reason: Use the same checksum type everywhere on EF Core.
+        */
+        public int ValueChecksum { get; private set; }
+#else
         public int? ValueChecksum { get; private set; }
+#endif
     }
 }

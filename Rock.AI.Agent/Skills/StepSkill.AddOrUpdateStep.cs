@@ -79,7 +79,11 @@ internal sealed partial class StepSkill
         }
         else
         {
+#if NET
+            step = rockContext.Set<Step>().CreateProxy();
+#else
             step = rockContext.Set<Step>().Create();
+#endif
             stepType = helper.GetRequiredEntity<Model.StepType>( stepTypeIdKey );
 
             if ( stepType != null && !stepType.IsActive )

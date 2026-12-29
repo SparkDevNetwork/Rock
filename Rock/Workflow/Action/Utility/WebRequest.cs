@@ -66,7 +66,7 @@ namespace Rock.Workflow.Action
         Description = "The user name for basic http authentication.",
         IsRequired = false,
         Order = 4 )]
-    [TextField( "Basic Auth Password",
+    [EncryptedTextField( "Basic Auth Password",
         Description = "The password for basic http authentication.",
         IsRequired = false,
         Order = 5,
@@ -142,7 +142,14 @@ namespace Rock.Workflow.Action
             }
 
             string basicAuthUserName = GetAttributeValue( action, BASIC_AUTH_USERNAME );
-            string basicAuthPassword = GetAttributeValue( action, BASIC_AUTH_PASSWORD );
+            string storedPassword = GetAttributeValue( action, BASIC_AUTH_PASSWORD );
+            string basicAuthPassword = Rock.Security.Encryption.DecryptString( storedPassword );
+
+            // DecryptString returns null when the stored password is not encrypted, so use it as is.
+            if ( basicAuthPassword == null )
+            {
+                basicAuthPassword = storedPassword;
+            }
 
 
             string body = GetAttributeValue( action, BODY ).ResolveMergeFields( mergeFields );
@@ -209,7 +216,7 @@ namespace Rock.Workflow.Action
                 var attribute = SetWorkflowAttributeValue( action, RESPONSE_ATTRIBUTE, responseString );
                 if ( attribute != null )
                 {
-                    action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, responseString ) );
+                    action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attribute.Name, GetLoggableAttributeValue( attribute, responseString ) ) );
                 }
 
             }

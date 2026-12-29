@@ -22,7 +22,7 @@ using Rock.Attribute;
 namespace Rock.Workflow.FormBuilder
 {
     /// <summary>
-    /// Runtime mirror of <see cref="Rock.ViewModels.Blocks.WorkFlow.FormBuilder.FormFieldAttributeMappingViewModel"/>.
+    /// Runtime mirror of <see cref="Rock.ViewModels.Blocks.Workflow.FormBuilder.FormFieldAttributeMappingViewModel"/>.
     /// Persisted as part of the Form Builder settings blob, so it does not
     /// require its own database column.
     /// </summary>

@@ -323,6 +323,11 @@ namespace Rock.Blocks.Core
                 return ActionNotFound();
             }
 
+            if ( Rock.Follow.SuggestionContainer.GetComponent( entityType.Name ) == null )
+            {
+                return ActionNotFound();
+            }
+
             FollowingSuggestionType entity = new FollowingSuggestionType() { Id = 0, EntityTypeId = entityType.Id, Guid = Guid.Empty };
 
             if ( !string.IsNullOrWhiteSpace( idKey ) )
@@ -330,6 +335,13 @@ namespace Rock.Blocks.Core
                 var rockContext = RockApp.Current.CreateRockContext();
                 var followingSuggestionTypeService = new FollowingSuggestionTypeService( rockContext );
                 var existingEntity = followingSuggestionTypeService.Get( idKey, !PageCache.Layout.Site.DisablePredictableIds );
+
+                var isViewable = existingEntity != null && existingEntity.IsAuthorized( Rock.Security.Authorization.VIEW, RequestContext.CurrentPerson );
+
+                if ( !isViewable )
+                {
+                    return ActionNotFound();
+                }
 
                 if ( existingEntity.EntityTypeId == entityType.Id )
                 {

@@ -102,11 +102,9 @@
             </template>
 
             <template v-else>
-                <div class="row">
-                    <div class="col-md-4">
-                        <UnsubscribesKpi :messages="selectedFlowInstanceMessages" />
-                    </div>
-                </div>
+                <KpiContainer :columns="3" isFlush class="mb-3">
+                    <UnsubscribesKpi :messages="selectedFlowInstanceMessages" />
+                </KpiContainer>
             </template>
 
             <div class="row">
@@ -154,6 +152,7 @@
     import SlidingDateRangePicker from "@Obsidian/Controls/slidingDateRangePicker.obs";
     import DropDownList from "@Obsidian/Controls/dropDownList.obs";
     import HighlightLabel from "@Obsidian/Controls/highlightLabel.obs";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import StaticFormControl from "@Obsidian/Controls/staticFormControl.obs";
     import { CommunicationFlowTriggerType, CommunicationFlowTriggerTypeDescription } from "@Obsidian/Enums/Communication/communicationFlowTriggerType";

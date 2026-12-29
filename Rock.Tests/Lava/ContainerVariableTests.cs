@@ -22,6 +22,9 @@ using Rock.Tests.Lava.Shared;
 
 using Rock.Lava;
 using Rock.Lava.Fluid;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.Constants;
 

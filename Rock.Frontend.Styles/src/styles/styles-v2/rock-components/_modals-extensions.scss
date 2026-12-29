@@ -97,7 +97,7 @@ body.rock-modal {
     margin-top:         0;
     color:              var(--color-interface-softest);
     background-color:   var(--color-interface-softer);
-    border-radius:      0 0 var(--rounded-small) var(--rounded-small);
+    border-radius:      0 0 var(--panel-radius) var(--panel-radius);
   }
 }
 
@@ -109,8 +109,26 @@ body.rock-modal {
   }
 }
 
+// The modal has no border, so the header and footer follow the modal radius exactly (a panel subtracts its 1px border).
+// The full-screen Obsidian modal squares its own corners, so it is left out.
+.modal-content.rock-modal:not(.rock-modal-fullscreen) .modal-header,
+.rock-modal .modal-content:not(.rock-modal-fullscreen) .modal-header {
+  border-radius:  var(--panel-radius) var(--panel-radius) 0 0;
+}
+
+// A modal is a floating panel, so a grid inside it is nested one level in and takes the large radius.
+// Each grid sets its own --grid-radius, so the grids are targeted directly (light grids included).
+// A grid pulled flush inside a panel inside the modal still follows the panel rule, which is more specific (see _panels.scss).
+.modal-content {
+  .grid,
+  .grid-obsidian,
+  .grid-obsidian.grid-light {
+    --grid-radius:  var(--rounded-large);
+  }
+}
+
 .rock-modal-frame {
-  border-radius:  var(--rounded-large) !important;
+  border-radius:  var(--panel-radius) !important;
 }
 
 // Fix for overflow scrolling on iOS

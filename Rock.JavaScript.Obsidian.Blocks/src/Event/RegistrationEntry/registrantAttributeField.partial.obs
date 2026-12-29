@@ -56,6 +56,14 @@
     // #region Computed Values
 
     const isVisible = computed<boolean>(() => {
+        // A field with no visibility rules is always shown, which matches
+        // FieldVisibilityRules.Evaluate on the server. Without this, "Any"
+        // with an empty rule list would hide the field because some() is
+        // false for an empty array.
+        if (!props.field.visibilityRules?.length) {
+            return true;
+        }
+
         switch (props.field.visibilityRuleType) {
             case FilterExpressionType.GroupAll:
                 return props.field.visibilityRules?.every(vr => isRuleMet(vr, props.fieldValues, props.formFields)) ?? true;

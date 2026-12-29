@@ -52,7 +52,7 @@ namespace Rock.Utility.CaptchaApi
             {
                 if ( TokenIssueDate.HasValue && TokenLifetime.HasValue )
                 {
-                    var expiration = new DateTimeOffset( TokenIssueDate.Value.Add( TokenLifetime.Value ) );
+                    var expiration = TokenIssueDate.Value.Add( TokenLifetime.Value ).ToRockDateTimeOffset();
                     return expiration.ToUnixTimeMilliseconds();
                 }
 

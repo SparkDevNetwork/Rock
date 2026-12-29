@@ -17,6 +17,9 @@
 
 using System.Linq;
 
+#if NET
+using Rock.Enums.Core;
+#endif
 using Rock.Data;
 using Rock.Model;
 using Rock.Security;
@@ -139,6 +142,10 @@ namespace Rock.Tests.Shared.TestFramework
                 AllowOrDeny = allowOrDeny,
                 SpecialRole = specialRole,
                 PersonAliasId = personAliasId,
+                // The person is read through this property, and the mocked context does not fill it in.
+                PersonAlias = personAliasId.HasValue
+                    ? rockContext.Set<PersonAlias>().FirstOrDefault( pa => pa.Id == personAliasId.Value )
+                    : null,
                 GroupId = groupId,
                 Order = order
             };

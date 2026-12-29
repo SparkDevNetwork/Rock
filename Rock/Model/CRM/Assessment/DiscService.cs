@@ -488,6 +488,7 @@ namespace Rock.Model
         }
 
         #region DISC shared  UI stuff
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Plots the one DISC graph.
         /// </summary>
@@ -544,6 +545,7 @@ namespace Rock.Model
             barC.Style.Add( "height", score + "%" );
             barC.Attributes["title"] = scoreC.ToString();
         }
+#endif
         #endregion
 
 

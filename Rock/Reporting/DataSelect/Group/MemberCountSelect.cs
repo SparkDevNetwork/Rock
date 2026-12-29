@@ -211,6 +211,7 @@ namespace Rock.Reporting.DataSelect.Group
             return selectExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -275,6 +276,7 @@ namespace Rock.Reporting.DataSelect.Group
                 ddlMemberStatus.SelectedValue = values[1];
             }
         }
+#endif
 
         #endregion
     }

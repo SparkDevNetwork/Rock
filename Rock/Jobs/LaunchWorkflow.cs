@@ -47,6 +47,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Starts one new workflow of the chosen type on every run. The side effects are whatever that workflow does.
+
+                Settings:
+                - Workflow: Guid of a workflow type, from LookupWorkflowTypes.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "Workflow", "value": "00000000-0000-0000-0000-000000000001" }
+                ]
+                """;
+        }
+
         /// <summary>
         /// Job that will launch a workflow.
         /// </summary>

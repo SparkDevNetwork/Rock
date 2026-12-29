@@ -171,6 +171,44 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
             } );
         }
 
+        /// <summary>
+        /// Distinct on an entity property hidden from Lava should not tell items apart by that property.
+        /// </summary>
+        [TestMethod]
+        public void Distinct_OnEntityPropertyHiddenFromLava_TreatsAllItemsAsEqual()
+        {
+            var mergeValues = new LavaDataDictionary { { "Logins", GetTestUserLogins() } };
+
+            var lavaTemplate = "{{ Logins | Distinct:'Password' | Size }}";
+
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options );
+
+                Assert.AreEqual( "1", output );
+            } );
+        }
+
+        /// <summary>
+        /// Distinct on an entity property visible to Lava should return one item per distinct value.
+        /// </summary>
+        [TestMethod]
+        public void Distinct_OnEntityPropertyVisibleToLava_ReturnsDistinctItems()
+        {
+            var mergeValues = new LavaDataDictionary { { "Logins", GetTestUserLogins() } };
+
+            var lavaTemplate = "{{ Logins | Distinct:'UserName' | Size }}";
+
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options );
+
+                Assert.AreEqual( "2", output );
+            } );
+        }
+
         #endregion
 
         #region Filter: GroupBy
@@ -203,6 +241,92 @@ Squashed Fruit: {{ squashedFruits | Join:', ' }}
 
                 Assert.AreEqual( "\n\n\n    \n    <li>Decker</li>\n    <ul>\n        \n            Edward<br>\n        \n            Cindy<br>\n        \n            Noah<br>\n        \n            Alex<br>\n        \n    </ul>\n\n    \n    <li>Marble</li>\n    <ul>\n        \n            William<br>\n        \n            Alisha<br>\n        \n    </ul>\n\n", output );
             } );
+        }
+
+        /// <summary>
+        /// GroupBy on an entity property hidden from Lava should group every item under an empty key.
+        /// </summary>
+        [TestMethod]
+        public void GroupBy_OnEntityPropertyHiddenFromLava_ReturnsEmptyGroupKey()
+        {
+            var mergeValues = new LavaDataDictionary { { "Logins", GetTestUserLogins() } };
+
+            var lavaTemplate = @"
+{% assign groupedLogins = Logins | GroupBy:'Password' %}
+{% for group in groupedLogins %}
+    {% assign parts = group | PropertyToKeyValue %}
+    [{{ parts.Key }}]
+{% endfor %}
+";
+
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options ).RemoveWhiteSpace();
+
+                Assert.AreEqual( "[]", output );
+            } );
+        }
+
+        /// <summary>
+        /// GroupBy on an entity property visible to Lava should use its values as the group keys.
+        /// </summary>
+        [TestMethod]
+        public void GroupBy_OnEntityPropertyVisibleToLava_ReturnsGroupKeys()
+        {
+            var mergeValues = new LavaDataDictionary { { "Logins", GetTestUserLogins() } };
+
+            var lavaTemplate = @"
+{% assign groupedLogins = Logins | GroupBy:'UserName' %}
+{% for group in groupedLogins %}
+    {% assign parts = group | PropertyToKeyValue %}
+    [{{ parts.Key }}]
+{% endfor %}
+";
+
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var options = new LavaRenderOptions { MergeFields = mergeValues };
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate, options ).RemoveWhiteSpace();
+
+                Assert.AreEqual( "[tdecker][cdecker]", output );
+            } );
+        }
+
+        /// <summary>
+        /// GroupBy and Distinct on JSON rows should treat a row that lacks the property as having an empty value.
+        /// </summary>
+        [TestMethod]
+        public void GroupByAndDistinct_OnRowsMissingProperty_TreatMissingValueAsEmpty()
+        {
+            var lavaTemplate = @"
+{% assign rows = '[{""a"":""x""},{""b"":""y""},{""a"":""x""}]' | FromJSON %}
+{% assign groupedRows = rows | GroupBy:'a' %}
+{% for group in groupedRows %}
+    {% assign parts = group | PropertyToKeyValue %}
+    [{{ parts.Key }}={{ parts.Value | Size }}]
+{% endfor %}
+Distinct:{{ rows | Distinct:'a' | Size }}
+";
+
+            LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
+            {
+                var output = LavaRenderTestHelper.Render( engine, lavaTemplate ).RemoveWhiteSpace();
+
+                Assert.AreEqual( "[x=2][=1]Distinct:2", output );
+            } );
+        }
+
+        /// <summary>
+        /// Gets two user logins whose Password values Lava must never output.
+        /// </summary>
+        private static List<Rock.Model.UserLogin> GetTestUserLogins()
+        {
+            return new List<Rock.Model.UserLogin>
+            {
+                new Rock.Model.UserLogin { UserName = "tdecker", Password = "hidden-hash-1" },
+                new Rock.Model.UserLogin { UserName = "cdecker", Password = "hidden-hash-2" }
+            };
         }
 
         [TestMethod]

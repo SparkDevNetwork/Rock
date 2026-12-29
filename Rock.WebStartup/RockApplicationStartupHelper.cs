@@ -18,7 +18,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Configuration;
-using System.Data.Entity.Migrations.Infrastructure;
 using System.Data.SqlClient;
 using System.Diagnostics;
 using System.IO;
@@ -27,11 +26,13 @@ using System.Net;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+#if NETFRAMEWORK
 using System.Web;
 using System.Web.Caching;
 using System.Web.Http;
 using System.Web.Optimization;
 using System.Web.Routing;
+#endif
 
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -113,7 +114,9 @@ namespace Rock.WebStartup
 
             AppDomain.CurrentDomain.AssemblyResolve += AppDomain_AssemblyResolve;
 
+#if NETFRAMEWORK
             InitializeRockApp();
+#endif
             Rock.JsonExtensions.ReferenceEqualityComparer = new Rock.Utility.EntityReferenceEqualityComparer();
 
             // Indicate to always log to file during initialization.
@@ -133,9 +136,8 @@ namespace Rock.WebStartup
             // In most cases, that'll be when GC is collected. So it won't happen immediately.
             TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
 
-            LogStartupMessage( "Checking for EntityFramework Migrations" );
+            LogStartupMessage( "Checking for Database Migrations" );
             var runMigrationFileInfo = new FileInfo( System.IO.Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "App_Data\\Run.Migration" ) );
-            bool hasPendingEFMigrations = runMigrationFileInfo.Exists || HasPendingEFMigrations();
             var (isNewInstallation, installationDateTime) = IsNewInstallation();
 
             // If we have an install datetime and this is not a new installation,
@@ -146,7 +148,18 @@ namespace Rock.WebStartup
                 SetInstallationDateTime( installationDateTime.Value );
             }
 
-            bool ranEFMigrations = MigrateDatabase( hasPendingEFMigrations );
+            /*
+                10/29/26 - CLAUDE
+
+                The SQL migration runner replaces the EF6 DbMigrator.
+                HasPendingEFMigrations and MigrateDatabase are obsolete
+                and do nothing: on a database built from the baseline
+                there is no __MigrationHistory table, and the EF6 migrator
+                would then run every EF6 migration.
+
+                Reason: Run Rock.Data.Migrations instead of EF6 migrations.
+            */
+            bool ranMigrations = RunSqlMigrations();
 
             // If we have an install datetime and this IS a new installation,
             // then we set the install datetime after running migrations so
@@ -156,12 +169,12 @@ namespace Rock.WebStartup
                 SetInstallationDateTime( installationDateTime.Value );
             }
 
-            if ( ranEFMigrations )
+            if ( ranMigrations )
             {
-                LogStartupMessage( "EntityFramework Migrations Were Applied" );
+                LogStartupMessage( "Database Migrations Were Applied" );
             }
 
-            ShowDebugTimingMessage( "EF Migrations" );
+            ShowDebugTimingMessage( "Database Migrations" );
 
             // Register Entity SaveHooks.
             LogStartupMessage( "Configuring Entity SaveHooks" );
@@ -169,7 +182,7 @@ namespace Rock.WebStartup
 
             ShowDebugTimingMessage( "Configure Entity SaveHooks" );
 
-            // Now that EF Migrations have gotten the Schema in sync with our Models,
+            // Now that the migrations have gotten the Schema in sync with our Models,
             // get the RockContext initialized (which can take several seconds).
             // This will help reduce the chances of multiple RockWeb instances causing problems,
             // like creating duplicate attributes, or running the same migration in parallel.
@@ -202,7 +215,7 @@ namespace Rock.WebStartup
 
             using ( ObservabilityHelper.StartActivity( "Startup: Application Startup Stage 1" ) )
             {
-                RunApplicationStartupStage1( runMigrationFileInfo, ranEFMigrations );
+                RunApplicationStartupStage1( runMigrationFileInfo, ranMigrations );
             }
         }
 
@@ -212,8 +225,8 @@ namespace Rock.WebStartup
         /// observability also be configured.
         /// </summary>
         /// <param name="runMigrationFileInfo">The FileInfo that represents the 'Run.Migration' file.</param>
-        /// <param name="ranEFMigrations"><c>true</c> if EF migrations were executed.</param>
-        private static void RunApplicationStartupStage1( FileInfo runMigrationFileInfo, bool ranEFMigrations )
+        /// <param name="ranMigrations"><c>true</c> if any database migration ran.</param>
+        private static void RunApplicationStartupStage1( FileInfo runMigrationFileInfo, bool ranMigrations )
         {
             // Configure the values for RockDateTime.
             // To avoid the overhead of initializing the GlobalAttributesCache prior to LoadCacheObjects(), load these from the database instead.
@@ -284,7 +297,7 @@ namespace Rock.WebStartup
                 }
             }
 
-            if ( ranEFMigrations || anyPluginMigrations )
+            if ( ranMigrations || anyPluginMigrations )
             {
                 // If any migrations ran (version was likely updated)
                 SendVersionUpdateNotifications();
@@ -341,11 +354,23 @@ namespace Rock.WebStartup
             ShowDebugTimingMessage( $"Initialize Lava Engine ({LavaService.CurrentEngineName})" );
 
             // setup and launch the jobs infrastructure if running under IIS
-            bool runJobsInContext = Convert.ToBoolean( ConfigurationManager.AppSettings["RunJobsInIISContext"] );
-            if ( runJobsInContext )
+            if ( RockApp.Current.InitializationSettings.IsRunScheduledJobsEnabled )
             {
                 LogStartupMessage( "Initializing Job Scheduler" );
+#if REVIEW_NET
+                /*
+                    11/16/26 - CLAUDE
+
+                    On .NET this returns a Task. Wait for it, like the message
+                    bus start above, so the scheduler exists before stage 2
+                    starts it and any error surfaces here instead of being lost.
+
+                    Reason: Avoid a race where the scheduler silently never starts.
+                */
+                ServiceJobService.InitializeJobScheduler().Wait();
+#else
                 ServiceJobService.InitializeJobScheduler();
+#endif
                 ShowDebugTimingMessage( "Job Scheduler Initialized" );
             }
 
@@ -383,6 +408,7 @@ namespace Rock.WebStartup
             Task.Run( () => IpGeoLookup.Instance.UpdateDatabase() );
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Initializes the rock application instance so that it is available
         /// during the lifetime of the application. This provides all
@@ -392,20 +418,48 @@ namespace Rock.WebStartup
         {
             var sc = new ServiceCollection();
 
+            ConfigureServices( sc );
+
+            // If we are running under Visual Studio then turn on scope validation
+            // to help catch misconfigurations.
+            var serviceOptions = new ServiceProviderOptions
+            {
+                ValidateOnBuild = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment,
+                ValidateScopes = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment
+            };
+
+            RockApp.Current = new RockApp( sc.BuildServiceProvider( serviceOptions ) );
+        }
+#endif
+
+        /// <summary>
+        /// Registers the services that Rock and its plugins need. On .NET the
+        /// host must also register <see cref="IConnectionStringProvider"/>,
+        /// <see cref="IInitializationSettings"/>, <see cref="IHostingSettings"/>
+        /// and <see cref="IWebHostEnvironment"/> as singletons, and the editable
+        /// <see cref="InitializationSettings"/> as transient.
+        /// </summary>
+        /// <param name="sc">The collection to add the services to.</param>
+        internal static void ConfigureServices( IServiceCollection sc )
+        {
             // Register basic hosting services.
+#if NETFRAMEWORK
             sc.AddSingleton<IConnectionStringProvider, WebFormsConnectionStringProvider>();
-            sc.AddSingleton<IInitializationSettings, WebFormsInitializationSettings>();
-            sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
+            sc.AddSingleton<IInitializationSettings>( provider => new WebFormsInitializationSettings( provider.GetRequiredService<IConnectionStringProvider>(), true ) );
             sc.AddSingleton<IHostingSettings, HostingSettings>();
+#endif
+            sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
             sc.AddSingleton<IChatProvider, StreamChatProvider>();
             sc.AddSingleton<ICaptchaProvider, CaptchaProofOfWorkProvider>();
             sc.AddSingleton<IHtmlAllowListSanitizer, HtmlAllowListSanitizer>();
             sc.AddSingleton<IRockRequestContextAccessor, RockRequestContextAccessor>();
             sc.AddSingleton<IUserAgentParser, UserAgentParser>();
+#if NETFRAMEWORK
             sc.AddSingleton<IWebHostEnvironment>( provider => new Utility.WebHostEnvironment
             {
                 WebRootPath = AppDomain.CurrentDomain.BaseDirectory
             } );
+#endif
 
             sc.AddSingleton<Configuration.ConnectedServices.ConnectedServicesProvider>();
             sc.AddSingleton<MetadataHelper>();
@@ -434,10 +488,12 @@ namespace Rock.WebStartup
 
             sc.AddRockLogging();
 
+#if REVIEW_NETFRAMEWORK
             // Register the class to initialize for InitializationSettings. This
             // is transient so that we always get the current values from the
             // source.
             sc.AddTransient<InitializationSettings, WebFormsInitializationSettings>();
+#endif
 
             // Register Light Containers.
             sc.AddSingleton( typeof( Extension.LightComponentLoader<> ), typeof( Extension.LightComponentLoader<> ) );
@@ -447,31 +503,7 @@ namespace Rock.WebStartup
 
             sc.AddSingleton<IRockContextFactory, RockContextFactory>();
 
-            foreach ( var configurationType in Rock.Reflection.FindTypes( typeof( Plugin.IConfigureServices ) ) )
-            {
-                try
-                {
-                    var configurationInstance = Activator.CreateInstance( configurationType.Value ) as Plugin.IConfigureServices;
-                    configurationInstance.ConfigureServices( sc );
-
-                }
-                catch ( Exception ex )
-                {
-                    // We are too early in the startup to use any meaningful
-                    // logging. So just write it to the debug console for now.
-                    Debug.WriteLine( $"Error configuring services for {configurationType.Value.FullName}: {ex.Message}" );
-                }
-            }
-
-            // If we are running under Visual Studio then turn on scope validation
-            // to help catch misconfigurations.
-            var serviceOptions = new ServiceProviderOptions
-            {
-                ValidateOnBuild = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment,
-                ValidateScopes = System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment
-            };
-
-            RockApp.Current = new RockApp( sc.BuildServiceProvider( serviceOptions ) );
+            AI.Agent.ConfigureAgentServices.ConfigureServices( sc );
         }
 
         /// <summary>
@@ -479,7 +511,7 @@ namespace Rock.WebStartup
         /// </summary>
         private static void InitializeRockOrgTimeZone()
         {
-            string orgTimeZoneSetting = ConfigurationManager.AppSettings["OrgTimeZone"];
+            string orgTimeZoneSetting = RockApp.Current.InitializationSettings.OrganizationTimeZone;
 
             if ( string.IsNullOrWhiteSpace( orgTimeZoneSetting ) )
             {
@@ -505,12 +537,14 @@ namespace Rock.WebStartup
         /// </summary>
         private static void RegisterHttpModules()
         {
+#if REVIEW_NETFRAMEWORK
             var activeHttpModules = Rock.Web.HttpModules.HttpModuleContainer.GetActiveComponents();
 
             foreach ( var httpModule in activeHttpModules )
             {
                 HttpApplication.RegisterModule( httpModule.GetType() );
             }
+#endif
         }
 
         /// <summary>
@@ -707,64 +741,26 @@ namespace Rock.WebStartup
             }
         }
 
+        /*
+            10/30/26 - CLAUDE
+
+            The SQL migration runner replaced EF6 migrations, so nothing calls
+            this. Its old body would run every EF6 migration against a
+            database built from the baseline, which has no __MigrationHistory
+            table, so it now reports that nothing is pending.
+
+            Reason: EF6 migrations are no longer run.
+        */
         /// <summary>
-        /// uses Reflection and a query on __MigrationHistory to determine whether we need to check for pending EF Migrations
+        /// Previously checked for pending EF6 migrations. Rock's migrations
+        /// are now run by the SQL migration runner, so there are never any.
         /// </summary>
-        /// <returns>
-        ///   <c>true</c> if [has pending ef migrations]; otherwise, <c>false</c>.
-        /// </returns>
+        /// <returns>Always <c>false</c>.</returns>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Rock's migrations are run by the SQL migration runner. There are never pending EF6 migrations." )]
         public static bool HasPendingEFMigrations()
         {
-            /* MDP 2020-03-20
-             * We had previously used the presence of a "~/App_Data/Run.Migration" file to see if there are migrations to run.
-             * We did this to avoid the ~5 second delay that asking EF if there were pending migrations.
-             * However, we ran into a few cases where the Run.Migration method may have gotten deleted even though there were still migrations that needed to be run.
-             * To avoid this problem, we use Reflection plus querying the __MigrationHistory table to see if migrations need to be run. This only takes a few milliseconds
-             * and eliminates the need for a Run.Migration file. Now migrations will run as needed in both dev and prod environments.
-             */
-
-            // First see if the _MigrationHistory table exists. If it doesn't, then this is probably an empty database.
-            var migrationHistoryTableExists = false;
-            try
-            {
-                migrationHistoryTableExists = DbService.ExecuteScalar(
-                    @"SELECT convert(bit, 1) [Exists] 
-                    FROM INFORMATION_SCHEMA.TABLES
-                    WHERE TABLE_SCHEMA = 'dbo'
-                    AND TABLE_NAME = '__MigrationHistory'" ) as bool? ?? false;
-            }
-            catch ( System.Data.SqlClient.SqlException ex )
-            {
-                if ( ex.Message.Contains( "Cannot open database" ) && System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
-                {
-                    // This pretty much means the database does not exist, so we'll need to assume there are pending migrations
-                    // (such as the create database migration) that need to run first.
-                    migrationHistoryTableExists = false;
-                }
-                else
-                {
-                    throw;
-                }
-            }
-
-            if ( !migrationHistoryTableExists )
-            {
-                // _MigrationHistory table doesn't exist, so we need to run EF Migrations
-                return true;
-            }
-
-            // use reflection to find the last EF Migration (last Rock.Migrations.RockMigration since that is what all of Rock's EF migrations are based on)
-            var migrationTypes = Rock.Reflection.SearchAssembly( typeof( Rock.Migrations.RockMigration ).Assembly, typeof( Rock.Migrations.RockMigration ) ).ToList();
-            var migrationTypeInstances = migrationTypes.Select( a => Activator.CreateInstance( a.Value ) as IMigrationMetadata ).ToList();
-            var lastRockMigrationId = migrationTypeInstances.Max( a => a.Id );
-
-            // Now look in __MigrationHistory table to see what the last migration that ran was.
-            // Note that if you accidentally run an older branch (v11.1) against a database that was created from a newer branch (v12), it'll think you need to run migrations.
-            // But it will end up figuring that out when we ask it to run migrations
-            var lastDbMigrationId = DbService.ExecuteScalar( "select max(MigrationId) from __MigrationHistory" ) as string;
-
-            // if they aren't the same, run EF Migrations
-            return lastDbMigrationId != lastRockMigrationId;
+            return false;
         }
 
         /// <summary>
@@ -788,68 +784,146 @@ namespace Rock.WebStartup
         }
 
         /// <summary>
-        /// If EF migrations need to be done, does MF Migrations on the database 
+        /// Runs the migrations in <c>Rock.Data.Migrations</c>: the baseline on a
+        /// new database, then every migration not yet recorded in <c>[RockMigration]</c>.
+        /// A database built by EF6 has its history imported first. What the
+        /// runner reports goes to <c>MigrationLog.csv</c>, after the system
+        /// information, so a start that finds nothing to do writes nothing there.
         /// </summary>
-        /// <returns>True if at least one migration was run</returns>
-        public static bool MigrateDatabase( bool hasPendingEFMigrations )
+        /// <returns><c>true</c> if at least one migration ran.</returns>
+        private static bool RunSqlMigrations()
         {
-            if ( !hasPendingEFMigrations )
+            var isSystemInfoLogged = false;
+
+            Action<string> logMigrationMessage = message =>
             {
-                return false;
-            }
+                if ( !isSystemInfoLogged )
+                {
+                    isSystemInfoLogged = true;
+                    LogMigrationSystemInfo();
+                }
 
-            // get the pendingmigrations sorted by name (in the order that they run), then run to the latest migration
-            var migrator = new System.Data.Entity.Migrations.DbMigrator( new Rock.Migrations.Configuration( false ) );
-            var pendingMigrations = migrator.GetPendingMigrations().OrderBy( a => a );
+                WriteMigrationLog( message );
+            };
 
-            // double check if there are migrations to run
-            if ( pendingMigrations.Any() )
+            try
             {
-                var lastMigration = pendingMigrations.Last();
+                var result = SqlMigrationRunner.Run( new SqlMigrationRunnerOptions
+                {
+                    ConnectionString = RockApp.Current.GetRequiredService<IConnectionStringProvider>().ConnectionString,
+                    RockVersion = new Version( Rock.VersionInfo.VersionInfo.GetRockProductVersionNumber() ),
+                    Assemblies = new[] { Assembly.Load( "Rock.Data.Migrations" ) },
+                    IsDevelopmentEnvironment = IsDevelopmentEnvironment(),
+                    Log = logMigrationMessage
+                } );
 
-                // create a logger, and enable the migration output to go to a file
-                var migrationLogger = new Rock.Migrations.RockMigrationsLogger() { LogVerbose = false, LogInfo = true, LogWarning = false };
-
-                var migratorLoggingDecorator = new MigratorLoggingDecorator( migrator, migrationLogger );
-
-                LogMigrationSystemInfo( migrationLogger );
-                // NOTE: we need to specify the last migration vs null so it won't detect/complain about pending changes
-                migratorLoggingDecorator.Update( lastMigration );
-                migrationLogger.LogCompletedMigration();
-                return true;
+                return result.AppliedMigrationNames.Any();
             }
+            catch ( SqlMigrationException ex )
+            {
+                // Testers send in MigrationLog.csv, so it says why startup stopped.
+                logMigrationMessage( $"ERROR: {ex.Message}{( ex.InnerException != null ? $" {ex.InnerException.Message}" : string.Empty )}" );
 
-            return false;
+                // The startup code shows a RockStartupException's message as
+                // the reason startup stopped, rather than wrapping it.
+                throw new RockStartupException( ex.Message, ex.InnerException );
+            }
+            catch ( Exception ex )
+            {
+                logMigrationMessage( $"ERROR: {ex.Message}" );
+
+                throw;
+            }
         }
 
         /// <summary>
-        /// Logs all the system related info to Migration Log
+        /// Writes the Rock version and the database server's details to
+        /// <c>MigrationLog.csv</c>, so a log sent in from a test install shows
+        /// what it ran on.
         /// </summary>
-        private static void LogMigrationSystemInfo( Migrations.RockMigrationsLogger migrationLogger )
+        private static void LogMigrationSystemInfo()
         {
             try
             {
                 var databaseConfig = RockApp.Current.GetDatabaseConfiguration();
-                migrationLogger.LogSystemInfo( "Rock Version", $"{VersionInfo.VersionInfo.GetRockProductVersionFullName()} ({VersionInfo.VersionInfo.GetRockProductVersionNumber()})" );
+
+                WriteMigrationLog( $"Rock Version: {VersionInfo.VersionInfo.GetRockProductVersionFullName()} ({VersionInfo.VersionInfo.GetRockProductVersionNumber()})" );
+
                 if ( databaseConfig.Version.IsNotNullOrWhiteSpace() )
                 {
-                    migrationLogger.LogSystemInfo( "Database Version", databaseConfig.Version );
-                    migrationLogger.LogSystemInfo( "Database Compatibility Version", databaseConfig.GetVersionFriendlyName() );
+                    WriteMigrationLog( $"Database Version: {databaseConfig.Version}" );
+                    WriteMigrationLog( $"Database Compatibility Version: {databaseConfig.GetVersionFriendlyName()}" );
+
                     if ( databaseConfig.Platform == DatabasePlatform.AzureSql )
                     {
-                        migrationLogger.LogSystemInfo( "Azure Service Tier Objective", databaseConfig.ServiceObjective );
+                        WriteMigrationLog( $"Azure Service Tier Objective: {databaseConfig.ServiceObjective}" );
                     }
 
-                    migrationLogger.LogSystemInfo( "Allow Snapshot Isolation", databaseConfig.IsSnapshotIsolationAllowed.ToYesNo() );
-                    migrationLogger.LogSystemInfo( "Is Read Committed Snapshot On", databaseConfig.IsReadCommittedSnapshotEnabled.ToYesNo() );
-                    migrationLogger.LogSystemInfo( "Processor Count", Environment.ProcessorCount.ToStringSafe() );
-                    migrationLogger.LogSystemInfo( "Working Memory", Environment.WorkingSet.FormatAsMemorySize() ); // 1024*1024*1024
+                    WriteMigrationLog( $"Allow Snapshot Isolation: {databaseConfig.IsSnapshotIsolationAllowed.ToYesNo()}" );
+                    WriteMigrationLog( $"Is Read Committed Snapshot On: {databaseConfig.IsReadCommittedSnapshotEnabled.ToYesNo()}" );
                 }
+
+                WriteMigrationLog( $"Processor Count: {Environment.ProcessorCount}" );
+                WriteMigrationLog( $"Working Memory: {Environment.WorkingSet.FormatAsMemorySize()}" );
             }
             catch ( Exception ex )
             {
-                ExceptionLogService.LogException( ex, null );
+                // The database may not exist yet (a new development database),
+                // so the reason goes to the file rather than the exception log.
+                WriteMigrationLog( $"System information is not available: {ex.Message}" );
             }
+        }
+
+        /// <summary>
+        /// Appends a line to <c>App_Data\Logs\MigrationLog.csv</c> in the format
+        /// the EF6 migration logger used.
+        /// </summary>
+        /// <param name="message">The message.</param>
+        private static void WriteMigrationLog( string message )
+        {
+            if ( IsDevelopmentEnvironment() )
+            {
+                Debug.WriteLine( message );
+            }
+
+            try
+            {
+                var directory = Path.Combine( AppDomain.CurrentDomain.BaseDirectory, "App_Data", "Logs" );
+
+                if ( !Directory.Exists( directory ) )
+                {
+                    Directory.CreateDirectory( directory );
+                }
+
+                File.AppendAllText( Path.Combine( directory, "MigrationLog.csv" ), $"{RockDateTime.Now:MM/dd/yyyy HH:mm:ss.fff},{message}\r\n" );
+            }
+            catch
+            {
+                // Intentionally ignored: the log is diagnostic, and failing to
+                // write it must not stop startup.
+            }
+        }
+
+        /*
+            10/30/26 - CLAUDE
+
+            The SQL migration runner replaced EF6 migrations, so nothing calls
+            this. Running the EF6 DbMigrator against a database the runner
+            maintains would rerun every EF6 migration.
+
+            Reason: EF6 migrations are no longer run.
+        */
+        /// <summary>
+        /// Previously ran pending EF6 migrations. Rock's migrations are now
+        /// run by the SQL migration runner, so this does nothing.
+        /// </summary>
+        /// <param name="hasPendingEFMigrations">Ignored.</param>
+        /// <returns>Always <c>false</c>, meaning no migration ran.</returns>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Rock's migrations are run by the SQL migration runner at startup. This does nothing." )]
+        public static bool MigrateDatabase( bool hasPendingEFMigrations )
+        {
+            return false;
         }
 
         /// <summary>
@@ -951,6 +1025,11 @@ namespace Rock.WebStartup
         /// </exception>
         public static bool RunPluginMigrations( Assembly pluginAssembly )
         {
+            if ( pluginAssembly == null )
+            {
+                return false;
+            }
+
             string pluginAssemblyName = pluginAssembly.GetName().Name;
 
             // Migrate any plugins from the plugin assembly that have pending migrations
@@ -1129,8 +1208,10 @@ namespace Rock.WebStartup
         // This is used to cancel our CompileThemesThread and BlockTypeCompilationThread if they aren't done when Rock shuts down
         private static CancellationTokenSource _threadCancellationTokenSource = new CancellationTokenSource();
 
+#if NETFRAMEWORK
         // cache callback object
         private static CacheItemRemovedCallback _onCacheRemove = null;
+#endif
 
         /// <summary>
         /// Runs the second stage of the application startup.
@@ -1176,12 +1257,14 @@ namespace Rock.WebStartup
 
             try
             {
+#if NETFRAMEWORK
                 // AssemblyInitializer will catch any exception that it gets and sets AssemblyInitializerException.
                 // Doing this lets us do any error handling (now that RockWeb has started)
                 if ( AssemblyInitializer.AssemblyInitializerException != null )
                 {
                     throw AssemblyInitializer.AssemblyInitializerException;
                 }
+#endif
 
                 // register the App_Code assembly in the Rock.Reflection helper so that Reflection methods can search for types in it
                 Rock.Reflection.SetAppCodeAssembly( appCodeAssembly );
@@ -1190,6 +1273,7 @@ namespace Rock.WebStartup
                 // the additional assemblies. Any Any that are dll's get run in RunApplicationStartup())
                 RunPluginMigrations( appCodeAssembly );
 
+#if NETFRAMEWORK
                 // Register Routes
                 RouteTable.Routes.Clear();
                 Rock.Web.RockRouteHandler.RegisterRoutes();
@@ -1199,27 +1283,41 @@ namespace Rock.WebStartup
 
                 // set the encryption protocols that are permissible for external SSL connections
                 System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls | System.Net.SecurityProtocolType.Tls11 | System.Net.SecurityProtocolType.Tls12;
+#endif
 
                 ShowDebugTimingMessage( "Register Routes" );
 
+                /*
+                    11/16/26 - CLAUDE
+
+                    The IISCallBack cache item is the 60 second timer that drains
+                    the transaction queue on WebForms. It depends on HttpRuntime.Cache,
+                    which does not exist on .NET Core. A .NET Core host must run
+                    its own timer that calls DrainTransactionQueue() instead.
+                    Keep-alive is an IIS idle timeout workaround and has no
+                    Core equivalent.
+
+                    Reason: HttpRuntime.Cache is WebForms only.
+                */
+#if NETFRAMEWORK
                 // add call back to keep IIS process awake at night and to provide a timer for the queued transactions
                 AddCallBack();
+#endif
 
                 // register any EntityTypes or FieldTypes that are discovered in Rock or any plugins (including ones in ~/App_Code)
                 EntityTypeService.RegisterEntityTypes();
                 FieldTypeService.RegisterFieldTypes();
 
+#if NETFRAMEWORK
                 BundleConfig.RegisterBundles( BundleTable.Bundles );
 
-                // mark any user login stored as 'IsOnline' in the database as offline
-                MarkOnlineUsersOffline();
-
                 SqlServerTypes.Utilities.LoadNativeAssemblies( RockApp.Current.MapPath( "~" ) );
+#endif
 
                 ShowDebugTimingMessage( "Register Types" );
 
                 LogStartupMessage( $"Application Started Successfully (App PID: {Rock.WebFarm.RockWebFarm.ProcessId}-{AppDomain.CurrentDomain.Id})" );
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     Debug.WriteLine( string.Format( "[{0,5:#} ms] Total Startup Time", ( RockDateTime.Now - RockApp.Current.HostingSettings.ApplicationStartDateTime ).TotalMilliseconds ) );
                 }
@@ -1242,7 +1340,7 @@ namespace Rock.WebStartup
             }
             catch ( Exception ex )
             {
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     System.Diagnostics.Debug.WriteLine( string.Format( "##Startup Exception##: {0}\n{1}", ex.Message, ex.StackTrace ) );
                 }
@@ -1319,7 +1417,7 @@ namespace Rock.WebStartup
 #pragma warning restore CS0618 // Type or member is obsolete
                 stopwatchCompileTheme.Stop();
 
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     Debug.WriteLine( string.Format( "[{0,5:#} ms] Themes Compiled", stopwatchCompileTheme.Elapsed.TotalMilliseconds ) );
 
@@ -1338,7 +1436,7 @@ namespace Rock.WebStartup
 
                 // Pass in a CancellationToken so we can stop compiling if Rock shuts down before it is done
                 RockTheme.CompileAll( onlyCompileIfNeeded, out messages, _threadCancellationTokenSource.Token );
-                if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+                if ( IsDevelopmentEnvironment() )
                 {
                     if ( messages.IsNullOrWhiteSpace() )
                     {
@@ -1484,22 +1582,6 @@ namespace Rock.WebStartup
         }
 
         /// <summary>
-        /// Marks any user login stored as online in the database as offline.
-        /// </summary>
-        private static void MarkOnlineUsersOffline()
-        {
-            using var rockContext = RockApp.Current.CreateRockContext();
-            var userLoginService = new UserLoginService( rockContext );
-
-            foreach ( var user in userLoginService.Queryable().Where( u => u.IsOnLine == true ) )
-            {
-                user.IsOnLine = false;
-            }
-
-            rockContext.SaveChanges();
-        }
-
-        /// <summary>
         /// Run any custom startup methods
         /// </summary>
         public static void RunStartups()
@@ -1533,6 +1615,17 @@ namespace Rock.WebStartup
         /// </summary>
         private static void SetError66()
         {
+#if REVIEW_NETFRAMEWORK
+            /*
+                11/25/2026 - MSE
+
+                Level 66 makes the error page show exception details to everyone.
+                Only use it for startup failures, when no one can sign in to view
+                the details. Other errors leave it unset so only active administrators
+                see the details (see Rock.Web.ErrorDetailsAccess).
+
+                Reason: Exception details must not be shown to everyone.
+            */
             HttpContext context = HttpContext.Current;
             if ( context != null )
             {
@@ -1545,8 +1638,10 @@ namespace Rock.WebStartup
                     context.Cache["RockExceptionOrder"] = "66";
                 }
             }
+#endif
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Adds the call back that is used to Drain the Transaction Queue every 60 seconds
         /// and do KeepAlive (if Configured)
@@ -1566,6 +1661,7 @@ namespace Rock.WebStartup
                     _onCacheRemove );
             }
         }
+#endif
 
         #endregion
 
@@ -1586,7 +1682,7 @@ namespace Rock.WebStartup
             }
 
             // Log the reason that the application end was fired
-#if WEBFORMS
+#if NETFRAMEWORK
             var shutdownReason = System.Web.Hosting.HostingEnvironment.ShutdownReason;
 #else
             var shutdownReason = "None";
@@ -1609,10 +1705,7 @@ namespace Rock.WebStartup
             // Process the transaction queue
             DrainTransactionQueue();
 
-            // Mark any user login stored as 'IsOnline' in the database as offline
-            MarkOnlineUsersOffline();
-
-#if WEBFORMS
+#if NETFRAMEWORK
             // Auto-restart appdomain restarts (triggered by web.config changes, new dlls in the bin folder, etc.)
             // These types of restarts don't cause the worker process to restart, but they do cause ASP.NET to unload
             // the current AppDomain and start up a new one. This will launch a web request which will auto-start Rock
@@ -1627,6 +1720,7 @@ namespace Rock.WebStartup
 
         #region Keep Alive
 
+#if NETFRAMEWORK
         /// <summary>
         /// Called every 60 seconds to Drain Transaction Queue and Keep Alive (if configured)
         /// </summary>
@@ -1711,6 +1805,7 @@ namespace Rock.WebStartup
 
             return keepAliveUrl;
         }
+#endif
 
         /// <summary>
         /// Drains the transaction queue.
@@ -2122,7 +2217,11 @@ WHERE [PQ].[row_number] = 1
 
         private static void Engine_ExceptionEncountered( object sender, LavaEngineExceptionEventArgs e )
         {
+#if REVIEW_NETFRAMEWORK
             ExceptionLogService.LogException( e.Exception, System.Web.HttpContext.Current );
+#else
+            ExceptionLogService.LogException( e.Exception );
+#endif
         }
 
         #endregion
@@ -2165,10 +2264,32 @@ WHERE [PQ].[row_number] = 1
         /// <param name="duration">The duration of the operation in milliseconds.</param>
         public static void ShowDebugTimingMessage( string message, double duration )
         {
-            if ( System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+            if ( IsDevelopmentEnvironment() )
             {
                 Debug.WriteLine( $"[{duration,5:#0} ms] {message}" );
             }
+        }
+
+        /// <summary>
+        /// Determines if Rock is running in a development environment.
+        /// </summary>
+        /// <returns><c>true</c> if this is a development environment; otherwise <c>false</c>.</returns>
+        private static bool IsDevelopmentEnvironment()
+        {
+            /*
+                12/22/26 - CLAUDE
+
+                The startup error handler calls this, and RockApp.Current is
+                null when creating the RockApp is what failed. This must not
+                throw, or the original startup error would never be logged.
+
+                Reason: Keep the original startup error from being hidden.
+            */
+#if REVIEW_NETFRAMEWORK
+            return System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment;
+#else
+            return RockApp.Current?.HostingSettings.IsDevelopmentEnvironment == true;
+#endif
         }
 
         /// <summary>

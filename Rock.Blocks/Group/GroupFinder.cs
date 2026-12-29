@@ -442,7 +442,7 @@ namespace Rock.Blocks.Group
             // needs no geocoding. The settings panel already probed geocoding before this mode could be
             // saved, so the block trusts the mode here and lets a typed address degrade gracefully if the
             // key has since gone missing.
-            var isLocationSearchEnabled = distanceCalculation >= DistanceCalculationMode.StraightLineAddress;
+            var isLocationSearchEnabled = IsAddressSearchEnabled();
 
             // With no group types selected the finder has nothing to search, so the block shows only the
             // configuration message and hides the rest (IsUnconfigured drives that on the client).
@@ -524,6 +524,16 @@ namespace Rock.Blocks.Group
         {
             return GetAttributeValue( AttributeKey.DistanceCalculation )
                 .ConvertToEnumOrNull<DistanceCalculationMode>() ?? DistanceCalculationMode.StraightLineCurrentLocation;
+        }
+
+        /// <summary>
+        /// Determines whether the configured distance calculation offers the visitor the address box
+        /// (Straight-Line (Address or Zip Code) and up), so a typed address, ZIP, or city may be looked up.
+        /// </summary>
+        /// <returns><c>true</c> when the address box is offered; otherwise <c>false</c>.</returns>
+        private bool IsAddressSearchEnabled()
+        {
+            return GetDistanceCalculation() >= DistanceCalculationMode.StraightLineAddress;
         }
 
         /// <summary>
@@ -619,10 +629,10 @@ namespace Rock.Blocks.Group
         /// <returns>The guessed latitude and longitude, or nulls when neither source resolves.</returns>
         private (double? Latitude, double? Longitude) GetVisitorLocationGuess()
         {
-            var homePoint = RequestContext.CurrentPerson?.GetHomeLocation( RockContext )?.GeoPoint;
-            if ( homePoint?.Latitude != null && homePoint.Longitude != null )
+            var homeLocation = RequestContext.CurrentPerson?.GetHomeLocation( RockContext );
+            if ( homeLocation?.Latitude != null && homeLocation.Longitude != null )
             {
-                return ( homePoint.Latitude, homePoint.Longitude );
+                return ( homeLocation.Latitude, homeLocation.Longitude );
             }
 
             var geolocation = RequestContext.ClientInformation?.Geolocation;
@@ -633,7 +643,7 @@ namespace Rock.Blocks.Group
 
             // Last resort, so the finder still estimates a location when nothing about the visitor is
             // known (no profile address, no IP geolocation): the organization's own location.
-            var organizationPoint = GetOrganizationPoint();
+            var organizationPoint = GetOrganizationLocation();
             if ( organizationPoint?.Latitude != null && organizationPoint.Longitude != null )
             {
                 return ( organizationPoint.Latitude, organizationPoint.Longitude );
@@ -646,7 +656,7 @@ namespace Rock.Blocks.Group
         /// Gets the organization's own geocoded location as a coarse location estimate: its configured address, then the first active campus with a mapped location.
         /// </summary>
         /// <returns>The organization's geography point, or null when neither the organization address nor any campus is geocoded.</returns>
-        private System.Data.Entity.Spatial.DbGeography GetOrganizationPoint()
+        private Location GetOrganizationLocation()
         {
             var locationService = new LocationService( RockContext );
 
@@ -654,10 +664,10 @@ namespace Rock.Blocks.Group
             var organizationLocationGuid = GlobalAttributesCache.Value( "OrganizationAddress" ).AsGuidOrNull();
             if ( organizationLocationGuid.HasValue )
             {
-                var organizationPoint = locationService.Get( organizationLocationGuid.Value )?.GeoPoint;
-                if ( organizationPoint != null )
+                var organizationLocation = locationService.Get( organizationLocationGuid.Value );
+                if ( organizationLocation?.GeoPoint != null )
                 {
-                    return organizationPoint;
+                    return organizationLocation;
                 }
             }
 
@@ -669,7 +679,6 @@ namespace Rock.Blocks.Group
 
             return locationService.Queryable()
                 .Where( l => campusLocationIds.Contains( l.Id ) && l.GeoPoint != null )
-                .Select( l => l.GeoPoint )
                 .FirstOrDefault();
         }
 
@@ -863,7 +872,7 @@ namespace Rock.Blocks.Group
 
                 Reason: A typed ZIP resolved to no origin, and a geocode failure must not break the search.
             */
-            if ( GeographyPoint.TryParse( origin, out var point ) )
+            if ( TryParseCoordinateOrigin( origin, out var point ) )
             {
                 return (point, null);
             }
@@ -875,7 +884,11 @@ namespace Rock.Blocks.Group
             }
             catch ( Exception ex )
             {
-                Logger.LogWarning( ex, "Group Finder could not geocode the origin '{Origin}'.", origin );
+                // The origin is what the visitor typed, so only the exception
+                // type and input length are logged. The geocode runs through
+                // Task.Run(...).Result, so log the type of the base exception
+                // rather than the AggregateException wrapper.
+                Logger.LogWarning( "Group Finder could not geocode the origin ({ExceptionType}, input length {InputLength}).", ex.GetBaseException().GetType().Name, origin?.Length ?? 0 );
                 return (null, null);
             }
         }
@@ -1005,6 +1018,40 @@ namespace Rock.Blocks.Group
             }
 
             return results;
+        }
+
+        /// <summary>
+        /// Parses a "latitude,longitude" origin (current location or a searched map area) as sent by the client.
+        /// </summary>
+        /// <remarks>
+        /// The client always formats the coordinates with a '.' decimal separator, so they are parsed with the
+        /// invariant culture rather than the server's culture.
+        /// </remarks>
+        /// <param name="origin">The visitor's origin.</param>
+        /// <param name="point">The parsed point, or <c>null</c> when the origin is not a valid coordinate pair.</param>
+        /// <returns><c>true</c> when the origin is a valid coordinate pair; otherwise <c>false</c>.</returns>
+        private static bool TryParseCoordinateOrigin( string origin, out GeographyPoint point )
+        {
+            point = null;
+
+            var parts = origin?.Split( ',' );
+            if ( parts == null || parts.Length != 2 )
+            {
+                return false;
+            }
+
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            var style = System.Globalization.NumberStyles.Float;
+            if ( !double.TryParse( parts[0].Trim(), style, culture, out var latitude )
+                || !double.TryParse( parts[1].Trim(), style, culture, out var longitude )
+                || latitude < -90 || latitude > 90
+                || longitude < -180 || longitude > 180 )
+            {
+                return false;
+            }
+
+            point = new GeographyPoint( latitude, longitude );
+            return true;
         }
 
         /// <summary>
@@ -1796,7 +1843,7 @@ namespace Rock.Blocks.Group
             // Gate behind a distance calculation that offers the address box, and a minimum length, so a
             // public page cannot drive the paid Places Autocomplete API with empty or one-character queries. The page rate limit and a Google
             // daily quota cap are the outer guards against abuse (see the spec's cost/abuse note).
-            if ( GetDistanceCalculation() == DistanceCalculationMode.None
+            if ( !IsAddressSearchEnabled()
                 || text.IsNullOrWhiteSpace()
                 || text.Trim().Length < 3 )
             {
@@ -1823,6 +1870,20 @@ namespace Rock.Blocks.Group
                     Cards = new List<GroupFinderCardBag>(),
                     Markers = new List<GroupFinderMapMarkerBag>()
                 };
+            }
+
+            /*
+                11/30/2026 - MSE
+
+                A typed address, ZIP, or city is honored only when the block offers the address box.
+                Otherwise only a coordinate origin (current location or a searched map area) is used,
+                and any other origin is ignored, so it is never sent to the geocoder.
+
+                Reason: Typed locations are looked up only when the block is configured to offer them.
+            */
+            if ( !IsAddressSearchEnabled() && !TryParseCoordinateOrigin( query.Origin, out _ ) )
+            {
+                query.Origin = null;
             }
 
             var helper = new GroupFinderHelper( RockContext );
@@ -2005,10 +2066,17 @@ namespace Rock.Blocks.Group
                 var westBound = searchBounds.West - longitudeMargin;
                 var eastBound = searchBounds.East + longitudeMargin;
 
+#if REVIEW_NETFRAMEWORK
                 groupQuery = groupQuery.Where( gl => gl.Location.GeoPoint.Latitude >= southBound
                     && gl.Location.GeoPoint.Latitude <= northBound
                     && gl.Location.GeoPoint.Longitude >= westBound
                     && gl.Location.GeoPoint.Longitude <= eastBound );
+#else
+                groupQuery = groupQuery.Where( gl => gl.Location.GeoPoint.Y >= southBound
+                    && gl.Location.GeoPoint.Y <= northBound
+                    && gl.Location.GeoPoint.X >= westBound
+                    && gl.Location.GeoPoint.X <= eastBound );
+#endif
             }
 
             // Collapse multiple locations per group to one row. When proximity is on, carry the min
@@ -2278,7 +2346,11 @@ namespace Rock.Blocks.Group
         /// <param name="originPoint">The origin geography point, or null when proximity is not in use.</param>
         /// <param name="representativePoints">The result page's representative points when the caller already resolved them (same group ids, origin, and hasOrigin), reused to avoid a second query; null resolves them here.</param>
         /// <returns>One marker per group that has a mappable location, with coordinates fuzzed for privacy.</returns>
+#if REVIEW_NETFRAMEWORK
         private List<GroupFinderMapMarkerBag> GetMapMarkers( List<int> groupIds, bool hasOrigin, System.Data.Entity.Spatial.DbGeography originPoint, List<(int GroupId, Guid Guid, double Latitude, double Longitude)> representativePoints = null )
+#else
+        private List<GroupFinderMapMarkerBag> GetMapMarkers( List<int> groupIds, bool hasOrigin, NetTopologySuite.Geometries.Geometry originPoint, List<(int GroupId, Guid Guid, double Latitude, double Longitude)> representativePoints = null )
+#endif
         {
             if ( !GetAttributeValue( AttributeKey.ShowMap ).AsBoolean() || !groupIds.Any() )
             {
@@ -2309,7 +2381,11 @@ namespace Rock.Blocks.Group
         /// <param name="hasOrigin">Whether a proximity origin is in use (selects the closest location per group).</param>
         /// <param name="originPoint">The origin geography point, or null when proximity is not in use.</param>
         /// <returns>One tuple per group that has a mappable location, carrying its guid and true coordinates.</returns>
+#if REVIEW_NETFRAMEWORK
         private List<(int GroupId, Guid Guid, double Latitude, double Longitude)> GetRepresentativePoints( List<int> groupIds, bool hasOrigin, System.Data.Entity.Spatial.DbGeography originPoint )
+#else
+        private List<(int GroupId, Guid Guid, double Latitude, double Longitude)> GetRepresentativePoints( List<int> groupIds, bool hasOrigin, NetTopologySuite.Geometries.Geometry originPoint )
+#endif
         {
             if ( !groupIds.Any() )
             {
@@ -2329,8 +2405,13 @@ namespace Rock.Blocks.Group
                 {
                     gl.GroupId,
                     gl.Group.Guid,
+#if REVIEW_NETFRAMEWORK
                     gl.Location.GeoPoint.Latitude,
                     gl.Location.GeoPoint.Longitude
+#else
+                    Latitude = ( double? ) gl.Location.GeoPoint.Y,
+                    Longitude = ( double? ) gl.Location.GeoPoint.X
+#endif
                 } )
                 .ToList()
                 .Where( p => p.Latitude.HasValue && p.Longitude.HasValue )
@@ -2358,7 +2439,11 @@ namespace Rock.Blocks.Group
         /// <param name="bounds">The bounding box the fuzzed marker must fall within.</param>
         /// <param name="radiusCenter">When set (with a positive radius), also requires the fuzzed marker to be within <paramref name="radiusMiles"/> straight-line of this point, turning the box into a true circle. Null skips the circular test (e.g. an explicit map-box search).</param>
         /// <param name="radiusMiles">The straight-line radius, in miles, applied around <paramref name="radiusCenter"/>.</param>
+#if REVIEW_NETFRAMEWORK
         private List<int> FilterToFuzzedViewport( List<int> candidateGroupIds, bool hasOrigin, System.Data.Entity.Spatial.DbGeography originPoint, GeographyBounds bounds, GeographyPoint radiusCenter = null, double radiusMiles = 0 )
+#else
+        private List<int> FilterToFuzzedViewport( List<int> candidateGroupIds, bool hasOrigin, NetTopologySuite.Geometries.Geometry originPoint, GeographyBounds bounds, GeographyPoint radiusCenter = null, double radiusMiles = 0 )
+#endif
         {
             var pointsByGroup = GetRepresentativePoints( candidateGroupIds, hasOrigin, originPoint )
                 .ToDictionary( p => p.GroupId );

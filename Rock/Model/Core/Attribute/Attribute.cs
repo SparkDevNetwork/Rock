@@ -19,6 +19,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Data.Entity;
+using System.Data.Entity.Infrastructure;
 using System.Data.Entity.ModelConfiguration;
 using System.Runtime.Serialization;
 
@@ -451,7 +453,18 @@ namespace Rock.Model
         {
             this.HasRequired( a => a.FieldType ).WithMany().HasForeignKey( a => a.FieldTypeId ).WillCascadeOnDelete( false );
             this.HasOptional( a => a.EntityType ).WithMany().HasForeignKey( a => a.EntityTypeId ).WillCascadeOnDelete( false );
+#if NET
+            Builder.HasMany( a => a.Categories )
+                .WithMany()
+                .UsingEntity<Dictionary<string, object>>(
+                    "AttributeCategory",
+                    j => j.HasOne<Category>().WithMany().HasForeignKey( "CategoryId" ),
+                    j => j.HasOne<Attribute>().WithMany().HasForeignKey( "AttributeId" )
+                );
+
+#else
             this.HasMany( a => a.Categories ).WithMany().Map( a => { a.MapLeftKey( "AttributeId" ); a.MapRightKey( "CategoryId" ); a.ToTable( "AttributeCategory" ); } );
+#endif
         }
     }
 

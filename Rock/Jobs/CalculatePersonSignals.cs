@@ -42,6 +42,16 @@ namespace Rock.Jobs
         }
 
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Recalculates the top signal shown on each person who has a person signal. It changes person records and sends no messages.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

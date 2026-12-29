@@ -46,6 +46,7 @@ namespace Rock.Personalization
 
         #endregion Configuration        
 
+#if REVIEW_NETFRAMEWORK
         /// <inheritdoc/>
         public override bool IsMatch( HttpRequest httpRequest )
         {
@@ -59,6 +60,7 @@ namespace Rock.Personalization
 
             return DeviceTypeStrings.Contains( clientType, StringComparer.OrdinalIgnoreCase );
         }
+#endif
 
         /// <inheritdoc/>
         internal override bool IsMatch( RockRequestContext request )

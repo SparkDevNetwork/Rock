@@ -185,6 +185,34 @@ namespace Rock.Jobs
         #region RockJob Implementation
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Syncs people, groups, and members between Rock and the external chat service, which is a paid outside service. It changes data on both sides, and can delete merged chat users and create interactions.
+
+                Settings:
+                - SynchronizeData: True or False. True syncs Rock data with the chat service.
+                - CreateInteractions: True or False. True creates interactions from chat messages.
+                - DeleteMergedChatUsers: True or False. True deletes chat users whose person was merged into another.
+                - EnforceDefaultGrantsPerRole: True or False. True overwrites custom role permissions in the chat service with the Rock defaults.
+                - EnforceDefaultSyncSettings: True or False. True overwrites custom channel settings in the chat service with the Rock defaults.
+                - ApiThrottle: milliseconds to wait between calls to the chat service.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+
+                Example settings:
+                [
+                    { "key": "SynchronizeData", "value": "True" },
+                    { "key": "CreateInteractions", "value": "True" },
+                    { "key": "DeleteMergedChatUsers", "value": "True" },
+                    { "key": "EnforceDefaultGrantsPerRole", "value": "True" },
+                    { "key": "EnforceDefaultSyncSettings", "value": "True" },
+                    { "key": "ApiThrottle", "value": "100" },
+                    { "key": "CommandTimeout", "value": "3600" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         public override void Execute()
         {
             // If chat is not enabled, exit early.
@@ -1474,7 +1502,7 @@ namespace Rock.Jobs
             if ( exceptions.Any() )
             {
                 jobSummaryBuilder.AppendLine( string.Empty );
-                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> Some tasks have errors. View Rock's Exception List for more details. {enableErrorLogsMessage}" );
+                jobSummaryBuilder.AppendLine( $"<i class='ti ti-circle-filled text-danger'></i> Some tasks have errors. {enableErrorLogsMessage}" );
             }
             else if ( anyWarnings )
             {
@@ -1536,6 +1564,17 @@ namespace Rock.Jobs
             {
                 formattedResultSb.AppendLine( string.Empty );
                 formattedResultSb.Append( $"{iconSpacer} {detail}" );
+            }
+
+            // Show why the task failed. The job reports failures as a warning, which
+            // is not written to the Exception Log, so the status is where to find them.
+            if ( result.HasException )
+            {
+                foreach ( var errorDetail in RockJobStatusHelper.GetLimitedExceptionDetails( new[] { result.Exception } ) )
+                {
+                    formattedResultSb.AppendLine( string.Empty );
+                    formattedResultSb.Append( $"{iconSpacer} {errorDetail.EncodeHtml()}" );
+                }
             }
 
             return formattedResultSb.ToString();

@@ -49,6 +49,16 @@ namespace Rock.Transactions
         }
 
         /// <summary>
+        /// Clears the history records that are waiting to be processed. This
+        /// should only be used during unit testing.
+        /// </summary>
+        internal static void ClearQueue()
+        {
+            while ( HistoryRecordsToInsert.TryDequeue( out _ ) )
+                ;
+        }
+
+        /// <summary>
         /// Executes this instance.
         /// </summary>
         public void Execute()

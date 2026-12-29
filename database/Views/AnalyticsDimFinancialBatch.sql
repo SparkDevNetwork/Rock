@@ -21,5 +21,10 @@ SELECT fb.Id [BatchId]
     ,fb.[AccountingSystemCode]
     ,fb.[ControlAmount]
 	,1 [Count]
+	,fb.[Id]
+	,fb.[Guid]
+	,fb.[ForeignId]
+	,fb.[ForeignGuid]
+	,fb.[ForeignKey]
 FROM FinancialBatch fb
 LEFT JOIN Campus c ON fb.CampusId = c.Id

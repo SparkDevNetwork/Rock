@@ -42,12 +42,12 @@ namespace Rock.Jobs
         IsRequired = false,
         Order = 1,
         Key = "LoginId" )]
-    [TextField( "Password",
+    [EncryptedTextField( "Password",
         Description = "The password associated with the Login Id.",
         IsRequired = false,
+        IsPassword = true,
         Order = 2,
-        Key = "Password",
-        IsPassword = true )]
+        Key = "Password" )]
 
     public class IndexRockSite : RockJob
     {
@@ -65,12 +65,36 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Crawls the pages of one Rock site and adds them to Universal Search. It requests every page it finds, so it adds load to the site.
+
+                Settings:
+                - Site: integer Id of a site, not a Guid or an IdKey. Get the IdKey from LookupSites and convert it with ConvertIdKeyToId.
+                - LoginId: user name to sign in with, so pages behind a login are indexed. Blank crawls as a visitor.
+                - Password: password for LoginId. It is a secret that a person must enter on the job's page in Rock. Do not ask for it in chat.
+
+                When the site needs a login, save the job turned off, have the person enter the password on the job's page, and then turn it on.
+
+                Example settings:
+                [
+                    { "key": "Site", "value": "3" },
+                    { "key": "LoginId", "value": "" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
             var siteId = GetAttributeValue( "Site" ).AsIntegerOrNull();
             string loginId = GetAttributeValue( "LoginId" );
-            string password = GetAttributeValue( "Password" );
+
+            // A plain text value is still stored until start-up encrypts it.
+            string storedPassword = GetAttributeValue( "Password" );
+            string password = Rock.Security.Encryption.DecryptString( storedPassword ) ?? storedPassword;
 
             Uri startingUri;
 

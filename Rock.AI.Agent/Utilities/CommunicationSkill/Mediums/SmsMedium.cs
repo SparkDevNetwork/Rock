@@ -21,6 +21,8 @@ using System.Text;
 using Rock.Model;
 using Rock.Web.Cache;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.AI.Agent.Utilities.CommunicationSkill.Mediums;
 
 internal class SmsMedium : IAgentCommunicationMedium

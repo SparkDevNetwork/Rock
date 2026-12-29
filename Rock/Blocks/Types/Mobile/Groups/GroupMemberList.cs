@@ -735,6 +735,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
 
         #region Custom Settings
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Defines the control that will provide additional Basic Settings tab content
         /// for the GroupMemberList block.
@@ -803,6 +804,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
                 attributeEntity.SetAttributeValue( AttributeKeys.AdditionalFields, jfBuilder.FieldSettings.ToJson() );
             }
         }
+#endif
 
         #endregion
     }

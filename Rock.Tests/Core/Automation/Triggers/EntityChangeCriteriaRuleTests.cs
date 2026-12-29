@@ -7,6 +7,9 @@ using Moq;
 using Rock.Core.Automation.Triggers;
 using Rock.Data;
 using Rock.Enums.Core.Automation.Triggers;
+#if NET
+using Rock.Enums.Security;
+#endif
 using Rock.Model;
 using Rock.Utility.Enums;
 using Rock.ViewModels.Core.Automation.Triggers;

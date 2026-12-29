@@ -589,15 +589,10 @@ namespace Rock.Blocks.Finance
                         && b.BatchStartDateTime.HasValue
                         && b.Id != currentBatchId )
                     .OrderBy( b => b.Id )
-                    .Select( b => new
-                    {
-                        b.Id,
-                        b.Name,
-                        b.BatchStartDateTime
-                    } )
                     .ToList();
 
                 return batches
+                    .Where( b => b.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
                     .Select( b => new ListItemBag
                     {
                         Value = IdHasher.Instance.GetHash( b.Id ),
@@ -1570,6 +1565,11 @@ namespace Rock.Blocks.Finance
             if ( oldBatch == null || newBatch == null || newBatch.Status != BatchStatus.Open )
             {
                 return ActionBadRequest( "The selected batch does not exist, or is no longer open." );
+            }
+
+            if ( !oldBatch.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionBadRequest( "You are not authorized to move transactions between these batches." );
             }
 
             // The destination must be one of the batches the Move to Batch picker offered.

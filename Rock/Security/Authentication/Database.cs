@@ -102,7 +102,11 @@ namespace Rock.Security.Authentication
         /// <exception cref="System.Configuration.ConfigurationErrorsException">Authentication requires a 'PasswordKey' app setting</exception>
         static Database()
         {
+#if REVIEW_NETFRAMEWORK
             var passwordKey = ConfigurationManager.AppSettings["PasswordKey"];
+#else
+            var passwordKey = Rock.Configuration.RockApp.Current.InitializationSettings.PasswordKey;
+#endif
             if ( String.IsNullOrWhiteSpace( passwordKey ) )
             {
                 throw new ConfigurationErrorsException( "Authentication requires a 'PasswordKey' app setting" );
@@ -112,6 +116,13 @@ namespace Rock.Security.Authentication
 
             // Check for any old encryption keys
             _oldEncryptionKeys = new List<byte[]>();
+#if REVIEW_NET
+            // ConfigurationManager.AppSettings is empty on .NET Core.
+            foreach ( var oldPasswordKey in Rock.Configuration.RockApp.Current.InitializationSettings.OldPasswordKeys ?? new List<string>() )
+            {
+                _oldEncryptionKeys.Add( Encryption.HexToByte( oldPasswordKey ) );
+            }
+#else
             int i = 0;
             passwordKey = ConfigurationManager.AppSettings["OldPasswordKey" + ( i > 0 ? i.ToString() : "" )];
             while ( !string.IsNullOrWhiteSpace( passwordKey ) )
@@ -120,6 +131,7 @@ namespace Rock.Security.Authentication
                 i++;
                 passwordKey = ConfigurationManager.AppSettings["OldPasswordKey" + ( i > 0 ? i.ToString() : "" )];
             }
+#endif
         }
 
         #endregion
@@ -137,6 +149,7 @@ namespace Rock.Security.Authentication
             return EncryptPassword( password );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Authenticates the user based on a request from a third-party provider.  Will set the username and returnUrl values.
         /// </summary>
@@ -149,6 +162,7 @@ namespace Rock.Security.Authentication
         {
             throw new NotImplementedException();
         }
+#endif
 
         /// <inheritdoc/>
         public override bool Authenticate( UserLogin user, string password )
@@ -162,6 +176,7 @@ namespace Rock.Security.Authentication
             return Authenticate( options );
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Generates the log in URL.
         /// </summary>
@@ -184,6 +199,7 @@ namespace Rock.Security.Authentication
         {
             throw new NotImplementedException();
         }
+#endif
 
         /// <summary>
         /// Gets the URL of an image that should be displayed.

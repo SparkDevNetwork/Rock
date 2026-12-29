@@ -290,6 +290,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -412,6 +413,7 @@ function() {
             rlbDevicePlatform.SetValues( settings.DevicePlatformGuids );
             rlbDeviceType.SetValues( settings.DeviceTypeGuids );
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

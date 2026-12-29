@@ -4,6 +4,9 @@ using Moq;
 
 using Rock.CheckIn.v2;
 using Rock.CheckIn.v2.Filters;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Model;
 using Rock.ViewModels.CheckIn;
 

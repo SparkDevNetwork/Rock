@@ -6,15 +6,15 @@ param (
     [string]$include = "Rock"
 )
 
-coverlet bin\Debug\net472\Rock.Tests.dll `
-    --target dotnet `
-    --targetargs "vstest bin\Debug\net472\Rock.Tests.dll /Tests:$tests"`
+coverlet bin\Debug\net472\Rock.Tests.exe `
+    --target bin\Debug\net472\Rock.Tests.exe `
+    --targetargs "--filter FullyQualifiedName~$tests" `
     --include "[Rock]$include.*" `
     --exclude "[Rock]Rock.Model.*" `
     --exclude "[Rock]Rock.Web.UI.*" `
     --skipautoprops `
     --format opencover `
-    --exclude-assemblies-without-sources=none `
+    --exclude-assemblies-without-sources=None `
     --output bin\Debug\net472\opencover.xml
 
 reportgenerator -reports:bin\Debug\net472\opencover.xml `

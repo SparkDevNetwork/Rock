@@ -29,6 +29,8 @@ using Rock.Tests.Shared.TestAccess.AI.Agent;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.AI.Agent.Tests.Skills.CommunicationSkill;
 
 public partial class CommunicationSkillTests

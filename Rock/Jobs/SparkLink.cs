@@ -44,6 +44,22 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Sends basic facts about this Rock server and organization to the Spark Development Network, and downloads notices about Rock. It creates Rock notifications for a group.
+
+                Settings:
+                - NotificationGroup: Guid of a group, from ListGroups. Its members see the notifications.
+
+                Example settings:
+                [
+                    { "key": "NotificationGroup", "value": "628C51A8-4613-43ED-A18D-4A6FB999273E" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {

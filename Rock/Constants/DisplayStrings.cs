@@ -113,6 +113,7 @@ namespace Rock.Constants
         /// </summary>
         public const string TextHtml = "";
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Return a ListItem with Text: "", Value: "0"
         /// </summary>
@@ -126,6 +127,7 @@ namespace Rock.Constants
                 return new System.Web.UI.WebControls.ListItem( None.Text, None.IdValue );
             }
         }
+#endif
     }
 
     /// <summary>
@@ -148,6 +150,7 @@ namespace Rock.Constants
         /// </summary>
         public const string Text = "All";
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the list item with Text "All", Value: -1
         /// </summary>
@@ -161,6 +164,7 @@ namespace Rock.Constants
                 return new System.Web.UI.WebControls.ListItem( All.Text, All.IdValue );
             }
         }
+#endif
     }
 
     /// <summary>

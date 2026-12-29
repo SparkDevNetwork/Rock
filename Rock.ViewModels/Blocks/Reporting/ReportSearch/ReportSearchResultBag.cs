@@ -38,6 +38,11 @@ namespace Rock.ViewModels.Blocks.Reporting.ReportSearch
         public string Structure { get; set; }
 
         /// <summary>
+        /// Gets or sets the plain text category structure, used for filtering and export.
+        /// </summary>
+        public string StructureText { get; set; }
+
+        /// <summary>
         /// Gets or sets the target URL for the report.
         /// </summary>
         public string Url { get; set; }

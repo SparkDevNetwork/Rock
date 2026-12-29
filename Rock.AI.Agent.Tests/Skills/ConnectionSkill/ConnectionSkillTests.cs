@@ -150,12 +150,26 @@ public partial class ConnectionSkillTests
     /// </summary>
     private static void SetupNewConnectionRequests( RockContext rockContext )
     {
+#if NET
+        // CreateProxy() is an extension method that Moq cannot set up, so the
+        // proxy factory the shared mock registered is changed instead.
+        var services = ( ( Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider> ) rockContext.Set<ConnectionRequest>() ).Instance;
+        var proxyFactory = ( Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory ) services.GetService( typeof( Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory ) );
+
+        Mock.Get( proxyFactory )
+            .Setup( m => m.CreateProxy( It.IsAny<Microsoft.EntityFrameworkCore.DbContext>(), It.IsAny<Microsoft.EntityFrameworkCore.Metadata.IEntityType>(), It.IsAny<object[]>() ) )
+            .Returns( () => new ConnectionRequest
+            {
+                ConnectionRequestActivities = new List<ConnectionRequestActivity>()
+            } );
+#else
         Mock.Get( rockContext.Set<ConnectionRequest>() )
             .Setup( m => m.Create() )
             .Returns( () => new ConnectionRequest
             {
                 ConnectionRequestActivities = new List<ConnectionRequestActivity>()
             } );
+#endif
     }
 
     /// <summary>

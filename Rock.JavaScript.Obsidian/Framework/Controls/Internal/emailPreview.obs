@@ -1,24 +1,9 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="message" class="email-body">
+    <div v-if="message" class="rock-email-preview">
         <iframe ref="iframeElement" :srcdoc="message" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
     </div>
 </template>
-
-<style scoped>
-.email-body {
-    display: flex;
-    background: var(--color-interface-softest);
-}
-
-html[theme="dark"] .email-body {
-    background: var(--color-interface-strongest);
-}
-
-.email-body iframe {
-    width: 100%;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";

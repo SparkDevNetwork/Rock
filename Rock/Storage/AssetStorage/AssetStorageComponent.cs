@@ -58,6 +58,7 @@ namespace Rock.Storage.AssetStorage
 
         #region Properties
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets or sets the file system component HTTP context.
         /// </summary>
@@ -71,6 +72,7 @@ namespace Rock.Storage.AssetStorage
                 return System.Web.HttpContext.Current;
             }
         }
+#endif
 
         /// <summary>
         /// Specify the font awesome icon for the AssetStorageComponent here. It will display in the folder tree.
@@ -344,12 +346,105 @@ namespace Rock.Storage.AssetStorage
         }
 
         /// <summary>
+        /// Verifies that the key is inside the provider's root folder and throws an exception if it isn't.
+        /// </summary>
+        /// <remarks>
+        /// A blank root folder, or "/", means the whole container or bucket, so any key without a
+        /// parent folder segment is allowed.
+        /// </remarks>
+        /// <param name="assetStorageProvider">The asset storage provider.</param>
+        /// <param name="key">The asset key, after the component has filled in a blank key from the root folder.</param>
+        /// <exception cref="Rock.Web.FileUploadException">The key is outside the root folder.</exception>
+        protected void VerifyKeyIsWithinRoot( AssetStorageProvider assetStorageProvider, string key )
+        {
+            var savedRootFolder = GetAttributeValue( assetStorageProvider, CommonAttributeKey.RootFolder );
+
+            if ( !IsKeyWithinRoot( savedRootFolder, key ) )
+            {
+                throw new Rock.Web.FileUploadException( "Invalid path.", System.Net.HttpStatusCode.BadRequest );
+            }
+        }
+
+        /// <summary>
+        /// Determines whether the key is inside the root folder.
+        /// </summary>
+        /// <param name="savedRootFolder">The root folder as saved in the provider's settings.</param>
+        /// <param name="key">The asset key.</param>
+        /// <returns><c>true</c> if the key is inside the root folder; otherwise <c>false</c>.</returns>
+        internal static bool IsKeyWithinRoot( string savedRootFolder, string key )
+        {
+            /*
+                12/04/26 - JMH
+
+                Callers pass the full key, so without this check any key in the container or
+                bucket could be used and the provider's root folder would only be a default.
+                Cloud keys are plain strings, so a prefix match is the boundary. Azure puts the
+                key in the request URL, where ".." segments are resolved, so those are refused
+                for every provider and every root, including a blank one.
+
+                The same root reaches us in three spellings, and each one is inside the root:
+                as saved (components build the default key from it), trimmed (GetRootFolder,
+                which the WebForms asset manager builds its keys from) and trimmed without its
+                leading "/" (the Obsidian asset manager strips it from every key).
+
+                Reason: Keep cloud asset storage inside the provider's configured root folder.
+            */
+            key = key ?? string.Empty;
+
+            if ( HasParentFolderSegment( key ) || HasParentFolderSegment( Uri.UnescapeDataString( key ) ) )
+            {
+                return false;
+            }
+
+            savedRootFolder = savedRootFolder ?? string.Empty;
+            var rootFolder = AddTrailingSlash( savedRootFolder.Trim() );
+            var rootFolderWithoutLeadingSlash = rootFolder.TrimStart( '/' );
+
+            if ( rootFolderWithoutLeadingSlash.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            return key.StartsWith( AddTrailingSlash( savedRootFolder ), StringComparison.Ordinal )
+                || key.StartsWith( rootFolder, StringComparison.Ordinal )
+                || key.StartsWith( rootFolderWithoutLeadingSlash, StringComparison.Ordinal );
+        }
+
+        /// <summary>
+        /// Determines whether any folder segment of the key is "..".
+        /// </summary>
+        /// <param name="key">The asset key.</param>
+        /// <returns><c>true</c> if the key has a ".." segment; otherwise <c>false</c>.</returns>
+        private static bool HasParentFolderSegment( string key )
+        {
+            return key.Split( '/', '\\' ).Any( segment => segment == ".." );
+        }
+
+        /// <summary>
+        /// Adds a trailing "/" to a non-blank folder, the same way <see cref="FixRootFolder(string)"/> does.
+        /// </summary>
+        /// <param name="folder">The folder.</param>
+        /// <returns>The folder ending in "/", or an empty string when the folder is blank.</returns>
+        private static string AddTrailingSlash( string folder )
+        {
+            if ( folder.IsNullOrWhiteSpace() )
+            {
+                return string.Empty;
+            }
+
+            return folder.EndsWith( "/" ) ? folder : folder + "/";
+        }
+
+        /// <summary>
         /// Gets the icon for the file type based on the extension of the provided file name.
         /// </summary>
         /// <param name="fileName">Name of the file.</param>
         /// <returns></returns>
         protected virtual string GetFileTypeIcon( string fileName )
         {
+#if REVIEW_NET
+            return "/Assets/Icons/FileTypes/other.png";
+#else
             // If this not running in an actual HttpContext (tests), just return the "other" icon.
             if ( FileSystemComponentHttpContext == null )
             {
@@ -366,6 +461,7 @@ namespace Rock.Storage.AssetStorage
             }
 
             return virtualThumbnailFilePath;
+#endif
         }
 
         /// <summary>
@@ -377,6 +473,7 @@ namespace Rock.Storage.AssetStorage
             return "/Assets/Images/corrupt-image.jpg";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the image thumbnail using the provided Asset. If a thumbnail already exists it will be overwritten.
         /// </summary>
@@ -397,6 +494,7 @@ namespace Rock.Storage.AssetStorage
                 CreateImageThumbnailFromStream( assetStorageProvider, asset, physicalThumbPath, width, height );
             }
         }
+#endif
 
         /// <summary>
         /// Deletes the image thumbnail for the provided Asset. If the asset is a file then the singel thumbnail
@@ -534,6 +632,7 @@ namespace Rock.Storage.AssetStorage
 
         #region Private Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the image thumbnail from file.
         /// </summary>
@@ -612,6 +711,7 @@ namespace Rock.Storage.AssetStorage
                 throw;
             }
         }
+#endif
 
         #endregion Private Methods
     }

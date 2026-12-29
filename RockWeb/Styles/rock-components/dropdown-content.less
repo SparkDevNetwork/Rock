@@ -1,0 +1,56 @@
+// Drop Down Content - Floating drop down panel anchored to a trigger element (Rock Component)
+// Styles Controls/dropDownContent.obs. Mirrors styles-v2/rock-components/_dropdown-content.scss
+// because external blocks such as Group Finder and Library Viewer use the control on LESS themes.
+
+// Shared styles that can be used on any implementation of the control.
+.dropdown-content {
+  min-width: 200px;
+  border: 1px solid var(--color-interface-soft);
+  border-radius: var(--rounded-small);
+}
+
+.dropdown-content-item {
+  cursor: pointer;
+  border-radius: var(--rounded-small);
+
+  &:hover {
+    background-color: var(--color-interface-softer);
+  }
+}
+
+// The default anchor when no anchor slot is given.
+.dropdown-content-anchor-icon {
+  cursor: pointer;
+}
+
+.floating-dropdown {
+  z-index: 3;
+  box-shadow: none;
+  padding-top: 5px;
+
+  > .body {
+    background-color: var(--color-interface-softer);
+    margin-top: 6px;
+    border-radius: 4px;
+    box-shadow: var(--box-shadow);
+
+    &.is-rounded {
+      border-radius: var(--rounded-large);
+    }
+
+    &.is-raised {
+      box-shadow: var(--box-shadow-strong);
+    }
+  }
+
+  &:not(.allow-overflow) > .body {
+    overflow: clip;
+  }
+
+  > .arrow {
+    position: absolute;
+    width: 10px;
+    height: 7px;
+    fill: var(--color-interface-softer);
+  }
+}

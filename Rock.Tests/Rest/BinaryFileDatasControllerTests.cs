@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System;
 using System.Linq;
 using System.Reflection;
@@ -162,3 +163,4 @@ namespace Rock.Tests.Rest
         #endregion
     }
 }
+#endif

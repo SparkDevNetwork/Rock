@@ -162,6 +162,7 @@ namespace Rock.Reporting.DataFilter.FinancialTransaction
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -248,6 +249,7 @@ namespace Rock.Reporting.DataFilter.FinancialTransaction
                 currencyBox.Text = values[1];
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

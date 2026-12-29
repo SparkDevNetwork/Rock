@@ -63,5 +63,25 @@ namespace Rock.Model
             return null;
         }
 
+#if REVIEW_NET
+        /// <summary>
+        /// Registers the controllers.
+        /// </summary>
+        public static void RegisterControllers()
+        {
+            /*
+                12/16/26 - CLAUDE
+
+                The WebForms version finds the endpoints with the Web API explorer
+                and then deletes the RestController and RestAction records of every
+                endpoint it did not find. The v1 controllers are not part of the
+                .NET Core build yet, so doing the same here would delete their
+                records along with the security configured on them.
+
+                Reason: Do not register controllers until the v1 API is on .NET Core.
+            */
+            throw new NotImplementedException();
+        }
+#endif
     }
 }

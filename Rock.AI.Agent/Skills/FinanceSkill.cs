@@ -17,6 +17,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Data.Entity;
 using System.Linq;
 
 using Microsoft.Extensions.Logging;
@@ -203,6 +204,41 @@ internal sealed partial class FinanceSkill : AgentSkillComponent
         // filter on account at all.
         accountIds = [];
         return true;
+    }
+
+    /// <summary>
+    /// Gets a query of the identifiers of every registration whose
+    /// registration instance the current person is allowed to view. The
+    /// instance inherits its template's rules, so the template is loaded
+    /// with it.
+    /// </summary>
+    /// <returns>A query of registration identifiers.</returns>
+    private IQueryable<int> GetViewableRegistrationIdQuery()
+    {
+        /*
+            12/02/2026 - MSE
+
+            Event registration payments name and total registrations, so the
+            payment tools must leave out any registration whose instance the
+            current person cannot view.
+
+            Reason: Payment tools must not reveal registrations the person cannot view.
+        */
+        var currentPerson = AgentRequestContext.CurrentPerson;
+
+        var viewableInstanceIds = new RegistrationInstanceService( AgentRequestContext.RockContext )
+            .Queryable()
+            .Include( ri => ri.RegistrationTemplate )
+            .AsNoTracking()
+            .ToList()
+            .Where( ri => ri.IsAuthorized( Rock.Security.Authorization.VIEW, currentPerson ) )
+            .Select( ri => ri.Id )
+            .ToList();
+
+        return new RegistrationService( AgentRequestContext.RockContext )
+            .Queryable()
+            .Where( r => viewableInstanceIds.Contains( r.RegistrationInstanceId ) )
+            .Select( r => r.Id );
     }
 
     /// <summary>

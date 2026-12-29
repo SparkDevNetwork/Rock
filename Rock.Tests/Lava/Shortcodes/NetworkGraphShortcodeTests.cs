@@ -37,11 +37,11 @@ namespace Rock.Tests.Lava.Shortcodes
 
             var json = NetworkGraphShortcode.SerializeOptions( options );
 
-            Assert.IsFalse( json.Contains( "<" ), json );
-            Assert.IsFalse( json.Contains( ">" ), json );
-            Assert.IsFalse( json.Contains( "&" ), json );
-            Assert.IsFalse( json.Contains( "'" ), json );
-            Assert.IsFalse( json.Contains( "</script>" ), json );
+            Assert.DoesNotContain( "<", json, json );
+            Assert.DoesNotContain( ">", json, json );
+            Assert.DoesNotContain( "&", json, json );
+            Assert.DoesNotContain( "'", json, json );
+            Assert.DoesNotContain( "</script>", json, json );
         }
 
         [TestMethod]

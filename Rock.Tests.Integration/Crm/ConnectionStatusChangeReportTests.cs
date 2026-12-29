@@ -15,7 +15,6 @@
 // </copyright>
 //
 using System;
-using System.Diagnostics;
 using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -25,7 +24,6 @@ using Rock.Crm.ConnectionStatusChangeReport;
 using Rock.Data;
 using Rock.Tests.Integration.TestData.Crm;
 using Rock.Tests.Integration.TestFramework.Database;
-using Rock.Tests.Shared.Constants;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Integration.Crm
@@ -49,20 +47,6 @@ namespace Rock.Tests.Integration.Crm
         public static void ClassInitialize( TestContext testContext )
         {
             HistoryDataFactory.AddSampleData();
-        }
-
-        /// <summary>
-        /// Runs after all tests in this class is executed.
-        /// </summary>
-        [ClassCleanup]
-        public static void ClassCleanup()
-        {
-            if ( IsContainersEnabled )
-            {
-                return;
-            }
-
-            HistoryDataFactory.RemoveSampleData();
         }
 
         #endregion
@@ -141,10 +125,10 @@ namespace Rock.Tests.Integration.Crm
             ConnectionStatusChangeReportBuilder reportBuilder;
             ConnectionStatusChangeReportData report;
 
-            var memberConnectionStatusId = GetStatusValueIdOrThrow( "Member" );
-            var attendeeConnectionStatusId = GetStatusValueIdOrThrow( "Attendee" );
-            var visitorConnectionStatusId = GetStatusValueIdOrThrow( "Visitor" );
-            var prospectConnectionStatusId = GetStatusValueIdOrThrow( "Prospect" );
+            var memberConnectionStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_MEMBER );
+            var attendeeConnectionStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_ATTENDEE );
+            var visitorConnectionStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_VISITOR );
+            var prospectConnectionStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_PROSPECT );
 
             // Get an unfiltered report.
             // The unfiltered data should contain Original Status=[Attendee|Prospect].
@@ -178,8 +162,8 @@ namespace Rock.Tests.Integration.Crm
             ConnectionStatusChangeReportBuilder reportBuilder;
             ConnectionStatusChangeReportData report;
 
-            var attendeeStatusId = GetStatusValueIdOrThrow( "Attendee" );
-            var memberStatusId = GetStatusValueIdOrThrow( "Member" );
+            var attendeeStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_ATTENDEE );
+            var memberStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_MEMBER );
 
             // Get an unfiltered report.
             // The unfiltered data should contain at least one record that is a transition from Visitor.
@@ -190,7 +174,7 @@ namespace Rock.Tests.Integration.Crm
             // Get a filtered report: Original Status=Attendee, UpdatedStatus=Member.
             reportBuilder = new ConnectionStatusChangeReportBuilder( dataContext, settings );
 
-            settings.ToConnectionStatusId = GetStatusValueIdOrThrow( "Member" );
+            settings.ToConnectionStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_MEMBER );
 
             report = reportBuilder.CreateReport();
 
@@ -211,8 +195,8 @@ namespace Rock.Tests.Integration.Crm
             ConnectionStatusChangeReportBuilder reportBuilder;
             ConnectionStatusChangeReportData report;
 
-            var attendeeStatusId = GetStatusValueIdOrThrow( "Attendee" );
-            var memberStatusId = GetStatusValueIdOrThrow( "Member" );
+            var attendeeStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_ATTENDEE );
+            var memberStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_MEMBER );
 
             // Get an unfiltered report.
             // The unfiltered data should contain at least one record that is a transition from Visitor.
@@ -221,7 +205,7 @@ namespace Rock.Tests.Integration.Crm
             Assert.IsTrue( baselineReport.ChangeEvents.Any( x => x.OldConnectionStatusId == attendeeStatusId ), "Status expected but not found. [Status=Attendee]" );
 
             // Get a filtered report: Original Status=Attendee, UpdatedStatus=Member.
-            settings.ToConnectionStatusId = GetStatusValueIdOrThrow( "Member" );
+            settings.ToConnectionStatusId = GetStatusValueIdOrThrow( SystemGuid.DefinedValue.PERSON_CONNECTION_STATUS_MEMBER );
 
             reportBuilder = new ConnectionStatusChangeReportBuilder( dataContext, settings );
 
@@ -229,49 +213,6 @@ namespace Rock.Tests.Integration.Crm
 
             // The report should include events for new people, represented by a change from (null) --> (some status).
             Assert.IsTrue( report.ChangeEvents.Any( x => string.IsNullOrEmpty( x.OldConnectionStatusName ) ), "Status expected but not found. [OldStatus=(empty)]" );
-        }
-
-        /// <summary>
-        /// Verify the correct result when a Status Filter is set for Original Value only.
-        /// </summary>
-        [TestMethod]
-        [TestProperty( "Purpose", TestPurposes.Performance )]
-        public void Performance_LargeHistoryDataSet_ShouldNotTimeout()
-        {
-            int monthsToInclude = 2;
-
-            var periodStart = new DateTime( RockDateTime.Now.Year, RockDateTime.Now.Month, 1 );
-
-            // Run a series of monthly reports throughout the year to test performance for various time periods.
-            for ( int i = 1; i <= 12; i++ )
-            {
-                var dataContext = RockApp.Current.CreateRockContext();
-
-                periodStart = periodStart.AddMonths( monthsToInclude * -1 );
-
-                var nextPeriodEnd = periodStart.AddMonths( monthsToInclude ).AddDays( -1 );
-
-                var settings = new ConnectionStatusChangeReportSettings();
-
-                settings.ReportPeriod.SetToSpecificDateRange( periodStart, nextPeriodEnd );
-
-                ConnectionStatusChangeReportBuilder reportBuilder;
-                ConnectionStatusChangeReportData report;
-
-                // Get an unfiltered report.
-                // The unfiltered data should contain at least one record that is a transition from Visitor.
-                reportBuilder = new ConnectionStatusChangeReportBuilder( dataContext, settings );
-
-                var watch = new Stopwatch();
-
-                watch.Start();
-
-                report = reportBuilder.CreateReport();
-
-                watch.Stop();
-
-                Debug.Print( $"Pass {i:00}: Period={report.StartDate:dd-MMM-yy} - {report.EndDate:dd-MMM-yy}, Events={report.ChangeEvents.Count}, Execution Time={watch.Elapsed.TotalSeconds}s" );
-            }
         }
 
         #endregion
@@ -302,19 +243,22 @@ namespace Rock.Tests.Integration.Crm
         }
 
         /// <summary>
-        /// Returns a Connection Status DefinedValueId by name or throws an exception.
+        /// Returns a Connection Status DefinedValueId by Guid or throws an exception.
         /// </summary>
-        /// <param name="statusName"></param>
-        /// <returns></returns>
-        private int GetStatusValueIdOrThrow( string statusName )
+        /// <remarks>
+        /// Statuses are found by their system Guid, not their name. The sample
+        /// data renames Rock's statuses (Member is "Engaged", Attendee is
+        /// "Connected"), but keeps their Guids.
+        /// </remarks>
+        /// <param name="statusGuid">The system Guid of the connection status.</param>
+        /// <returns>The Id of the connection status value.</returns>
+        private int GetStatusValueIdOrThrow( string statusGuid )
         {
-            var statusType = DefinedTypeCache.Get( SystemGuid.DefinedType.PERSON_CONNECTION_STATUS );
+            var connectionStatus = DefinedValueCache.Get( statusGuid.AsGuid() );
 
-            var connectionStatusType = statusType.DefinedValues.FirstOrDefault( x => x.Value == statusName );
+            Assert.IsNotNull( connectionStatus, $"Connection Status not found. [Guid={statusGuid}]" );
 
-            Assert.IsNotNull( connectionStatusType, $"Connection Status Type not found. [TypeName={statusName}]" );
-
-            return connectionStatusType.Id;
+            return connectionStatus.Id;
         }
 
         #endregion

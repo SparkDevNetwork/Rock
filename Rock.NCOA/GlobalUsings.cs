@@ -25,7 +25,7 @@
 
     Reason: Keep legacy enum references compiling on .NET without per-file usings.
 */
-#if !WEBFORMS
+#if NET
 global using Rock.Enums.Cms;
 global using Rock.Enums.Communication;
 global using Rock.Enums.Connection;

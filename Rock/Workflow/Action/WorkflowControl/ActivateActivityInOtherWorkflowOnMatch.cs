@@ -96,7 +96,6 @@ namespace Rock.Workflow.Action
             {
                 var workflowIds = new AttributeValueService( newRockContext )
                 .Queryable()
-                .AsNoTracking()
                 .Where( a => a.Attribute.Key == attributeKey && a.Value == attributeValue && a.Attribute.EntityTypeId == entityType.Id )
                 .Select( a => a.EntityId );
 

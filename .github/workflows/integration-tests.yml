@@ -1,0 +1,103 @@
+name: Integration Tests
+
+# Runs the C# integration tests on Linux, every night and on demand (the "Run
+# workflow" button on the Actions tab, for any branch).
+#
+#   Rock.Tests.Integration                  The main integration tests, against
+#                                           a database with the sample data.
+#   Rock.Data.Migrations.Tests.Integration  The tests of the migration system.
+#
+# Only net10.0 is tested. The tests need SQL Server in a Linux container, which
+# the hosted Windows runners can't run, and net472 only runs on Windows. So the
+# net472 side of these tests still has to be run by hand. The unit tests run on
+# both frameworks in ci.yml.
+#
+# To run it locally with act (https://github.com/nektos/act), Docker needs about
+# 8 GB of memory:
+#
+#   act workflow_dispatch -W .github/workflows/integration-tests.yml
+#     --matrix project:Rock.Tests.Integration
+#     -P ubuntu-24.04=ghcr.io/catthehacker/ubuntu:pwsh-24.04
+#     --rm
+#     --env TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal
+#
+# The host override is for Docker Desktop, where the container that act uses
+# can't reach the SQL Server containers at their normal address.
+
+on:
+  schedule:
+    # 1:23 AM in Arizona. Not on the hour, when GitHub is busy and delays runs.
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.project }}
+    # The nightly run is only for public Rock. On demand, it also runs in public
+    # forks used to test changes. The private mirror has a copy of this file and
+    # must not spend private Actions minutes on it.
+    #
+    # Scheduled runs are matched by name because their event does not say if the
+    # repository is private.
+    if: >-
+      github.repository == 'SparkDevNetwork/Rock'
+      || (github.event_name == 'workflow_dispatch' && !github.event.repository.private)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      # One project failing doesn't stop the other. They run on separate machines
+      # because each one starts its own SQL Server containers.
+      fail-fast: false
+      matrix:
+        project:
+          - Rock.Tests.Integration
+          - Rock.Data.Migrations.Tests.Integration
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'Directory.Build.targets', 'NuGet.config') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      # The build servers would keep running after the build, with about 3 GB of
+      # memory that SQL Server needs during the tests.
+      - name: Build
+        run: >-
+          dotnet build "${{ matrix.project }}/${{ matrix.project }}.csproj"
+          -c Release -f net10.0 -v minimal --disable-build-servers
+
+      - name: Run tests
+        run: >-
+          dotnet test --project "${{ matrix.project }}/${{ matrix.project }}.csproj"
+          --no-build -c Release -f net10.0
+          --output Detailed --report-trx --results-directory TestResults
+
+      - name: Write test summary
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./.github/scripts/test-summary.ps1 -Title "Integration tests" -Projects "${{ matrix.project }}"
+
+      # Not with act, whose artifact server doesn't support this version yet.
+      - name: Upload test results
+        if: ${{ !cancelled() && !env.ACT }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.project }}
+          path: TestResults/*.trx
+          if-no-files-found: ignore

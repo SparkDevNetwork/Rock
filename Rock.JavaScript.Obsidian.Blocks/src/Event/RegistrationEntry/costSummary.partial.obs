@@ -164,6 +164,7 @@
     import RockLabel from "@Obsidian/Controls/rockLabel.obs";
     import StaticFormControl from "@Obsidian/Controls/staticFormControl.obs";
     import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { areEqual } from "@Obsidian/Utility/guid";
     import { Enumerable } from "@Obsidian/Utility/linq";
     import { asFormattedString, toCurrencyOrNull } from "@Obsidian/Utility/numberUtils";
     import { RockCurrency } from "@Obsidian/Utility/rockCurrency";
@@ -261,7 +262,20 @@
         let hasDefault = false;
 
         lineItems.value.forEach(li => {
-            if (li.defaultPaymentAmount) {
+            /*
+                12/9/26 - CLAUDE
+
+                A Default Payment Amount of $0 is a real setting, so check for a
+                value instead of a truthy one. Wait-listed registrants always get
+                a $0 default from the server whether or not one is configured, so
+                they are skipped to keep them from replacing the full balance.
+
+                Reason: A $0 Default Payment Amount fell back to the full balance.
+            */
+            const isWaitListLineItem = registrationEntryState.registrants
+                .some(r => r.isOnWaitList && areEqual(r.guid, li.registrationRegistrantGuid));
+
+            if (li.defaultPaymentAmount !== null && li.defaultPaymentAmount !== undefined && !isWaitListLineItem) {
                 hasDefault = true;
                 total += li.defaultPaymentAmount;
             }

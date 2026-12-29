@@ -61,7 +61,9 @@ namespace Rock.Model
         /// <value>
         /// The entity identifier.
         /// </value>
+#if NETFRAMEWORK
         [Index]
+#endif
         [DataMember]
         public int? EntityId { get; set; }
 

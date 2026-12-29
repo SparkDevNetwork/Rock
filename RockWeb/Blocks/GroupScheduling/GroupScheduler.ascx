@@ -2,7 +2,7 @@
 
 <asp:UpdatePanel ID="upnlContent" runat="server" UpdateMode="Conditional" ChildrenAsTriggers="false" class="block-content-main">
     <ContentTemplate>
-        <asp:Panel ID="pnlView" runat="server" CssClass="panel panel-block styled-scroll panel-groupscheduler">
+        <asp:Panel ID="pnlView" runat="server" CssClass="panel panel-block styled-scroll panel-groupscheduler group-scheduler-legacy">
             <%-- Panel Header --%>
             <div class="panel-heading panel-follow">
                 <h1 class="panel-title">

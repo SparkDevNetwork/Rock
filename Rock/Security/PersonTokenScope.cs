@@ -18,13 +18,12 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-using Rock.Attribute;
 using Rock.Model;
 
 namespace Rock.Security
 {
     /// <summary>
-    /// Limits person token creation to specific people until the scope is disposed.
+    /// Limits person tokens and login confirmation codes to specific people until the scope is disposed.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -33,9 +32,14 @@ namespace Rock.Security
     /// </para>
     /// <para>
     /// Blocked creation returns <c>TokenProhibited</c>, which every token consumer already rejects.
+    /// A blocked confirmation code is <c>null</c>.
+    /// </para>
+    /// <para>
+    /// While any scope is active the Encrypt and Decrypt Lava filters, the Lava filters that read the request's cookies
+    /// and the Client Lava filter's Login option are turned off for everyone,
+    /// and the Where Lava filter rejects an expression that uses a login's stored credentials.
     /// </para>
     /// </remarks>
-    [RockInternal( "17.12" )]
     public sealed class PersonTokenScope : IDisposable
     {
         #region Fields
@@ -47,6 +51,15 @@ namespace Rock.Security
         private readonly HashSet<int> _allowedPersonIds;
 
         private bool _isDisposed;
+
+        #endregion
+
+        #region Properties
+
+        /// <summary>
+        /// Gets a value indicating whether any scope is active.
+        /// </summary>
+        internal static bool IsActive => _currentScope.Value != null;
 
         #endregion
 

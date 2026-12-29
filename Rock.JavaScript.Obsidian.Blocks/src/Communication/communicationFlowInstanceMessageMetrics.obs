@@ -1,24 +1,20 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Panel :title="`Message Metrics: ${config.communicationFlowCommunication?.communicationFlowCommunicationName}`">
-        <div class="row">
-            <div v-if="config.isConversionGoalTrackingEnabled" class="col-md-3">
-                <ConversionRateKpi :selectedFlowInstanceCommunicationRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics"
-                                   :uniquePersonCount="config.uniquePersonCount" />
-            </div>
+        <KpiContainer :columns="4"
+                      isFlush
+                      class="mb-3"
+                      emptyDescription="No recipients for the selected message.">
+            <ConversionRateKpi v-if="config.isConversionGoalTrackingEnabled"
+                               :selectedFlowInstanceCommunicationRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics"
+                               :uniquePersonCount="config.uniquePersonCount" />
 
-            <div class="col-md-3">
-                <OpenRateKpi :selectedFlowInstanceCommunicationRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics" />
-            </div>
+            <OpenRateKpi :selectedFlowInstanceCommunicationRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics" />
 
-            <div class="col-md-3">
-                <ClickThroughRateKpi :selectedFlowInstanceCommunicationRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics" />
-            </div>
+            <ClickThroughRateKpi :selectedFlowInstanceCommunicationRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics" />
 
-            <div class="col-md-3">
-                <UnsubscribeRateKpi :selectedCommunicationFlowInstanceRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics" />
-            </div>
-        </div>
+            <UnsubscribeRateKpi :selectedCommunicationFlowInstanceRecipientMetrics="selectedFlowInstanceCommunicationRecipientMetrics" />
+        </KpiContainer>
 
         <div class="row row-eq-height-md communication-flow-panel-row">
             <template v-if="isInstanceVsAverageShown">
@@ -86,6 +82,7 @@
     import RecipientLogGrid from "./CommunicationFlowInstanceMessageMetrics/recipientLogGrid.partial.obs";
     import UnsubscribeRateKpi from "./CommunicationFlowInstanceMessageMetrics/unsubscribeRateKpi.partial.obs";
     import { RockDateTimeFormatter, provideRockDateTimeParser } from "./CommunicationFlowInstanceMessageMetrics/utils.partial";
+    import KpiContainer from "@Obsidian/Controls/kpiContainer.obs";
     import Panel from "@Obsidian/Controls/panel.obs";
     import { useStore } from "@Obsidian/PageState";
     import { useConfigurationValues } from "@Obsidian/Utility/block";

@@ -395,7 +395,19 @@ FROM [NoteCte];
             var response = await service.GetChatCompletionAsync( completionsRequest );
             var responseText = response.GetText();
 
-            return responseText.AsBooleanOrNull();
+            var reply = responseText?.Trim();
+
+            if ( string.Equals( reply, "true", System.StringComparison.OrdinalIgnoreCase ) )
+            {
+                return true;
+            }
+
+            if ( string.Equals( reply, "false", System.StringComparison.OrdinalIgnoreCase ) )
+            {
+                return false;
+            }
+
+            return null;
         }
     }
 }

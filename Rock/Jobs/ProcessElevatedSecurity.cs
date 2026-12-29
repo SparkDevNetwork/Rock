@@ -73,6 +73,16 @@ namespace Rock.Jobs
             return rowsUpdated;
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates the account protection profile of each person from their logins, groups, and giving data. A higher profile adds limits, such as who can merge the record. It sends no messages.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {

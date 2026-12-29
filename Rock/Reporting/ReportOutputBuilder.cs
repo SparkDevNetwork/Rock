@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -433,7 +434,7 @@ namespace Rock.Reporting
                                     if ( attributeValue != null )
                                     {
                                         bool condensed = true;
-                                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( gReport, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
 
                                     }
 
@@ -932,9 +933,7 @@ namespace Rock.Reporting
                     {
                         bool condensed = true;
 
-                        var emptyControl = new LiteralControl();
-
-                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( emptyControl, attributeValue.ToString(), attribute.QualifierValues, condensed );
+                        resultHtml = attribute.FieldType.Field.FormatValueAsHtml( attributeValue.ToString(), attribute.ConfigurationValues, condensed );
                     }
 
                     row[attributeColumnIndex] = resultHtml ?? string.Empty;
@@ -1459,3 +1458,4 @@ namespace Rock.Reporting
         #endregion
     }
 }
+#endif

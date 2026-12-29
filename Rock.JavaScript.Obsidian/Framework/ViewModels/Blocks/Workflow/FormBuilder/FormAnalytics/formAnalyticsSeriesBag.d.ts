@@ -21,7 +21,7 @@
 // </copyright>
 //
 
-import { FormAnalyticsDataPointBag } from "@Obsidian/ViewModels/Blocks/WorkFlow/FormBuilder/FormAnalytics/formAnalyticsDataPointBag";
+import { FormAnalyticsDataPointBag } from "@Obsidian/ViewModels/Blocks/Workflow/FormBuilder/FormAnalytics/formAnalyticsDataPointBag";
 
 /**
  * One named series of sparse, date-keyed data points for the Form Analytics

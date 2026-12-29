@@ -47,6 +47,16 @@ namespace Rock.Transactions
         }
 
         /// <summary>
+        /// Clears the update requests that are waiting to be processed. This
+        /// should only be used during unit testing.
+        /// </summary>
+        internal static void ClearQueue()
+        {
+            while ( DataViewInfoQueue.TryDequeue( out _ ) )
+                ;
+        }
+
+        /// <summary>
         /// Executes method to update the DataView.
         /// </summary>
         /// <exception cref="System.NotImplementedException"></exception>

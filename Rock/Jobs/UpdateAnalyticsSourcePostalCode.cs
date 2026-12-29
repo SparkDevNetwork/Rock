@@ -75,6 +75,26 @@ namespace Rock.Jobs
             public const string MaximumNumberOfAttempts = "MaximumNumberOfAttempts";
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Loads United States postal code census and boundary data into an analytics table. It clears and rebuilds that table. Warning: after a good run, this job deletes itself from the job list.
+
+                Settings:
+                - CommandTimeoutSeconds: seconds a SQL command may run. Blank uses 300.
+                - FailedAttempts: a counter that the job keeps itself. Do not set it, except to 0 to let the job try again.
+                - MaximumNumberOfAttempts: failed tries before the job stops trying.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeoutSeconds", "value": "300" },
+                    { "key": "FailedAttempts", "value": "0" },
+                    { "key": "MaximumNumberOfAttempts", "value": "5" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -129,8 +149,13 @@ namespace Rock.Jobs
                             // Renew context to clear saved entries from memory, this is done to speed up the process since we are 
                             // dealing with a large dataset and the context noticeably slows down when tracking several records.
                             rockContext = RockApp.Current.CreateRockContext();
+#if REVIEW_NETFRAMEWORK
                             rockContext.Configuration.AutoDetectChangesEnabled = false;
                             rockContext.Configuration.ValidateOnSaveEnabled = false;
+#else
+                            rockContext.ChangeTracker.AutoDetectChangesEnabled = false;
+                            rockContext.IsValidateOnSaveEnabled = false;
+#endif
 
                             // Save the current batch.
                             var currentBatch = censusData.Skip( skipCount ).Take( batchSize ).ToList();
@@ -150,7 +175,11 @@ namespace Rock.Jobs
                         for ( int i = 0; i < updateBatches; i++ )
                         {
                             rockContext = RockApp.Current.CreateRockContext();
+#if REVIEW_NETFRAMEWORK
                             rockContext.Configuration.ValidateOnSaveEnabled = false;
+#else
+                            rockContext.IsValidateOnSaveEnabled = false;
+#endif
 
                             // Get and update the current batch
                             var currentBatch = rockContext.Set<AnalyticsSourcePostalCode>().OrderBy( az => az.PostalCode ).Skip( i * batchSize ).Take( batchSize ).ToList();

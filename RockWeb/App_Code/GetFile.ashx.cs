@@ -14,18 +14,20 @@
 // limitations under the License.
 // </copyright>
 //
+using Rock;
+using Rock.Configuration;
+using Rock.Data;
+using Rock.Model;
+using Rock.Net;
+using Rock.Security;
+using Rock.Utility;
+using Rock.Web.Cache;
+
 using System;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Web;
-using Rock;
-using Rock.Configuration;
-using Rock.Data;
-using Rock.Model;
-using Rock.Security;
-using Rock.Utility;
-using Rock.Web.Cache;
 
 namespace RockWeb
 {
@@ -105,25 +107,29 @@ namespace RockWeb
                 {
                     binaryFile.BinaryFileType = binaryFile.BinaryFileType ?? new BinaryFileTypeService( rockContext ).Get( binaryFile.BinaryFileTypeId.Value );
 
-                    // Resolve the current person from the request's HttpContext directly rather than via
-                    // UserLoginService.GetCurrentUser(). That helper reads identity through HttpContext.Current /
-                    // Thread.CurrentPrincipal, which is not reliable inside this IHttpAsyncHandler's EndProcessRequest
-                    // continuation: the ADO.NET completion callback runs on a thread pool worker where
-                    // HttpContext.Current can be null and Thread.CurrentPrincipal may not carry the request's identity.
-                    // The passed-in `context` (via IAsyncResult.AsyncState) IS the request's HttpContext, so read
-                    // Identity.Name from it and translate "rckipid=<token>" ourselves via PersonTokenService.
-                    Person currentPerson = null;
-                    var identityName = context.User?.Identity?.Name ?? string.Empty;
-                    if ( identityName.StartsWith( "rckipid=" ) )
-                    {
-                        var personToken = new PersonTokenService( rockContext ).GetByImpersonationToken( identityName.Substring( 8 ) );
-                        currentPerson = personToken?.PersonAlias?.Person;
-                    }
-                    else if ( identityName.IsNotNullOrWhiteSpace() )
-                    {
-                        currentPerson = new UserLoginService( rockContext ).GetByUserName( identityName )?.Person;
-                    }
+                    /*
+                        9/14/26 - CLAUDE
 
+                        Resolve the current person from the RockRequestContext stored on the
+                        request's HttpContext.Items (attached in Application_BeginRequest under
+                        RockRequestContext.HttpContextItemsKey), NOT from the ambient
+                        IRockRequestContextAccessor. This runs in EndProcessRequest, the async
+                        completion of the IHttpAsyncHandler, which executes on an APM completion
+                        thread. The accessor is AsyncLocal-backed and its value is not guaranteed
+                        to flow across that raw completion boundary (OnExecuteRequestStep re-seats
+                        it per pipeline step, but the ADO.NET completion is not a pipeline step),
+                        so reading the accessor here can return null and deny an authorized user.
+                        `context` (from IAsyncResult.AsyncState) is the real request HttpContext,
+                        and Items survives the boundary because it lives on that object.
+
+                        When this handler is converted to OWIN / HttpTaskAsyncHandler, resolve
+                        from IRockRequestContextAccessor instead: an awaited continuation restores
+                        the ExecutionContext (and the AsyncLocal), and OWIN endpoints do not
+                        populate HttpContext.Items the same way.
+
+                        Reason: AsyncLocal accessor is unreliable in the APM completion; read the context from Items.
+                    */
+                    var currentPerson = ( context.Items[RockRequestContext.HttpContextItemsKey] as RockRequestContext )?.CurrentPerson;
                     var parentEntityAllowsView = binaryFile.ParentEntityAllowsView( currentPerson );
 
                     // If no parent entity is specified then check if there is security on the BinaryFileType
@@ -329,7 +335,8 @@ namespace RockWeb
         /// making any outbound request, preventing data exfiltration and hardening the response if the
         /// sandbox is ever relaxed. nosniff is included so a file with a benign declared type cannot be
         /// sniffed into a dangerous one. PDF files are the one exception to the sandbox directive,
-        /// see the comment in the method body.
+        /// and audio and video files get a relaxed policy so they can play when opened directly.
+        /// See the comments in the method body.
         /// </summary>
         /// <param name="context">The context.</param>
         /// <param name="mimeType">The mime type the file is being sent with.</param>
@@ -346,11 +353,43 @@ namespace RockWeb
 
                 Reason: Issue #7153 (PDFs blocked in Chrome since the sandbox header was added).
             */
+
+            /*
+                12/16/2026 - ZK
+
+                Audio and video files keep the sandbox but get media-src 'self' and allow-same-origin.
+                When a browser opens a media file directly, it wraps the file in a generated media
+                document that then requests the same URL. Without media-src, default-src 'none' blocks
+                that request. Without allow-same-origin, the sandbox gives the document a null origin,
+                so the request is blocked as cross-origin. allow-scripts is still not granted, so no
+                script can run in the document, and default-src 'none' still blocks every other request.
+
+                The stored mime type comes from the client, so only a plain audio/<name> or video/<name>
+                value gets this policy. A value with a comma (which a browser can read as a list of
+                types and use the last one), a structured suffix such as +xml (which a browser can
+                display as a document), or any other character keeps the strict policy.
+
+                Reason: Issue #7239 (audio and video files don't play when opened directly).
+            */
             var mediaType = mimeType?.Split( ';' )[0].Trim();
             var isPdf = string.Equals( mediaType, "application/pdf", StringComparison.OrdinalIgnoreCase );
+            var isAudioOrVideo = mediaType != null
+                && !mimeType.Contains( "," )
+                && Regex.IsMatch( mediaType, @"^(audio|video)/[a-z0-9][a-z0-9!#$&^_.-]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant );
 
             // allow-downloads keeps the attachment download path working without re-enabling scripting.
-            context.Response.AddHeader( "Content-Security-Policy", isPdf ? "default-src 'none'" : "default-src 'none'; sandbox allow-downloads" );
+            var contentSecurityPolicy = "default-src 'none'; sandbox allow-downloads";
+
+            if ( isPdf )
+            {
+                contentSecurityPolicy = "default-src 'none'";
+            }
+            else if ( isAudioOrVideo )
+            {
+                contentSecurityPolicy = "default-src 'none'; media-src 'self'; sandbox allow-downloads allow-same-origin";
+            }
+
+            context.Response.AddHeader( "Content-Security-Policy", contentSecurityPolicy );
             context.Response.AddHeader( "X-Content-Type-Options", "nosniff" );
         }
 

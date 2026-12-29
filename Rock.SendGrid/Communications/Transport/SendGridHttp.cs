@@ -48,9 +48,10 @@ namespace Rock.Communication.Transport
         DefaultValue = @"https://api.sendgrid.com",
         Order = 0,
         Key = AttributeKey.BaseUrl )]
-    [TextField( "API Key",
+    [EncryptedTextField( "API Key",
         Description = "The API Key provided by SendGrid.",
         IsRequired = true,
+        IsPassword = true,
         Order = 3,
         Key = AttributeKey.ApiKey )]
     [BooleanField( "Track Opens",
@@ -219,7 +220,10 @@ namespace Rock.Communication.Transport
         /// <returns></returns>
         protected override async Task<EmailSendResponse> SendEmailAsync( RockEmailMessage rockEmailMessage )
         {
-            var client = new SendGridClient( GetAttributeValue( AttributeKey.ApiKey ), host: GetAttributeValue( AttributeKey.BaseUrl ) );
+            // A plain text value is still stored until start-up encrypts it.
+            var storedApiKey = GetAttributeValue( AttributeKey.ApiKey );
+            var apiKey = Rock.Security.Encryption.DecryptString( storedApiKey ) ?? storedApiKey;
+            var client = new SendGridClient( apiKey, host: GetAttributeValue( AttributeKey.BaseUrl ) );
             var sendGridMessage = GetSendGridMessageFromRockEmailMessage( rockEmailMessage );
 
             // Send it

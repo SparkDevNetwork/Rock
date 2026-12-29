@@ -22,9 +22,7 @@ using Rock.AI.Agent.Annotations;
 using Rock.AI.Agent.Classes.Common;
 using Rock.AI.Agent.Classes.Skills.PersonSkill;
 using Rock.Model;
-using Rock.Security;
 using Rock.SystemGuid;
-using Rock.Web.Cache;
 
 namespace Rock.AI.Agent.Skills;
 
@@ -71,7 +69,7 @@ internal partial class AttendanceSkill
 
             Reason: Prevent reading attendance for a secured group by IdKey.
         */
-        helper.GetOptionalEntity<Model.Group>( groupIdKey );
+        ValidateOptionalGroupIdKey( helper, groupIdKey );
 
         helper.RequireAtLeastOneFilter( [
             personIdKey,
@@ -101,16 +99,12 @@ internal partial class AttendanceSkill
 
             Reason: Prevent attendance in secured groups from being returned.
         */
-        var currentPerson = AgentRequestContext.CurrentPerson;
         var groupIds = qry
             .Where( a => a.Occurrence.GroupId.HasValue )
             .Select( a => a.Occurrence.GroupId.Value )
             .Distinct()
             .ToList();
-        var viewableGroupIds = GroupCache.GetMany( groupIds, AgentRequestContext.RockContext )
-            .Where( g => g.IsAuthorized( Authorization.VIEW, currentPerson ) )
-            .Select( g => g.Id )
-            .ToList();
+        var viewableGroupIds = GetViewableGroupNames( groupIds ).Keys.ToList();
 
         qry = qry.Where( a => a.Occurrence.GroupId.HasValue && viewableGroupIds.Contains( a.Occurrence.GroupId.Value ) );
 

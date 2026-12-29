@@ -11,7 +11,7 @@
                         :order="1">
             <ContentStack title="Interface Colors"
                           description="Design your main interface with these colors. The values you provide will be available as custom CSS variables and utility classes.">
-                <div class="d-flex flex-wrap gap-2">
+                <div class="mobile-application-detail-color-grid">
                     <ColorPicker v-model="styles.interfaceStrongest" label="Interface-Strongest" :disabled="!isEditable" />
                     <ColorPicker v-model="styles.interfaceStronger" label="Interface-Stronger" :disabled="!isEditable" />
                     <ColorPicker v-model="styles.interfaceStrong" label="Interface-Strong" :disabled="!isEditable" />
@@ -24,7 +24,7 @@
 
             <ContentStack title="Accent Colors"
                           description="Choose accent colors for enhancing your interface's look.">
-                <div class="d-flex flex-wrap gap-2">
+                <div class="mobile-application-detail-color-grid">
                     <ColorPicker v-model="styles.primaryStrong" label="Primary-Strong" :disabled="!isEditable" />
                     <ColorPicker v-model="styles.primarySoft" label="Primary-Soft" :disabled="!isEditable" />
                     <ColorPicker v-model="styles.secondaryStrong" label="Secondary-Strong" :disabled="!isEditable" />
@@ -36,7 +36,7 @@
 
             <ContentStack title="Functional Colors"
                           description="Customize status colors used throughout the application for success, info, danger, and warning states.">
-                <div class="d-flex flex-wrap gap-2">
+                <div class="mobile-application-detail-color-grid">
                     <ColorPicker v-model="styles.successStrong" label="Success-Strong" :disabled="!isEditable" />
                     <ColorPicker v-model="styles.successSoft" label="Success-Soft" :disabled="!isEditable" />
                     <ColorPicker v-model="styles.infoStrong" label="Info-Strong" :disabled="!isEditable" />

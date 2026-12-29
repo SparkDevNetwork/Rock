@@ -25,6 +25,7 @@ using System.Text.RegularExpressions;
 using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Model;
+using Rock.Web.Cache;
 
 namespace Rock.Storage.AssetStorage
 {
@@ -104,9 +105,8 @@ namespace Rock.Storage.AssetStorage
             {
                 string rootFolder = FixRootFolder( GetAttributeValue( assetStorageProvider, "RootFolder" ) );
                 asset.Key = FixKey( asset, rootFolder );
-                string domainName = FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority );
                 string uriKey = asset.Key.TrimStart( '~' );
-                return domainName + uriKey;
+                return GetRootUrl() + uriKey;
             }
             catch ( Exception ex )
             {
@@ -487,11 +487,13 @@ namespace Rock.Storage.AssetStorage
                 return assetKey;
             }
 
+#if REVIEW_NETFRAMEWORK
             string mimeType = System.Web.MimeMapping.GetMimeMapping( name );
             if ( !mimeType.StartsWith( "image/" ) )
             {
                 return GetFileTypeIcon( assetKey );
             }
+#endif
 
             // check if thumbnail exists
             string thumbDir = $"{ThumbnailRootPath}/{assetStorageProvider.Id}/{path}";
@@ -513,7 +515,9 @@ namespace Rock.Storage.AssetStorage
                 }
             }
 
+#if REVIEW_NETFRAMEWORK
             CreateImageThumbnail( assetStorageProvider, new Asset { Name = name, Key = assetKey, Type = AssetType.File }, physicalThumbPath, true );
+#endif
 
             return virtualThumbPath;
         }
@@ -701,7 +705,8 @@ namespace Rock.Storage.AssetStorage
         }
 
         /// <summary>
-        /// Gets the fully resolved path relative to the website root.
+        /// Gets the fully resolved path relative to the website root. It uses
+        /// backslashes on every platform, because the callers check for them.
         /// </summary>
         /// <param name="physicalPath">The physical path.</param>
         /// <returns>The relative path, an empty string for the website root, or <c>null</c> if it is outside the website root or can't be resolved.</returns>
@@ -717,12 +722,12 @@ namespace Rock.Storage.AssetStorage
                     return string.Empty;
                 }
 
-                if ( !fullPath.StartsWith( physicalWebRoot + "\\", StringComparison.OrdinalIgnoreCase ) )
+                if ( !fullPath.StartsWith( physicalWebRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase ) )
                 {
                     return null;
                 }
 
-                return fullPath.Substring( physicalWebRoot.Length + 1 );
+                return fullPath.Substring( physicalWebRoot.Length + 1 ).Replace( '/', '\\' );
             }
             catch
             {
@@ -898,13 +903,35 @@ namespace Rock.Storage.AssetStorage
             {
                 Name = fileInfo.Name,
                 Key = relativePath,
-                Uri = $"{FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority ).EnsureTrailingForwardslash()}{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
+                Uri = $"{GetRootUrl()}/{relativePath.TrimStart( '~' ).RemoveLeadingForwardslash()}",
                 Type = AssetType.File,
                 IconPath = createThumbnail ? GetThumbnail( assetStorageProvider, relativePath, fileInfo.LastWriteTime ) : string.Empty,
                 FileSize = fileInfo.Length,
                 LastModifiedDateTime = fileInfo.LastWriteTime,
                 Description = string.Empty
             };
+        }
+
+        /// <summary>
+        /// Gets the scheme and host used to build links to files, without a
+        /// trailing slash.
+        /// </summary>
+        /// <returns>The root of the web site, such as <c>https://rock.example.com</c>.</returns>
+        private string GetRootUrl()
+        {
+#if REVIEW_NETFRAMEWORK
+            return FileSystemComponentHttpContext.Request.UrlProxySafe().GetLeftPart( UriPartial.Authority );
+#else
+            var rootUrl = Net.RockRequestContextAccessor.Current?.RootUrlPath;
+
+            // There is no request when this runs in a job or other background task.
+            if ( rootUrl.IsNullOrWhiteSpace() )
+            {
+                rootUrl = GlobalAttributesCache.Value( "PublicApplicationRoot" ).RemoveTrailingForwardslash();
+            }
+
+            return rootUrl;
+#endif
         }
 
         /// <summary>

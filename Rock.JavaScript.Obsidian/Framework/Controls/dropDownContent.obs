@@ -2,7 +2,7 @@
 <template>
     <span ref="anchorElement" @click.prevent="(e) => onAnchorClick(e)">
         <slot name="anchor">
-            <i class="ti ti-dots-vertical cursor-pointer"></i>
+            <i class="ti ti-dots-vertical dropdown-content-anchor-icon"></i>
         </slot>
     </span>
 
@@ -15,59 +15,6 @@
         </div>
     </div>
 </template>
-
-<style>
-/* Global styles that can be used on any implementation of the Control. */
-.dropdown-content {
-    min-width: 200px;
-    border: 1px solid var(--color-interface-soft);
-    border-radius: var(--rounded-small);
-}
-
-.dropdown-content-item {
-    cursor: pointer;
-    border-radius: var(--rounded-small);
-}
-
-.dropdown-content-item:hover {
-    background-color: var(--color-interface-softer);
-}
-</style>
-
-<style scoped>
-.floating-dropdown {
-    z-index: 3;
-    box-shadow: none;
-    padding-top: 5px;
-
-}
-
-.floating-dropdown > .body {
-    background-color: var(--color-interface-softer);
-    margin-top: 6px;
-    border-radius: 4px;
-    box-shadow: var(--box-shadow);
-}
-
-.floating-dropdown > .body.is-rounded {
-    border-radius: var(--rounded-large);
-}
-
-.floating-dropdown > .body.is-raised {
-    box-shadow: var(--box-shadow-strong);
-}
-
-.floating-dropdown:not(.allow-overflow) > .body {
-    overflow: clip;
-}
-
-.floating-dropdown > .arrow {
-    position: absolute;
-    width: 10px;
-    height: 7px;
-    fill: var(--color-interface-softer);
-}
-</style>
 
 <script setup lang="ts">
     import { arrow, autoUpdate, flip, shift, useFloating } from "@Obsidian/Libs/floating-ui";

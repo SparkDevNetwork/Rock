@@ -109,7 +109,22 @@ namespace RockWeb.Blocks.Utility
             if ( entity != null )
             {
                 phAttributes.Controls.Clear();
-                Rock.Attribute.Helper.AddDisplayControls( entity, phAttributes, null, false, false );
+
+                /*
+                    11/30/2026 - MSE
+
+                    Only rules on the attribute itself are checked. IsAuthorized would
+                    fall through to the entity type's defaults (for example Group View
+                    is denied to All Users), which would hide every attribute.
+
+                    Reason: Hide attributes explicitly denied View without hiding the rest.
+                */
+                var excludedAttributeKeys = entity.Attributes.Values
+                    .Where( a => !( Authorization.AuthorizedForEntity( a, Authorization.VIEW, CurrentPerson ) ?? true ) )
+                    .Select( a => a.Key )
+                    .ToList();
+
+                Rock.Attribute.Helper.AddDisplayControls( entity, phAttributes, excludedAttributeKeys, false, false );
             }
         }
 

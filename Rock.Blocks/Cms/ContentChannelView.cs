@@ -29,6 +29,7 @@ using Rock.Data;
 using Rock.Enums.Cms;
 using Rock.Lava;
 using Rock.Model;
+using Rock.Net;
 using Rock.Reporting;
 using Rock.Security;
 using Rock.Security.SecurityGrantRules;
@@ -540,14 +541,23 @@ namespace Rock.Blocks.Cms
             var breadCrumbName = contentChannel.Name;
             var itemParam = pageReference.GetPageParameter( PageParameterKey.Item );
 
-            if ( itemParam.IsNotNullOrWhiteSpace() )
+            var itemId = itemParam.AsIntegerOrNull();
+            if ( itemId.HasValue )
             {
-                var itemTitle = new ContentChannelItemService( RockContext )
-                    .GetSelect( itemParam.AsInteger(), i => i.Title );
+                var requiresApproval = contentChannel.RequiresApproval && !contentChannel.ContentChannelType.DisableStatus;
+                var statuses = GetApprovedStatuses();
+                var item = new ContentChannelItemService( RockContext )
+                    .Queryable()
+                    .Include( i => i.ContentChannel )
+                    .Where( i => i.Id == itemId.Value
+                        && i.ContentChannelId == contentChannel.Id
+                        && ( !requiresApproval || !statuses.Any() || statuses.Contains( i.Status ) ) )
+                    .FirstOrDefault();
+                var currentPerson = RequestContext?.CurrentPerson ?? RockRequestContextAccessor.Current?.CurrentPerson;
 
-                if ( itemTitle.IsNotNullOrWhiteSpace() )
+                if ( item != null && item.Title.IsNotNullOrWhiteSpace() && item.IsAuthorized( Authorization.VIEW, currentPerson ) )
                 {
-                    breadCrumbName = itemTitle;
+                    breadCrumbName = item.Title;
                 }
             }
 
@@ -559,6 +569,20 @@ namespace Rock.Blocks.Cms
         #endregion IBreadCrumbBlock Implementation
 
         #region Private Methods
+
+        /// <summary>
+        /// Gets the item statuses the block is configured to show.
+        /// </summary>
+        /// <returns>The list of statuses from the Status block setting.</returns>
+        private List<ContentChannelItemStatus> GetApprovedStatuses()
+        {
+            return ( GetAttributeValue( AttributeKey.Status ) ?? "2" )
+                .Split( new[] { ',' }, StringSplitOptions.RemoveEmptyEntries )
+                .Select( s => s.ConvertToEnumOrNull<ContentChannelItemStatus>() )
+                .Where( s => s.HasValue )
+                .Select( s => s.Value )
+                .ToList();
+        }
 
         private string OrderItemsByListItemBagsToString( List<ListItemBag> orderItemsBy )
         {
@@ -1304,12 +1328,7 @@ namespace Rock.Blocks.Cms
                 var contentChannelItemService = new ContentChannelItemService( contentRockContext );
                 var itemId = PageParameter( PageParameterKey.Item ).AsIntegerOrNull();
                 var dataFilterId = GetAttributeValue( AttributeKey.FilterId ).AsIntegerOrNull();
-                var statuses = ( GetAttributeValue( AttributeKey.Status ) ?? "2" )
-                    .Split( new[] { ',' }, StringSplitOptions.RemoveEmptyEntries )
-                    .Select( s => s.ConvertToEnumOrNull<ContentChannelItemStatus>() )
-                    .Where( s => s.HasValue )
-                    .Select( s => s.Value )
-                    .ToList();
+                var statuses = GetApprovedStatuses();
 
                 var contentChannelItemQuery = GetContentChannelItemQuery(
                     contentRockContext,
@@ -1335,7 +1354,8 @@ namespace Rock.Blocks.Cms
                     var tagQuery = new TaggedItemService( contentRockContext )
                         .Queryable()
                         .AsNoTracking()
-                        .Include( ti => ti.Tag );
+                        .Include( ti => ti.Tag )
+                        .Where( ti => ti.Tag.OwnerPersonAliasId == null );
 
                     tags = tagQuery
                         .Where( ti => contentChannelItemQuery.Any( cci => cci.Guid == ti.EntityGuid ) )

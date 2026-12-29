@@ -11,7 +11,7 @@
             Are you sure you want to delete the following reminder? This action can't be undone.
         </NotificationBox>
 
-        <h5 class="mt-spacing-md mb-spacing-xs">Reminder</h5>
+        <h5 class="reminder-list-delete-heading">Reminder</h5>
 
         <ReminderCard v-if="reminder" :reminder="reminder" readonly />
     </Modal>

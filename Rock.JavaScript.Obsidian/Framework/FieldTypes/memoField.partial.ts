@@ -22,6 +22,7 @@ import { FieldTypeBase } from "./fieldType";
 import { getStandardFilterComponent } from "./utils";
 import { asBoolean } from "@Obsidian/Utility/booleanUtils";
 import { escapeHtml } from "@Obsidian/Utility/stringUtils";
+import { HtmlSanitizeOptions, HtmlTagRemovalMode, sanitizeHtml } from "@Obsidian/Core/Utilities/htmlSanitization";
 
 export const enum ConfigurationKey {
     NumberOfRows = "numberofrows",
@@ -46,18 +47,27 @@ const configurationComponent = defineAsyncComponent(async () => {
 });
 
 /**
+ * The sanitize options for displaying a value that allows HTML:
+ * the Rich preset without data attributes, with every other element unwrapped so its text is kept.
+ */
+const displaySanitizeOptions = new HtmlSanitizeOptions(HtmlSanitizeOptions.rich)
+    .disallowDataAttributes()
+    .setDefaultRemovalMode(HtmlTagRemovalMode.Unwrap)
+    .makeReadOnly();
+
+/**
  * The field type handler for the Memo field.
  */
 export class MemoFieldType extends FieldTypeBase {
     public override getHtmlValue(value: string, configurationValues: Record<string, string>, _isEscaped?: boolean): string {
         return asBoolean(configurationValues?.["allowhtml"])
-            ? this.getTextValue(value, configurationValues)
+            ? sanitizeHtml(this.getTextValue(value, configurationValues), displaySanitizeOptions) ?? ""
             : escapeHtml(this.getTextValue(value, configurationValues));
     }
 
     public override getCondensedHtmlValue(value: string, configurationValues: Record<string, string>, _isEscaped?: boolean): string {
         return asBoolean(configurationValues?.["allowhtml"])
-            ? this.getCondensedTextValue(value, configurationValues)
+            ? sanitizeHtml(this.getCondensedTextValue(value, configurationValues), displaySanitizeOptions) ?? ""
             : escapeHtml(this.getCondensedTextValue(value, configurationValues));
     }
 

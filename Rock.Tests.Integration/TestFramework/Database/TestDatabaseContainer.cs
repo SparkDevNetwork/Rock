@@ -20,7 +20,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
     /// for unit tests. It will automatically build a new docker image if required
     /// before starting up the first time.
     /// </summary>
-    public partial class TestDatabaseContainer : ITestDatabaseContainer
+    public partial class TestDatabaseContainer : ISnapshotTestDatabaseContainer
     {
         private static bool? _hasValidImage;
 
@@ -30,7 +30,17 @@ namespace Rock.Tests.Integration.TestFramework.Database
         private MsSqlContainer _databaseContainer;
         private bool _containerIsInitialized = false;
 
+        /// <summary>
+        /// <c>true</c> if the container has a current database instance.
+        /// </summary>
         public bool HasCurrentInstance => _hasValidImage.GetValueOrDefault();
+
+        /// <summary>
+        /// The scope of the RockApp that uses the current database, or
+        /// <c>null</c> if there is no database. Every new or reverted database
+        /// gets a new scope.
+        /// </summary>
+        public TestHelper.RockAppScope RockAppScope { get; private set; }
 
         /// <summary>
         /// Creates a new instance of <see cref="TestDatabaseContainer"/>.
@@ -72,8 +82,7 @@ namespace Rock.Tests.Integration.TestFramework.Database
             };
 
             // Configure Rock to use the new database.
-            TestHelper.ConfigureRockApp( csb.ConnectionString );
-            RockCache.ClearAllCachedItems( false );
+            StartRockAppScope( csb.ConnectionString );
 
             if ( !_containerIsInitialized )
             {
@@ -89,6 +98,8 @@ namespace Rock.Tests.Integration.TestFramework.Database
             }
 
             _databaseContainer = container;
+            _masterConnectionString = container.GetConnectionString();
+            _rockConnectionString = csb.ConnectionString;
         }
 
         /// <summary>
@@ -102,13 +113,49 @@ namespace Rock.Tests.Integration.TestFramework.Database
             if ( _databaseContainer != null )
             {
                 Rock.Transactions.RockQueue.Clear();
-                RockCache.ClearAllCachedItems( false );
-                TestHelper.ConfigureRockApp( null );
 
-                await _databaseContainer.DisposeAsync().AsTask();
+                try
+                {
+                    EndRockAppScope();
+                }
+                finally
+                {
+                    await _databaseContainer.DisposeAsync().AsTask();
 
-                _databaseContainer = null;
+                    _databaseContainer = null;
+                    _masterConnectionString = null;
+                    _rockConnectionString = null;
+                }
             }
+        }
+
+        /// <summary>
+        /// Ends the scope of the previous database, if there is one, and starts
+        /// a new scope.
+        /// </summary>
+        /// <param name="connectionString">The connection string of the database.</param>
+        private void StartRockAppScope( string connectionString )
+        {
+            EndRockAppScope();
+
+            RockAppScope = TestHelper.CreateScopedDatabaseRockApp( connectionString );
+
+            // Ending the scope cleared the cache, but background work could
+            // have added something to it before the new RockApp was in place.
+            RockCache.ClearAllCachedItems( false );
+        }
+
+        /// <summary>
+        /// Ends the current scope, if there is one.
+        /// </summary>
+        private void EndRockAppScope()
+        {
+            // Forget the scope first. If it can not be disposed, then trying
+            // again for every later test would fail all of them.
+            var scope = RockAppScope;
+            RockAppScope = null;
+
+            scope?.Dispose();
         }
 
         /// <summary>

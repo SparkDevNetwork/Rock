@@ -155,8 +155,10 @@ namespace Rock.CheckIn.v2.Labels
                 }
                 catch ( Exception ex )
                 {
+                    // The details are in the Exception Log, the kiosk only
+                    // gets a fixed message.
                     ExceptionLogService.LogException( ex );
-                    return new List<string> { $"Unable to print label: {ex.Message}" };
+                    return new List<string> { "Unable to print label. The failure was logged." };
                 }
             }
             else
@@ -205,8 +207,10 @@ namespace Rock.CheckIn.v2.Labels
             }
             catch ( Exception ex )
             {
+                // The details are in the Exception Log, the kiosk only
+                // gets a fixed message.
                 ExceptionLogService.LogException( ex );
-                return new List<string> { $"Unable to print label: {ex.Message}" };
+                return new List<string> { "Unable to print label. The failure was logged." };
             }
         }
 
@@ -274,7 +278,7 @@ namespace Rock.CheckIn.v2.Labels
             var printerEndpoint = new IPEndPoint( IPAddress.Parse( printerIpAddress ), printerPort );
             var socket = new Socket( AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp );
 
-#if WEBFORMS
+#if NETFRAMEWORK
             // .NET Framework doesn't have a way to cancel a connect request
             // so we need to fake it by closing the socket when the token
             // triggers.

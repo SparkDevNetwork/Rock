@@ -323,6 +323,28 @@ namespace Rock.Blocks.Event
                     return ActionStatusCode( System.Net.HttpStatusCode.PreconditionFailed );
                 }
 
+                /*
+                    12/01/26 - JMH
+
+                    Anyone who can open the page may call this check. The calls from
+                    one address, the calls from all addresses together, and the
+                    registrants in each call are limited so the early warning still
+                    works for people registering normally. The browser moves on when
+                    the check fails, and submit still refuses a person who is already
+                    registered.
+
+                    Reason: Limit repeated duplicate checks per visitor and per event.
+                */
+                if ( args.Registrants.Count > Math.Max( 1, registrationContext.RegistrationSettings.MaxRegistrants ?? 25 ) )
+                {
+                    return ActionBadRequest( "Too many registrants." );
+                }
+
+                if ( !TryCountDuplicateRegistrantCheck( registrationContext.RegistrationSettings.RegistrationInstanceId ) )
+                {
+                    return ActionBadRequest( DuplicateRegistrantCheckTooManyAttemptsMessage );
+                }
+
                 var registrarPerson = ResolveRegistrarPerson( args, registrationContext, RockContext ).Person;
 
                 var registrantPerson = ResolveRegistrantPerson( args, registrant, registrationContext, registrarPerson, RockContext ).Person;
@@ -332,11 +354,14 @@ namespace Rock.Blocks.Event
 
                 var registrationRegistrantService = new RegistrationRegistrantService( RockContext );
 
+                // The registrant Guid comes from the browser, so registrants are skipped by the current person's own saved registration, not by that Guid.
+                var currentRegistrationId = registrationContext.Registration?.Id;
+
                 var isAlreadyInAnotherRegistration = registrantPerson != null
                     && registrationRegistrantService.Queryable()
                         .Any( r =>
                             r.PersonAlias.PersonId == registrantPerson.Id
-                            && r.Guid != registrant.Guid
+                            && ( !currentRegistrationId.HasValue || r.RegistrationId != currentRegistrationId.Value )
                             && r.Registration.RegistrationInstanceId == registrationContext.RegistrationSettings.RegistrationInstanceId );
 
                 // If the registrant has already been registered, then skip this next step.
@@ -344,8 +369,22 @@ namespace Rock.Blocks.Event
                 var isAlreadyInCurrentRegistration = false;
                 if ( !isAlreadyInCurrentRegistration && registrantPerson != null )
                 {
+                    var currentPerson = GetCurrentPerson();
+                    var personService = new PersonService( RockContext );
+
                     foreach ( var otherRegistrant in args.Registrants.Where( r => r.Guid != registrant.Guid ) )
                     {
+                        // The person Guid comes from the browser, so it is only compared for people the current person can already see.
+                        if ( otherRegistrant.PersonGuid.HasValue )
+                        {
+                            var otherPerson = personService.Get( otherRegistrant.PersonGuid.Value );
+
+                            if ( otherPerson == null || !IsPersonAvailableForDefaultValues( RockContext, otherPerson, currentPerson, registrationContext.Registration ) )
+                            {
+                                otherRegistrant.PersonGuid = null;
+                            }
+                        }
+
                         if ( !otherRegistrant.PersonGuid.HasValue )
                         {
                             otherRegistrant.PersonGuid = ResolveRegistrantPerson( args, otherRegistrant, registrationContext, registrarPerson, RockContext )?.Person?.Guid;
@@ -360,9 +399,13 @@ namespace Rock.Blocks.Event
                     }
                 }
 
+                // The person may have been matched only from the typed details, so their Guid is returned only to someone who could already see them.
+                var isRegistrantPersonAvailable = registrantPerson != null
+                    && IsPersonAvailableForDefaultValues( RockContext, registrantPerson, GetCurrentPerson(), registrationContext.Registration );
+
                 return ActionOk( new ResolveRegistrantPersonResultBag
                 {
-                    PersonGuid = registrantPerson?.Guid,
+                    PersonGuid = isRegistrantPersonAvailable ? registrantPerson.Guid : ( Guid? ) null,
                     IsAlreadyInAnotherRegistration = isAlreadyInAnotherRegistration,
                     IsAlreadyInCurrentRegistration = isAlreadyInCurrentRegistration
                 } );
@@ -389,6 +432,32 @@ namespace Rock.Blocks.Event
                 if ( registration != null && ( registration.RegistrationInstanceId != registrationInstanceId || !IsRegistrationOwnedByPerson( registration, GetCurrentPerson() ) ) )
                 {
                     registration = null;
+                }
+
+                /*
+                    11/25/2026 - MSE
+
+                    A code typed by the person (not an auto-apply code and not the
+                    code already saved on their registration) is counted before it
+                    is looked up, and the count is given back when the code is
+                    valid. Only wrong codes stay counted, so after too many wrong
+                    codes from one address further codes are refused for a while.
+                    Codes belong to the template, so the count is per template (see
+                    GetDiscountCodeAttemptKey).
+
+                    Reason: Prevent guessing discount codes.
+                */
+                var isUnsavedCode = code.IsNotNullOrWhiteSpace()
+                    && ( registration == null
+                        || registration.DiscountCode.IsNullOrWhiteSpace()
+                        || !string.Equals( code, registration.DiscountCode, StringComparison.OrdinalIgnoreCase ) );
+                var discountCodeTemplateId = isUnsavedCode ? GetDiscountCodeTemplateId( rockContext, registrationInstanceId ) : null;
+                var isManualLookup = isUnsavedCode && !IsAutoApplyDiscountCode( rockContext, discountCodeTemplateId, code );
+                var discountCodeAttemptKey = GetDiscountCodeAttemptKey( discountCodeTemplateId );
+
+                if ( isManualLookup && !TryCountDiscountCodeAttempt( discountCodeAttemptKey ) )
+                {
+                    return ActionBadRequest( DiscountCodeTooManyAttemptsMessage );
                 }
 
                 if ( isAutoApply && code.IsNullOrWhiteSpace() && ( registration == null || registration.DiscountCode.IsNullOrWhiteSpace() ) )
@@ -458,6 +527,11 @@ namespace Rock.Blocks.Event
                         DiscountPercentage = registration.DiscountPercentage,
                         DiscountMaxRegistrants = discount?.RegistrationTemplateDiscount.MaxRegistrants
                     } );
+                }
+
+                if ( isManualLookup && discount != null )
+                {
+                    ReleaseDiscountCodeAttempt( discountCodeAttemptKey );
                 }
 
                 if ( discount == null || discount.RegistrationUsagesRemaining < 1 )
@@ -555,6 +629,24 @@ namespace Rock.Blocks.Event
                     return ActionBadRequest( InvalidSignedDocumentMessage );
                 }
 
+                // A reused document is checked again when the registration is saved, so one that is no longer valid must be caught here, before any payment.
+                if ( context.Registration == null
+                    && context.RegistrationSettings.SignatureDocumentTemplateId.HasValue
+                    && context.RegistrationSettings.IsInlineSignatureRequired
+                    && args.Registrants != null
+                    && args.Registrants.Any( r => r.ExistingSignatureDocumentGuid.HasValue ) )
+                {
+                    var documentTemplate = new SignatureDocumentTemplateService( rockContext ).Get( context.RegistrationSettings.SignatureDocumentTemplateId.Value );
+                    var hasInvalidReusedDocument = args.Registrants
+                        .Where( r => r.ExistingSignatureDocumentGuid.HasValue )
+                        .Any( r => !GetValidExistingSignatureDocumentId( rockContext, null, documentTemplate, r.ExistingSignatureDocumentGuid.Value ).HasValue );
+
+                    if ( hasInvalidReusedDocument )
+                    {
+                        return ActionBadRequest( InvalidSignedDocumentMessage );
+                    }
+                }
+
                 var session = UpsertSession( rockContext, context, args, SessionStatus.PaymentPending, out errorMessage );
 
                 if ( !errorMessage.IsNullOrWhiteSpace() )
@@ -562,7 +654,7 @@ namespace Rock.Blocks.Event
                     return ActionBadRequest( errorMessage );
                 }
 
-                if ( !Uri.TryCreate( returnUrl, UriKind.Absolute, out var uri ) )
+                if ( !Uri.TryCreate( returnUrl, UriKind.Absolute, out var uri ) || !PageCache.Layout.Site.IsSafeRedirectUrl( returnUrl, RequestContext.RequestUri ) )
                 {
                     return ActionBadRequest( "Invalid return URL specified." );
                 }
@@ -854,6 +946,20 @@ namespace Rock.Blocks.Event
 
                 // Process the Person so we have data for the Lava merge.
                 var (person, registrant) = GetExistingOrCreatePerson( context, registrantInfo, registrarPerson, registrarFamily?.Guid ?? Guid.Empty, rockContext, args );
+
+                /*
+                    11/20/26 - JMH
+
+                    The person may have been matched only from the details typed into the form.
+                    Their stored values are merged into the document only when the current person
+                    could already see them; anyone else gets a new person built from the typed values.
+
+                    Reason: A name and email match is not proof of identity.
+                */
+                if ( person.Id != 0 && !IsPersonAvailableForDefaultValues( rockContext, person, GetCurrentPerson(), context.Registration ) )
+                {
+                    person = CreatePersonFromRegistrantFields( context, registrantInfo );
+                }
 
                 var response = new RegistrationEntrySignatureDocumentBag();
 
@@ -3561,6 +3667,70 @@ namespace Rock.Blocks.Event
         }
 
         /// <summary>
+        /// Creates an unsaved person from the name and email typed for the registrant, with the same defaults a newly matched-to-nobody registrant gets.
+        /// </summary>
+        /// <param name="context">The registration context.</param>
+        /// <param name="registrantInfo">The registrant information from the form.</param>
+        /// <returns>A new <see cref="Person"/> that has not been added to the database.</returns>
+        private Person CreatePersonFromRegistrantFields( RegistrationContext context, ViewModels.Blocks.Event.RegistrationEntry.RegistrantBag registrantInfo )
+        {
+            var connectionStatusValueId = context.RegistrationSettings.ConnectionStatusValueId
+                ?? DefinedValueCache.GetId( GetAttributeValue( AttributeKey.ConnectionStatus ).AsGuid() );
+            var recordStatusValue = DefinedValueCache.Get( GetAttributeValue( AttributeKey.RecordStatus ).AsGuid() );
+
+            var person = new Person
+            {
+                FirstName = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.FirstName, registrantInfo.FieldValues ).ToStringSafe(),
+                LastName = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.LastName, registrantInfo.FieldValues ).ToStringSafe(),
+                Email = GetPersonFieldValue( context.RegistrationSettings, RegistrationPersonFieldType.Email, registrantInfo.FieldValues ).ToStringSafe(),
+                IsEmailActive = true,
+                EmailPreference = EmailPreference.EmailAllowed,
+                RecordTypeValueId = DefinedValueCache.Get( Rock.SystemGuid.DefinedValue.PERSON_RECORD_TYPE_PERSON.AsGuid() ).Id
+            };
+
+            if ( connectionStatusValueId.HasValue )
+            {
+                person.ConnectionStatusValueId = connectionStatusValueId.Value;
+            }
+
+            if ( recordStatusValue != null )
+            {
+                person.RecordStatusValueId = recordStatusValue.Id;
+            }
+
+            return person;
+        }
+
+        /// <summary>
+        /// Gets the identifier of a previously signed document the person may reuse for this template.
+        /// </summary>
+        /// <param name="rockContext">The Rock database context.</param>
+        /// <param name="personId">The identifier of the person being registered, or <c>null</c> to accept a document signed for anyone's registration.</param>
+        /// <param name="documentTemplate">The signature document template the registration requires.</param>
+        /// <param name="signatureDocumentGuid">The unique identifier of the document the client asked to reuse.</param>
+        /// <returns>The document identifier when it was signed for one of the person's registrations with this template and is still within its validity period; otherwise <c>null</c>.</returns>
+        private static int? GetValidExistingSignatureDocumentId( RockContext rockContext, int? personId, SignatureDocumentTemplate documentTemplate, Guid signatureDocumentGuid )
+        {
+            if ( documentTemplate == null || !documentTemplate.IsValidInFuture || !documentTemplate.ValidityDurationInDays.HasValue )
+            {
+                return null;
+            }
+
+            // Same validity window that GetSignatureDocumentData uses when it offers the document.
+            var earliestSignatureDate = RockDateTime.Today.AddDays( -documentTemplate.ValidityDurationInDays.ToIntSafe() + 1 );
+
+            return new RegistrationRegistrantService( rockContext )
+                .Queryable()
+                .Where( r =>
+                    ( !personId.HasValue || r.PersonAlias.PersonId == personId.Value ) &&
+                    r.SignatureDocument.Guid == signatureDocumentGuid &&
+                    r.SignatureDocument.SignatureDocumentTemplateId == documentTemplate.Id &&
+                    r.SignatureDocument.SignedDateTime >= earliestSignatureDate )
+                .Select( r => ( int? ) r.SignatureDocument.Id )
+                .FirstOrDefault();
+        }
+
+        /// <summary>
         /// Determines if a field is unlocked for editing.
         /// </summary>
         /// <param name="field">The field to check.</param>
@@ -3984,6 +4154,16 @@ namespace Rock.Blocks.Event
 
             var (person, registrant) = GetExistingOrCreatePerson( context, registrantInfo, registrar, registrarFamilyGuid, rockContext, args );
 
+            var isSigningInline = context.RegistrationSettings.SignatureDocumentTemplateId.HasValue
+                && context.RegistrationSettings.IsInlineSignatureRequired
+                && isNewRegistration;
+
+            // Checked before the registrant is linked to the person below, which would
+            // make every matched person look like a registrant of this registration.
+            var isPersonAvailableForSignature = !isSigningInline
+                || person.Id == 0
+                || IsPersonAvailableForDefaultValues( rockContext, person, GetCurrentPerson(), context.Registration );
+
             var familyGroupType = GroupTypeCache.Get( Rock.SystemGuid.GroupType.GROUPTYPE_FAMILY );
             var adultRoleId = familyGroupType.Roles
                 .Where( r => r.Guid.Equals( Rock.SystemGuid.GroupRole.GROUPROLE_FAMILY_MEMBER_ADULT.AsGuid() ) )
@@ -4223,15 +4403,16 @@ namespace Rock.Blocks.Event
             // Save the signed document if we have one. We only process a document
             // if this is a new registration since editing registrations with an
             // inline signature is not currently supported.
-            if ( context.RegistrationSettings.SignatureDocumentTemplateId.HasValue && context.RegistrationSettings.IsInlineSignatureRequired && isNewRegistration )
+            if ( isSigningInline )
             {
                 var signatureDocumentService = new SignatureDocumentService( rockContext );
+                var documentTemplate = new SignatureDocumentTemplateService( rockContext ).Get( context.RegistrationSettings.SignatureDocumentTemplateId ?? 0 );
 
-                // If a previously-signed document was specified for reuse, make a query to the database to get its ID.
+                // If a previously-signed document was specified for reuse, make sure it is still a valid document of this person's for this template.
                 int? existingSignatureDocumentId = null;
-                if ( registrantInfo.ExistingSignatureDocumentGuid.HasValue )
+                if ( registrantInfo.ExistingSignatureDocumentGuid.HasValue && isPersonAvailableForSignature )
                 {
-                    existingSignatureDocumentId = signatureDocumentService.GetId( registrantInfo.ExistingSignatureDocumentGuid.Value );
+                    existingSignatureDocumentId = GetValidExistingSignatureDocumentId( rockContext, person.Id, documentTemplate, registrantInfo.ExistingSignatureDocumentGuid.Value );
                 }
 
                 // If the previous document's ID was found, use it to complete the registration. Otherwise, attempt to create a new document.
@@ -4242,8 +4423,6 @@ namespace Rock.Blocks.Event
                 }
                 else
                 {
-                    var documentTemplate = new SignatureDocumentTemplateService( rockContext ).Get( context.RegistrationSettings.SignatureDocumentTemplateId ?? 0 );
-
                     // Get the signed document data and encode any string data that was sent by the front-end.
                     var signedData = Encryption.DecryptStringForPurpose( registrantInfo.SignatureData, SignedDocumentDataEncryptionPurpose )?.FromJsonOrNull<SignedDocumentData>();
 
@@ -4259,7 +4438,19 @@ namespace Rock.Blocks.Event
                     signedData.UserAgent = signedData.UserAgent.EncodeHtml();
 
                     // Don't trust that the DocumentHtml sent to the user hasn't been altered - recreate it for safety.
-                    signedData.DocumentHtml = GetDocumentHtml( rockContext, context, registrantInfo, person, campusId, location, documentTemplate );
+                    // A person the current person can't see is merged only from the typed values, matching the document they were shown.
+                    var documentPerson = person;
+                    var documentCampusId = campusId;
+                    var documentLocation = location;
+                    if ( !isPersonAvailableForSignature )
+                    {
+                        documentPerson = CreatePersonFromRegistrantFields( context, registrantInfo );
+                        ( documentCampusId, documentLocation, _ ) = UpdatePersonFromRegistrant( documentPerson, registrantInfo, new History.HistoryChangeList(), context.RegistrationSettings );
+                        documentPerson.LoadAttributes( rockContext );
+                        UpdatePersonAttributes( documentPerson, new History.HistoryChangeList(), registrantInfo, context.RegistrationSettings );
+                    }
+
+                    signedData.DocumentHtml = GetDocumentHtml( rockContext, context, registrantInfo, documentPerson, documentCampusId, documentLocation, documentTemplate );
 
                     var signedBy = RequestContext.CurrentPerson ?? registrar;
 
@@ -4503,8 +4694,9 @@ namespace Rock.Blocks.Event
                     RequestContext.PageParameters.AddOrReplace( PageParameterKey.Slug, session.Slug );
                 }
 
-                // Get a new context with the args
-                context = GetContext( rockContext, args, out errorMessage );
+                // Get a new context with the args. The args come from the saved
+                // session, so the discount code is not counted as an attempt.
+                context = GetContext( rockContext, args, out errorMessage, false );
 
                 // The restored session may name a registration the current
                 // person does not own, in which case there is no context.
@@ -6277,13 +6469,171 @@ namespace Rock.Blocks.Event
         }
 
         /// <summary>
+        /// The number of wrong discount codes allowed from one client address
+        /// for one registration template in <see cref="DiscountCodeAttemptWindow"/>.
+        /// </summary>
+        private const int DiscountCodeMaxFailedAttempts = 10;
+
+        /// <summary>
+        /// The period in which wrong discount codes are counted.
+        /// </summary>
+        private static readonly TimeSpan DiscountCodeAttemptWindow = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
+        /// The message shown when too many wrong discount codes were entered.
+        /// </summary>
+        private static readonly string DiscountCodeTooManyAttemptsMessage = "Too many attempts. Please wait a few minutes and try again.";
+
+        /// <summary>
+        /// Gets the template identifier of the registration instance, or
+        /// <c>null</c> if the instance does not exist.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="registrationInstanceId">The registration instance identifier.</param>
+        /// <returns>The registration template identifier or <c>null</c>.</returns>
+        private static int? GetDiscountCodeTemplateId( RockContext rockContext, int registrationInstanceId )
+        {
+            return new RegistrationInstanceService( rockContext ).Queryable()
+                .Where( i => i.Id == registrationInstanceId )
+                .Select( i => ( int? ) i.RegistrationTemplateId )
+                .FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Gets the key the discount code attempts are counted under for the
+        /// template of the registration instance.
+        /// </summary>
+        /// <param name="registrationTemplateId">The template identifier from <see cref="GetDiscountCodeTemplateId(RockContext, int)"/>.</param>
+        /// <returns>The rate limiter key.</returns>
+        private static string GetDiscountCodeAttemptKey( int? registrationTemplateId )
+        {
+            /*
+                11/25/2026 - MSE
+
+                Discount codes belong to the registration template and every
+                instance of the template accepts the same codes. The instance id
+                comes from the request, so a count per instance would give a
+                caller 10 guesses for each instance of the template. Count per
+                template instead. A missing instance finds no code, so it can
+                share one key.
+
+                Reason: Prevent getting more guesses by changing the instance.
+            */
+            return $"registration-discount-code-template-{registrationTemplateId?.ToString() ?? "none"}";
+        }
+
+        /// <summary>
+        /// Checks whether another discount code lookup is allowed from the
+        /// client address and, if it is, counts it as a wrong code. Call this
+        /// before looking up a code the person entered, and call
+        /// <see cref="ReleaseDiscountCodeAttempt(string)"/> when the code is valid.
+        /// </summary>
+        /// <param name="attemptKey">The key from <see cref="GetDiscountCodeAttemptKey(int?)"/>.</param>
+        /// <returns><c>true</c> if the lookup is allowed; <c>false</c> if too many wrong codes have been entered.</returns>
+        private bool TryCountDiscountCodeAttempt( string attemptKey )
+        {
+            return RateLimiterCache.TryRecordAction( attemptKey,
+                RequestContext.ClientInformation?.IpAddress,
+                DiscountCodeAttemptWindow,
+                DiscountCodeMaxFailedAttempts );
+        }
+
+        /// <summary>
+        /// Gives back a discount code attempt counted by
+        /// <see cref="TryCountDiscountCodeAttempt(string)"/> because the code
+        /// was valid.
+        /// </summary>
+        /// <param name="attemptKey">The key from <see cref="GetDiscountCodeAttemptKey(int?)"/>.</param>
+        private void ReleaseDiscountCodeAttempt( string attemptKey )
+        {
+            RateLimiterCache.ReleaseAction( attemptKey, RequestContext.ClientInformation?.IpAddress );
+        }
+
+        /// <summary>
+        /// The number of duplicate registrant checks allowed from one client
+        /// address for one registration instance in <see cref="DuplicateRegistrantCheckWindow"/>.
+        /// </summary>
+        private const int DuplicateRegistrantCheckMaxAttempts = 30;
+
+        /// <summary>
+        /// The number of duplicate registrant checks allowed from all client
+        /// addresses together for one registration instance in <see cref="DuplicateRegistrantCheckWindow"/>.
+        /// </summary>
+        private const int DuplicateRegistrantCheckMaxAttemptsForInstance = 300;
+
+        /// <summary>
+        /// The period in which duplicate registrant checks are counted.
+        /// </summary>
+        private static readonly TimeSpan DuplicateRegistrantCheckWindow = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
+        /// The message returned when too many duplicate registrant checks were made.
+        /// </summary>
+        private static readonly string DuplicateRegistrantCheckTooManyAttemptsMessage = "Too many attempts. Please wait a few minutes and try again.";
+
+        /// <summary>
+        /// Checks whether another duplicate registrant check is allowed for the
+        /// registration instance, both from the client address and from all
+        /// addresses together, and, if it is, counts it.
+        /// </summary>
+        /// <param name="registrationInstanceId">The registration instance being checked.</param>
+        /// <returns><c>true</c> if the check is allowed; <c>false</c> if too many checks have been made.</returns>
+        private bool TryCountDuplicateRegistrantCheck( int registrationInstanceId )
+        {
+            var addressKey = $"registration-duplicate-registrant-check-instance-{registrationInstanceId}";
+            var clientIpAddress = RequestContext.ClientInformation?.IpAddress;
+
+            if ( !RateLimiterCache.TryRecordAction( addressKey, clientIpAddress, DuplicateRegistrantCheckWindow, DuplicateRegistrantCheckMaxAttempts ) )
+            {
+                return false;
+            }
+
+            // The client address can be set by the caller, so all addresses together also share one limit.
+            var isAllowedForInstance = RateLimiterCache.TryRecordAction( $"registration-duplicate-registrant-check-all-instance-{registrationInstanceId}",
+                string.Empty,
+                DuplicateRegistrantCheckWindow,
+                DuplicateRegistrantCheckMaxAttemptsForInstance );
+
+            if ( !isAllowedForInstance )
+            {
+                RateLimiterCache.ReleaseAction( addressKey, clientIpAddress );
+            }
+
+            return isAllowedForInstance;
+        }
+
+        /// <summary>
+        /// Determines whether the code is an auto-apply discount code of the
+        /// registration instance's template. These codes are given to anyone
+        /// by <see cref="CheckDiscountCode(string, int, Guid?, bool)"/>, so
+        /// they are not counted as guesses.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <param name="registrationTemplateId">The template identifier from <see cref="GetDiscountCodeTemplateId(RockContext, int)"/>.</param>
+        /// <param name="code">The discount code.</param>
+        /// <returns><c>true</c> if the code is an auto-apply code of the template.</returns>
+        private static bool IsAutoApplyDiscountCode( RockContext rockContext, int? registrationTemplateId, string code )
+        {
+            if ( !registrationTemplateId.HasValue )
+            {
+                return false;
+            }
+
+            return new RegistrationTemplateDiscountService( rockContext ).Queryable()
+                .Any( d => d.RegistrationTemplateId == registrationTemplateId.Value
+                    && d.AutoApplyDiscount
+                    && d.Code.Equals( code, StringComparison.OrdinalIgnoreCase ) );
+        }
+
+        /// <summary>
         /// Gets the context.
         /// </summary>
         /// <param name="rockContext">The rock context.</param>
         /// <param name="args">The arguments.</param>
         /// <param name="errorMessage">The error message.</param>
+        /// <param name="countDiscountCodeAttempt">If <c>true</c>, a discount code in <paramref name="args"/> that is not the saved code of the current person's own registration for this instance counts toward the discount code attempt limit when it is not valid.</param>
         /// <returns></returns>
-        private RegistrationContext GetContext( RockContext rockContext, RegistrationEntryArgsBag args, out string errorMessage )
+        private RegistrationContext GetContext( RockContext rockContext, RegistrationEntryArgsBag args, out string errorMessage, bool countDiscountCodeAttempt = true )
         {
             var currentPerson = GetCurrentPerson();
             var registrationInstanceId = GetRegistrationInstanceId( rockContext );
@@ -6307,6 +6657,64 @@ namespace Rock.Blocks.Event
             {
                 errorMessage = "A registrar is required";
                 return null;
+            }
+
+            /*
+                11/25/2026 - MSE
+
+                GetRegistrationContext tells the caller whether the posted discount
+                code is valid, so every action that posts args could be used to
+                guess codes. A posted code that is not the registration's saved
+                code (the same rule GetRegistrationContext uses) is counted here
+                before it is looked up, and the count is given back when the code
+                is valid. Validity is decided by the lookup itself because the
+                context can be null for other reasons after a valid code.
+
+                The template's auto-apply codes are not counted: the client posts
+                the auto-applied code with every action, and CheckDiscountCode
+                already gives these codes to anyone, so a person who never typed
+                a code is not refused when their address is over the limit.
+
+                The initialization box passes false: its args come from the
+                server's saved session, and it finishes a registration after a
+                redirect payment gateway has taken the money, so it must never be
+                refused here.
+
+                Reason: Prevent guessing discount codes.
+            */
+            if ( countDiscountCodeAttempt && args.DiscountCode.IsNotNullOrWhiteSpace() )
+            {
+                var savedRegistration = args.RegistrationGuid.HasValue
+                    ? registrationService.Get( args.RegistrationGuid.Value )
+                    : null;
+
+                // Another person's saved code is counted like any other guess.
+                var isOwnRegistration = savedRegistration != null
+                    && savedRegistration.RegistrationInstanceId == registrationInstanceId
+                    && IsRegistrationOwnedByPerson( savedRegistration, currentPerson );
+
+                var savedDiscountCode = isOwnRegistration ? savedRegistration.DiscountCode : null;
+
+                var isSavedDiscountCode = savedDiscountCode.IsNotNullOrWhiteSpace()
+                    && string.Equals( args.DiscountCode.Trim(), savedDiscountCode.Trim(), StringComparison.OrdinalIgnoreCase );
+
+                var discountCodeTemplateId = isSavedDiscountCode ? null : GetDiscountCodeTemplateId( rockContext, registrationInstanceId );
+
+                if ( !isSavedDiscountCode && !IsAutoApplyDiscountCode( rockContext, discountCodeTemplateId, args.DiscountCode ) )
+                {
+                    var discountCodeAttemptKey = GetDiscountCodeAttemptKey( discountCodeTemplateId );
+
+                    if ( !TryCountDiscountCodeAttempt( discountCodeAttemptKey ) )
+                    {
+                        errorMessage = DiscountCodeTooManyAttemptsMessage;
+                        return null;
+                    }
+
+                    if ( new RegistrationTemplateDiscountService( rockContext ).GetDiscountByCodeIfValid( registrationInstanceId, args.DiscountCode ) != null )
+                    {
+                        ReleaseDiscountCodeAttempt( discountCodeAttemptKey );
+                    }
+                }
             }
 
             var context = registrationService.GetRegistrationContext( registrationInstanceId, args.RegistrationGuid, currentPerson, args.DiscountCode, out errorMessage );

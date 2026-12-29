@@ -213,6 +213,7 @@ function() {{
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -314,6 +315,7 @@ function() {{
                 ddlGradeDefinedValue.SetValue( values[1] );
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

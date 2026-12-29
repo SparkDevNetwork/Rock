@@ -322,6 +322,15 @@ tr.inactive {
     background-color: var(--color-interface-medium);
   }
 }
+
+/*
+    Bootstrap's default `ul` has a bottom margin. The Person Duplicate Detail
+    address and phone number lists render inside grid cells, so the trailing
+    margin adds an awkward gap beneath each cell.
+*/
+.person-duplicate-detail-list {
+  margin-bottom: 0;
+}
 // ====================== END DUPLICATE PAGES ======================
 
 

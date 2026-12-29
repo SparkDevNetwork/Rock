@@ -86,7 +86,11 @@ namespace Rock.Tests.Integration.Core.Jobs
         /// <value>
         /// The fire time UTC.
         /// </value>
+#if NET
+        public DateTimeOffset FireTimeUtc => throw new NotImplementedException();
+#else
         public DateTimeOffset? FireTimeUtc => throw new NotImplementedException();
+#endif
 
         /// <summary>
         /// Gets the scheduled fire time UTC.
@@ -135,6 +139,24 @@ namespace Rock.Tests.Integration.Core.Jobs
         /// The job run time.
         /// </value>
         public TimeSpan JobRunTime => throw new NotImplementedException();
+
+#if NET
+        /// <summary>
+        /// Gets the cancellation token for the job.
+        /// </summary>
+        /// <value>
+        /// The cancellation token.
+        /// </value>
+        public System.Threading.CancellationToken CancellationToken => System.Threading.CancellationToken.None;
+
+        /// <summary>
+        /// Gets the key of the trigger being recovered.
+        /// </summary>
+        /// <value>
+        /// The recovering trigger key.
+        /// </value>
+        public TriggerKey RecoveringTriggerKey => throw new NotImplementedException();
+#endif
 
         /// <summary>
         /// Gets the specified key.

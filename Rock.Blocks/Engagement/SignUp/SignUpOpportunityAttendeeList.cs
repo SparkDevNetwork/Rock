@@ -911,12 +911,15 @@ namespace Rock.Blocks.Engagement.SignUp
 
             if ( groupId > 0 && locationId > 0 && scheduleId > 0 )
             {
-                var opportunityInfo = new GroupLocationService( RockContext )
+                // The opportunity is the schedule attached to the group location,
+                // the same rule the block body uses. Its configuration is optional.
+                var opportunity = new GroupLocationService( RockContext )
                     .Queryable()
-                    .Where( gl => gl.GroupId == groupId && gl.LocationId == locationId )
+                    .Where( gl => gl.GroupId == groupId
+                        && gl.LocationId == locationId
+                        && gl.Schedules.Any( s => s.Id == scheduleId ) )
                     .Select( gl => new
                     {
-                        GroupName = gl.Group.Name,
                         ConfigurationName = gl.GroupLocationScheduleConfigs
                             .Where( c => c.ScheduleId == scheduleId )
                             .Select( c => c.ConfigurationName )
@@ -924,17 +927,53 @@ namespace Rock.Blocks.Engagement.SignUp
                     } )
                     .FirstOrDefault();
 
-                // Prefer the name provided at the opportunity level, falling back
-                // to the name provided at the group (project) level.
-                var opportunityName = opportunityInfo?.ConfigurationName.IsNotNullOrWhiteSpace() == true
-                    ? opportunityInfo.ConfigurationName
-                    : opportunityInfo?.GroupName;
+                /*
+                    12/01/2026 - MSE
 
-                if ( opportunityName.IsNotNullOrWhiteSpace() )
+                    The breadcrumb is built before the block body runs its checks,
+                    so it makes the same ones itself: the group must be a sign-up
+                    group the person can view, with this schedule attached to
+                    this location. Otherwise a generic label is shown, so
+                    the crumb never names a group the person may not view. The
+                    name is HTML encoded because the breadcrumb writes it as HTML.
+
+                    RequestContext is not set when breadcrumbs are built, so the
+                    current person falls back to the current request.
+
+                    Reason: Don't reveal the names of groups the person cannot view.
+                */
+                string opportunityName = null;
+
+                if ( opportunity != null )
                 {
-                    var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageReference.Parameters );
-                    breadCrumbs.Add( new BreadCrumbLink( $"{opportunityName} Attendee List", breadCrumbPageRef ) );
+                    var group = new GroupService( RockContext )
+                        .Queryable()
+                        .AsNoTracking()
+                        .Include( g => g.GroupType )
+                        .Include( g => g.ParentGroup ) // ParentGroup may be needed for a proper authorization check.
+                        .FirstOrDefault( g => g.Id == groupId );
+
+                    var signUpGroupTypeId = GroupTypeCache.Get( Rock.SystemGuid.GroupType.GROUPTYPE_SIGNUP_GROUP )?.Id ?? 0;
+                    var isSignUpGroup = group != null
+                        && ( group.GroupTypeId == signUpGroupTypeId || group.GroupType?.InheritedGroupTypeId == signUpGroupTypeId );
+                    var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+
+                    if ( isSignUpGroup && group.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                    {
+                        // Prefer the name provided at the opportunity level, falling back
+                        // to the name provided at the group (project) level.
+                        opportunityName = opportunity.ConfigurationName.IsNotNullOrWhiteSpace()
+                            ? opportunity.ConfigurationName
+                            : group.Name;
+                    }
                 }
+
+                var breadCrumbName = opportunityName.IsNotNullOrWhiteSpace()
+                    ? $"{opportunityName.EncodeHtml()} Attendee List"
+                    : "Attendee List";
+
+                var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageReference.Parameters );
+                breadCrumbs.Add( new BreadCrumbLink( breadCrumbName, breadCrumbPageRef ) );
             }
 
             return new BreadCrumbResult

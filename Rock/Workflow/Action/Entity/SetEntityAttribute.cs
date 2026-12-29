@@ -158,7 +158,8 @@ namespace Rock.Workflow.Action
             string attributeValue = GetTextOrAttributeValue( action, AttributeKeys.AttributeValue, mergeFields );
 
             entityWithAttributes.LoadAttributes(_rockContext);
-            entityWithAttributes.SetAttributeValue( attributeKey, attributeValue );
+            var targetAttribute = entityWithAttributes.Attributes.GetValueOrNull( attributeKey );
+            entityWithAttributes.SetAttributeValue( attributeKey, GetStoredAttributeValue( targetAttribute, attributeValue ) );
 
             try
             {
@@ -166,11 +167,11 @@ namespace Rock.Workflow.Action
             }
             catch ( Exception ex )
             {
-                errorMessages.Add( string.Format( "Could not save value ('{0}')! {1}", attributeValue, ex.Message ) );
+                errorMessages.Add( string.Format( "Could not save value ('{0}')! {1}", GetLoggableAttributeValue( targetAttribute, attributeValue ), ex.Message ) );
                 return false;
             }
 
-            action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attributeKey, attributeValue ) );
+            action.AddLogEntry( string.Format( "Set '{0}' attribute to '{1}'.", attributeKey, GetLoggableAttributeValue( targetAttribute, attributeValue ) ) );
 
             return true;
         }

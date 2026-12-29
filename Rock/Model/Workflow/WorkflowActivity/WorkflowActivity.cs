@@ -190,6 +190,21 @@ namespace Rock.Model
         /// </summary>
         public WorkflowActivityConfiguration()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 never maps ActiveActions (an IEnumerable helper), but EF Core tries to and
+                cannot build the model. It is ignored here rather than with
+                [NotMapped] so the attribute stays off the property: Rock code
+                checks for [NotMapped] by reflection (for example report
+                property lists and entity export), and that code must see the
+                same properties on both platforms.
+
+                Reason: Keep ActiveActions out of the EF Core model without changing reflection.
+            */
+            Builder.Ignore( p => p.ActiveActions );
+#endif
             this.HasRequired( a => a.Workflow ).WithMany( a => a.Activities ).HasForeignKey( a => a.WorkflowId ).WillCascadeOnDelete( true );
             this.HasRequired( a => a.ActivityType ).WithMany().HasForeignKey( a => a.ActivityTypeId ).WillCascadeOnDelete( false );
             this.HasOptional( a => a.AssignedPersonAlias ).WithMany().HasForeignKey( a => a.AssignedPersonAliasId ).WillCascadeOnDelete( false );

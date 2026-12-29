@@ -227,6 +227,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -422,6 +423,7 @@ function() {
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.
@@ -466,11 +468,15 @@ function() {
                 //// selection was from when it just simply a LastXWeeks instead of Sliding Date Range
                 // Last X Weeks was treated as "LastXWeeks * 7" days, so we have to convert it to a SlidingDateRange of Days to keep consistent behavior
                 int lastXWeeks = options[3].AsIntegerOrNull() ?? 1;
+#if REVIEW_NET
+                slidingDelimitedValues = SlidingDateRangePicker.GetDelimitedValues( SlidingDateRangePicker.SlidingDateRangeType.Last, SlidingDateRangePicker.TimeUnitType.Day, lastXWeeks * 7 );
+#else
                 var fakeSlidingDateRangePicker = new SlidingDateRangePicker();
                 fakeSlidingDateRangePicker.SlidingDateRangeMode = SlidingDateRangePicker.SlidingDateRangeType.Last;
                 fakeSlidingDateRangePicker.TimeUnit = SlidingDateRangePicker.TimeUnitType.Day;
                 fakeSlidingDateRangePicker.NumberOfTimeUnits = lastXWeeks * 7;
                 slidingDelimitedValues = fakeSlidingDateRangePicker.DelimitedValues;
+#endif
             }
             else
             {

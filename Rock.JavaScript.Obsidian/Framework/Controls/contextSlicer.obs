@@ -32,7 +32,7 @@
     min-height: 56px;
     padding: var(--spacing-small) var(--spacing-medium);
     border: 1px solid var(--color-interface-soft);
-    border-radius: var(--rounded-small);
+    border-radius: var(--panel-radius, var(--rounded-small));
     background: var(--color-interface-softest);
     margin-bottom: var(--spacing-large);
 }

@@ -21,6 +21,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Tests.Shared.Utility;
 using Rock.Utility;
+#if NET
+using Rock.Enums.Core;
+#endif
 
 namespace Rock.Tests.Utility
 {
@@ -300,6 +303,7 @@ namespace Rock.Tests.Utility
             Assert.AreEqual( "private,max-age=3600,s-maxage=3600", cache.ToString() );
         }
 
+#if NETFRAMEWORK
         [TestMethod]
         public void SetupHttpCachePolicySetNoStoreOptionCorrectly()
         {
@@ -426,5 +430,6 @@ namespace Rock.Tests.Utility
             var sharedMaxAge = ReflectionHelper.GetFieldValue<TimeSpan>( cachePolicy, "_proxyMaxAge" );
             Assert.AreEqual( new TimeSpan( 0, 0, 240 ), sharedMaxAge );
         }
+#endif
     }
 }

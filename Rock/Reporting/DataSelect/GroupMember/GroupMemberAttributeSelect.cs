@@ -129,6 +129,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             return "Group Member Attribute";
         }
 
+#if NETFRAMEWORK
         private const string _CtlGroup = "pnlGroupAttributeFilterControls";
         private const string _CtlProperty = "ddlProperty";
 
@@ -236,6 +237,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             ddlProperty.SelectedValue = settings.AttributeKey;
         }
+#endif
 
         /// <summary>
         /// Gets the expression.
@@ -267,8 +269,21 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             var entityTypeId = EntityTypeCache.GetId( typeof( Rock.Model.GroupMember ) );
 
+            // Group types can share an attribute key, so each matching attribute is checked on its own.
+            var attributeIds = new AttributeService( context ).Queryable()
+                .Where( a => a.EntityTypeId == entityTypeId && a.Key == settings.AttributeKey )
+                .Select( a => a.Id )
+                .ToList();
+
+            if ( ReportingHelper.TryGetReportViewer( out var viewer ) )
+            {
+                attributeIds = attributeIds
+                    .Where( id => AttributeCache.Get( id )?.IsAuthorized( Rock.Security.Authorization.VIEW, viewer ) == true )
+                    .ToList();
+            }
+
             var valuesQuery = serviceInstance.Queryable()
-                                             .Where( x => x.Attribute.Key == settings.AttributeKey && x.Attribute.EntityTypeId == entityTypeId )
+                                             .Where( x => attributeIds.Contains( x.AttributeId ) )
                                              .Select( x => new { x.EntityId, x.Value } );
 
             var groupMemberService = new GroupMemberService( context );
@@ -281,6 +296,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             return exp;
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -342,6 +358,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             return boundField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

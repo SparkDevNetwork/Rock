@@ -128,7 +128,7 @@ namespace Rock.Web.Cache
         /// <param name="period">The period.</param>
         /// <param name="maxActionsInPeriod">The maximum actions in period.</param>
         /// <returns><c>true</c> if the action was allowed and counted; <c>false</c> if the limit has been reached.</returns>
-        internal static bool TryRecordAction( string key, string clientIpAddress, TimeSpan period, int maxActionsInPeriod )
+        public static bool TryRecordAction( string key, string clientIpAddress, TimeSpan period, int maxActionsInPeriod )
         {
             /*
                 10/15/2026 - MSE
@@ -162,7 +162,7 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="key">The key that identifies the object to be rate limited.</param>
         /// <param name="clientIpAddress">The client ip address.</param>
-        internal static void ReleaseAction( string key, string clientIpAddress )
+        public static void ReleaseAction( string key, string clientIpAddress )
         {
             lock ( _actionLock )
             {
@@ -180,7 +180,7 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="key">The key that identifies the object to be rate limited.</param>
         /// <param name="clientIpAddress">The client ip address.</param>
-        internal static void ResetAction( string key, string clientIpAddress )
+        public static void ResetAction( string key, string clientIpAddress )
         {
             lock ( _actionLock )
             {
@@ -192,6 +192,22 @@ namespace Rock.Web.Cache
                 {
                     limiter.ActionsPerPeriod = 0;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Determines whether the key and client IP address have used up all of their allowed actions for the
+        /// current period. Counts are kept per web node.
+        /// </summary>
+        /// <param name="key">The key that identifies the object to be rate limited.</param>
+        /// <param name="clientIpAddress">The client ip address.</param>
+        /// <returns><c>true</c> if no more actions are allowed in the current period; otherwise <c>false</c>.</returns>
+        public static bool IsActionLimitReached( string key, string clientIpAddress )
+        {
+            lock ( _actionLock )
+            {
+                return TryGet( GetClientRateLimiterCacheKey( key, clientIpAddress ), out var limiter )
+                    && limiter.ActionsPerPeriod >= limiter.MaxActionsPerPeriod;
             }
         }
 
@@ -254,14 +270,33 @@ namespace Rock.Web.Cache
         }
 
         /// <summary>
-        /// Gets the rate limiter cache key.
+        /// The longest client IP address that is used in a cache key. Longer
+        /// values are cut to this length.
         /// </summary>
+        private const int MaxClientIpAddressKeyLength = 64;
+
+        /// <summary>
+        /// Gets the rate limiter cache key. The same client IP address always
+        /// gets the same key, whatever its spacing or letter case.
+        /// </summary>
+        /// <remarks>
+        /// Only the first <see cref="MaxClientIpAddressKeyLength"/> characters of
+        /// the address are used, so longer values that start the same share a key.
+        /// </remarks>
         /// <param name="key">The key that identifies the object to be rate limited.</param>
         /// <param name="clientIpAddress">The client ip address.</param>
-        /// <returns></returns>
+        /// <returns>The cache key for the key and client IP address.</returns>
         private static string GetClientRateLimiterCacheKey( string key, string clientIpAddress )
         {
-            return $"{key}-{clientIpAddress}";
+            // The address can come from a forwarded header, so it is capped to keep a long value from making a large cache key.
+            var addressKey = clientIpAddress?.Trim().ToLowerInvariant() ?? string.Empty;
+
+            if ( addressKey.Length > MaxClientIpAddressKeyLength )
+            {
+                addressKey = addressKey.Substring( 0, MaxClientIpAddressKeyLength );
+            }
+
+            return $"{key}-{addressKey}";
         }
     }
 }

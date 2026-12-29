@@ -66,6 +66,7 @@ namespace Rock.Web.Cache
 
         #region Public Methods
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Returns true if the HttpRequest meets the criteria defined in the FilterConfiguration.
         /// </summary>
@@ -78,6 +79,7 @@ namespace Rock.Web.Cache
         {
             return Rock.Model.RequestFilter.RequestMeetsCriteria( this.Id, request, site );
         }
+#endif
 
         /// <summary>
         /// Returns true if the request context meets the criteria defined in the FilterConfiguration.

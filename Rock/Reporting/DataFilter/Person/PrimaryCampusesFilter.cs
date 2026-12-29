@@ -209,6 +209,7 @@ function() {{
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -291,6 +292,7 @@ function() {{
                 campusesPicker.SelectedCampusIds = campusIds;
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.

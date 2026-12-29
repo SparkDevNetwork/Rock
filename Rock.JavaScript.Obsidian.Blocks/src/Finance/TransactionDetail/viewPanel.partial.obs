@@ -1,31 +1,31 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <fieldset>
+    <fieldset class="transaction-detail-view">
         <ContentSection
                         icon="ti ti-user-check"
                         title="Authorized By:"
                         :disableCollapse="true"
-                        class="mb-4">
+                        class="transaction-detail-view-authorized">
             <DisplayCard>
                 <template #prepend>
-                    <div class="d-flex align-items-center">
+                    <div class="transaction-detail-view-person">
                         <PersonAvatar v-if="props.modelValue?.authorizedPerson?.photoUrl"
                                       :photoUrl="props.modelValue.authorizedPerson.photoUrl"
                                       :personName="props.modelValue.authorizedPerson.name"
                                       :alwaysShowAvatar="true"
                                       size="md" />
                         <div>
-                            <h4 class="m-0"><a :href="`/Person/${props.modelValue?.authorizedPerson?.idKey}`">{{ props.modelValue?.authorizedPerson?.name }}</a></h4>
-                            <p class="m-0 text-muted">{{ props.modelValue?.authorizedPerson?.email }}</p>
+                            <h4 class="transaction-detail-view-person-name"><a :href="`/Person/${props.modelValue?.authorizedPerson?.idKey}`">{{ props.modelValue?.authorizedPerson?.name }}</a></h4>
+                            <p class="transaction-detail-view-person-email">{{ props.modelValue?.authorizedPerson?.email }}</p>
                         </div>
                     </div>
                 </template>
                 <template #middleSection>
-                    <div class="d-flex gap-3 address-container">
-                        <div v-for="(address, index) in modelValue?.authorizedPerson?.addresses" :key="index" class="d-flex address-block gap-2">
-                            <i class="ti ti-map-pin"></i>
+                    <div class="transaction-detail-view-addresses">
+                        <div v-for="(address, index) in modelValue?.authorizedPerson?.addresses" :key="index" class="transaction-detail-view-address">
+                            <i class="ti ti-map-pin transaction-detail-view-address-icon"></i>
                             <div>
-                                <p class="m-0 text-semibold">{{ address.type }} Address</p>
+                                <p class="transaction-detail-view-address-type">{{ address.type }} Address</p>
                                 <p>{{ address.formattedAddress }}</p>
                             </div>
                         </div>
@@ -36,16 +36,16 @@
                 </template>
             </DisplayCard>
             <div>
-                <label>Date/Time</label>
+                <label class="transaction-detail-view-label">Date/Time</label>
                 <p>{{ formattedDate }}</p>
             </div>
             <div>
-                <label>Comments</label>
+                <label class="transaction-detail-view-label">Comments</label>
                 <p>{{ modelValue?.summary }}</p>
             </div>
             <div class="row">
                 <div class="col-md-4" v-for="(image, index) in modelValue?.images" :key="index">
-                    <img :src="image.imageUrl || ''" :alt="`Transaction Image ${index + 1}`" @click.prevent="openImage(image.imageUrl || '')" class="cursor-pointer txn-image" />
+                    <img :src="image.imageUrl || ''" :alt="`Transaction Image ${index + 1}`" @click.prevent="openImage(image.imageUrl || '')" class="transaction-detail-view-image" />
                 </div>
             </div>
         </ContentSection>
@@ -59,13 +59,13 @@
                 <div class="col-md-4">
 
                     <div v-if="modelValue?.sourceType?.text">
-                        <label>Transaction Source</label>
+                        <label class="transaction-detail-view-label">Transaction Source</label>
                         <p>{{ modelValue?.sourceType.text }}</p>
                     </div>
 
-                    <label>Payment Method</label>
+                    <label class="transaction-detail-view-label">Payment Method</label>
                     <div v-if="modelValue?.paymentDetail?.isCreditCard">
-                        <div class="multi-line">
+                        <div class="transaction-detail-view-multi-line">
                             <p>Credit Card - {{ modelValue?.paymentDetail?.creditCardType?.text }}</p>
                             <p v-if="modelValue?.paymentDetail?.nameOnCard">Name on Card: {{ modelValue?.paymentDetail?.nameOnCard }}</p>
                             <p v-if="modelValue?.paymentDetail?.accountNumberMasked">Account Number: {{ modelValue?.paymentDetail?.accountNumberMasked }}</p>
@@ -74,7 +74,7 @@
                     </div>
 
                     <div v-else-if="modelValue?.paymentDetail">
-                        <div class="multi-line">
+                        <div class="transaction-detail-view-multi-line">
                             <p>{{ modelValue?.paymentDetail?.currencyType?.text }}</p>
                             <p v-if="modelValue?.paymentDetail?.accountNumberMasked">Account Number: {{ modelValue?.paymentDetail?.accountNumberMasked }}</p>
                         </div>
@@ -87,27 +87,27 @@
                     </div>
 
                     <div v-if="modelValue?.financialGateway">
-                        <label>Payment Gateway</label>
+                        <label class="transaction-detail-view-label">Payment Gateway</label>
                         <p>{{ modelValue?.financialGateway?.text }}</p>
                     </div>
 
                     <div v-if="options.showForeignCurrencyFields && modelValue?.foreignCurrencyDisplay">
-                        <label>Foreign Currency</label>
+                        <label class="transaction-detail-view-label">Foreign Currency</label>
                         <p>{{ modelValue?.foreignCurrencyDisplay }}</p>
                     </div>
 
                     <div v-if="modelValue?.transactionCode">
-                        <label>Transaction Reference</label>
+                        <label class="transaction-detail-view-label">Transaction Reference</label>
                         <p>{{ modelValue?.transactionCode }}</p>
                     </div>
 
                     <div v-if="modelValue?.foreignKey">
-                        <label>Foreign Key</label>
+                        <label class="transaction-detail-view-label">Foreign Key</label>
                         <p>{{ modelValue?.foreignKey }}</p>
                     </div>
 
                     <div v-if="modelValue?.scheduledTransaction">
-                        <label>Scheduled Transaction Id</label>
+                        <label class="transaction-detail-view-label">Scheduled Transaction Id</label>
                         <p>
                             <a v-if="modelValue.scheduledTransaction.url"
                                :href="modelValue.scheduledTransaction.url">
@@ -118,33 +118,33 @@
                     </div>
 
                     <div v-if="modelValue?.refundDetails">
-                        <label>Refund Details</label>
+                        <label class="transaction-detail-view-label">Refund Details</label>
 
                         <p v-if="modelValue.refundDetails.originalTransactionIdKey">
                             Yes (<a :href="getTransactionLink(modelValue.refundDetails.originalTransactionIdKey)">Original Transaction</a>)
                         </p>
                         <p v-else>Yes</p>
 
-                        <label>Refund Reason</label>
+                        <label class="transaction-detail-view-label">Refund Reason</label>
                         <p>{{ modelValue?.refundDetails.refundReason?.text }}</p>
 
-                        <label>Refund Summary</label>
+                        <label class="transaction-detail-view-label">Refund Summary</label>
                         <p>{{ modelValue?.refundDetails.refundReasonSummary }}</p>
 
                     </div>
-                    <div class="multi-line" v-if="modelValue?.status">
-                        <label>Status</label>
+                    <div class="transaction-detail-view-multi-line" v-if="modelValue?.status">
+                        <label class="transaction-detail-view-label">Status</label>
                         <p>{{ modelValue?.status }}</p>
                         <p><small>{{ modelValue?.statusMessage }}</small></p>
                     </div>
 
-                    <div class="multi-line" v-if="(modelValue?.registrations && modelValue.registrations.length > 0)">
-                        <label>Registrations</label>
+                    <div class="transaction-detail-view-multi-line" v-if="(modelValue?.registrations && modelValue.registrations.length > 0)">
+                        <label class="transaction-detail-view-label">Registrations</label>
                         <div v-for="(registration, index) in modelValue.registrations" :key="index"><a :href="registration.url ?? ''" target="_blank">{{ registration.text }}</a></div>
                     </div>
 
-                    <div class="multi-line" v-if="(modelValue?.updates && modelValue.updates.length > 0)">
-                        <label>Updates</label>
+                    <div class="transaction-detail-view-multi-line" v-if="(modelValue?.updates && modelValue.updates.length > 0)">
+                        <label class="transaction-detail-view-label">Updates</label>
                         <ul>
                             <li v-for="(update, index) in modelValue.updates" :key="index" v-html="update"></li>
                         </ul>
@@ -158,14 +158,14 @@
                 </div>
                 <div class="col-md-8">
                     <ContentStack v-if="allocationsGridData">
-                        <div class="mb-4">
+                        <div class="transaction-detail-view-grid-section">
                             <h6>Transaction Allocations</h6>
                             <Grid :data="allocationsGridData"
                                   keyField="idKey"
                                   liveUpdates
                                   light
                                   :isFooterHidden="true"
-                                  class="mb-0">
+                                  class="transaction-detail-view-grid">
                                 <TextColumn name="Name"
                                             field="accountName"
                                             title="Account" />
@@ -175,28 +175,28 @@
                                 <Column name="processingFees"
                                         title="Processing Fees">
                                     <template #format="{ row }">
-                                        <strong v-if="row.isTotalRow">{{ toCurrencyOrNull(row.processingFees, options.currencyInfo) }}</strong>
+                                        <strong v-if="row.isTotalRow" class="transaction-detail-total">{{ toCurrencyOrNull(row.processingFees, options.currencyInfo) }}</strong>
                                         <template v-else>{{ toCurrencyOrNull(row.processingFees, options.currencyInfo) }}</template>
                                     </template>
                                 </Column>
                                 <Column name="amount"
                                         title="Amount">
                                     <template #format="{ row }">
-                                        <strong v-if="row.isTotalRow">{{ toCurrencyOrNull(row.amount, options.currencyInfo) }}</strong>
+                                        <strong v-if="row.isTotalRow" class="transaction-detail-total">{{ toCurrencyOrNull(row.amount, options.currencyInfo) }}</strong>
                                         <template v-else>{{ toCurrencyOrNull(row.amount, options.currencyInfo) }}</template>
                                     </template>
                                 </Column>
                                 <AttributeColumns :attributes="allocationAttributeFields" :filter="undefined" />
                             </Grid>
                         </div>
-                        <div v-if="modelValue?.refunds?.length && modelValue.refunds.length > 0" class="mb-4">
+                        <div v-if="modelValue?.refunds?.length && modelValue.refunds.length > 0" class="transaction-detail-view-grid-section">
                             <h6>Refunds</h6>
                             <Grid :data="refundsGridData"
                                   keyField="idKey"
                                   liveUpdates
                                   light
                                   :isFooterHidden="true"
-                                  class="mb-0">
+                                  class="transaction-detail-view-grid">
 
                                 <Column name="dateTime"
                                         title="Date/Time">
@@ -217,14 +217,14 @@
                                             title="Amount" />
                             </Grid>
                         </div>
-                        <div v-if="modelValue?.relatedTransactions?.length && modelValue.relatedTransactions.length > 0" class="mb-4">
+                        <div v-if="modelValue?.relatedTransactions?.length && modelValue.relatedTransactions.length > 0" class="transaction-detail-view-grid-section">
                             <h6>Related Transactions</h6>
                             <Grid :data="relatedTransactionsGridData"
                                   keyField="idKey"
                                   liveUpdates
                                   light
                                   :isFooterHidden="true"
-                                  class="mb-0">
+                                  class="transaction-detail-view-grid">
 
                                 <Column name="dateTime"
                                         title="Date/Time">
@@ -256,59 +256,6 @@
         </div>
     </transition>
 </template>
-
-<style scoped>
-:deep(.displaycard-heading) {
-    display: none;
-}
-
-:deep(.displaycard-content) {
-    gap: var(--spacing-large);
-    justify-content: flex-end;
-}
-
-:deep(.form-group) {
-    margin-bottom: 0;
-}
-
-
-.ti-map-pin {
-    padding-top: 5px;
-    font-size: 1.25rem;
-}
-
-.address-container {
-    max-width: 1200px;
-    width: 100%;
-}
-
-label {
-    font-weight: var(--font-weight-regular);
-    color: var(--color-interface-medium);
-}
-
-.multi-line {
-    margin: 0 0 calc(var(--font-size-regular) * var(--line-height-normal) / 2);
-}
-
-.multi-line p {
-    margin-bottom: 0;
-}
-
-.image-container {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1rem;
-}
-
-.txn-image {
-    width: 100%;
-}
-
-strong {
-    font-weight: var(--font-weight-semibold);
-}
-</style>
 
 <script setup lang="ts">
     import { computed, PropType, ref } from "vue";

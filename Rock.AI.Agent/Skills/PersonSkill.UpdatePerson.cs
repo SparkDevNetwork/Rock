@@ -31,6 +31,8 @@ using Rock.SystemGuid;
 using Rock.Utility;
 using Rock.Web.Cache;
 
+using CommunicationType = Rock.Model.CommunicationType;
+
 namespace Rock.AI.Agent.Skills;
 
 internal sealed partial class PersonSkill
@@ -316,7 +318,7 @@ internal sealed partial class PersonSkill
         string firstName,
         string middleName,
         string lastName,
-        Rock.Model.Gender? gender,
+        Gender? gender,
         out string errorMessage )
     {
         errorMessage = null;

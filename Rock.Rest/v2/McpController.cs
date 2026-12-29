@@ -35,11 +35,13 @@ using System.Threading.Tasks;
 using System.Net.Http;
 using System.Linq;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
+#else
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 #endif
 
 namespace Rock.Rest.v2
@@ -106,7 +108,11 @@ namespace Rock.Rest.v2
 
                 var agent = _agentBuilder.Build( agentCache.Id );
 
+#if REVIEW_NETFRAMEWORK
                 using ( var contentStream = await Request.Content.ReadAsStreamAsync() )
+#else
+                using ( var contentStream = await ReadRequestBodyAsync( cancellationToken ) )
+#endif
                 {
                     var mcpRequest = new McpRequest
                     {
@@ -117,9 +123,14 @@ namespace Rock.Rest.v2
 
                     if ( mcpResponse.Content == null )
                     {
+#if REVIEW_NETFRAMEWORK
                         return StatusCode( HttpStatusCode.Accepted );
+#else
+                        return StatusCode( Microsoft.AspNetCore.Http.StatusCodes.Status202Accepted );
+#endif
                     }
 
+#if REVIEW_NETFRAMEWORK
                     var result = new HttpResponseMessage( HttpStatusCode.OK )
                     {
                         Content = new StreamContent( mcpResponse.Content )
@@ -128,6 +139,9 @@ namespace Rock.Rest.v2
                     result.Content.Headers.ContentType = new MediaTypeHeaderValue( "application/json" );
 
                     return ResponseMessage( result );
+#else
+                    return File( mcpResponse.Content, "application/json" );
+#endif
                 }
             }
         }
@@ -171,20 +185,31 @@ namespace Rock.Rest.v2
 
                 var agent = _agentBuilder.Build( agentCache.Id );
 
+#if REVIEW_NETFRAMEWORK
                 using ( var contentStream = await Request.Content.ReadAsStreamAsync() )
+#endif
                 {
                     var mcpRequest = new McpRequest
                     {
+#if REVIEW_NETFRAMEWORK
                         Content = contentStream
+#else
+                        Content = await ReadRequestBodyAsync( cancellationToken )
+#endif
                     };
 
                     var mcpResponse = await _mcpServer.HandleRequestAsync( agent, mcpRequest, cancellationToken );
 
                     if ( mcpResponse.Content == null )
                     {
+#if REVIEW_NETFRAMEWORK
                         return StatusCode( HttpStatusCode.Accepted );
+#else
+                        return Accepted();
+#endif
                     }
 
+#if REVIEW_NETFRAMEWORK
                     var result = new HttpResponseMessage( HttpStatusCode.OK )
                     {
                         Content = new StreamContent( mcpResponse.Content )
@@ -193,8 +218,38 @@ namespace Rock.Rest.v2
                     result.Content.Headers.ContentType = new MediaTypeHeaderValue( "application/json" );
 
                     return ResponseMessage( result );
+#else
+                    return File( mcpResponse.Content, "application/json" );
+#endif
                 }
             }
         }
+
+#if REVIEW_NET
+        /*
+            12/28/26 - CLAUDE
+
+            The MCP server deserializes the request synchronously. Kestrel does
+            not allow synchronous reads of the request body, so without this
+            every MCP request throws an InvalidOperationException.
+
+            Reason: Kestrel only allows the request body to be read asynchronously.
+        */
+
+        /// <summary>
+        /// Reads the request body into memory so it can be read synchronously.
+        /// </summary>
+        /// <param name="cancellationToken">Cancellation token to cancel the read.</param>
+        /// <returns>A stream with the content of the request body.</returns>
+        private async Task<System.IO.Stream> ReadRequestBodyAsync( CancellationToken cancellationToken )
+        {
+            var content = new System.IO.MemoryStream();
+
+            await Request.Body.CopyToAsync( content, cancellationToken );
+            content.Position = 0;
+
+            return content;
+        }
+#endif
     }
 }

@@ -17,7 +17,9 @@
 
 using System;
 using System.Collections.Generic;
+#if REVIEW_NETFRAMEWORK
 using System.Data.Entity.Infrastructure;
+#endif
 using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -97,6 +99,7 @@ public partial class NoteSkillTests
         return note;
     }
 
+#if REVIEW_NETFRAMEWORK
     /// <summary>
     /// Makes <see cref="NoteService.GetAllDescendents(int)"/> report that no
     /// note has any replies. That method uses a raw SQL query, which the mocked
@@ -113,6 +116,7 @@ public partial class NoteSkillTests
             .Setup( m => m.SqlQuery( It.IsAny<string>(), It.IsAny<object[]>() ) )
             .Returns( emptyQueryMock.Object );
     }
+#endif
 
     #endregion
 }

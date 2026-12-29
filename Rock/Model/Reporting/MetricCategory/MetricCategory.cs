@@ -41,7 +41,9 @@ namespace Rock.Model
         /// The metric identifier.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_MetricCategory", 0 )]
+#endif
         public int MetricId { get; set; }
 
         /// <summary>
@@ -51,7 +53,9 @@ namespace Rock.Model
         /// The category identifier.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_MetricCategory", 1 )]
+#endif
         public int CategoryId { get; set; }
 
         /// <summary>

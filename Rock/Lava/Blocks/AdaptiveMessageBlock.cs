@@ -205,7 +205,11 @@ namespace Rock.Lava.Blocks
                                 }
                             )
                             .Where( joined => !joined.SaturationDays.HasValue ||
+#if REVIEW_NETFRAMEWORK
                                             joined.InteractionDateTime >= DbFunctions.AddDays( currentDate, -joined.SaturationDays.Value ) )
+#else
+                                            joined.InteractionDateTime >= currentDate.AddDays( -joined.SaturationDays.Value ) )
+#endif
                             .GroupBy( joined => joined.AdaptationId )
                             .Select( g => new { AdaptationId = g.Key, InteractionCount = g.Count() } )
                             .ToDictionary( g => g.AdaptationId, g => g.InteractionCount );
@@ -222,7 +226,7 @@ namespace Rock.Lava.Blocks
                 if ( requiresSegments )
                 {
                     personSegmentIdList = LavaPersonalizationHelper.GetPersonalizationSegmentIdListForPersonFromContextCookie(
-                        context, System.Web.HttpContext.Current, person );
+                        context, LavaPersonalizationHelper.GetCurrentRequest(), person );
                 }
 
                 var adaptationQry = adaptiveMessages

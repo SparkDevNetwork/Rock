@@ -249,7 +249,7 @@ namespace Rock.Blocks.Core
 
                 if ( clearDeviceCache )
                 {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                     Rock.CheckIn.KioskDevice.Clear();
                     Rock.CheckIn.KioskLabel.Remove( guid );
 #endif

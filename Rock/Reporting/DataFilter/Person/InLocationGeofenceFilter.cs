@@ -155,8 +155,13 @@ namespace Rock.Reporting.DataFilter.Person
 
                     if ( geoString.IsNotNullOrWhiteSpace() && geoString.StartsWith( "POLYGON" ) )
                     {
+#if NETFRAMEWORK
                         var location = locationService.GetByGeoFence( DbGeography.PolygonFromText( geoString, DbGeography.DefaultCoordinateSystemId ) );
                         locationGuid = location.Guid;
+#else
+                        var location = locationService.GetByGeoFence( Rock.Core.Geography.GeographyHelpers.ParsePolygon( geoString ) );
+                        locationGuid = location.Guid;
+#endif
                     }
                 }
             }
@@ -229,7 +234,7 @@ function() {
             return result;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.
@@ -338,14 +343,22 @@ function() {
 
             RockContext rockContext = ( RockContext ) serviceInstance.Context;
 
+#if NET
+            var geoFence = new LocationService( rockContext )
+#else
             DbGeography geoFence = new LocationService( rockContext )
+#endif
                 .Get( locationGuid ).GeoFence;
 
             Guid familyGroupTypeGuid = Rock.SystemGuid.GroupType.GROUPTYPE_FAMILY.AsGuid();
             int familyGroupTypeId = new GroupTypeService( rockContext ).Get( familyGroupTypeGuid ).Id;
 
             var groupLocationQry = new GroupLocationService( rockContext )
+#if NET
+                .GetMappedLocationsByGeofences( new List<NetTopologySuite.Geometries.Polygon> { geoFence } )
+#else
                 .GetMappedLocationsByGeofences( new List<DbGeography> { geoFence } )
+#endif
                 .Where( gl => gl.Group.GroupType.Id == familyGroupTypeId );
 
             if ( selections.Length >= 2 )

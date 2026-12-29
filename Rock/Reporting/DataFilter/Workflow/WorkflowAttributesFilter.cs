@@ -157,7 +157,9 @@ namespace Rock.Reporting.DataFilter.Workflow
                 ? new WorkflowTypeService( rockContext ).Get( config.WorkflowTypeId ?? 0 )
                 : null;
 
-            var attributes = GetFilterableAttributes( workflowType?.Id );
+            var attributes = GetFilterableAttributes( workflowType?.Id )
+                .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
+                .ToList();
             var sources = attributes
                 .Select( a => new
                 {
@@ -275,14 +277,20 @@ namespace Rock.Reporting.DataFilter.Workflow
 
                 if ( workflowTypeGuid == Guid.Empty )
                 {
-                    sources = GetFilterableAttributes( null ).Select( GetFieldFilterSource ).ToList();
+                    sources = GetFilterableAttributes( null )
+                        .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
+                        .Select( GetFieldFilterSource )
+                        .ToList();
                 }
                 else
                 {
                     var workflowTypeId = WorkflowTypeCache.GetId( workflowTypeGuid );
 
                     sources = workflowTypeId.HasValue
-                        ? GetFilterableAttributes( workflowTypeId ).Select( GetFieldFilterSource ).ToList()
+                        ? GetFilterableAttributes( workflowTypeId )
+                            .Where( a => IsAttributeViewable( a.Guid, requestContext?.CurrentPerson ) )
+                            .Select( GetFieldFilterSource )
+                            .ToList()
                         : new List<FieldFilterSourceBag>();
                 }
 
@@ -293,6 +301,29 @@ namespace Rock.Reporting.DataFilter.Workflow
             }
 
             return null;
+        }
+
+        /// <inheritdoc/>
+        public override bool IsSelectionAuthorizedForEdit( Type entityType, string selection, Rock.Model.Person person )
+        {
+            if ( selection.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            var config = SelectionConfig.Parse( selection );
+
+            if ( config?.WorkflowTypeId != null )
+            {
+                var workflowType = WorkflowTypeCache.Get( config.WorkflowTypeId.Value );
+
+                if ( workflowType != null && !workflowType.IsAuthorized( Rock.Security.Authorization.VIEW, person ) )
+                {
+                    return false;
+                }
+            }
+
+            return IsFieldSelectionViewable( GetWorkflowAttributes( config.WorkflowTypeId ), config.AttributeKey, person );
         }
 
         #endregion
@@ -370,7 +401,7 @@ namespace Rock.Reporting.DataFilter.Workflow
             return selection;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.
@@ -436,6 +467,9 @@ namespace Rock.Reporting.DataFilter.Workflow
             FilterField filterControl = containerControl.FirstParentControlOfType<FilterField>();
 
             var entityFields = GetWorkflowAttributes( workflowTypePicker.SelectedValueAsId() );
+            // Only viewable attributes are offered, but value controls are built for every attribute
+            // so a saved filter on an attribute the person cannot view still round-trips unchanged.
+            var viewableEntityFields = GetViewableAttributeFields( entityFields, filterControl.RockBlock()?.CurrentPerson );
 
             // Create the field selection dropdown
             string propertyControlId = string.Format( "{0}_ddlProperty", containerControl.ID );
@@ -456,7 +490,7 @@ namespace Rock.Reporting.DataFilter.Workflow
 
             // add Empty option first
             ddlProperty.Items.Add( new ListItem() );
-            foreach ( var entityField in entityFields )
+            foreach ( var entityField in viewableEntityFields )
             {
                 // Add the field to the dropdown of available fields
                 ddlProperty.Items.Add( new ListItem( entityField.TitleWithoutQualifier, entityField.UniqueName ) );

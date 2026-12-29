@@ -258,6 +258,9 @@ namespace Rock.Blocks.Core
                 .ToList()
                 ?? new List<ListItemBag>();
 
+            // The details are Markdown, so send them to the view as sanitized HTML.
+            bag.ConfigurationDetails.ForEach( d => d.Text = d.Text.ConvertMarkdownToSanitizedHtml() );
+
             return bag;
         }
 
@@ -666,6 +669,11 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult GetComponentDefinition( Guid componentGuid )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to edit automation triggers." );
+            }
+
             var component = _triggerContainer.CreateInstance( componentGuid );
             var definition = component?.GetComponentDefinition( new Dictionary<string, string>(), RockContext, RequestContext );
 
@@ -690,6 +698,11 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult ExecuteComponentRequest( Guid componentGuid, Dictionary<string, string> request, string securityGrantToken )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to edit automation triggers." );
+            }
+
             var securityGrant = SecurityGrant.FromToken( securityGrantToken ) ?? new SecurityGrant();
             var component = _triggerContainer.CreateInstance( componentGuid );
 
@@ -879,6 +892,11 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult GetEventComponentDefinition( Guid componentGuid )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to edit automation events." );
+            }
+
             var component = _eventContainer.CreateInstance( componentGuid );
             var definition = component?.GetComponentDefinition( new Dictionary<string, string>(), RockContext, RequestContext );
 
@@ -903,6 +921,11 @@ namespace Rock.Blocks.Core
         [BlockAction]
         public BlockActionResult ExecuteEventComponentRequest( Guid componentGuid, Dictionary<string, string> request, string securityGrantToken )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to edit automation events." );
+            }
+
             var securityGrant = SecurityGrant.FromToken( securityGrantToken ) ?? new SecurityGrant();
             var component = _eventContainer.CreateInstance( componentGuid );
 

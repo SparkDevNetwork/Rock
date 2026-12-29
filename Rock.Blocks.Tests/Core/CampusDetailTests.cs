@@ -411,7 +411,6 @@ public class CampusDetailTests
             Name = "Renamed Campus",
             Description = "A description.",
             IsActive = false,
-            IsSystem = true,
             ShortCode = "RC",
             TimeZoneId = "Mountain Standard Time",
             Url = "https://rock.example/campus",
@@ -435,7 +434,7 @@ public class CampusDetailTests
         Assert.AreEqual( "Renamed Campus", campus.Name );
         Assert.AreEqual( "A description.", campus.Description );
         Assert.IsFalse( campus.IsActive.Value );
-        Assert.IsTrue( campus.IsSystem );
+        Assert.IsFalse( campus.IsSystem );
         Assert.AreEqual( "RC", campus.ShortCode );
         Assert.AreEqual( "Mountain Standard Time", campus.TimeZoneId );
         Assert.AreEqual( "https://rock.example/campus", campus.Url );
@@ -486,6 +485,52 @@ public class CampusDetailTests
 
         AssertBadRequest( result, "Not authorized to edit" );
         Assert.AreEqual( "Main Campus", campus.Name );
+    }
+
+    [TestMethod]
+    public void Save_SystemCampus_ReturnsBadRequestAndLeavesCampusUnchanged()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        var data = SeedLookupData( rockContext );
+        var campus = SeedCampus( rockContext, data, 1, "Main Campus" );
+        campus.IsSystem = true;
+
+        var block = CreateBlock( rockContext );
+        AllowEdit( rockContext, block );
+        var box = CreateSaveBox( new CampusBag { IdKey = campus.IdKey, Name = "Renamed" } );
+
+        var result = block.Save( box );
+
+        AssertBadRequest( result, "System campuses cannot be edited." );
+        Assert.AreEqual( "Main Campus", campus.Name );
+        Assert.IsTrue( campus.IsSystem );
+    }
+
+    [TestMethod]
+    public void Save_ExistingCampusWithIsSystemPosted_LeavesIsSystemFalse()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        var data = SeedLookupData( rockContext );
+        var campus = SeedCampus( rockContext, data, 1, "Main Campus" );
+
+        var block = CreateBlock( rockContext );
+        AllowEdit( rockContext, block );
+        var box = CreateSaveBox( new CampusBag
+        {
+            IdKey = campus.IdKey,
+            Name = "Renamed Campus",
+            IsActive = true,
+            IsSystem = true,
+            Location = data.CampusLocation.ToListItemBag()
+        } );
+
+        var result = block.Save( box );
+
+        GetContent<ValidPropertiesBox<CampusBag>>( result, HttpStatusCode.OK );
+        Assert.AreEqual( "Renamed Campus", campus.Name );
+        Assert.IsFalse( campus.IsSystem );
     }
 
     [TestMethod]
@@ -1019,6 +1064,25 @@ public class CampusDetailTests
         var result = block.Delete( campus.IdKey );
 
         AssertBadRequest( result, "Not authorized to edit" );
+        Assert.Contains( campus, rockContext.Set<Campus>() );
+    }
+
+    [TestMethod]
+    public void Delete_SystemCampus_ReturnsBadRequestAndKeepsCampus()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+        var data = SeedLookupData( rockContext );
+        var campus = SeedCampus( rockContext, data, 1, "Main Campus" );
+        campus.IsSystem = true;
+        SeedCampus( rockContext, data, 2, "North Campus" );
+
+        var block = CreateBlock( rockContext );
+        AllowEdit( rockContext, block );
+
+        var result = block.Delete( campus.IdKey );
+
+        AssertBadRequest( result, "System campuses cannot be deleted." );
         Assert.Contains( campus, rockContext.Set<Campus>() );
     }
 

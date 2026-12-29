@@ -19,7 +19,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Data.Entity;
+#if REVIEW_NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#else
 using System.Data.Entity.Spatial;
+#endif
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Dynamic;
@@ -39,7 +43,9 @@ using Humanizer.Localisation;
 
 using Ical.Net;
 
+#if REVIEW_NETFRAMEWORK
 using ImageResizer;
+#endif
 
 using Rock;
 using Rock.Attribute;
@@ -514,7 +520,7 @@ namespace Rock.Lava
                 // Include deceased members so that a deceased person's family address still resolves; the query below targets this person's own
                 // family membership, which is filtered out by the default (IsDeceased == false) query when the person is deceased.
                 var groupMemberQuery = new GroupMemberService( LavaHelper.GetRockContextFromLavaContext( context ) )
-                    .Queryable( "GroupLocations.Location", true )
+                    .Queryable( true )
                     .AsNoTracking()
                     .Where( m => m.PersonId == person.Id &&
                                  m.Group.GroupTypeId == familyGroupTypeId );
@@ -600,7 +606,11 @@ namespace Rock.Lava
                                 case "GeoPoint":
                                     if ( location.GeoPoint != null )
                                     {
+#if REVIEW_NET
+                                        qualifier = qualifier.Replace( match.ToString(), string.Format( "{0},{1}", location.Latitude.ToString(), location.Longitude.ToString() ) );
+#else
                                         qualifier = qualifier.Replace( match.ToString(), string.Format( "{0},{1}", location.GeoPoint.Latitude.ToString(), location.GeoPoint.Longitude.ToString() ) );
+#endif
                                     }
                                     else
                                     {
@@ -611,7 +621,11 @@ namespace Rock.Lava
                                 case "Latitude":
                                     if ( location.GeoPoint != null )
                                     {
+#if REVIEW_NET
+                                        qualifier = qualifier.Replace( match.ToString(), location.Latitude.ToString() );
+#else
                                         qualifier = qualifier.Replace( match.ToString(), location.GeoPoint.Latitude.ToString() );
+#endif
                                     }
                                     else
                                     {
@@ -622,7 +636,11 @@ namespace Rock.Lava
                                 case "Longitude":
                                     if ( location.GeoPoint != null )
                                     {
+#if REVIEW_NET
+                                        qualifier = qualifier.Replace( match.ToString(), location.Longitude.ToString() );
+#else
                                         qualifier = qualifier.Replace( match.ToString(), location.GeoPoint.Longitude.ToString() );
+#endif
                                     }
                                     else
                                     {
@@ -778,6 +796,9 @@ namespace Rock.Lava
         /// </returns>
         public static string ZebraPhoto( ILavaRenderContext context, object input, string size = "395", double brightness = 1.0, double contrast = 1.0, string fileName = "LOGO", int rotationDegree = 0 )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var person = GetPerson( input, context );
             try
             {
@@ -991,6 +1012,7 @@ namespace Rock.Lava
                 0, 0, originalImage.Width, originalImage.Height, GraphicsUnit.Pixel, imageAttributes );
 
             return adjustedImage;
+#endif
         }
 
         /// <summary>
@@ -1408,11 +1430,13 @@ namespace Rock.Lava
                     return person;
                 }
 
+#if NETFRAMEWORK
                 var checkinPerson = input as CheckIn.CheckInPerson;
                 if ( checkinPerson != null )
                 {
                     return checkinPerson.Person;
                 }
+#endif
             }
 
             return null;

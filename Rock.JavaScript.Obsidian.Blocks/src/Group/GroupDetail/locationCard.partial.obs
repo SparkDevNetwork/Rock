@@ -2,7 +2,7 @@
 <template>
     <component :is="rootTag"
                :href="modelValue.mapUrl || undefined"
-               class="location-card rounded text-decoration-none">
+               class="location-card text-decoration-none">
         <div class="location-card-map-wrap">
             <div ref="mapContainer" class="location-card-map ratio-video w-100"></div>
             <span v-if="modelValue.mapUrl" class="location-card-expand" aria-hidden="true">

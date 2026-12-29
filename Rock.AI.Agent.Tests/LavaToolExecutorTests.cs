@@ -304,6 +304,140 @@ public class LavaToolExecutorTests
 
     #endregion
 
+    #region ValidateArguments Tests
+
+    private static ParameterSchema ColorParameter( bool isRequired = false, string defaultValue = null, bool isCollection = false )
+    {
+        return new ParameterSchema
+        {
+            Name = "Color",
+            DataType = ParameterSchemaDataType.String,
+            IsRequired = isRequired,
+            DefaultValue = defaultValue,
+            IsCollection = isCollection,
+            AllowedValues = new List<string> { "Red", "Blue" }
+        };
+    }
+
+    [TestMethod]
+    public void ValidateArguments_AllowedValueAnyCase_ReturnsNull()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter() };
+        var args = new KernelArguments { ["Color"] = "bLuE" };
+
+        Assert.IsNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_ValueNotInList_ReturnsAllowedValuesMessage()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter() };
+        var args = new KernelArguments { ["Color"] = "Green" };
+
+        var error = LavaToolExecutor.ValidateArguments( parameters, args );
+
+        Assert.IsNotNull( error );
+        Assert.Contains( "Red, Blue", error );
+        Assert.DoesNotContain( "Green", error );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_RequiredMissing_ReturnsRequiredMessage()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter( isRequired: true ) };
+        var args = new KernelArguments();
+
+        var error = LavaToolExecutor.ValidateArguments( parameters, args );
+
+        Assert.IsNotNull( error );
+        Assert.Contains( "'Color'", error );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_RequiredMissingWithDefault_ReturnsNull()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter( isRequired: true, defaultValue: "Red" ) };
+        var args = new KernelArguments();
+
+        Assert.IsNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_RequiredBlank_ReturnsRequiredMessage()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter( isRequired: true ) };
+        var args = new KernelArguments { ["Color"] = " " };
+
+        Assert.IsNotNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_OptionalBlank_ReturnsNull()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter() };
+        var args = new KernelArguments { ["Color"] = "" };
+
+        Assert.IsNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_CollectionOfAllowedValues_ReturnsNull()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter( isCollection: true ) };
+        var args = new KernelArguments { ["Color"] = "[\"Red\",\"blue\"]" };
+
+        Assert.IsNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_CollectionWithOtherValue_ReturnsAllowedValuesMessage()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter( isCollection: true ) };
+        var args = new KernelArguments { ["Color"] = new List<object> { "Red", "Green" } };
+
+        Assert.IsNotNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_RequiredCollectionEmpty_ReturnsRequiredMessage()
+    {
+        var parameters = new List<ParameterSchema> { ColorParameter( isRequired: true, isCollection: true ) };
+        var args = new KernelArguments { ["Color"] = "[]" };
+
+        Assert.IsNotNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_NoConstraints_AcceptsAnything()
+    {
+        var parameters = new List<ParameterSchema>
+        {
+            new ParameterSchema { Name = "Note", DataType = ParameterSchemaDataType.String }
+        };
+        var args = new KernelArguments { ["Note"] = "anything at all" };
+
+        Assert.IsNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    [TestMethod]
+    public void ValidateArguments_NonStringWithStaleAllowedValues_IsNotChecked()
+    {
+        var parameters = new List<ParameterSchema>
+        {
+            new ParameterSchema
+            {
+                Name = "Count",
+                DataType = ParameterSchemaDataType.Number,
+                AllowedValues = new List<string> { "Red", "Blue" }
+            }
+        };
+        var args = new KernelArguments { ["Count"] = "5" };
+
+        Assert.IsNull( LavaToolExecutor.ValidateArguments( parameters, args ) );
+    }
+
+    #endregion
+
     #region ConvertValueToCollection Tests
 
     [TestMethod]

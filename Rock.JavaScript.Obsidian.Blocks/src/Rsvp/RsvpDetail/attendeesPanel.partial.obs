@@ -33,12 +33,11 @@
                 :exportValue="getStatusSortValue"
                 width="18%">
             <template #format="{ row }">
-                <div class="flex-grow-1">
+                <div class="rsvp-detail-attendee-select">
                     <DropDownList :modelValue="(row.status as string) ?? AttendeeStatus.NoResponse"
                                   :items="statusItems"
                                   :showBlankItem="false"
                                   :disabled="!bag.isEditable"
-                                  formGroupClasses="mb-0"
                                   @update:modelValue="onStatusChanged(row, $event as string)" />
                 </div>
             </template>
@@ -56,12 +55,11 @@
                 :exportValue="getDeclineReasonFilterValue"
                 width="27%">
             <template #format="{ row }">
-                <div class="flex-grow-1">
+                <div class="rsvp-detail-attendee-select">
                     <DropDownList :modelValue="(row.declineReasonValueGuid as string) ?? ''"
                                   :items="bag.attendeeDeclineReasons ?? []"
                                   :showBlankItem="true"
                                   :disabled="!bag.isEditable || row.status !== AttendeeStatus.Decline"
-                                  formGroupClasses="mb-0"
                                   @update:modelValue="onDeclineReasonChanged(row, $event as string)" />
                 </div>
             </template>
@@ -79,12 +77,12 @@
             <template #format="{ row }">
                 <button v-if="bag.isEditable && row.status === AttendeeStatus.Decline"
                         type="button"
-                        class="btn btn-link p-0 text-decoration-none d-flex align-items-center w-100 text-left"
+                        class="btn btn-link rsvp-detail-attendee-note-button"
                         @click="onEditNoteClick($event, row)">
-                    <span class="flex-grow-1 text-truncate" :class="row.declineNote ? 'text-body' : 'text-muted'">{{ (row.declineNote as string) || "Add note..." }}</span>
-                    <i class="ti ti-pencil text-muted ml-1"></i>
+                    <span class="rsvp-detail-attendee-note-text" :class="{ 'is-empty': !row.declineNote }">{{ (row.declineNote as string) || "Add note..." }}</span>
+                    <i class="ti ti-pencil rsvp-detail-attendee-note-icon"></i>
                 </button>
-                <span v-else-if="row.status === AttendeeStatus.Decline" class="d-block text-truncate">{{ row.declineNote as string }}</span>
+                <span v-else-if="row.status === AttendeeStatus.Decline" class="rsvp-detail-attendee-note">{{ row.declineNote as string }}</span>
             </template>
         </Column>
     </Grid>
@@ -94,7 +92,7 @@
             :onSave="onNoteFlyoutSave"
             width="600px">
         <template #header>
-            <h4 class="mb-0">Decline Note</h4>
+            <h4 class="rsvp-detail-attendee-note-title">Decline Note</h4>
         </template>
 
         <NotificationBox v-if="noteErrorMessage" alertType="danger" dismissible @dismiss="noteErrorMessage = ''">
@@ -104,7 +102,7 @@
         <TextBox v-model="editingNote" textMode="multiline" :rows="4" label="Note" />
 
         <template #footer>
-            <div class="d-flex justify-content-end">
+            <div class="rsvp-detail-attendee-note-actions">
                 <RockButton type="submit"
                             :btnType="BtnType.Primary"
                             :btnSize="BtnSize.Small"

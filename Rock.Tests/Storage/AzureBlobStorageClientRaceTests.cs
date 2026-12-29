@@ -126,6 +126,17 @@ namespace Rock.Tests.Storage
                 $"Threads threw {errors.Count} exception(s), first: {( errors.TryPeek( out var first ) ? first.ToString() : "n/a" )}" );
         }
 
+#if NETFRAMEWORK
+        /*
+            11/17/26 - CLAUDE
+
+            This test walks other threads' stacks with new StackTrace( Thread, bool ),
+            which only exists on .NET Framework. .NET Core has no in-process way
+            to sample another managed thread's stack, so the test runs only on
+            net472. The hang test above runs on both.
+
+            Reason: The thread stack API does not exist on .NET Core.
+        */
         /// <summary>
         /// Companion to <see cref="GetBlobClient_ConcurrentCallsWithVariedContainers_DoesNotHangOrThrow"/>
         /// that programmatically confirms the specific claim in issue #6919: when a hang occurs,
@@ -280,5 +291,6 @@ namespace Rock.Tests.Storage
                 $"unsynchronized Dictionary was corrupted by racing Add calls, so subsequent lookups " +
                 $"spin in FindEntry indefinitely." );
         }
+#endif
     }
 }

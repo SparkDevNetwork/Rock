@@ -38,7 +38,54 @@ namespace Rock.Mailgun
             var key = timestamp.ToString() + token;
             var result = GenerateNewHMAC( apiKey, key );
 
-            return result.Equals( signature, StringComparison.OrdinalIgnoreCase );
+            return FixedTimeEquals( result.ToLowerInvariant(), signature?.ToLowerInvariant() );
+        }
+
+        /// <summary>
+        /// Determines whether the Mailgun request timestamp is within the
+        /// allowed window of the current time, in either direction.
+        /// </summary>
+        /// <param name="timestamp">The timestamp, in Unix seconds.</param>
+        /// <param name="maxAge">The maximum allowed difference from the current time.</param>
+        /// <returns><c>true</c> if the timestamp is within the window; otherwise <c>false</c>.</returns>
+        public static bool IsTimestampFresh( int timestamp, TimeSpan maxAge )
+        {
+            DateTimeOffset sent;
+
+            try
+            {
+                sent = DateTimeOffset.FromUnixTimeSeconds( timestamp );
+            }
+            catch ( ArgumentOutOfRangeException )
+            {
+                return false;
+            }
+
+            return Math.Abs( ( DateTimeOffset.UtcNow - sent ).TotalSeconds ) <= maxAge.TotalSeconds;
+        }
+
+        /// <summary>
+        /// Compares two strings in a way that takes the same amount of time
+        /// regardless of where they differ.
+        /// </summary>
+        /// <param name="a">The first string.</param>
+        /// <param name="b">The second string.</param>
+        /// <returns><c>true</c> if the strings are equal; otherwise <c>false</c>.</returns>
+        private static bool FixedTimeEquals( string a, string b )
+        {
+            if ( a == null || b == null || a.Length != b.Length )
+            {
+                return false;
+            }
+
+            var difference = 0;
+
+            for ( var i = 0; i < a.Length; i++ )
+            {
+                difference |= a[i] ^ b[i];
+            }
+
+            return difference == 0;
         }
 
         /// <summary>

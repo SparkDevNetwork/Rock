@@ -43,6 +43,11 @@ SELECT fa.Id [AccountId]
 	,c.ShortCode [CampusShortCode]
     ,fa.[ParentAccountId]
 	,1 [Count]
+	,fa.[Id]
+	,fa.[Guid]
+	,fa.[ForeignId]
+	,fa.[ForeignGuid]
+	,fa.[ForeignKey]
 FROM FinancialAccount fa
 LEFT JOIN DefinedValue dvAccountType ON fa.AccountTypeValueId = dvAccountType.Id
 LEFT JOIN Campus c ON fa.CampusId = c.Id

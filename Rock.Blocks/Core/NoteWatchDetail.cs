@@ -298,7 +298,14 @@ namespace Rock.Blocks.Core
             bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: true );
 
             var watchedEntity = GetEntity( entity.EntityTypeId, entity.EntityId );
-            bag.EntityName = watchedEntity?.ToString();
+            if ( IsWatchedEntityViewAuthorized( watchedEntity ) )
+            {
+                bag.EntityName = watchedEntity?.ToString();
+            }
+            else
+            {
+                bag.EntityName = GetNotAuthorizedToViewText( entity.EntityTypeId, entity.EntityId );
+            }
 
             return bag;
         }
@@ -314,18 +321,29 @@ namespace Rock.Blocks.Core
             var bag = GetCommonEntityBag( entity );
 
             var watchedEntity = GetEntity( entity.EntityTypeId, entity.EntityId );
+            var isViewAuthorized = IsWatchedEntityViewAuthorized( watchedEntity );
+            var notAuthorizedText = isViewAuthorized ? null : GetNotAuthorizedToViewText( entity.EntityTypeId, entity.EntityId );
+
+            // The person and group pickers keep the real value with replacement text,
+            // so the picker explains itself and saving keeps the existing watch target.
             if ( watchedEntity is Person person )
             {
-                bag.WatchedEntity = person.PrimaryAlias.ToListItemBag();
+                bag.WatchedEntity = isViewAuthorized
+                    ? person.PrimaryAlias.ToListItemBag()
+                    : new ListItemBag { Value = person.PrimaryAlias?.Guid.ToString(), Text = notAuthorizedText };
             }
             else if ( watchedEntity is Rock.Model.Group )
             {
-                bag.WatchedEntity = watchedEntity.ToListItemBag();
+                bag.WatchedEntity = isViewAuthorized
+                    ? watchedEntity.ToListItemBag()
+                    : new ListItemBag { Value = watchedEntity.Guid.ToString(), Text = notAuthorizedText };
             }
             else
             {
                 bag.EntityId = entity.EntityId;
-                bag.EntityName = watchedEntity?.ToString();
+                bag.EntityName = isViewAuthorized
+                    ? watchedEntity?.ToString().EncodeHtml()
+                    : $"<span class='label label-danger'>{notAuthorizedText}</span>";
             }
 
             if ( entity.Note != null )
@@ -356,6 +374,30 @@ namespace Rock.Blocks.Core
             }
 
             return new EntityTypeService( RockApp.Current.CreateRockContext() ).GetEntity( entityTypeId.Value, entityId.Value );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may see the watched entity's name.
+        /// </summary>
+        /// <param name="watchedEntity">The entity the note watch targets, or <c>null</c> when there isn't one.</param>
+        /// <returns><c>true</c> if the entity is missing, unsecured or viewable by the current person; otherwise <c>false</c>.</returns>
+        private bool IsWatchedEntityViewAuthorized( IEntity watchedEntity )
+        {
+            return !( watchedEntity is ISecured securedEntity )
+                || securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Gets the text shown in place of a watched entity's name that the current person may not view.
+        /// </summary>
+        /// <param name="entityTypeId">The watched entity's type identifier.</param>
+        /// <param name="entityId">The watched entity's identifier.</param>
+        /// <returns>The plain-text "not authorized" message.</returns>
+        private static string GetNotAuthorizedToViewText( int? entityTypeId, int? entityId )
+        {
+            var entityTypeName = entityTypeId.HasValue ? EntityTypeCache.Get( entityTypeId.Value )?.FriendlyName : null;
+
+            return $"Not authorized to view {entityTypeName} with Id {entityId}";
         }
 
         /// <summary>
@@ -628,18 +670,22 @@ namespace Rock.Blocks.Core
             {
                 var entityType = EntityTypeCache.Get( entityTypeGuid.Value );
                 var watchedEntity = new EntityTypeService( RockContext ).GetEntity( entityType.Id, entityId.Value );
-                if ( watchedEntity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                var securedEntity = watchedEntity as ISecured;
+
+                // A record that isn't securable can't be checked, so its name is withheld too.
+                var isViewAuthorized = securedEntity != null && securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson );
+
+                if ( watchedEntity == null )
                 {
-                    // Do not disclose the name of an entity the person is not allowed to view.
-                    entityName = string.Format( "<span class='label label-danger'>Not authorized to view {0} with Id {1}</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
+                    entityName = string.Format( "<span class='label label-danger'>{0} with Id {1} not found</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
                 }
-                else if ( watchedEntity != null )
+                else if ( !isViewAuthorized )
                 {
-                    entityName = watchedEntity.ToString();
+                    entityName = string.Format( "<span class='label label-danger'>Not authorized to view {0} with Id {1}</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
                 }
                 else
                 {
-                    entityName = string.Format( "<span class='label label-danger'>{0} with Id {1} not found</span>", EntityTypeCache.Get( entityTypeGuid.Value ).FriendlyName, entityId );
+                    entityName = watchedEntity.ToString().EncodeHtml();
                 }
             }
 

@@ -37,7 +37,7 @@
     import PersonPicker from "@Obsidian/Controls/personPicker.obs";
     import DatePicker from "@Obsidian/Controls/datePicker.obs";
     import { PersonSignalListOptionsBag } from "@Obsidian/ViewModels/Blocks/Core/PersonSignalList/personSignalListOptionsBag";
-    import { PersonSignalBag } from "@Obsidian/ViewModels/Blocks/Core/PersonSignalList/PersonSignalBag";
+    import { PersonSignalBag } from "@Obsidian/ViewModels/Blocks/Core/PersonSignalList/personSignalBag";
     import { ValidPropertiesBox } from "@Obsidian/ViewModels/Utility/validPropertiesBox";
     import { setPropertiesBoxValue } from "@Obsidian/Utility/block";
     import { updateRefValue } from "@Obsidian/Utility/component";

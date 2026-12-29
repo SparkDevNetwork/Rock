@@ -40,7 +40,7 @@ import { WorkflowActionTypePickerGetChildrenOptionsBag } from "@Obsidian/ViewMod
 import { MergeFieldPickerGetChildrenOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/mergeFieldPickerGetChildrenOptionsBag";
 import { AssetManagerGetRootFoldersOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/assetManagerGetRootFoldersOptionsBag";
 import { AssetManagerBaseOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/assetManagerBaseOptionsBag";
-import { UniversalItemTreePickerOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/UniversalItemTreePickerOptionsBag";
+import { UniversalItemTreePickerOptionsBag } from "@Obsidian/ViewModels/Rest/Controls/universalItemTreePickerOptionsBag";
 import { flatten } from "./arrayUtils";
 import { toNumberOrNull } from "./numberUtils";
 

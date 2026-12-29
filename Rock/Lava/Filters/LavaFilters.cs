@@ -41,7 +41,9 @@ using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
 
+#if REVIEW_NETFRAMEWORK
 using ImageResizer;
+#endif
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -1164,7 +1166,7 @@ namespace Rock.Lava
 
             // The calendar has no specified timezone, so event dates and times are interpreted
             // for the current Rock timezone.
-            var timeZoneId = TZConvert.WindowsToIana( RockDateTime.OrgTimeZoneInfo.Id );
+            var timeZoneId = RockDateTimeHelper.GetIanaTimeZoneId( RockDateTime.OrgTimeZoneInfo );
             calendar.AddTimeZone( new VTimeZone( timeZoneId ) );
 
             foreach ( var ev in calendar.Events )
@@ -2266,7 +2268,7 @@ namespace Rock.Lava
                     }
 
                     // Otherwise return the formatted value
-                    return field.FormatValue( null, attribute.EntityTypeId, entityId, rawValue, attribute.QualifierValues, false );
+                    return field.FormatValue( attribute.EntityTypeId, entityId, rawValue, attribute.ConfigurationValues, false );
                 }
             }
 
@@ -2466,7 +2468,7 @@ namespace Rock.Lava
 
                 // Because the SaveChanges( true ) skipped the UpdateCache hook, the in-memory caches
                 // still holds the previous ResultData. Invalidate it now.
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, System.Data.Entity.EntityState.Modified );
 #else
                 PersistedDatasetCache.UpdateCachedEntity( dataset.Id, Microsoft.EntityFrameworkCore.EntityState.Modified );
@@ -2587,6 +2589,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string PageRedirect( string input )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             /*
                 6/4/2026 - MSE
 
@@ -2640,6 +2645,7 @@ namespace Rock.Lava
             }
 
             return string.Empty;
+#endif
         }
 
         /// <summary>
@@ -3368,6 +3374,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddMetaTagToHead( string input, string attributeName, string attributeValue )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -3379,6 +3388,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3390,6 +3400,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddLinkTagToHead( string input, string attributeName, string attributeValue )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -3415,6 +3428,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3425,6 +3439,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string SetPageTitle( string input, string titleLocation = "All" )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var page = HttpContext.Current?.Handler as RockPage;
 
             if ( page != null )
@@ -3459,6 +3476,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3470,12 +3488,14 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddScriptLink( ILavaRenderContext context, string input, bool fingerprintLink = false )
         {
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current?.Handler is RockPage page )
             {
                 RockPage.AddScriptLink( page, ResolveRockUrl( context, input ), fingerprintLink );
 
                 return string.Empty;
             }
+#endif
 
             var requestContext = context.GetRockRequestContext();
 
@@ -3493,12 +3513,14 @@ namespace Rock.Lava
         /// <returns></returns>
         public static string AddCssLink( ILavaRenderContext context, string input, bool fingerprintLink = false )
         {
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current?.Handler is RockPage page )
             {
                 RockPage.AddCSSLink( page, ResolveRockUrl( context, input ), fingerprintLink );
 
                 return string.Empty;
             }
+#endif
 
             var requestContext = context.GetRockRequestContext();
 
@@ -3516,6 +3538,9 @@ namespace Rock.Lava
         /// <returns>An empty string if the action succeeds, or an error message.</returns>
         public static string WriteCookie( object input, object value, string expiry = null )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var key = input.ToStringSafe().Trim();
 
             // There is some inconsistency in the way various browsers store a cookie with an empty key.
@@ -3545,20 +3570,38 @@ namespace Rock.Lava
 
             // Return an empty string to indicate success, because this "filter" has a side-effect with no output.
             return string.Empty;
+#endif
         }
 
         /// <summary>
         /// Reads a cookie value from the current HttpRequest.
         /// </summary>
         /// <param name="input"></param>
-        /// <returns>The cookie value, or null if the cookie does not exist.</returns>
+        /// <returns>The cookie value, or null if the cookie does not exist or a <see cref="PersonTokenScope"/> is active.</returns>
         public static string ReadCookie( object input )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var key = input.ToStringSafe().Trim();
 
             if ( string.IsNullOrEmpty( key ) )
             {
                 return "ReadCookie failed: A Key must be specified.";
+            }
+
+            /*
+                12/17/26 - JMH
+
+                A person token scope is used when the author of the text isn't trusted with credentials.
+                The visitor's cookies, and the server variables that repeat them, carry their sign-in.
+                Checking the value isn't reliable, so reading them is off for the whole scope.
+
+                Reason: Limited text should not be able to read the visitor's cookies.
+            */
+            if ( PersonTokenScope.IsActive )
+            {
+                return null;
             }
 
             var request = System.Web.HttpContext.Current?.Request;
@@ -3572,6 +3615,7 @@ namespace Rock.Lava
             }
 
             return null;
+#endif
         }
 
         /// <summary>
@@ -3582,6 +3626,9 @@ namespace Rock.Lava
         /// <returns></returns>
         public static object Client( string input, string parm )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             parm = parm.ToUpper();
 
             switch ( parm )
@@ -3616,6 +3663,12 @@ namespace Rock.Lava
                     }
                 case "LOGIN":
                     {
+                        // A sign-in from a personalized link uses its token as the user name.
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return null;
+                        }
+
                         return HttpContext.Current.Request.ServerVariables["AUTH_USER"];
                     }
                 case "BROWSER":
@@ -3628,10 +3681,17 @@ namespace Rock.Lava
                     }
                 default:
                     {
+                        // Server variables include the cookies and headers of the request.
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return null;
+                        }
+
                         return HttpContext.Current.Request.ServerVariables[parm];
                     }
             }
 
+#endif
         }
 
         /// <summary>
@@ -3674,6 +3734,9 @@ namespace Rock.Lava
         /// <returns>Information about the current page or null if not found.</returns>
         public static object Page( ILavaRenderContext context, string input, string parm )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             PageCache pageCache = null;
             var page = HttpContext.Current?.Handler as RockPage;
 
@@ -3787,6 +3850,12 @@ namespace Rock.Lava
                 case "Cookies":
                     {
                         var cookies = new List<HttpCookieDrop>();
+
+                        if ( PersonTokenScope.IsActive )
+                        {
+                            return cookies;
+                        }
+
                         foreach ( string cookieKey in System.Web.HttpContext.Current.Request.Cookies )
                         {
                             cookies.Add( new HttpCookieDrop( System.Web.HttpContext.Current.Request.Cookies[cookieKey] ) );
@@ -3797,6 +3866,7 @@ namespace Rock.Lava
                 default:
                     return null;
             }
+#endif
         }
 
         /// <summary>
@@ -3806,6 +3876,9 @@ namespace Rock.Lava
         /// <param name="headerName">Name of the header.</param>
         public static void AddResponseHeader( string input, string headerName )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             // Check if header already exists, if so remove current value.
             if ( HttpContext.Current.Response.Headers.AllKeys.Contains( headerName ) )
             {
@@ -3813,6 +3886,7 @@ namespace Rock.Lava
             }
 
             HttpContext.Current.Response.AddHeader( headerName, input );
+#endif
         }
 
         /// <summary>
@@ -3833,8 +3907,12 @@ namespace Rock.Lava
             }
             else
             {
+#if REVIEW_NETFRAMEWORK
                 var page = HttpContext.Current?.Handler as RockPage;
                 parmReturn = page?.PageParameter( parm );
+#else
+                parmReturn = null;
+#endif
             }
 
             if ( parmReturn == null )
@@ -3870,7 +3948,11 @@ namespace Rock.Lava
             Uri inputUri = null;
             if ( inputUrlString.Trim().ToLower() == "current" )
             {
+#if REVIEW_NETFRAMEWORK
                 inputUri = HttpContext.Current?.Request?.Url;
+#else
+                inputUri = RockRequestContextAccessor.Current?.RequestUri;
+#endif
             }
             else
             {
@@ -4481,6 +4563,9 @@ namespace Rock.Lava
         /// <param name="typeOrder">The type order.</param>
         public static void AddQuickReturn( string input, string typeName, int typeOrder = 0 )
         {
+#if REVIEW_NET
+            throw new NotImplementedException();
+#else
             var rockPage = HttpContext.Current?.Handler as RockPage;
             if ( rockPage == null )
             {
@@ -4534,6 +4619,7 @@ namespace Rock.Lava
                     RockPage.AddScriptToHead( rockPage, quickReturnScript, true );
                 }
             }
+#endif
         }
 
         /// <summary>
@@ -4934,7 +5020,14 @@ namespace Rock.Lava
                 }
 
                 // The new System.Linq.Dynamic.Core only works on Queryables
-                return enumerableInput.AsQueryable().Where( filter );
+                var query = enumerableInput.AsQueryable().Where( filter );
+
+                if ( PersonTokenScope.IsActive )
+                {
+                    Rock.Core.EntitySearch.RestrictedMemberExpressionVisitor.Validate( query.Expression, includeCredentialColumns: true );
+                }
+
+                return query;
             }
 
             return null;
@@ -5597,14 +5690,8 @@ namespace Rock.Lava
                 return currentRequest.CurrentPerson;
             }
 
-            // Finally check the HttpContext.
-            var httpContext = System.Web.HttpContext.Current;
-            if ( httpContext != null && httpContext.Items.Contains( "CurrentPerson" ) )
-            {
-                return httpContext.Items["CurrentPerson"] as Person;
-            }
-
-            return null;
+            // Finally, fall back to the ambient RockRequestContext.
+            return Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
         }
 
         /// <summary>
@@ -5668,11 +5755,16 @@ namespace Rock.Lava
                     return fileContent;
                 }
 
+#if REVIEW_NET
+                // Resizing is not implemented on .NET yet (LAVA-9).
+                return fileContent;
+#else
                 ResizeSettings settings = new ResizeSettings( HttpUtility.ParseQueryString( resizeSettings ) );
                 MemoryStream resizedStream = new MemoryStream();
 
                 ImageBuilder.Current.Build( fileContent, resizedStream, settings );
                 return resizedStream;
+#endif
             }
             catch
             {
@@ -5717,10 +5809,12 @@ namespace Rock.Lava
             }
 
             // If a color scheme was not provided check the request object to use the clients preference
+#if REVIEW_NETFRAMEWORK
             if ( colorScheme.IsNotNullOrWhiteSpace() && HttpContext.Current.Request.Headers["Sec-CH-Prefers-Color-Scheme"] != null && HttpContext.Current.Request.Headers["Sec-CH-Prefers-Color-Scheme"] == "dark" )
             {
                 colorSchemeValue = ColorScheme.Dark;
             }
+#endif
 
             return RockColor.CalculateColorPair( color, colorSchemeValue );
         }
@@ -6134,6 +6228,7 @@ namespace Rock.Lava
         /// </summary>
         public class HttpCookieDrop : RockDynamic
         {
+#if REVIEW_NETFRAMEWORK
             private readonly HttpCookie _cookie;
 
             /// <summary>
@@ -6256,6 +6351,7 @@ namespace Rock.Lava
             {
                 _cookie = cookie;
             }
+#endif
         }
 
         #endregion POCOs

@@ -197,6 +197,16 @@ namespace Rock.Transactions
         }
 
         /// <summary>
+        /// Clears the interactions that are waiting to be processed. This
+        /// should only be used during unit testing.
+        /// </summary>
+        internal static void ClearQueue()
+        {
+            while ( InteractionInfoQueue.TryDequeue( out _ ) )
+                ;
+        }
+
+        /// <summary>
         /// Execute method to write transaction to the database.
         /// </summary>
         public void Execute()
@@ -384,6 +394,15 @@ namespace Rock.Transactions
         /// </value>
         public Guid? BrowserSessionId { get; set; }
 
+        /// <inheritdoc cref="InteractionSession.PersonSessionId"/>
+        /// <remarks>
+        /// This usually doesn't need to be set; the default is the current
+        /// request's <c>PersonSession.Id</c> (or <c>null</c> for anonymous
+        /// requests). When set, the <c>InteractionSession</c> upsert stamps
+        /// this value onto the row keyed by <see cref="BrowserSessionId"/>.
+        /// </remarks>
+        public int? PersonSessionId { get; set; }
+
         #endregion InteractionSession Properties
 
         #region InteractionSessionLocation Properties
@@ -566,6 +585,7 @@ namespace Rock.Transactions
         /// <param name="queue">The <see cref="ConcurrentQueue{InterationInfo}"/> into which this info object should be enqueued.</param>
         public void Initialize( ConcurrentQueue<InteractionTransactionInfo> queue )
         {
+#if REVIEW_NETFRAMEWORK
             RockPage rockPage = null;
             HttpRequest request = null;
 
@@ -596,10 +616,12 @@ namespace Rock.Transactions
                     // Intentionally ignore exception (.Request will throw an exception instead of simply returning null if it isn't available).
                 }
             }
+#endif
 
             // Fall back to values from the HTTP request if specified by the caller AND the values weren't explicitly set on the info object:
             // (The rockPage and request variables will only be defined if this.GetValuesFromHttpRequest was true.)
 
+#if REVIEW_NETFRAMEWORK
             this.InteractionData = this.InteractionData ?? request?.UrlProxySafe().ToString();
             this.UserAgent = this.UserAgent ?? request?.UserAgent;
             this.UserAgentPlatformVersion = this.UserAgentPlatformVersion ?? request.UserAgentPlatformVersion();
@@ -613,11 +635,21 @@ namespace Rock.Transactions
                 this.IPAddress = string.Empty;
             }
 
+            // The browser-session identifier is the cookie-backed
+            // RockRequestContext.SessionGuid, not ASP.NET Session["RockSessionId"].
             this.BrowserSessionId = this.BrowserSessionId
-                ?? rockPage?.Session["RockSessionId"]?.ToString().AsGuidOrNull()
                 ?? RockRequestContextAccessor.Current?.SessionGuid;
 
+            this.PersonSessionId = this.PersonSessionId
+                ?? InteractionService.GetPersonSessionIdForInteraction( RockRequestContextAccessor.Current );
+
             this.PersonAliasId = this.PersonAliasId ?? rockPage?.CurrentPersonAliasId ?? rockPage?.CurrentVisitor?.Id;
+#else
+            // The request context accessor does not depend on System.Web, so
+            // the session fallback still works without a RockPage.
+            this.BrowserSessionId = this.BrowserSessionId ?? RockRequestContextAccessor.Current?.SessionGuid;
+            this.PersonSessionId = this.PersonSessionId ?? InteractionService.GetPersonSessionIdForInteraction( RockRequestContextAccessor.Current );
+#endif
 
             // Make sure we don't exceed this field's character limit.
             this.InteractionOperation = EnforceLengthLimitation( this.InteractionOperation, 25 );
@@ -626,6 +658,7 @@ namespace Rock.Transactions
             {
                 // If InteractionSummary was not specified, use the Page title.
                 var title = string.Empty;
+#if REVIEW_NETFRAMEWORK
                 if ( rockPage != null )
                 {
                     if ( rockPage.BrowserTitle.IsNotNullOrWhiteSpace() )
@@ -637,6 +670,7 @@ namespace Rock.Transactions
                         title = rockPage.PageTitle;
                     }
                 }
+#endif
 
                 this.InteractionSummary = GetInteractionSummaryFromPageTitle( title );
             }

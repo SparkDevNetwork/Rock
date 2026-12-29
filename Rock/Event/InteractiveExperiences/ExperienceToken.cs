@@ -62,6 +62,24 @@ namespace Rock.Event.InteractiveExperiences
         public bool IsModerator { get; set; }
 
         /// <summary>
+        /// Gets or sets the identifier of the person this token was issued to.
+        /// </summary>
+        /// <value>The identifier of the person this token was issued to.</value>
+        public int? IssuedToPersonId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the identifier of the block that issued this token.
+        /// </summary>
+        /// <value>The identifier of the block that issued this token.</value>
+        public int? BlockId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the date and time after which this token is no longer valid.
+        /// </summary>
+        /// <value>The date and time after which this token is no longer valid.</value>
+        public DateTimeOffset? ExpiresAt { get; set; }
+
+        /// <summary>
         /// Gets or sets a value indicating whether this client is a visualizer.
         /// </summary>
         /// <value><c>true</c> if this client is a visualizer; otherwise, <c>false</c>.</value>

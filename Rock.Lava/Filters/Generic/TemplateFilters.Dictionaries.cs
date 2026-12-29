@@ -114,6 +114,18 @@ namespace Rock.Lava.Filters
 
                 return dict;
             }
+            else if ( input is ILavaDataDictionary lavaDataDictionary )
+            {
+                // Entities and Lava proxies decide for themselves which properties Lava may read.
+                var dict = new Dictionary<string, object>();
+
+                foreach ( var key in lavaDataDictionary.AvailableKeys )
+                {
+                    dict[key] = lavaDataDictionary.GetValue( key );
+                }
+
+                return dict;
+            }
             else
             {
                 var dict = new Dictionary<string, object>();

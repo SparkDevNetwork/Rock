@@ -411,19 +411,19 @@ namespace Rock.Core.Automation.Triggers
             switch ( rule.ChangeType )
             {
                 case EntityChangeSimpleChangeType.AnyChange:
-                    return $"{rule.Property} has any change";
+                    return $"{rule.Property.EncodeHtml()} has any change";
 
                 case EntityChangeSimpleChangeType.HasSpecificValue:
-                    return $"{rule.Property} has the value '{rule.UpdatedValue.ToStringSafe()}'";
+                    return $"{rule.Property.EncodeHtml()} has the value '{rule.UpdatedValue.ToStringSafe().EncodeHtml()}'";
 
                 case EntityChangeSimpleChangeType.ChangedFromValue:
-                    return $"{rule.Property} changed from '{rule.OriginalValue.ToStringSafe()}'";
+                    return $"{rule.Property.EncodeHtml()} changed from '{rule.OriginalValue.ToStringSafe().EncodeHtml()}'";
 
                 case EntityChangeSimpleChangeType.ChangedToValue:
-                    return $"{rule.Property} changed to '{rule.UpdatedValue.ToStringSafe()}'";
+                    return $"{rule.Property.EncodeHtml()} changed to '{rule.UpdatedValue.ToStringSafe().EncodeHtml()}'";
 
                 case EntityChangeSimpleChangeType.ChangedFromValueToValue:
-                    return $"{rule.Property} changed from '{rule.OriginalValue.ToStringSafe()}' to '{rule.UpdatedValue.ToStringSafe()}'";
+                    return $"{rule.Property.EncodeHtml()} changed from '{rule.OriginalValue.ToStringSafe().EncodeHtml()}' to '{rule.UpdatedValue.ToStringSafe().EncodeHtml()}'";
 
                 default:
                     return "No filter set";

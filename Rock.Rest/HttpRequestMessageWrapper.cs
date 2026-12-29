@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -127,7 +128,7 @@ namespace Rock.Rest
                 }
             }
 
-#if WEBFORMS
+#if NETFRAMEWORK
             // HttpRequestMessage.Headers.GetCookies() will barf on perfectly
             // valid cookie names if they contain a ':' character. So we try to
             // access cookies via the HttpContext first, which does not have
@@ -197,3 +198,4 @@ namespace Rock.Rest
         #endregion
     }
 }
+#endif

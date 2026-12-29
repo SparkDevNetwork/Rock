@@ -182,7 +182,11 @@ FROM (
                 {
                     // silently log the exception
                     Debug.WriteLine( ex.Message );
+#if REVIEW_NET
+                    ExceptionLogService.LogException( new Exception( "Error creating Analytics view for " + metric.Title, ex ) );
+#else
                     ExceptionLogService.LogException( new Exception( "Error creating Analytics view for " + metric.Title, ex ), System.Web.HttpContext.Current );
+#endif
                 }
             }
         }

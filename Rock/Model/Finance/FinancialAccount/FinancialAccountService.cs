@@ -214,6 +214,7 @@ namespace Rock.Model
             return qry;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Populates the path variable for <see cref="Rock.Web.UI.Controls.AccountTreeViewItem"/>s using the fewest database queries necessary.
         /// </summary>
@@ -237,6 +238,7 @@ namespace Rock.Model
 
             return accountTreeViewItems;
         }
+#endif
 
         /// <summary>
         /// Gets the account hierarchy path as a '^' delimited string..

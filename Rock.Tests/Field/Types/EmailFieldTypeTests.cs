@@ -71,8 +71,8 @@ namespace Rock.Tests.Field.Types
 
             var html = fieldType.GetCondensedHtmlValue( value, new Dictionary<string, string>() );
 
-            Assert.IsFalse( html.Contains( "<b>" ), html );
-            Assert.IsFalse( html.Contains( "<a" ), html );
+            Assert.DoesNotContain( "<b>", html, html );
+            Assert.DoesNotContain( "<a", html, html );
         }
     }
 }

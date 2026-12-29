@@ -427,7 +427,7 @@ namespace Rock.Web.Cache
         /// <value>
         /// The default type of the value as.
         /// </value>
-        public object DefaultValueAsType => FieldType.Field.ValueAsFieldType( null, DefaultValue, QualifierValues );
+        public object DefaultValueAsType => FieldType.Field.ValueAsFieldType( DefaultValue, QualifierValues );
 
         /// <summary>
         /// The default value formatted based on the field type and qualifiers
@@ -435,7 +435,7 @@ namespace Rock.Web.Cache
         /// <value>
         /// The default value as formatted.
         /// </value>
-        public string DefaultValueAsFormatted => FieldType.Field.FormatValue( null, DefaultValue, QualifierValues, false );
+        public string DefaultValueAsFormatted => FieldType.Field.FormatValue( DefaultValue, ConfigurationValues, false );
 
         /// <summary>
         /// Gets the default sort value.
@@ -443,7 +443,7 @@ namespace Rock.Web.Cache
         /// <value>
         /// The default sort value.
         /// </value>
-        public object DefaultSortValue => FieldType.Field.SortValue( null, DefaultValue, QualifierValues );
+        public object DefaultSortValue => FieldType.Field.SortValue( DefaultValue, ConfigurationValues );
 
         #endregion
 
@@ -606,6 +606,7 @@ namespace Rock.Web.Cache
         /// </summary>
         public override ISecured ParentAuthority => new Model.Attribute { Id = 0, EntityTypeId = EntityTypeId };
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Adds the control.
         /// </summary>
@@ -814,6 +815,7 @@ namespace Rock.Web.Cache
             var id = $"attribute_field_{Id}";
             return attributeControl.ID == id ? attributeControl : attributeControl.FindControl( id );
         }
+#endif
 
         #endregion
 

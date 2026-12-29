@@ -21,6 +21,7 @@ using System.Linq;
 
 using Rock.Data;
 using Rock.Enums.Connection;
+using Rock.Web.Cache;
 
 namespace Rock.Model
 {
@@ -129,6 +130,9 @@ namespace Rock.Model
                         Dictionary<int, (int? DueDateOffset, int? DueSoonOffset)> statusDueDateOffsets = null;
                         Dictionary<int, (int? DueDateOffset, int? DueSoonOffset)> opportunityDueDateOffsets = null;
 
+                        // Keyed by connection request Id; value is when the request entered its current status.
+                        Dictionary<int, DateTime> currentStatusStartDateTimes = null;
+
                         if ( dueCalculationMode == DueDateCalculationMode.DurationPerStatus )
                         {
                             statusDueDateOffsets = new ConnectionStatusService( rockContext ).Queryable()
@@ -140,6 +144,8 @@ namespace Rock.Model
                                     s.RequestStatusDueSoonOffsetInDays
                                 } )
                                 .ToDictionary( s => s.Id, s => ( ( int? ) s.RequestStatusDueDateOffsetInDays, ( int? ) s.RequestStatusDueSoonOffsetInDays ) );
+
+                            currentStatusStartDateTimes = GetCurrentStatusStartDateTimes( rockContext );
                         }
                         else if ( dueCalculationMode == DueDateCalculationMode.FixedDaysFromStartOpportunityLevel )
                         {
@@ -160,8 +166,13 @@ namespace Rock.Model
 
                             if ( dueCalculationMode == DueDateCalculationMode.DurationPerStatus )
                             {
-                                connectionRequest.DueDate = createdDateTime.AddDays( statusDueDateOffsets[connectionRequest.ConnectionStatusId].DueDateOffset ?? 7 );
-                                connectionRequest.DueSoonDate = createdDateTime.AddDays( statusDueDateOffsets[connectionRequest.ConnectionStatusId].DueSoonOffset ?? 7 );
+                                // A request with no recorded status change is still in the status it was created with.
+                                var statusStartDateTime = currentStatusStartDateTimes.TryGetValue( connectionRequest.Id, out var recordedStatusStartDateTime )
+                                    ? recordedStatusStartDateTime
+                                    : createdDateTime;
+
+                                connectionRequest.DueDate = statusStartDateTime.AddDays( statusDueDateOffsets[connectionRequest.ConnectionStatusId].DueDateOffset ?? 7 );
+                                connectionRequest.DueSoonDate = statusStartDateTime.AddDays( statusDueDateOffsets[connectionRequest.ConnectionStatusId].DueSoonOffset ?? 7 );
                             }
                             else if ( dueCalculationMode == DueDateCalculationMode.FixedDaysFromStartOpportunityLevel )
                             {
@@ -180,6 +191,76 @@ namespace Rock.Model
                 }
 
                 base.PostSave();
+            }
+
+            /// <summary>
+            /// Gets the date and time each request of this connection type entered its
+            /// current status. Requests with no recorded status change are not included.
+            /// </summary>
+            /// <param name="rockContext">The rock context.</param>
+            /// <returns>The start of each request's current status, keyed by connection request Id.</returns>
+            private Dictionary<int, DateTime> GetCurrentStatusStartDateTimes( RockContext rockContext )
+            {
+                var connectionTypeId = this.Entity.Id;
+
+                /*
+                    12/4/26 - ZK
+
+                    Duration Per Status measures each status's duration from the moment the
+                    request entered that status, which is how the request save hook sets the
+                    due date when the status changes. Each status change writes a
+                    ConnectionRequestStatusHistory row for the status that ended, so the
+                    latest EndDateTime is when the current status began.
+
+                    That table was added in v19, so status changes made before the upgrade
+                    have no row there. The request save hook has also logged every status
+                    change to the History table (ValueName "ConnectionStatus") since 2021, so
+                    that is used for requests with no ConnectionRequestStatusHistory rows.
+                    The row logged when a request is added has no old value and is skipped,
+                    because its date is when the row was saved, which can be later than a
+                    backdated CreatedDateTime (for example, an import).
+
+                    Reason: Recalculated due dates must match the status change logic.
+                */
+                var currentStatusStartDateTimes = new ConnectionRequestStatusHistoryService( rockContext ).Queryable()
+                    .Where( h => h.ConnectionRequest.ConnectionTypeId == connectionTypeId )
+                    .GroupBy( h => h.ConnectionRequestId )
+                    .Select( g => new
+                    {
+                        ConnectionRequestId = g.Key,
+                        StatusStartDateTime = g.Max( h => h.EndDateTime )
+                    } )
+                    .ToDictionary( h => h.ConnectionRequestId, h => h.StatusStartDateTime );
+
+                var connectionRequestEntityTypeId = EntityTypeCache.GetId<ConnectionRequest>();
+                var connectionRequestIdQuery = new ConnectionRequestService( rockContext ).Queryable()
+                    .Where( c => c.ConnectionTypeId == connectionTypeId )
+                    .Select( c => c.Id );
+
+                var historyStatusStartDateTimes = new HistoryService( rockContext ).Queryable()
+                    .Where( h => h.EntityTypeId == connectionRequestEntityTypeId
+                        && h.ValueName == "ConnectionStatus"
+                        && h.OldValue != null
+                        && h.OldValue != ""
+                        && h.CreatedDateTime.HasValue
+                        && connectionRequestIdQuery.Contains( h.EntityId ) )
+                    .GroupBy( h => h.EntityId )
+                    .Select( g => new
+                    {
+                        ConnectionRequestId = g.Key,
+                        StatusStartDateTime = g.Max( h => h.CreatedDateTime.Value )
+                    } )
+                    .ToList();
+
+                foreach ( var historyStatusStart in historyStatusStartDateTimes )
+                {
+                    if ( !currentStatusStartDateTimes.ContainsKey( historyStatusStart.ConnectionRequestId ) )
+                    {
+                        currentStatusStartDateTimes.Add( historyStatusStart.ConnectionRequestId, historyStatusStart.StatusStartDateTime );
+                    }
+                }
+
+                return currentStatusStartDateTimes;
             }
         }
     }

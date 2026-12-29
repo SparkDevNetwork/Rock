@@ -176,6 +176,11 @@ namespace Rock.Blocks.Core
         /// <inheritdoc/>
         protected override string RenewSecurityGrantToken()
         {
+            if ( !IsAdministrator() )
+            {
+                return null;
+            }
+
             return GetSecurityGrantToken();
         }
 

@@ -25,6 +25,7 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 
@@ -147,12 +148,68 @@ namespace RockWeb.Blocks.Core
 
                 // if there is a query parameter, ensure that the Group Context cookie is set (and has an updated expiration)
                 // note, the Group Context might already match due to the query parameter, but has a different cookie context, so we still need to ensure the cookie context is updated
-                currentGroup = SetGroupContext( groupId, false );
+                currentGroup = SetGroupContext( groupId, false ) ?? currentGroup;
             }
 
+            GetGroupFilterGuids( out var groupTypeGuid, out var rootGroupGuid );
+
+            if ( !rootGroupGuid.HasValue && groupTypeGuid.HasValue )
+            {
+                SetGroupTypeContext( groupTypeGuid );
+            }
+
+            var rockContext = RockApp.Current.CreateRockContext();
+            var qryGroups = GetConfiguredGroupQuery( rockContext );
+
+            // no results
+            if ( qryGroups == null )
+            {
+                nbSelectGroupTypeWarning.Visible = true;
+                lCurrentSelection.Text = string.Empty;
+                rptGroups.Visible = false;
+            }
+            else
+            {
+                nbSelectGroupTypeWarning.Visible = false;
+                rptGroups.Visible = true;
+
+                // The clear path returns a placeholder group named from the admin-written No Group Text, which may hold HTML.
+                lCurrentSelection.Text = currentGroup != null && currentGroup.Guid != Guid.Empty
+                    ? currentGroup.ToString().EncodeHtml()
+                    : GetAttributeValue( AttributeKey.NoGroupText );
+
+                var groupList = qryGroups.OrderBy( a => a.Name ).ToList()
+                    .Where( a => a.IsAuthorized( Authorization.VIEW, CurrentPerson ) )
+                    .Select( a => new GroupItem() { Name = a.Name.EncodeHtml(), Id = a.Id } )
+                    .ToList();
+
+                // check if the group can be unselected
+                if ( !string.IsNullOrEmpty( GetAttributeValue( AttributeKey.ClearSelectionText ) ) )
+                {
+                    var blankGroup = new GroupItem
+                    {
+                        Name = GetAttributeValue( AttributeKey.ClearSelectionText ),
+                        Id = Rock.Constants.All.Id
+                    };
+
+                    groupList.Insert( 0, blankGroup );
+                }
+
+                rptGroups.DataSource = groupList;
+                rptGroups.DataBind();
+            }
+        }
+
+        /// <summary>
+        /// Reads the group type and root group from the Group Filter setting.
+        /// </summary>
+        /// <param name="groupTypeGuid">The configured group type, or <c>null</c> when none is set.</param>
+        /// <param name="rootGroupGuid">The configured root group, or <c>null</c> when none is set.</param>
+        private void GetGroupFilterGuids( out Guid? groupTypeGuid, out Guid? rootGroupGuid )
+        {
             var parts = ( GetAttributeValue( AttributeKey.GroupFilter ) ?? string.Empty ).Split( '|' );
-            Guid? groupTypeGuid = null;
-            Guid? rootGroupGuid = null;
+            groupTypeGuid = null;
+            rootGroupGuid = null;
 
             if ( parts.Length >= 1 )
             {
@@ -162,8 +219,17 @@ namespace RockWeb.Blocks.Core
                     rootGroupGuid = parts[1].AsGuidOrNull();
                 }
             }
+        }
 
-            var rockContext = RockApp.Current.CreateRockContext();
+        /// <summary>
+        /// Gets the groups this block offers, from its Group Filter, Include Group Type Children and Respect Campus Context settings.
+        /// </summary>
+        /// <param name="rockContext">The database context.</param>
+        /// <returns>The configured groups, or <c>null</c> when the block has no group filter configured.</returns>
+        private IQueryable<Group> GetConfiguredGroupQuery( RockContext rockContext )
+        {
+            GetGroupFilterGuids( out var groupTypeGuid, out var rootGroupGuid );
+
             var groupService = new GroupService( rockContext );
             var groupTypeService = new GroupTypeService( rockContext );
             IQueryable<Group> qryGroups = null;
@@ -179,8 +245,6 @@ namespace RockWeb.Blocks.Core
             }
             else if ( groupTypeGuid.HasValue )
             {
-                SetGroupTypeContext( groupTypeGuid );
-
                 if ( GetAttributeValue( AttributeKey.IncludeGroupTypeChildren ).AsBoolean() )
                 {
                     var childGroupTypeGuids = groupTypeService.Queryable().Where( t => t.ParentGroupTypes.Select( p => p.Guid ).Contains( groupTypeGuid.Value ) )
@@ -204,39 +268,7 @@ namespace RockWeb.Blocks.Core
                 }
             }
 
-            // no results
-            if ( qryGroups == null )
-            {
-                nbSelectGroupTypeWarning.Visible = true;
-                lCurrentSelection.Text = string.Empty;
-                rptGroups.Visible = false;
-            }
-            else
-            {
-                nbSelectGroupTypeWarning.Visible = false;
-                rptGroups.Visible = true;
-
-                lCurrentSelection.Text = currentGroup != null ? currentGroup.ToString() : GetAttributeValue( AttributeKey.NoGroupText );
-
-                var groupList = qryGroups.OrderBy( a => a.Name ).ToList()
-                    .Select( a => new GroupItem() { Name = a.Name, Id = a.Id } )
-                    .ToList();
-
-                // check if the group can be unselected
-                if ( !string.IsNullOrEmpty( GetAttributeValue( AttributeKey.ClearSelectionText ) ) )
-                {
-                    var blankGroup = new GroupItem
-                    {
-                        Name = GetAttributeValue( AttributeKey.ClearSelectionText ),
-                        Id = Rock.Constants.All.Id
-                    };
-
-                    groupList.Insert( 0, blankGroup );
-                }
-
-                rptGroups.DataSource = groupList;
-                rptGroups.DataBind();
-            }
+            return qryGroups;
         }
 
         /// <summary>
@@ -244,11 +276,24 @@ namespace RockWeb.Blocks.Core
         /// </summary>
         /// <param name="groupId">The group identifier.</param>
         /// <param name="refreshPage">if set to <c>true</c> [refresh page].</param>
-        /// <returns></returns>
+        /// <returns>The selected group, a placeholder group when the selection was cleared, or <c>null</c> when the group is not one this block offers to the current person.</returns>
         protected Group SetGroupContext( int groupId, bool refreshPage = false )
         {
             bool pageScope = GetAttributeValue( AttributeKey.ContextScope ) == "Page";
-            var group = new GroupService( RockApp.Current.CreateRockContext() ).Get( groupId );
+            var rockContext = RockApp.Current.CreateRockContext();
+            var group = new GroupService( rockContext ).Get( groupId );
+
+            if ( group != null )
+            {
+                var isGroupOffered = group.IsAuthorized( Authorization.VIEW, CurrentPerson )
+                    && ( GetConfiguredGroupQuery( rockContext )?.Any( g => g.Id == group.Id ) ?? false );
+
+                if ( !isGroupOffered )
+                {
+                    return null;
+                }
+            }
+
             if ( group == null )
             {
                 // clear the current group context

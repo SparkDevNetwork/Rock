@@ -191,7 +191,7 @@ namespace Rock.Reporting.DataFilter.ConnectionRequest
             return s;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <summary>
         /// Creates the child controls.

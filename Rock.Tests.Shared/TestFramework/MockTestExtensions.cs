@@ -4,6 +4,10 @@ using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
 
+#if NET
+using Microsoft.EntityFrameworkCore;
+#endif
+
 using Moq;
 
 using Rock.Data;
@@ -232,11 +236,22 @@ namespace Rock.Tests.Shared.TestFramework
         private static Mock<DbSet<T>> CreateDbSetMock<T>( IQueryable<T> queryable, bool isNoTracking ) where T : class
         {
             var dbSetMock = new Mock<DbSet<T>>( MockBehavior.Strict );
+#if NET
+            // Include() and AsNoTracking() are EF Core extension methods that
+            // Moq cannot set up; MockEntityQueryProvider handles them instead.
+            dbSetMock.As<IQueryable<T>>().Setup( m => m.Provider ).Returns( new MockEntityQueryProvider( queryable.Provider ) );
+#else
             dbSetMock.As<IQueryable<T>>().Setup( m => m.Provider ).Returns( queryable.Provider );
+#endif
             dbSetMock.As<IQueryable<T>>().Setup( m => m.Expression ).Returns( queryable.Expression );
             dbSetMock.As<IQueryable<T>>().Setup( m => m.ElementType ).Returns( queryable.ElementType );
             dbSetMock.As<IQueryable<T>>().Setup( m => m.GetEnumerator() ).Returns( () => queryable.GetEnumerator() );
             dbSetMock.As<IEnumerable>().Setup( m => m.GetEnumerator() ).Returns( () => queryable.GetEnumerator() );
+#if NET
+            SetupCreateProxy( dbSetMock );
+
+            return dbSetMock;
+#else
             dbSetMock.Setup( m => m.Include( It.IsAny<string>() ) ).Returns( () => dbSetMock.Object );
 
             if ( isNoTracking )
@@ -282,6 +297,7 @@ namespace Rock.Tests.Shared.TestFramework
             dbSetMock.Setup( m => m.Create() ).Returns( () => Activator.CreateInstance<T>() );
 
             return dbSetMock;
+#endif
         }
 
         /// <summary>
@@ -339,6 +355,55 @@ namespace Rock.Tests.Shared.TestFramework
             return dbSetMock;
         }
 
+#if NET
+        /// <summary>
+        /// Lets <c>CreateProxy()</c> on a mocked <see cref="DbSet{TEntity}"/>
+        /// return a plain instance, like the EF6 mocks do for <c>Create()</c>.
+        /// </summary>
+        /// <typeparam name="T">The type of entity provided by the <see cref="DbSet{TEntity}"/>.</typeparam>
+        /// <param name="dbSetMock">The mocked set to configure.</param>
+        private static void SetupCreateProxy<T>( Mock<DbSet<T>> dbSetMock ) where T : class
+        {
+            /*
+                11/17/26 - CLAUDE
+
+                CreateProxy() is an EF Core extension method, so Moq cannot set
+                it up. It gets the proxy factory from the set's internal service
+                provider (IInfrastructure<IServiceProvider>), so that provider is
+                mocked instead, with a proxy factory that returns a plain
+                instance. As with Create() on EF6, the instance does no lazy
+                loading, so a test relying on a navigation property resolving
+                from its foreign key id must set it explicitly.
+
+                Reason: Support CreateProxy() on mocked sets.
+            */
+            var entityTypeMock = new Mock<Microsoft.EntityFrameworkCore.Metadata.IEntityType>();
+            entityTypeMock.Setup( m => m.ClrType ).Returns( typeof( T ) );
+            entityTypeMock.Setup( m => m.Name ).Returns( typeof( T ).FullName );
+            dbSetMock.Setup( m => m.EntityType ).Returns( entityTypeMock.Object );
+
+            var proxyFactoryMock = new Mock<Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory>();
+            proxyFactoryMock.Setup( m => m.CreateProxy( It.IsAny<Microsoft.EntityFrameworkCore.DbContext>(), It.IsAny<Microsoft.EntityFrameworkCore.Metadata.IEntityType>(), It.IsAny<object[]>() ) )
+                .Returns( () => Activator.CreateInstance<T>() );
+
+            // CreateProxy() checks that proxies are turned on in the context options.
+            var optionsMock = new Mock<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions>();
+            optionsMock.Setup( m => m.FindExtension<Microsoft.EntityFrameworkCore.Proxies.Internal.ProxiesOptionsExtension>() )
+                .Returns( new Microsoft.EntityFrameworkCore.Proxies.Internal.ProxiesOptionsExtension().WithLazyLoading( true ) );
+
+            var currentContextMock = new Mock<Microsoft.EntityFrameworkCore.Infrastructure.ICurrentDbContext>();
+
+            var serviceProviderMock = new Mock<IServiceProvider>();
+            serviceProviderMock.Setup( m => m.GetService( typeof( Microsoft.EntityFrameworkCore.Proxies.Internal.IProxyFactory ) ) ).Returns( proxyFactoryMock.Object );
+            serviceProviderMock.Setup( m => m.GetService( typeof( Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions ) ) ).Returns( optionsMock.Object );
+            serviceProviderMock.Setup( m => m.GetService( typeof( Microsoft.EntityFrameworkCore.Infrastructure.ICurrentDbContext ) ) ).Returns( currentContextMock.Object );
+
+            dbSetMock.As<Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>>()
+                .Setup( m => m.Instance )
+                .Returns( serviceProviderMock.Object );
+        }
+#endif
+
         /// <summary>
         /// Configures the Add and Remove operations of a mocked
         /// <see cref="DbSet{TEntity}"/> to update <paramref name="sourceList"/>.
@@ -348,6 +413,42 @@ namespace Rock.Tests.Shared.TestFramework
         /// <param name="sourceList">The backing list to be updated.</param>
         private static void SetupDbSetMutations<T>( Mock<DbSet<T>> dbSetMock, List<T> sourceList ) where T : class
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                On EF Core, Add and Remove return EntityEntry<T> instead of the
+                entity, and AddRange and RemoveRange return void. An
+                EntityEntry can only be built from EF's internal change
+                tracking state, so the mock returns null; Rock code does not use
+                the return value of these calls. EF Core also adds params T[]
+                overloads of AddRange and RemoveRange, which are set up too so a
+                call such as AddRange( a, b ) is not silently ignored by Moq.
+
+                Reason: Mock DbSet mutations with the EF Core signatures.
+            */
+            dbSetMock.Setup( m => m.Add( It.IsAny<T>() ) )
+                .Callback<T>( a => sourceList.Add( a ) )
+                .Returns( ( Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<T> ) null );
+
+            dbSetMock.Setup( m => m.Remove( It.IsAny<T>() ) )
+                .Callback<T>( a => RemoveFromSourceList( sourceList, a ) )
+                .Returns( ( Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<T> ) null );
+
+            dbSetMock.Setup( m => m.AddRange( It.IsAny<IEnumerable<T>>() ) )
+                .Callback<IEnumerable<T>>( a => sourceList.AddRange( a ) );
+
+            dbSetMock.Setup( m => m.AddRange( It.IsAny<T[]>() ) )
+                .Callback<T[]>( a => sourceList.AddRange( a ) );
+
+            // Materialize first in case the items are a lazy query over this
+            // same set, which would otherwise change while enumerating.
+            dbSetMock.Setup( m => m.RemoveRange( It.IsAny<IEnumerable<T>>() ) )
+                .Callback<IEnumerable<T>>( a => a.ToList().ForEach( item => RemoveFromSourceList( sourceList, item ) ) );
+
+            dbSetMock.Setup( m => m.RemoveRange( It.IsAny<T[]>() ) )
+                .Callback<T[]>( a => a.ToList().ForEach( item => RemoveFromSourceList( sourceList, item ) ) );
+#else
             dbSetMock.Setup( m => m.Add( It.IsAny<T>() ) ).Returns<T>( a =>
             {
                 sourceList.Add( a );
@@ -376,6 +477,7 @@ namespace Rock.Tests.Shared.TestFramework
                 }
                 return a;
             } );
+#endif
         }
 
         /// <summary>

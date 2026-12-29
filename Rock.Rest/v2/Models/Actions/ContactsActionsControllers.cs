@@ -31,10 +31,14 @@ using Rock.ViewModels.Rest.Models;
 using Rock.Mobile;
 using Rock.Utility;
 
-#if WEBFORMS
+#if NETFRAMEWORK
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RoutePrefixAttribute = System.Web.Http.RoutePrefixAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
+#else
+using Microsoft.AspNetCore.Mvc;
+
+using RoutePrefixAttribute = Microsoft.AspNetCore.Mvc.RouteAttribute;
 #endif
 
 namespace Rock.Rest.v2.Models.Actions

@@ -192,6 +192,18 @@ namespace Rock.Model
         /// </summary>
         public LavaShortcodeConfiguration()
         {
+#if NET
+            Builder.HasMany( a => a.Categories )
+                .WithMany()
+                .UsingEntity<Dictionary<string, object>>(
+                    "LavaShortcodeCategory",
+                    j => j.HasOne<Category>().WithMany().HasForeignKey( "CategoryId" ),
+                    j => j.HasOne<LavaShortcode>().WithMany().HasForeignKey( "LavaShortcodeId" ),
+                    // EF6's primary key column order (left key first), which is what the
+                    // database has. EF Core would order the columns by name.
+                    j => j.HasKey( "LavaShortcodeId", "CategoryId" )
+                );
+#else
             this.HasMany( a => a.Categories )
                 .WithMany()
                 .Map( a =>
@@ -200,6 +212,7 @@ namespace Rock.Model
                     a.MapRightKey( "CategoryId" );
                     a.ToTable( "LavaShortcodeCategory" );
                 } );
+#endif
         }
     }
 

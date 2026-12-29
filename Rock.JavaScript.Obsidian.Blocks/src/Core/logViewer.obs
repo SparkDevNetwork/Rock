@@ -73,7 +73,7 @@
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { ref, reactive } from "vue";
     import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
-    import { RockLogEventsBag } from "@Obsidian/ViewModels/Blocks/Core/LogViewer/RockLogEventsBag";
+    import { RockLogEventsBag } from "@Obsidian/ViewModels/Blocks/Core/LogViewer/rockLogEventsBag";
     import { GridAction } from "@Obsidian/Types/Controls/grid";
     import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
     import { newGuid } from "@Obsidian/Utility/guid";

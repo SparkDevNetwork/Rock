@@ -17,9 +17,13 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
+#if REVIEW_NET
+using DbEntityEntry = Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry;
+#else
 using System.Data.Entity;
 using System.Data.Entity.Infrastructure;
 using System.Data.Services;
+#endif
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
@@ -37,7 +41,9 @@ namespace Rock.Data
     /// <summary>
     /// Represents an entity that can be secured and have attributes.
     /// </summary>
+#if NETFRAMEWORK
     [IgnoreProperties( new[] { "ParentAuthority", "SupportedActions", "AuthEntity", "AttributeValues" } )]
+#endif
     [IgnoreModelErrors( new[] { "ParentAuthority" } )]
     [DataContract]
     public abstract class Model<T> : Entity<T>, IModel, ISecured, IHasAttributes, IHasInheritedAttributes

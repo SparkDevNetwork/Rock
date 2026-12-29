@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div :class="`label label-${statusClassSource[row.inferredStatus]}`"
-         :data-original-title="approvedByTooltip"
+         :data-original-title="reviewedByTooltip"
          :ref="applyTooltip">
         {{ InferredCommunicationStatusDescription[row.inferredStatus] }}
     </div>
@@ -16,7 +16,7 @@
 <script setup lang="ts">
     import { computed, PropType } from "vue";
     import { Row } from "./types.partial";
-    import { InferredCommunicationStatusDescription } from "@Obsidian/Enums/Communication/inferredCommunicationStatus";
+    import { InferredCommunicationStatus, InferredCommunicationStatusDescription } from "@Obsidian/Enums/Communication/inferredCommunicationStatus";
     import { tooltip } from "@Obsidian/Utility/tooltip";
 
     const statusClassSource: Record<number, string> = {
@@ -37,13 +37,33 @@
 
     // #region Computed Values
 
-    /** The text to use for the "Approved by" tooltip. */
-    const approvedByTooltip = computed((): string => {
+    /** The text to use for the "Approved by" or "Denied by" tooltip. */
+    const reviewedByTooltip = computed((): string => {
         if (!props.row.reviewedByPersonFullName) {
             return "";
         }
 
-        return `Approved by ${props.row.reviewedByPersonFullName}`;
+        /*
+            12/7/26 - ZK
+
+            The reviewer is saved when a communication is approved or denied,
+            and it is not cleared when the sender edits and resubmits it. Only
+            show the reviewer when the current status says what they did.
+
+            Reason: Don't show a denier as "Approved by" (Fixes #7224).
+        */
+        switch (props.row.inferredStatus) {
+            case InferredCommunicationStatus.Approved:
+            case InferredCommunicationStatus.Sending:
+            case InferredCommunicationStatus.Sent:
+                return `Approved by ${props.row.reviewedByPersonFullName}`;
+
+            case InferredCommunicationStatus.Denied:
+                return `Denied by ${props.row.reviewedByPersonFullName}`;
+
+            default:
+                return "";
+        }
     });
 
     // #endregion Computed Values

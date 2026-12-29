@@ -167,7 +167,11 @@ namespace Rock.Model
         /// <param name="rockContext">The database context to search in.</param>
         /// <returns>A list of dynamic objects that represents the results.</returns>
         private static EntitySearchResultsBag GetSearchResults<TEntity>( EntitySearchSystemQuery systemQuery, EntitySearchQueryBag userQuery, RockContext rockContext )
+#if NETFRAMEWORK
             where TEntity : IEntity
+#else
+            where TEntity : class, IEntity
+#endif
         {
             var queryable = ( IQueryable<TEntity> ) Reflection.GetQueryableForEntityType( typeof( TEntity ), rockContext )
                 ?? throw new Exception( $"Entity type '{typeof( TEntity ).FullName}' does not support entity search." );

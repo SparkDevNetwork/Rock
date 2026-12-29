@@ -361,8 +361,12 @@ namespace Rock.Blocks.Cms
                 return ActionForbidden( "You are not authorized to change the cache statistics setting." );
             }
 
+#if REVIEW_NETFRAMEWORK
             Rock.Web.SystemSettings.SetValueToWebConfig( Rock.SystemKey.SystemSetting.CACHE_MANAGER_ENABLE_STATISTICS, enabled.ToString() );
             return ActionOk();
+#else
+            throw new System.NotSupportedException( "Updating web.config is not supported in this environment." );
+#endif
         }
 
         #endregion

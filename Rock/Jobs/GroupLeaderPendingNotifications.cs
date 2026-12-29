@@ -70,6 +70,30 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails group leaders about members whose status is pending, and marks those members as notified.
+
+                Settings:
+                - GroupType: Guid of a group type, from LookupGroupTypes.
+                - IncludePreviouslyNotified: True or False. True emails about the same pending members on every run.
+                - NotificationEmail: Guid of a system communication, from ListSystemCommunications.
+                - GroupRoleFilter: Guid of a group type role, from GetGroupType. Only pending members in this role are included. Blank includes every role.
+                - PendingAge: days. Only members whose record changed within this many days are included. 0 includes all. Blank uses 1.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "GroupType", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "IncludePreviouslyNotified", "value": "False" },
+                    { "key": "NotificationEmail", "value": "00000000-0000-0000-0000-000000000002" },
+                    { "key": "GroupRoleFilter", "value": "00000000-0000-0000-0000-000000000003" },
+                    { "key": "PendingAge", "value": "1" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -149,7 +173,7 @@ namespace Rock.Jobs
 
                     if ( !groupLeaders.Any() )
                     {
-                        errorList.Add( "Unable to send emails to members in group " + group.Name + " because there is no group leader" );
+                        errorList.Add( "Unable to send emails to members in group " + group.Name.EncodeHtml() + " because there is no group leader" );
                         continue;
                     }
 
@@ -205,8 +229,12 @@ namespace Rock.Jobs
             }
             catch ( Exception ex )
             {
+#if REVIEW_NETFRAMEWORK
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( ex, context2 );
+#else
+                ExceptionLogService.LogException( ex );
+#endif
                 throw;
             }
         }

@@ -17,14 +17,81 @@
 using System;
 using System.Data.Entity.Spatial;
 
+#if NET
+using NetTopologySuite.Geometries;
+using NetTopologySuite.IO;
+
+using Rock.Core.Geography;
+
+#endif
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Rock.Model
 {
     /// <summary>
-    /// 
+    /// Converts geography values to and from JSON.
     /// </summary>
+#if NET
+    public class DbGeographyConverter : JsonConverter
+    {
+        /*
+            12/28/26 - CLAUDE
+
+            NetTopologySuite has its own converter, but it writes GeoJSON. This writes the
+            same JSON as .NET Framework, where the serializer writes a DbGeography as an
+            object with the coordinate system and the Well Known Text.
+
+            Reason: API clients and saved JSON must not depend on the framework Rock runs on.
+        */
+
+        /// <inheritdoc/>
+        public override bool CanConvert( Type objectType )
+        {
+            return typeof( Geometry ).IsAssignableFrom( objectType );
+        }
+
+        /// <inheritdoc/>
+        public override object ReadJson( JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer )
+        {
+            if ( reader.TokenType == JsonToken.Null )
+            {
+                return null;
+            }
+
+            var location = JObject.Load( reader );
+            var wellKnownText = location["Geography"]["WellKnownText"].ToString();
+
+            // The property type can be the base Geometry type, so use the shape in the text.
+            var geometry = new WKTReader().Read( wellKnownText );
+
+            if ( geometry is NetTopologySuite.Geometries.Polygon polygon )
+            {
+                return GeographyHelpers.PrepareForDatabase( polygon );
+            }
+
+            // Well Known Text has no coordinate system, and SQL Server rejects a value without one.
+            geometry.SRID = GeographyHelpers.DefaultCoordinateSystemId;
+
+            return geometry;
+        }
+
+        /// <inheritdoc/>
+        public override void WriteJson( JsonWriter writer, object value, JsonSerializer serializer )
+        {
+            var geometry = ( Geometry ) value;
+
+            serializer.Serialize( writer, new
+            {
+                Geography = new
+                {
+                    CoordinateSystemId = geometry.SRID,
+                    WellKnownText = geometry.AsText()
+                }
+            } );
+        }
+    }
+#else
     public class DbGeographyConverter : JsonConverter
     {
         /// <summary>
@@ -76,4 +143,5 @@ namespace Rock.Model
             serializer.Serialize( writer, value );
         }
     }
+#endif
 }

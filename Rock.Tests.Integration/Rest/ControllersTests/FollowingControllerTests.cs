@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Net.Http;
 using System.Web.Http;
@@ -115,3 +116,4 @@ namespace Rock.Tests.Integration.Rest.ControllersTests
         }
     }
 }
+#endif

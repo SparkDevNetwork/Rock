@@ -12,7 +12,7 @@
 # file existed still gets the helpers that match the workflow running it.
 #
 # Automatic resolutions. When a merge-up step conflicts, a file is resolved
-# automatically only in two ways, and every time it happens the PR gets a
+# automatically only in these ways, and every time it happens the PR gets a
 # comment showing both sides and what was chosen:
 #   1. Version lines. In Rock.Version/AssemblySharedInfo.cs and .tt and in
 #      Directory.Build.props, a conflict whose lines are ALL version numbers,
@@ -32,9 +32,23 @@
 #      file, with the same change coming in, stays deleted. Learned from merges
 #      on public that kept the file deleted, and from AI proposals a person
 #      approved.
+#   4. HotFixes converted to SQL migrations. Develop runs only SQL migrations
+#      (Rock.Data.Migrations) and has no Rock/Plugin/HotFixes folder, so a
+#      merge into it that brings a new HotFix converts it, the way the
+#      /migration skill's conversion checklist does, with
+#      .github/scripts/hotfix-conversion.mjs. This also happens in a merge with
+#      no conflict, since git can merge the HotFix in without one. Only a plain
+#      HotFix is converted: every name it refers to (calls, method groups,
+#      property and constant reads, types, keywords, usings) must be on the
+#      converter's allowlist (Sql(), SqlScalar(), its own methods,
+#      RockMigrationHelper methods develop has, Rock constants, and a few pure
+#      string and conversion helpers; the full list is at the top of
+#      hotfix-conversion.mjs). Any other leaves the
+#      step a conflict for a person, with the reason. A HotFix develop already converted with the same code is left
+#      out. See mu_convert_hotfixes.
 #
-# Requires: GH_TOKEN (the mirror), RUNNER_TEMP, GITHUB_REPOSITORY. For the
-# public branches, TOKEN (the Ship Bot token).
+# Requires: GH_TOKEN (the mirror), RUNNER_TEMP, GITHUB_REPOSITORY, and node. For
+# the public branches, TOKEN (the Ship Bot token).
 
 MU_CHECK_MARKER="<!-- merge-up-check -->"
 # AI resolution comments have one marker per conflict; see mu_ai_marker.
@@ -260,11 +274,23 @@ mu_merge_step() {
   echo "$from" > "$dir/from"
   echo "$into" > "$dir/into"
 
+  # --no-commit, so new HotFixes can be converted before the merge commit is
+  # made, even when git merges them in without a conflict.
   export MERGE_DRIVER_LOG="$dir/driver" MERGE_FROM="$from" MERGE_INTO="$into"
-  if git merge --no-ff --no-edit "$from" > "$dir/merge.log" 2>&1; then
-    unset MERGE_DRIVER_LOG
-    cat "$dir/merge.log"
-    if [ -d "$dir/driver" ]; then
+  local merged=false
+  if git merge --no-ff --no-commit "$from" > "$dir/merge.log" 2>&1; then
+    merged=true
+  fi
+  unset MERGE_DRIVER_LOG
+  cat "$dir/merge.log"
+  mu_convert_hotfixes "$from" "$into" "$dir"
+
+  if [ "$merged" = true ] && [ ! -s "$dir/hotfix-failed" ]; then
+    # "Already up to date" leaves no merge to commit.
+    if [ -f "$MU_GITDIR/MERGE_HEAD" ]; then
+      git commit -q --no-edit
+    fi
+    if [ -d "$dir/driver" ] || [ -s "$dir/hotfixes" ]; then
       git rev-parse HEAD > "$dir/commit"
       : > "$dir/files"
       STEP=resolved
@@ -273,8 +299,6 @@ mu_merge_step() {
     fi
     return 0
   fi
-  unset MERGE_DRIVER_LOG
-  cat "$dir/merge.log"
   mu_keep_recorded_deletions "$dir"
 
   conflicted=$(git diff --name-only --diff-filter=U)
@@ -282,10 +306,16 @@ mu_merge_step() {
   if [ -n "$conflicted" ] && [ -z "$unresolved" ]; then
     unresolved=$(printf '%s\n' "$conflicted" | xargs -d '\n' grep -lE '^(<<<<<<<|>>>>>>>) ' 2> /dev/null || true)
   fi
+  # A HotFix that couldn't be converted stays unresolved, wherever git put it
+  # (it can be merged in without a conflict, or without conflict markers).
+  if [ -s "$dir/hotfix-failed" ]; then
+    unresolved=$(printf '%s\n%s\n' "$unresolved" "$(cut -f1 "$dir/hotfix-failed")" | sed '/^$/d' | awk '!seen[$0]++')
+  fi
 
   # Finished when nothing is left unresolved, and something was resolved: a
-  # recorded resolution (still marked as conflicted) or a kept deletion.
-  if { [ -n "$conflicted" ] || [ -s "$dir/kept-deleted" ]; } && [ -z "$unresolved" ]; then
+  # recorded resolution (still marked as conflicted), a kept deletion, or a
+  # converted HotFix.
+  if { [ -n "$conflicted" ] || [ -s "$dir/kept-deleted" ] || [ -s "$dir/hotfixes" ]; } && [ -z "$unresolved" ]; then
     if [ -n "$conflicted" ]; then
       printf '%s\n' "$conflicted" | xargs -d '\n' git add --
     fi
@@ -294,7 +324,7 @@ mu_merge_step() {
     printf '%s\n' "$conflicted" | sed '/^$/d' > "$dir/files"
     find "$MU_GITDIR/rr-cache" -type f -name 'postimage*' -newermt 2001-01-01 \
       | sed -E 's#.*/rr-cache/([^/]+)/postimage#\1#' > "$dir/ids"
-    echo "Resolved automatically: $(echo $conflicted $(cut -f2 "$dir/kept-deleted" 2> /dev/null))"
+    echo "Resolved automatically: $(echo $conflicted $(cut -f2 "$dir/kept-deleted" 2> /dev/null) $(cut -f2 "$dir/hotfixes"))"
     STEP=resolved
     return 0
   fi
@@ -312,6 +342,9 @@ mu_merge_step() {
   if [ -s "$dir/kept-deleted" ]; then
     cut -f2 "$dir/kept-deleted" >> "$dir/resolved"
   fi
+  # Converted HotFixes: the new migration (a HotFix left out because develop
+  # already has it is just gone).
+  awk -F'\t' '$1 == "converted" { print $4 }' "$dir/hotfixes" >> "$dir/resolved"
 
   # For each file: its conflict as a diff for the comment, and each
   # conflicting chunk on one line, so a run without the PR can be compared
@@ -327,6 +360,13 @@ mu_merge_step() {
     fi
   done < "$dir/files"
   mu_classify_conflicts "$from" "$into" "$dir"
+  # A HotFix that couldn't be converted is its own kind, with the reason.
+  if [ -s "$dir/hotfix-failed" ]; then
+    awk -F'\t' 'NR == FNR { reason[$1] = $2; next }
+      ($1 in reason) { printf "%s\thotfix\t%s\n", $1, reason[$1]; next }
+      { print }' "$dir/hotfix-failed" "$dir/kinds" > "$dir/kinds.tmp"
+    mv "$dir/kinds.tmp" "$dir/kinds"
+  fi
 
   # rerere's ids for the conflicts it couldn't resolve, and a key made from
   # them and the ids of files deleted on the side merged into. The same
@@ -351,6 +391,44 @@ mu_merge_step() {
   STEP=conflict
 }
 
+# In a merge of $1 into $2 that is still in progress, converts every new
+# HotFix it brings into a branch that only runs SQL migrations (develop), with
+# .github/scripts/hotfix-conversion.mjs (see the top of this file). Writes
+# $3/hotfixes, one line per HotFix handled:
+#   <converted|already-converted><TAB><HotFix path><TAB><where git put it>
+#   <TAB><migration path><TAB><number><TAB><version><TAB><ID>
+#   <TAB><HotFix copy><TAB><migration copy>
+# and $3/hotfix-failed, one "<path><TAB><reason>" line per HotFix that can't
+# be converted. Then nothing is changed, so a person converts it.
+mu_convert_hotfixes() {
+  local from=$1 into=$2 dir=$3 added landed converter="${MU_HOTFIX_CONVERTER:-$RUNNER_TEMP/hotfix-conversion.mjs}" report
+  : > "$dir/hotfixes"
+  : > "$dir/hotfix-failed"
+  git cat-file -e "$into:Rock.Data.Migrations/Migrations" 2> /dev/null || return 0
+  ! git cat-file -e "$into:Rock/Plugin/HotFixes" 2> /dev/null || return 0
+  added=$(git diff --name-only --no-renames --diff-filter=A "$(git merge-base "$into" "$from")" "$from" -- Rock/Plugin/HotFixes/)
+  [ -n "$added" ] || return 0
+
+  # Like this file, the converter comes from the commit the workflow file came
+  # from.
+  if [ ! -s "$converter" ]; then
+    git show "$GITHUB_SHA:.github/scripts/hotfix-conversion.mjs" > "$converter" 2> /dev/null || rm -f "$converter"
+  fi
+  report="$dir/hotfix"
+  if [ ! -s "$converter" ] || ! node "$converter" merge-step "$from" "$into" "$report" || [ ! -f "$report/done.tsv" ]; then
+    # Each one where git put it: still under Rock/Plugin/HotFixes, or moved
+    # into Rock.Data.Migrations/Migrations by its directory rename detection.
+    printf '%s\n' "$added" | while IFS= read -r f; do
+      landed=$(git ls-files -- "Rock/Plugin/HotFixes/${f##*/}" "Rock.Data.Migrations/Migrations/*/${f##*/}" | head -n 1)
+      printf '%s\t%s\n' "${landed:-$f}" "the HotFix converter failed (see the workflow log)"
+    done > "$dir/hotfix-failed"
+    return 0
+  fi
+
+  cp "$report/failed.tsv" "$dir/hotfix-failed"
+  cp "$report/done.tsv" "$dir/hotfixes"
+}
+
 # Writes $3/kinds: one "<path><TAB><kind><TAB><detail>" line per conflicted
 # file in $3/files, for a merge of $1 into $2 that is still in progress.
 #   content       both sides changed the same lines. Recorded and AI-proposed
@@ -364,6 +442,8 @@ mu_merge_step() {
 #                 binary file, or a file where the other side has a folder).
 # Only "content" conflicts can be recorded by rerere, so only they can be
 # resolved automatically or by an AI proposal.
+# (mu_merge_step then marks a new HotFix that couldn't be converted as
+# "hotfix", with the reason as the detail.)
 #
 # Also writes $3/deleted: one mu_deletion_info line per deleted-into file.
 mu_classify_conflicts() {
@@ -413,9 +493,15 @@ mu_deletion_info() {
 # merged into deleted when a recorded kept deletion (MU_DELETIONS) covers that
 # exact change, and lists them in $1/kept-deleted (mu_deletion_info lines).
 mu_keep_recorded_deletions() {
-  local dir=$1 f stages info
+  local dir=$1 f stages info conflicted
   : > "$dir/kept-deleted"
-  git diff --name-only --diff-filter=U | while IFS= read -r f; do
+  # The list is read before the loop on purpose. Piped straight into the
+  # loop, git diff is still running while the loop changes the index, and it
+  # can hold index.lock while it refreshes the index on its way out, so the
+  # git commands in the loop fail now and then on big merges.
+  conflicted=$(git diff --name-only --diff-filter=U)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     stages=$(git ls-files -u -- "$f" | awk '{print $3}' | sort -u | tr -d '\n')
     [ "$stages" = "13" ] || continue
     info=$(mu_deletion_info "$f")
@@ -423,7 +509,7 @@ mu_keep_recorded_deletions() {
     git rm -q --cached -- "$f" > /dev/null
     rm -f -- "$f"
     printf '%s\n' "$info" >> "$dir/kept-deleted"
-  done
+  done <<< "$conflicted"
 }
 
 # Says where the kept deletion with id $1 came from.
@@ -483,11 +569,20 @@ mu_can_propose() {
   [ -z "$(printf '%s\n' "$content" | grep -vxF -f <(cut -f2 "$1/merge-rr" 2> /dev/null) || true)" ]
 }
 
+# Saved with every failed AI proposal. A failed proposal isn't tried again, so
+# that a conflict Claude can't resolve doesn't cost a run on every check. When
+# a fix to the `propose` job means the earlier failures deserve another try,
+# raise this: failures saved with a lower number are then proposed again, once.
+#   2: dispatched runs (started by `check` after a push) were refused because
+#      their actor is github-actions[bot].
+MU_AI_PROPOSER_VERSION=2
+
 # Prints "<pr> <status>" for the proposal that covers conflict key $1, if
 # any: one queued earlier in this run ("queued"), or one saved on the
 # rerere-cache branch ("pending", waiting for approval, or "failed": Claude
 # couldn't propose one). A proposal on a closed PR doesn't count, so the
-# conflict is proposed again for an open one.
+# conflict is proposed again for an open one. Neither does a failure recorded
+# by an older MU_AI_PROPOSER_VERSION, so it gets one more try.
 mu_find_proposal() {
   local key=$1 file pr status
   if [ -f "$RUNNER_TEMP/propose-keys" ]; then
@@ -502,6 +597,9 @@ mu_find_proposal() {
     [ "$(jq -r '.key // empty' "$file")" = "$key" ] || continue
     pr=$(jq -r '.pr' "$file")
     status=$(jq -r '.status // empty' "$file")
+    if [ "$status" = "failed" ] && [ "$(jq -r '.version // 1' "$file")" -lt "$MU_AI_PROPOSER_VERSION" ]; then
+      continue
+    fi
     if [ "$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json state -q .state 2> /dev/null)" = "OPEN" ]; then
       echo "$pr ${status:-pending}"
       return 0
@@ -631,6 +729,13 @@ mu_render_resolutions() {
     while IFS="$(printf '\t')" read -r id f _; do
       echo "- \`$f\`: deleted in \`$into\` but changed in \`$from\`, so it was kept deleted, $(mu_deletion_source "$id"). Make sure the change isn't also needed in whatever replaced it."
     done < <(cat "$d/kept-deleted" 2> /dev/null)
+    while IFS="$(printf '\t')" read -r status hotfix _ migration number version id _; do
+      if [ "$status" = "converted" ]; then
+        echo "- \`$hotfix\`: a new HotFix, which \`$into\` can't run, so it was converted to the SQL migration \`$migration\` (\`[SqlMigration( $id, \"$version\", ReplacesHotFixNumber = $number )]\`, ID from when the HotFix was first committed). Databases that already ran HotFix $number record the migration without running it again."
+      else
+        echo "- \`$hotfix\`: a new HotFix that \`$into\` already has as the SQL migration \`$migration\` (\`ReplacesHotFixNumber = $number\`, the same code), so it was left out."
+      fi
+    done < <(cat "$d/hotfixes" 2> /dev/null)
 
     while IFS= read -r f; do
       echo
@@ -658,6 +763,21 @@ mu_render_resolutions() {
     while IFS= read -r line; do
       mu_render_dropped_change "$line"
     done < <(cat "$d/kept-deleted" 2> /dev/null)
+    while IFS="$(printf '\t')" read -r status hotfix _ migration _ _ _ source output; do
+      # The copies are in the step folder, which may have moved since.
+      source="$d/hotfix/$(basename "$source")" output="$d/hotfix/$(basename "$output")"
+      [ "$status" = "converted" ] && [ -f "$source" ] && [ -f "$output" ] || continue
+      echo
+      echo "<details><summary><code>$migration</code>: how it differs from the HotFix</summary>"
+      echo
+      echo '````diff'
+      echo "--- a/$hotfix"
+      echo "+++ b/$migration"
+      git diff --no-index --no-color -- "$source" "$output" | sed -n '/^@@/,$p' | head -n 300 || true
+      echo '````'
+      echo
+      echo "</details>"
+    done < <(cat "$d/hotfixes" 2> /dev/null)
   done
 }
 
@@ -806,6 +926,9 @@ mu_kind_note() {
       echo "deleted in \`$from\`${sha:+ by \`$sha\` ($subject)}, but changed in \`$into\`" ;;
     other)
       echo "no conflicting lines to show (for example, a binary file)" ;;
+    hotfix)
+      # Its detail is the reason, so it's in $sha.
+      echo "a new HotFix, which \`$into\` can't run, and it couldn't be converted to a SQL migration automatically: ${sha:-see the workflow log}" ;;
   esac
 }
 
@@ -833,7 +956,10 @@ mu_render_ways_forward() {
   from=$(cat "$d/from") into=$(cat "$d/into")
   ai_pr=${MU_AI_STATUS%% *}
   ai_status=${MU_AI_STATUS#* }
-  if cut -f2 "$d/kinds" 2> /dev/null | grep -qx 'deleted-from'; then
+  if cut -f2 "$d/kinds" 2> /dev/null | grep -qx 'hotfix'; then
+    echo "- **Convert the HotFix by hand.** Ship with \`ship-only\`, then do the merge-up by hand in SmartGit and convert the HotFix to a SQL migration there (the \`/migration\` skill's convert mode). The merge-up converts a HotFix by itself only when everything it refers to is on its allowlist (\`Sql()\`, \`SqlScalar()\`, its own methods, \`RockMigrationHelper\`, Rock constants and a few pure helpers), and the reason above says what stopped it."
+    return 0
+  elif cut -f2 "$d/kinds" 2> /dev/null | grep -qx 'deleted-from'; then
     echo "- **\`$from\` deletes a file that \`$into\` still changes.** Decide by hand whether \`$into\` should keep it. Claude can't propose a resolution for that choice, and none can be recorded."
     echo "- Then ship with \`ship-only\`, and do the merge-up by hand in SmartGit."
     return 0
@@ -1176,7 +1302,7 @@ mu_render_check_comment() {
 # Re-runs merge commit $1 and records how each conflict in it was resolved.
 # Works like git's contrib/rerere-train.sh.
 mu_train() {
-  local m=$1 recording pr now
+  local m=$1 recording pr now conflicted f
   # Skip clean merges cheaply, without touching the working files.
   if git merge-tree --write-tree --no-messages "$m^1" "$m^2" > /dev/null 2>&1; then
     return 0
@@ -1186,7 +1312,10 @@ mu_train() {
   git clean -fdq
   git merge --no-ff --no-commit "$m^2" > /dev/null 2>&1 || true
 
-  git diff --name-only --diff-filter=U | while IFS= read -r f; do
+  # Read before the loop, not piped into it: see mu_keep_recorded_deletions.
+  conflicted=$(git diff --name-only --diff-filter=U)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     # Deleted as the resolution: rerere can't record that. When the branch
     # merged into had deleted it, that's a kept deletion (see the top of this
     # file), recorded in MU_DELETIONS instead.
@@ -1205,7 +1334,7 @@ mu_train() {
       git rerere forget -- "$f"
     fi
     git checkout -q "$m" -- "$f"
-  done
+  done <<< "$conflicted"
 
   # MERGE_RR lists "<recording id><TAB><path>" for each conflict rerere is
   # about to record.

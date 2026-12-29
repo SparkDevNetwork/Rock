@@ -35,7 +35,11 @@ namespace Rock
         /// <returns></returns>
         public static string XxHash( this string str )
         {
+#if REVIEW_NET
+            var hash = System.IO.Hashing.XxHash32.HashToUInt32( Encoding.UTF8.GetBytes( str ) );
+#else
             var hash = xxHashSharp.xxHash.CalculateHash( Encoding.UTF8.GetBytes( str ) );
+#endif
 
             return hash.ToString();
         }

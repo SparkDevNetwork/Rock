@@ -20,7 +20,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+#if NETFRAMEWORK
 using System.Web.Configuration;
+#endif
 
 using Rock;
 using Rock.Configuration;
@@ -126,7 +128,7 @@ namespace Rock.Web
 
                 _fingerprint = ( lastWriteTime ?? now ).Ticks;
 
-#if WEBFORMS
+#if NETFRAMEWORK
                 // Check if we are in debug mode and if so enable the watchers.
                 var cfg = ( CompilationSection ) System.Configuration.ConfigurationManager.GetSection( "system.web/compilation" );
                 if ( cfg != null && cfg.Debug )

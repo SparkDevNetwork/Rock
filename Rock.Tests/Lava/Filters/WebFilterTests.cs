@@ -22,6 +22,9 @@ using System.Web;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Model;
 using Rock.Tests.Lava.Shared;
 using Rock.Tests.Shared;
@@ -303,6 +306,7 @@ namespace Rock.Tests.Lava.Filters
 
         #region WriteCookie
 
+#if NETFRAMEWORK
         [TestMethod]
         public void WriteCookie_ForExistingCookie_RendersCookieValue()
         {
@@ -374,11 +378,13 @@ namespace Rock.Tests.Lava.Filters
                 Assert.AreEqual( "WriteCookie failed: A Http Session is required.", output );
             } );
         }
+#endif
 
         #endregion WriteCookie
 
         #region ReadCookie
 
+#if NETFRAMEWORK
         [TestMethod]
         public void ReadCookie_ForExistingCookie_RendersCookieValue()
         {
@@ -431,6 +437,7 @@ namespace Rock.Tests.Lava.Filters
                 Assert.AreEqual( string.Empty, output );
             } );
         }
+#endif
 
         #endregion ReadCookie
 
@@ -561,6 +568,7 @@ namespace Rock.Tests.Lava.Filters
             } );
         }
 
+#if NETFRAMEWORK
         /// <summary>
         /// Verifies that the specified cookie exists and returns it.
         /// </summary>
@@ -577,6 +585,7 @@ namespace Rock.Tests.Lava.Filters
 
             return simulator.Context.Response.Cookies[key];
         }
+#endif
 
         #endregion Support Methods
 

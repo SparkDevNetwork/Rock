@@ -348,6 +348,11 @@ namespace Rock.Blocks.Security
                     return ActionBadRequest( ProtectedAccountMessage );
                 }
 
+                if ( !identityVerificationService.TryConsumeIdentityVerification( identityVerificationId.Value ) )
+                {
+                    return ActionBadRequest( "The verification code information entered is either incorrect or expired." );
+                }
+
                 return ActionOk( new PhoneNumberIdentificationVerifyResponseBag
                 {
                     RedirectUrl = AuthenticatePerson( personIds[0], phoneNumber )
@@ -411,6 +416,11 @@ namespace Rock.Blocks.Security
                 return ActionBadRequest( ProtectedAccountMessage );
             }
 
+            if ( !identityVerificationService.TryConsumeIdentityVerification( identityVerificationId.Value ) )
+            {
+                return ActionBadRequest( "The verification code information entered is either incorrect or expired." );
+            }
+
             return ActionOk( AuthenticatePerson( selectedPerson.Id, phoneNumber ) );
         }
 
@@ -458,7 +468,20 @@ namespace Rock.Blocks.Security
 
                     if ( userLogin != null )
                     {
-                        Authorization.SetAuthCookie( userLogin.UserName, isPersisted: false, isImpersonated: false, isTwoFactorAuthenticated: false );
+                        // Start a PersonSession-backed component session for the
+                        // phone-verified login and write the new-format cookie.
+                        // The phone verification does not count as a second
+                        // factor, so no MFA recency is stamped.
+                        var personSessionService = new PersonSessionService( RockContext );
+                        var session = personSessionService.StartComponentSession(
+                            RequestContext,
+                            person.PrimaryAliasId.Value,
+                            userLogin.Id,
+                            userLogin.EntityTypeId.Value,
+                            isPersistent: false,
+                            null );
+
+                        personSessionService.SignInWithSession( session, RequestContext );
 
                         new HistoryLogin
                         {
@@ -480,7 +503,11 @@ namespace Rock.Blocks.Security
                 {
                     if ( person.PrimaryAlias != null )
                     {
+#if REVIEW_NETFRAMEWORK
                         Authorization.SetUnsecurePersonIdentifier( person.PrimaryAlias.Guid );
+#else
+                        throw new NotImplementedException( "Not implemented in this environment." );
+#endif
                     }
                 }
             }

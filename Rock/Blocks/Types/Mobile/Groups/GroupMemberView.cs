@@ -182,7 +182,7 @@ namespace Rock.Blocks.Types.Mobile.Groups
                             a.Value.Key,
                             a.Value.Name,
                             Value = rawValue,
-                            FormattedValue = a.Value.FieldType.Field.FormatValue( null, a.Value.EntityTypeId, member.Id, rawValue, a.Value.QualifierValues, false )
+                            FormattedValue = a.Value.FieldType.Field.FormatValue( a.Value.EntityTypeId, member.Id, rawValue, a.Value.ConfigurationValues, false )
                         };
                     } )
                     .OrderBy( a => a.Name )

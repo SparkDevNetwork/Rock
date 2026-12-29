@@ -94,7 +94,9 @@ namespace Rock.Model
         /// </value>
         [DataMember( IsRequired = true )]
         [Required]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [MaxLength(50)]
         [StringValidation( StringValidationProfile.PlainText )]
         public string ClientId { get; set; }

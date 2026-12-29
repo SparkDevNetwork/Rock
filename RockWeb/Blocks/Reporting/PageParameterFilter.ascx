@@ -107,6 +107,7 @@
 
         <Rock:ModalDialog ID="mdFilter" runat="server" Title="Filter" SaveButtonText="Save">
             <Content>
+                <Rock:NotificationBox ID="nbFilterError" runat="server" NotificationBoxType="Danger" Visible="false" EnableViewState="false" />
                 <Rock:AttributeEditor ID="edtFilter" runat="server" ShowActions="false" />
             </Content>
         </Rock:ModalDialog>

@@ -16,9 +16,11 @@
 //
 
 using System;
+using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.AI.Agent.Classes.Skills.CommunicationSkill;
 using Rock.Configuration;
 using Rock.Enums.AI.Agent;
 using Rock.Model;
@@ -98,6 +100,54 @@ public partial class CommunicationSkillTests
         var result = skill.GetCommunicationTemplate( IdHasher.Instance.GetHash( 999 ) );
 
         Assert.AreEqual( ToolStatus.Error, result.GetStatus() );
+    }
+
+    [TestMethod]
+    public void GetCommunicationTemplate_WithContent_ReturnsSmsAndPushTextButOnlyEmailLength()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+
+        var template = SeedCommunicationTemplate( rockContext, 300, "Content Template" );
+        template.Message = "<p>The email body</p>";
+        template.SMSMessage = "Hi {{ Person.NickName }}";
+        template.PushTitle = "Push title";
+        template.PushMessage = "A push message.";
+
+        var skill = CreateSkill( scope.App, CreateRequestContext( rockContext ) );
+
+        var result = skill.GetCommunicationTemplate( IdHasher.Instance.GetHash( template.Id ) );
+
+        Assert.AreEqual( ToolStatus.Success, result.GetStatus() );
+
+        var detail = ( CommunicationTemplateDetailResult ) result.GetContent();
+        Assert.AreEqual( "Hi {{ Person.NickName }}", detail.SmsMessage );
+        Assert.AreEqual( "Push title", detail.PushTitle );
+        Assert.AreEqual( "A push message.", detail.PushMessage );
+        Assert.AreEqual( template.Message.Length, detail.MessageLength );
+        Assert.IsFalse( detail.IsNextGenTemplate );
+
+        // The email body itself is never part of this result.
+        Assert.IsFalse( typeof( CommunicationTemplateDetailResult ).GetProperties().Any( p => p.Name == "Message" || p.Name == "EmailContent" ) );
+    }
+
+    [TestMethod]
+    public void GetCommunicationTemplate_NextGenTemplate_ReportsIsNextGenTemplate()
+    {
+        using var scope = TestHelper.CreateScopedRockApp();
+        var rockContext = scope.App.CreateRockContext();
+
+        var template = SeedCommunicationTemplate( rockContext, 301, "NextGen Template" );
+        template.Version = CommunicationTemplateVersion.Beta;
+
+        var skill = CreateSkill( scope.App, CreateRequestContext( rockContext ) );
+
+        var result = skill.GetCommunicationTemplate( IdHasher.Instance.GetHash( template.Id ) );
+
+        Assert.AreEqual( ToolStatus.Success, result.GetStatus() );
+
+        var detail = ( CommunicationTemplateDetailResult ) result.GetContent();
+        Assert.IsTrue( detail.IsNextGenTemplate );
     }
 
     #endregion

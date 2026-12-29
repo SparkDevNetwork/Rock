@@ -178,6 +178,7 @@ namespace Rock.Reporting.DataSelect.Person
             return "Has Completed Course";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -331,6 +332,7 @@ namespace Rock.Reporting.DataSelect.Person
                 item.Selected = isSelected;
             }
         }
+#endif
 
         /// <inheritdoc/>
         public override Expression GetExpression( RockContext context, MemberExpression entityIdProperty, string selection )

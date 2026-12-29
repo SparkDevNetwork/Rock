@@ -6,6 +6,8 @@
 // =============================================================
 // Table of Content
 //  + Choose Experience Mode
+//  + Zone Blocks
+//  + Notification List
 // =============================================================
 
 
@@ -141,3 +143,48 @@
 
 }
 // ================END EXPERIENCE MODE==========================
+
+// ================ ZONE BLOCKS =========================
+
+// From zoneBlocks.obs
+// Doubled with .grid-obsidian so it keeps the weight the old scoped rule had over the base grid rules.
+.grid-obsidian.zone-blocks-grid {
+    // Flat border (no drop shadow) so the grid reads as a bordered panel. overflow:hidden
+    // clips the cells' backgrounds to the rounded corners so the border shows cleanly on
+    // every corner; the drag-reorder mirror is position:fixed, so it is unaffected.
+    border: 1px solid var(--color-interface-soft);
+    border-radius: var(--grid-radius);
+    overflow: hidden;
+    margin-bottom: 0;
+
+    // Light grids still tag even rows with grid-row-even, so re-apply zebra striping by
+    // painting the even rows the same shade the core grid-striped rule uses.
+    .grid-row.grid-row-even .grid-cell {
+        background-color: var(--color-interface-softer);
+    }
+
+    // Re-apply the row hover highlight using the same token the core grid-hover rule uses.
+    // Placed after the zebra rule so a hovered row overrides its stripe, matching the core
+    // grid behavior.
+    .grid-row:hover .grid-cell {
+        background-color: var(--color-info-soft);
+    }
+}
+
+// ================ END ZONE BLOCKS =========================
+
+// ================ NOTIFICATION LIST =========================
+
+.notification-list-dismiss {
+    float: right;
+
+    .notification-list-dismiss-link {
+        cursor: pointer;
+    }
+}
+
+.notification-list-icon {
+    margin-right: var(--spacing-xsmall);
+}
+
+// ================ END NOTIFICATION LIST =========================

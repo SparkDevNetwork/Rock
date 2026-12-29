@@ -16,6 +16,12 @@
 //
 using Rock.Web.UI.Controls;
 
+#if NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
+
 namespace Rock.Model
 {
     /// <summary>
@@ -29,7 +35,7 @@ namespace Rock.Model
         /// <value>
         /// The database context.
         /// </value>
-        public System.Data.Entity.DbContext DbContext { get; set; }
+        public EFDbContext DbContext { get; set; }
 
         /// <summary>
         /// Gets or sets the sort property.

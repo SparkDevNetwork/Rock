@@ -113,7 +113,7 @@ namespace Rock.Crm.BulkUpdate
         /// <see cref="BulkUpdateGroupBag.MemberAttributes"/> that aren't in this dictionary
         /// are dropped silently. The group-level <c>EDIT</c> / <c>MANAGE_MEMBERS</c> check
         /// behind <see cref="AuthorizedGroupId"/> is the authorization gate; member
-        /// attributes have no separate per-attribute authorization.
+        /// attributes that explicitly deny the current person <c>EDIT</c> are excluded.
         /// </summary>
         public Dictionary<string, AttributeCache> AuthorizedGroupMemberAttributes { get; set; }
 
@@ -145,8 +145,8 @@ namespace Rock.Crm.BulkUpdate
         /// Step pipeline — keys submitted in <see cref="BulkUpdateStepBag.StepAttributes"/>
         /// that aren't in this dictionary are dropped silently. The step-level
         /// <c>EDIT</c> / <c>MANAGE_STEPS</c> check behind <see cref="AuthorizedStepTypeId"/>
-        /// is the authorization gate; step attributes have no separate per-attribute
-        /// authorization.
+        /// is the authorization gate; step attributes that explicitly deny the current
+        /// person <c>EDIT</c> are excluded.
         /// </summary>
         public Dictionary<string, AttributeCache> AuthorizedStepAttributes { get; set; }
 

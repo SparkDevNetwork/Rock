@@ -131,6 +131,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Updates interaction session records with their counts and durations, and links interactions to the records they are about. It sends no messages.
+
+                Settings:
+                - CommandTimeout: seconds a SQL command may run. Blank uses 3600.
+                - LookbackMaximumForRelated: days to look back for interactions to relate.
+
+                Example settings:
+                [
+                    { "key": "CommandTimeout", "value": "3600" },
+                    { "key": "LookbackMaximumForRelated", "value": "1" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -280,7 +298,7 @@ namespace Rock.Jobs
                                 MinDateTime = s.Interactions.Min( i => ( DateTime? ) i.InteractionDateTime ),
                                 InteractionChannelId = s.Interactions.FirstOrDefault().InteractionComponent.InteractionChannelId,
                                 PersonAliasId = s.Interactions.FirstOrDefault( i => i.PersonAliasId != null ).PersonAliasId,
-                                NullPersonAliasInteractionIds = s.Interactions.Where( i => i.PersonAliasId == null ).Select( i => i.Id ).ToList()
+                                HasNullPersonAliasInteractions = s.Interactions.Any( i => i.PersonAliasId == null )
                             } ).FirstOrDefault();
 
                             interactionSession.InteractionCount = interactionStats?.Count ?? 0;
@@ -316,9 +334,23 @@ namespace Rock.Jobs
                             // If there are any interactions that have a null PersonAliasId
                             // and another interaction in the same series has a non-null PersonAliasId
                             // update the null PersonAliasId to use the non-null PersonAliasId value.
-                            if ( interactionStats.NullPersonAliasInteractionIds.Any() )
+                            /*
+                                12/10/26 - ZK
+
+                                Filter the update by session instead of loading the Ids of every interaction
+                                with no person into a list. A list of about 10,000 Ids made EF name the key
+                                column [C1], and the bulk update then failed with "Invalid column name 'Id'",
+                                so one large anonymous session (such as a web crawler's) failed every run.
+                                The update is also skipped when the session has no person, since it would
+                                only set null to null.
+
+                                Reason: Keep large anonymous sessions from failing the job (#7182).
+                            */
+                            if ( interactionStats.PersonAliasId.HasValue && interactionStats.HasNullPersonAliasInteractions )
                             {
-                                var interactionsForUpdate = new InteractionService( rockContext ).GetByIds( interactionStats.NullPersonAliasInteractionIds );
+                                var interactionSessionId = interactionSession.Id;
+                                var interactionsForUpdate = new InteractionService( rockContext ).Queryable()
+                                    .Where( i => i.InteractionSessionId == interactionSessionId && i.PersonAliasId == null );
                                 rockContext.BulkUpdate( interactionsForUpdate, i => new Interaction { PersonAliasId = interactionStats.PersonAliasId } );
                             }
 
@@ -384,7 +416,9 @@ namespace Rock.Jobs
              just few seconds or less.
 
              */
+#if REVIEW_NETFRAMEWORK
             using ( new QueryHintScope( rockContext, QueryHintType.RECOMPILE ) )
+#endif
             {
                 interactionSessionsWithOutOfDate = new InteractionSessionService( rockContext )
                     .Queryable()
@@ -410,7 +444,9 @@ namespace Rock.Jobs
 
             List<InteractionSession> interactionSessionsWithNullDurationLastCalculatedDateTime;
 
+#if REVIEW_NETFRAMEWORK
             using ( new QueryHintScope( rockContext, QueryHintType.RECOMPILE ) )
+#endif
             {
                 interactionSessionsWithNullDurationLastCalculatedDateTime = interactionSessionsWithNullDurationLastCalculatedDateTimeQuery
                 .OrderByDescending( a => a.Id )

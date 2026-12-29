@@ -81,6 +81,24 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Adds and removes group members to match the data views in each group's sync settings. It can create logins and send welcome and exit emails. The syncs are set on each group, not on this job.
+
+                Settings:
+                - RequirePasswordReset: True or False. True makes people with a new login change the password at first sign-in.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 180.
+
+                Example settings:
+                [
+                    { "key": "RequirePasswordReset", "value": "True" },
+                    { "key": "CommandTimeout", "value": "180" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -149,7 +167,14 @@ namespace Rock.Jobs
                 {
                     exceptionList = new AggregateException( "One or more exceptions occurred in GroupSync.", result.WarningExceptions );
 
-                    resultSb.AppendLine( $"{circleWarning} One or more exceptions occurred. See exception log for details." );
+                    // List each error (failed syncs, removals and welcome emails) in the status,
+                    // since warnings are not written to the Exception Log. A welcome email error
+                    // can belong to a member who did sync, so the label counts errors, not failed syncs.
+                    resultSb.AppendLine( $"{circleWarning} {result.WarningExceptions.Count} {"error".PluralizeIf( result.WarningExceptions.Count != 1 ).Titleize()}:" );
+                    foreach ( var errorDetail in RockJobStatusHelper.GetLimitedExceptionDetails( result.WarningExceptions ) )
+                    {
+                        resultSb.AppendLine( errorDetail.EncodeHtml() );
+                    }
                 }
 
                 this.Result = resultSb.ToString();

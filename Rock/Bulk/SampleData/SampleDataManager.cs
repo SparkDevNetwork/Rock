@@ -373,7 +373,9 @@ namespace Rock.Utility
             var rockContext = GetConfiguredDataContext();
             try
             {
+#if REVIEW_NETFRAMEWORK
                 rockContext.Configuration.AutoDetectChangesEnabled = false;
+#endif
 
                 var elemFamilies = xdoc.Element( "data" ).Element( "families" );
                 var elemGroups = xdoc.Element( "data" ).Element( "groups" );
@@ -553,7 +555,9 @@ namespace Rock.Utility
             }
             finally
             {
+#if REVIEW_NETFRAMEWORK
                 rockContext.Configuration.AutoDetectChangesEnabled = true;
+#endif
             }
         }
 

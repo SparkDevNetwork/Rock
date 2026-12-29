@@ -37,9 +37,9 @@ namespace Rock.Tests.Model
 
             var html = group.GetCreatedAuditHtml( "/" );
 
-            Assert.IsTrue( html.Contains( "&lt;b&gt;x&lt;/b&gt;" ), html );
-            Assert.IsTrue( html.Contains( "O&#39;Brien &amp; Sons" ), html );
-            Assert.IsFalse( html.Contains( "<b>" ), html );
+            Assert.Contains( "&lt;b&gt;x&lt;/b&gt;", html, html );
+            Assert.Contains( "O&#39;Brien &amp; Sons", html, html );
+            Assert.DoesNotContain( "<b>", html, html );
         }
 
         [TestMethod]
@@ -56,8 +56,8 @@ namespace Rock.Tests.Model
 
             var html = group.GetModifiedAuditHtml( "/" );
 
-            Assert.IsFalse( html.Contains( "<img" ), html );
-            Assert.IsTrue( html.Contains( "<a href=/Person/5>&lt;img" ), html );
+            Assert.DoesNotContain( "<img", html, html );
+            Assert.Contains( "<a href=/Person/5>&lt;img", html, html );
         }
     }
 }

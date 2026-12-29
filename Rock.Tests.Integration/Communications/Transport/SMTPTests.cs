@@ -14,38 +14,13 @@ namespace Rock.Tests.Integration.Communications.Transport
     public class SMTPTests : DatabaseTestsBase
     {
         private static Guid ServerAttributeGuid = SystemGuid.Attribute.COMMUNICATION_TRANSPORT_SMTP_SERVER.AsGuid();
-        private static string _serverAttributeValueValue;
-        private static Guid _newServerAttributeValueGuid;
 
-        #region Setup & Teardown
+        #region Setup
 
         [ClassInitialize]
         public static void Initialize( TestContext context )
         {
-            TestDataHelper.SetAttributeValue( ServerAttributeGuid, 0, "localhost", out string previousValue, out Guid newAttributeValueGuid );
-            _serverAttributeValueValue = previousValue;
-            _newServerAttributeValueGuid = newAttributeValueGuid;
-        }
-
-        [ClassCleanup]
-        public static void Cleanup()
-        {
-            if ( IsContainersEnabled )
-            {
-                return;
-            }
-
-            if ( !_newServerAttributeValueGuid.IsEmpty() )
-            {
-                // Delete it.
-                TestDataHelper.DeleteAttributeValue( _newServerAttributeValueGuid );
-            }
-
-            if ( !string.IsNullOrEmpty( _serverAttributeValueValue ) )
-            {
-                // Set it back.
-                TestDataHelper.SetAttributeValue( ServerAttributeGuid, 0, _serverAttributeValueValue, out _, out _ );
-            }
+            TestDataHelper.SetAttributeValue( ServerAttributeGuid, 0, "localhost", out _, out _ );
         }
 
         #endregion

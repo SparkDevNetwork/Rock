@@ -25,7 +25,7 @@ if ( !["detail", "list", "custom"].includes( blockType ) )
     process.exit( 1 );
 }
 
-const { execSync } = require( "child_process" );
+const { execSync, execFileSync } = require( "child_process" );
 const repoRoot = process.cwd();
 
 // camelCase helper: lowercase first character only (matches codebase convention).
@@ -181,6 +181,79 @@ if ( fs.existsSync( blockCsPath ) )
     else
     {
         console.log( `PASS  ${blockName}.cs has no integer-only page parameter lookups` );
+        passed++;
+    }
+}
+
+// --- BlockTypeGuid reuse check ---
+// The Obsidian block must reuse the WebForms block's BlockTypeGuid so Rock converts the
+// existing block type, and every block instance, in place. Read the WebForms source from
+// HEAD (deletion not committed yet) or from the parent of the commit that deleted it.
+// Anchored to the start of a line so a commented-out "// was [BlockTypeGuid( ... )]" note is ignored.
+const blockTypeGuidPattern = /^\s*\[\s*(?:Rock\.)?SystemGuid\.BlockTypeGuid\s*\(\s*"([0-9A-Fa-f-]{36})"\s*\)/m;
+const webFormsCsPath = `RockWeb/Blocks/${category}/${blockName}.ascx.cs`;
+
+function readWebFormsSource()
+{
+    // execFileSync with an argument array: no shell, so the command-line category/block name can't inject anything.
+    const runGit = gitArgs => execFileSync( "git", gitArgs, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] } );
+
+    try
+    {
+        return runGit( ["show", `HEAD:${webFormsCsPath}`] );
+    }
+    catch
+    {
+        // Not in HEAD: fall through to the commit that deleted it.
+    }
+
+    try
+    {
+        const deletingCommit = runGit( ["log", "--diff-filter=D", "--format=%H", "-1", "--", webFormsCsPath] ).trim();
+
+        return deletingCommit ? runGit( ["show", `${deletingCommit}~1:${webFormsCsPath}`] ) : null;
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+if ( fs.existsSync( blockCsPath ) )
+{
+    const obsidianMatch = fs.readFileSync( blockCsPath, "utf8" ).match( blockTypeGuidPattern );
+    const webFormsSource = readWebFormsSource();
+    const webFormsMatch = webFormsSource ? webFormsSource.match( blockTypeGuidPattern ) : null;
+
+    if ( !obsidianMatch )
+    {
+        console.log( `FAIL  ${blockName}.cs has no [Rock.SystemGuid.BlockTypeGuid( "..." )] attribute` );
+        failed++;
+    }
+    else if ( !webFormsSource )
+    {
+        console.log( `WARN  Could not recover ${webFormsCsPath} from git to compare BlockTypeGuid` );
+        warnings++;
+    }
+    else if ( !webFormsMatch )
+    {
+        console.log( `WARN  ${webFormsCsPath} has no BlockTypeGuid attribute; a new BlockTypeGuid needs the developer's approval` );
+        warnings++;
+    }
+    else if ( obsidianMatch[1].toUpperCase() !== webFormsMatch[1].toUpperCase() )
+    {
+        console.log( `FAIL  BlockTypeGuid ${obsidianMatch[1]} does not reuse the WebForms GUID ${webFormsMatch[1].toUpperCase()}` );
+        console.log( "       See references/common-patterns.md § \"GUID Assignment Rules\"." );
+        failed++;
+    }
+    else if ( obsidianMatch[1] !== obsidianMatch[1].toUpperCase() )
+    {
+        console.log( `WARN  BlockTypeGuid reuses the WebForms GUID but is lowercase; write it uppercase: ${obsidianMatch[1].toUpperCase()}` );
+        warnings++;
+    }
+    else
+    {
+        console.log( `PASS  BlockTypeGuid reuses the WebForms GUID ${obsidianMatch[1]}` );
         passed++;
     }
 }

@@ -18,7 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
-#if WEBFORMS
+#if NETFRAMEWORK
 using System.Web.UI;
 using System.Web.UI.WebControls;
 #endif
@@ -30,6 +30,12 @@ using Rock.Net;
 using Rock.Obsidian.UI.GridField;
 using Rock.Security;
 using Rock.ViewModels.Controls;
+
+#if REVIEW_NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
 
 namespace Rock.Reporting
 {
@@ -291,7 +297,7 @@ namespace Rock.Reporting
             return string.Empty;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -440,7 +446,7 @@ namespace Rock.Reporting
         /// <param name="entityIdProperty">The entity identifier property.</param>
         /// <param name="selection">The selection.</param>
         /// <returns></returns>
-        public virtual Expression GetExpression( System.Data.Entity.DbContext context, MemberExpression entityIdProperty, string selection )
+        public virtual Expression GetExpression( EFDbContext context, MemberExpression entityIdProperty, string selection )
         {
             return GetExpression( context as RockContext, entityIdProperty, selection );
         }

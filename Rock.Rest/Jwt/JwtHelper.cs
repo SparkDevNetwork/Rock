@@ -18,7 +18,11 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+#if REVIEW_NET
+using Microsoft.EntityFrameworkCore;
+#else
 using System.Data.Entity;
+#endif
 using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
@@ -175,12 +179,36 @@ namespace Rock.Rest.Jwt
                 // If there is a single match, then this method is done and there is no need to check more configurations
                 if ( people.Count == 1 )
                 {
-                    return people.Single();
+                    var person = people.Single();
+
+                    return IsPersonAllowedToSignIn( person ) ? person : null;
                 }
             }
 
             // None of the configurations was able to validate the token and find a matching person
             return null;
+        }
+
+        /// <summary>
+        /// Determines whether a person matched by a JSON Web Token person search key may be signed in.
+        /// </summary>
+        /// <param name="person">The matched person.</param>
+        /// <returns><c>true</c> if the person is not inactive and not deceased; otherwise <c>false</c>.</returns>
+        private static bool IsPersonAllowedToSignIn( Person person )
+        {
+            /*
+                12/9/2026 - JPH
+
+                A person matched by search key has no login to lock out, so an inactive record status or a deceased
+                flag is how an administrator stops this person from being signed in.
+
+                Reason: Inactive and deceased people must not be signed in by a person search key.
+            */
+            var inactiveRecordStatusId = DefinedValueCache.GetId( SystemGuid.DefinedValue.PERSON_RECORD_STATUS_INACTIVE.AsGuid() );
+
+            var isInactive = inactiveRecordStatusId.HasValue && person.RecordStatusValueId == inactiveRecordStatusId.Value;
+
+            return !person.IsDeceased && !isInactive;
         }
 
         /// <summary>
@@ -367,7 +395,7 @@ namespace Rock.Rest.Jwt
             return _configurationManagerCache.GetOrAdd( jwksJsonFileUrl, url =>
             {
                 var httpDocumentRetriever = new HttpDocumentRetriever();
-                httpDocumentRetriever.RequireHttps = !System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment;
+                httpDocumentRetriever.RequireHttps = !RockApp.Current.HostingSettings.IsDevelopmentEnvironment;
                 return new ConfigurationManager<OpenIdConnectConfiguration>(
                     url,
                     new OpenIdConnectConfigurationRetriever(),

@@ -22,10 +22,17 @@ using System.Web;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Net;
 using Rock.Personalization;
 using Rock.Utility;
 using Rock.Web.Cache;
 using Rock.Web.UI;
+
+#if REVIEW_NETFRAMEWORK
+using CurrentRequest = System.Web.HttpContext;
+#else
+using CurrentRequest = Rock.Net.RockRequestContext;
+#endif
 
 namespace Rock.Lava
 {
@@ -37,13 +44,29 @@ namespace Rock.Lava
         private const string PersonalizationSegmentPrefix = "PersonalizationSegmentIdList_";
 
         /// <summary>
+        /// Gets the web request that is being processed.
+        /// </summary>
+        /// <returns>The current web request, or <c>null</c> if there is none, such as in a job.</returns>
+        public static CurrentRequest GetCurrentRequest()
+        {
+#if REVIEW_NETFRAMEWORK
+            return HttpContext.Current;
+#else
+            // Background work can have a context too, but it has no request address.
+            var requestContext = RockRequestContextAccessor.Current;
+
+            return requestContext?.RequestUri != null ? requestContext : null;
+#endif
+        }
+
+        /// <summary>
         /// Get a list of personalization segment identifiers that apply to a specified person and Lava render context.
         /// </summary>
         /// <param name="context"></param>
-        /// <param name="httpContext"></param>
+        /// <param name="currentRequest">The web request whose cookie can hold the segments, or <c>null</c> to read them from the database.</param>
         /// <param name="person">The person for whom the personalization segments will be retrieved. If not specified, the current user is assumed.</param>
         /// <returns></returns>
-        public static List<int> GetPersonalizationSegmentIdListForPersonFromContextCookie( ILavaRenderContext context, HttpContext httpContext = null, Person person = null )
+        public static List<int> GetPersonalizationSegmentIdListForPersonFromContextCookie( ILavaRenderContext context, CurrentRequest currentRequest = null, Person person = null )
         {
             // Check if the personalization segments exist in the current lava context.
             person = person ?? LavaHelper.GetCurrentPerson( context );
@@ -59,15 +82,22 @@ namespace Rock.Lava
             {
                 var rockContext = LavaHelper.GetRockContextFromLavaContext( context );
 
-                if ( httpContext != null )
+                if ( currentRequest != null )
                 {
+#if REVIEW_NETFRAMEWORK
                     // Try to get the segment list from the HttpContext cookie.
-                    var segmentCookie = GetPersonalizationSegmentCookieData( person, httpContext );
+                    var segmentCookie = GetPersonalizationSegmentCookieData( person, currentRequest );
 
                     if ( segmentCookie != null )
                     {
                         personSegmentIdList = segmentCookie.GetSegmentIds().ToList();
                     }
+#else
+                    if ( person.PrimaryAliasId.HasValue )
+                    {
+                        personSegmentIdList = currentRequest.GetPersonalizationSegmentIds( person.PrimaryAliasId.Value ).ToList();
+                    }
+#endif
                 }
 
                 // Retrieve the personalization segments from the database.
@@ -89,10 +119,10 @@ namespace Rock.Lava
         /// </summary>
         /// <param name="segmentIdList">The list of personalization segment identifiers to be set on the context.</param>
         /// <param name="lavaContext">The current lava context that is handling rendering.</param>
-        /// <param name="httpContext"></param>
+        /// <param name="currentRequest">The web request to store the segments in a cookie for, or <c>null</c> if there is none.</param>
         /// <param name="person"></param>
         /// <returns></returns>
-        public static void SetPersonalizationSegmentsForContext( List<int> segmentIdList, ILavaRenderContext lavaContext, HttpContext httpContext, Person person )
+        public static void SetPersonalizationSegmentsForContext( List<int> segmentIdList, ILavaRenderContext lavaContext, CurrentRequest currentRequest, Person person )
         {
             // If no target person is specified, get the current person from the Lava context.
             person = person ?? LavaHelper.GetCurrentPerson( lavaContext );
@@ -107,8 +137,9 @@ namespace Rock.Lava
 
             lavaContext.SetInternalField( key, segmentIdList );
 
-            if ( httpContext != null )
+            if ( currentRequest != null )
             {
+#if REVIEW_NETFRAMEWORK
                 var segmentFilterCookieData = new SegmentFilterCookieData();
                 segmentFilterCookieData.PersonAliasIdKey = IdHasher.Instance.GetHash( personalizationPersonAliasId.Value );
                 segmentFilterCookieData.LastUpdateDateTime = RockDateTime.Now;
@@ -123,7 +154,10 @@ namespace Rock.Lava
 
                 var newCookie = new HttpCookie( Rock.Personalization.RequestCookieKey.ROCK_SEGMENT_FILTERS, segmentFilterCookieData.ToCookieValue() );
 
-                SetCookie( httpContext, newCookie );
+                SetCookie( currentRequest, newCookie );
+#else
+                currentRequest.SetPersonalizationSegmentIds( personalizationPersonAliasId.Value, segmentIdList );
+#endif
             }
         }
 
@@ -167,6 +201,7 @@ namespace Rock.Lava
         {
             var requestFilterIdList = new List<int>();
 
+#if REVIEW_NETFRAMEWORK
             var httpRequest = System.Web.HttpContext.Current?.Request;
             if ( httpRequest != null )
             {
@@ -200,10 +235,19 @@ namespace Rock.Lava
                     }
                 }
             }
+#else
+            var currentRequest = GetCurrentRequest();
+
+            if ( currentRequest != null )
+            {
+                requestFilterIdList = currentRequest.GetMatchingPersonalizationRequestFilterIds().ToList();
+            }
+#endif
 
             return requestFilterIdList;
         }
 
+#if REVIEW_NETFRAMEWORK
         private static SegmentFilterCookieData GetPersonalizationSegmentCookieData( Person currentPerson, HttpContext httpContext )
         {
             var rockSegmentFiltersCookie = GetCookie( httpContext, RequestCookieKey.ROCK_SEGMENT_FILTERS );
@@ -298,5 +342,6 @@ namespace Rock.Lava
                 response.Cookies.Set( cookie );
             }
         }
+#endif
     }
 }

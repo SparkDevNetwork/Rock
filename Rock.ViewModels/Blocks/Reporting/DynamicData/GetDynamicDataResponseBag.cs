@@ -15,6 +15,8 @@
 // </copyright>
 //
 
+using Rock.ViewModels.Core.Grid;
+
 namespace Rock.ViewModels.Blocks.Reporting.DynamicData
 {
     /// <summary>
@@ -36,5 +38,10 @@ namespace Rock.ViewModels.Blocks.Reporting.DynamicData
         /// Gets or sets the grid results.
         /// </summary>
         public GridResultsBag GridResults { get; set; }
+
+        /// <summary>
+        /// Gets or sets the grid row data, if the rows were already loaded to build this response.
+        /// </summary>
+        public GridDataBag GridData { get; set; }
     }
 }

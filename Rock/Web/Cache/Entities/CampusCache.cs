@@ -160,6 +160,15 @@ namespace Rock.Web.Cache
         public int? TeamGroupId { get; set; }
 
         /// <summary>
+        /// Gets the Id of the <see cref="Rock.Model.BinaryFile"/> that contains the photo of the campus.
+        /// </summary>
+        /// <value>
+        /// The Id of the photo <see cref="Rock.Model.BinaryFile"/>, or <c>null</c> when no photo is set.
+        /// </value>
+        [DataMember]
+        public int? PhotoId { get; private set; }
+
+        /// <summary>
         /// Gets or sets the location.
         /// </summary>
         /// <value>
@@ -384,7 +393,14 @@ namespace Rock.Web.Cache
         /// <returns><c>true</c> if the campus has a geofence and it contains the point; otherwise <c>false</c>.</returns>
         internal bool ContainsGeoPoint( double latitude, double longitude )
         {
+#if NET
+            var geoPoint = new NetTopologySuite.Geometries.Point( longitude, latitude )
+            {
+                SRID = 4326,
+            };
+#else
             var geoPoint = DbGeography.FromText( $"POINT({longitude} {latitude})" );
+#endif
 
             return ContainsGeoPoint( geoPoint );
         }
@@ -394,14 +410,22 @@ namespace Rock.Web.Cache
         /// </summary>
         /// <param name="geoPoint">The point to be checked.</param>
         /// <returns><c>true</c> if the campus has a geofence and it contains the point; otherwise <c>false</c>.</returns>
+#if NET
+        internal bool ContainsGeoPoint( NetTopologySuite.Geometries.Point geoPoint )
+#else
         internal bool ContainsGeoPoint( DbGeography geoPoint )
+#endif
         {
             if ( Location?.GeoFence == null )
             {
                 return false;
             }
 
+#if NET
+            return Rock.Core.Geography.GeographyHelpers.IsPointInFence( Location.GeoFence, geoPoint );
+#else
             return geoPoint.Intersects( Location.GeoFence );
+#endif
         }
 
         /// <summary>
@@ -428,6 +452,7 @@ namespace Rock.Web.Cache
             CampusStatusValueId = campus.CampusStatusValueId;
             CampusTypeValueId = campus.CampusTypeValueId;
             TeamGroupId = campus.TeamGroupId;
+            PhotoId = campus.PhotoId;
             PhoneNumber = campus.PhoneNumber;
             LeaderPersonAliasId = campus.LeaderPersonAliasId;
 #pragma warning disable CS0612, CS0618
@@ -649,7 +674,11 @@ namespace Rock.Web.Cache
             /// <value>
             /// The geofence defined for the campuses location.
             /// </value>
+#if NET
+            internal NetTopologySuite.Geometries.Polygon GeoFence { get; }
+#else
             internal System.Data.Entity.Spatial.DbGeography GeoFence { get; }
+#endif
 
             /// <summary>
             /// Gets or sets the URL for the image.
@@ -685,8 +714,13 @@ namespace Rock.Web.Cache
 
                 if ( locationModel.GeoPoint != null )
                 {
+#if NET
+                    Latitude = locationModel.Latitude;
+                    Longitude = locationModel.Longitude;
+#else
                     Latitude = locationModel.GeoPoint.Latitude;
                     Longitude = locationModel.GeoPoint.Longitude;
+#endif
                 }
 
                 GeoFence = locationModel.GeoFence;

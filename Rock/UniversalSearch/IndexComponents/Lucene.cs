@@ -288,7 +288,15 @@ namespace Rock.UniversalSearch.IndexComponents
                     JObject jObject = JObject.Parse( hitJson );
                     Type indexModelType = Type.GetType( $"{jObject["IndexModelType"].ToStringSafe()}, {jObject["IndexModelAssembly"].ToStringSafe()}" );
 
-                    if ( indexModelType != null )
+                    /*
+                        11/30/2026 - MSE
+
+                        The type name comes from the stored document, so only use it when
+                        it is an index model type.
+
+                        Reason: Never construct a type named by index data.
+                    */
+                    if ( indexModelType != null && typeof( IndexModelBase ).IsAssignableFrom( indexModelType ) )
                     {
                         document = ( IndexModelBase ) jObject.ToObject( indexModelType ); // return the source document as the derived type
                     }
@@ -914,8 +922,12 @@ namespace Rock.UniversalSearch.IndexComponents
             }
             catch ( Exception ex )
             {
+#if REVIEW_NET
+                ExceptionLogService.LogException( ex );
+#else
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( ex, context2 );
+#endif
             }
         }
 
@@ -982,8 +994,12 @@ namespace Rock.UniversalSearch.IndexComponents
             }
             catch ( Exception ex )
             {
+#if REVIEW_NET
+                ExceptionLogService.LogException( ex );
+#else
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( ex, context2 );
+#endif
             }
         }
 

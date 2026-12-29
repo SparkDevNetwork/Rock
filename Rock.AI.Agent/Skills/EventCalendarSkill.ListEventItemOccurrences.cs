@@ -22,7 +22,9 @@ using System.Linq;
 using Rock.AI.Agent.Annotations;
 using Rock.AI.Agent.Classes.Skills.EventCalendarSkill;
 using Rock.Data;
+using Rock.Enums.AI.Agent;
 using Rock.Model;
+using Rock.Security;
 using Rock.SystemGuid;
 using Rock.Utility;
 
@@ -45,13 +47,36 @@ internal sealed partial class EventCalendarSkill
     {
         var helper = new AgentToolHelper( AgentRequestContext, _logger );
         var currentPerson = AgentRequestContext.CurrentPerson;
-        var eventCalendarIds = GetConfiguredCalendars().Select( c => c.Id ).ToList();
+        var configuredCalendars = GetConfiguredCalendars().ToList();
+        var eventCalendarIds = configuredCalendars.Select( c => c.Id ).ToList();
 
         var query = new EventItemOccurrenceService( AgentRequestContext.RockContext )
             .Queryable()
             .Include( eio => eio.EventItem )
             .Where( eio => eio.EventItem.IsActive
                 && eio.EventItem.EventCalendarItems.Any( eci => eventCalendarIds.Contains( eci.EventCalendarId ) ) );
+
+        /*
+            12/17/26 - CLAUDE
+
+            This copies the rule of the public event block (CanViewEventItem in
+            EventItemOccurrenceLava). An event that is not approved is shown
+            only to a person who can edit one of its configured calendars.
+            Inactive events are already left out above. Internal agents are for
+            staff and still show every active event.
+
+            Reason: Agents that are not internal must not show unpublished events.
+        */
+        if ( AgentRequestContext.AudienceType != AudienceType.Internal )
+        {
+            var editableCalendarIds = configuredCalendars
+                .Where( c => c.IsAuthorized( Authorization.EDIT, currentPerson ) )
+                .Select( c => c.Id )
+                .ToList();
+
+            query = query.Where( eio => eio.EventItem.IsApproved
+                || eio.EventItem.EventCalendarItems.Any( eci => editableCalendarIds.Contains( eci.EventCalendarId ) ) );
+        }
 
         query = helper.WhereOptionalIdKey( query, eio => eio.CampusId, campusIdKey );
 
@@ -81,7 +106,10 @@ internal sealed partial class EventCalendarSkill
         {
             var eventCalendarId = IdHasher.Instance.GetId( eventCalendarIdKey );
 
-            if ( eventCalendarId.HasValue )
+            // A calendar the agent is not set up for, or that the person
+            // cannot view, gets the same error as a key that is not valid. A
+            // different answer would confirm that the calendar exists.
+            if ( eventCalendarId.HasValue && eventCalendarIds.Contains( eventCalendarId.Value ) )
             {
                 query = query.Where( eio => eio.EventItem.EventCalendarItems.Any( eci => eci.EventCalendarId == eventCalendarId.Value ) );
             }

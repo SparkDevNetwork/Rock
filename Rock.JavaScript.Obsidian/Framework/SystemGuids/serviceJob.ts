@@ -177,6 +177,8 @@ export const ServiceJob = {
     DataMigrations1711CleanSocialMediaAccountValues: "230F32E9-68A9-4741-BEA2-5B5C020A761E",
     /** The job to run Post v17.11 Data Migrations to fix the mime type of person photos uploaded through the profile photo REST API. */
     DataMigrations1711FixPersonImageMimeTypes: "A7ABFE1B-8160-4507-BAE2-505A3DB96217",
+    /** The job to run Post v17.14 Data Migrations to move files that upload fields saved with the Default file type to the field's file type. */
+    DataMigrations1714RetypeUploadsToFieldFileType: "9518A189-3541-4FE1-8D1B-218AE86D5C1C",
     /** The job to run Post v17.3 Data Migrations to remove a redundant index on the AttendanceOccurrence table. */
     DataMigrations173UpdateAttendanceoccurrenceIndex: "FFF8E02C-9FAA-4E23-99EE-4B008549F088",
     /** The job to run Post v17.3 Data Migrations to update the Nameless Schedules. */

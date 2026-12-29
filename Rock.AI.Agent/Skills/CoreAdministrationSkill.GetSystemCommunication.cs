@@ -32,11 +32,11 @@ internal sealed partial class CoreAdministrationSkill
     /// Gets a single system communication in full detail.
     /// </summary>
     /// <remarks>
-    /// The message body is never returned. It is large and no authoring task
-    /// needs its contents; the body length tells a caller whether the template
-    /// has content without paying for it.
+    /// The message body is not returned here because it can be large. The body
+    /// length tells a caller whether the template has content, and the body is
+    /// read in pages with <see cref="GetSystemCommunicationEmailContent"/>.
     /// </remarks>
-    [Description( "Gets a single system communication in full detail. The message body itself is never returned." )]
+    [Description( "Gets a single system communication in full detail. The message body is not returned, only its length; call GetSystemCommunicationEmailContent to read it." )]
     [AgentPurpose( "Retrieves the settings of one system communication template." )]
     [AgentToolPrerequisite( "Call ListSystemCommunications to determine the systemCommunicationIdKey." )]
     [AgentToolGuid( "1D1D0F7C-6B22-4C4E-9E4B-BC5A0A9F1D74" )]

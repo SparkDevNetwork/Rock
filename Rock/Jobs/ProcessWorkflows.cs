@@ -46,6 +46,16 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Continues the active saved workflows that are due by the processing interval on their workflow type. The side effects are whatever those workflows do, such as sending email or changing records.
+
+                This job takes no settings.
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()"/>
         public override void Execute()
         {
@@ -67,7 +77,11 @@ namespace Rock.Jobs
                 .Where( wf =>
                     !wf.IsProcessing // Don't attempt to process workflows that are already being processed, as this can cause workflow actions to execute twice.
                     && ( !wf.LastProcessedDateTime.HasValue
+#if REVIEW_NETFRAMEWORK
                         || ( DbFunctions.AddSeconds( wf.LastProcessedDateTime.Value, wf.WorkflowType.ProcessingIntervalSeconds ?? 0 ) <= RockDateTime.Now ) ) )
+#else
+                        || ( wf.LastProcessedDateTime.Value.AddSeconds( wf.WorkflowType.ProcessingIntervalSeconds ?? 0 ) <= RockDateTime.Now ) ) )
+#endif
                 .Select( w => w.Id )
                 .ToList();
 

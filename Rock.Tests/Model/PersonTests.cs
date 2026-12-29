@@ -15,11 +15,17 @@
 // </copyright>
 //
 using System;
+using System.Web;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Drawing.Avatar;
+#if NET
+using Rock.Enums.Crm;
+#endif
 using Rock.Model;
 using Rock.Tests.Shared.TestFramework;
+using Rock.Utility;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Model
@@ -28,6 +34,51 @@ namespace Rock.Tests.Model
     [TestCategory( "Core.Crm.Person" )]
     public class PersonTests
     {
+        #region Email Tag and Photo URL
+
+        /// <summary>
+        /// The email address must be encoded both in the link and in the text.
+        /// </summary>
+        [TestMethod]
+        public void GetEmailTag_WithMarkupInEmail_EncodesTheEmail()
+        {
+            using var app = TestHelper.CreateScopedRockApp();
+            GlobalAttributesCache.Get().SetValue( "PreferredEmailLinkType", "2", false );
+
+            var person = new Person
+            {
+                Email = "<b>ted@rocksolidchurchdemo.com",
+                IsEmailActive = true,
+                EmailPreference = EmailPreference.EmailAllowed
+            };
+
+            var tag = person.GetEmailTag( "/", "text-link" );
+
+            Assert.AreEqual( "<a class='text-link' style='' href='mailto:&lt;b&gt;ted@rocksolidchurchdemo.com'> &lt;b&gt;ted@rocksolidchurchdemo.com </a>", tag );
+        }
+
+        /// <summary>
+        /// The avatar only shows a photo for a signed URL, and the photo is
+        /// identified by its IdKey instead of its Id.
+        /// </summary>
+        [TestMethod]
+        public void GetPersonPhotoUrl_WithPhoto_ReturnsValidSignedUrl()
+        {
+            using var app = TestHelper.CreateScopedRockApp();
+
+            var url = Person.GetPersonPhotoUrl( "TD", 12345, 40, Gender.Male, null, AgeClassification.Adult, 100 );
+
+            Assert.StartsWith( "~/GetAvatar.ashx?", url );
+
+            var queryString = HttpUtility.ParseQueryString( url.Substring( url.IndexOf( '?' ) + 1 ) );
+
+            Assert.AreEqual( IdHasher.Instance.GetHash( 12345 ), queryString["fileIdKey"] );
+            Assert.IsNull( queryString["PhotoId"] );
+            Assert.IsTrue( AvatarUrlSignature.TryValidate( queryString, out _ ), "The URL must have a valid signature." );
+        }
+
+        #endregion
+
         #region Graduation
 
         [TestMethod]

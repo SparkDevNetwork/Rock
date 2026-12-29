@@ -23,6 +23,7 @@ using System.Linq;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Lms;
+using Rock.Security;
 
 namespace Rock.Model
 {
@@ -231,10 +232,41 @@ namespace Rock.Model
         /// <inheritdoc/>
         public override bool IsAuthorized( string action, Rock.Model.Person person )
         {
-            // Defer to the parent authority.
-            // We don't add any logic to the authorization process
-            // that's not already included in that logic.
-            return ParentAuthority.IsAuthorized( action, person );
+            if ( action != Authorization.VIEW )
+            {
+                return ParentAuthority.IsAuthorized( action, person );
+            }
+
+            /*
+                12/09/26 - JMH
+
+                A completion holds a student's own work, including any file they
+                submitted, and file delivery checks this VIEW rule for that file.
+                Viewing the class is not enough: only the student, facilitators
+                (granted every action by the class) and people who can view grades
+                or edit the class may view it.
+
+                Reason: Student submissions must not be visible to everyone who can view the class.
+            */
+            if ( person == null )
+            {
+                return false;
+            }
+
+            var canViewClassGrades = ParentAuthority.IsAuthorized( Authorization.VIEW_GRADES, person )
+                || ParentAuthority.IsAuthorized( Authorization.EDIT, person );
+
+            if ( canViewClassGrades )
+            {
+                return true;
+            }
+
+            using ( var rockContext = new RockContext() )
+            {
+                return new LearningParticipantService( rockContext )
+                    .Queryable()
+                    .Any( p => p.Id == StudentId && p.PersonId == person.Id );
+            }
         }
     }
 }

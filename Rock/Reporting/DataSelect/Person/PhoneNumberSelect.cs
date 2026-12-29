@@ -232,6 +232,7 @@ namespace Rock.Reporting.DataSelect.Person
             return selectExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -325,10 +326,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             Rock.Model.Person _currentPerson = null;
 
-            if ( HttpContext.Current != null && HttpContext.Current.Items.Contains( "CurrentPerson" ) )
-            {
-                _currentPerson = HttpContext.Current.Items["CurrentPerson"] as Rock.Model.Person;
-            }
+            _currentPerson = Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
 
             var selectionParts = selection.Split( '|' );
             if ( selectionParts.Length > 0 )
@@ -373,6 +371,7 @@ namespace Rock.Reporting.DataSelect.Person
 
             return callbackField;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

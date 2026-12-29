@@ -100,33 +100,6 @@
 
 </template>
 
-<style scoped>
-.check-ins-help {
-    color: var(--color-interface-medium);
-    padding-top: var(--spacing-medium);
-}
-
-.check-ins-related-title {
-    height: 56px;
-    display: flex;
-    align-items: center;
-}
-
-.check-ins-related-sections {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-small);
-
-}
-
-.check-ins-related-section .section-header {
-    color: var(--color-interface-medium);
-    font-size: var(--font-size-small);
-    line-height: var(--line-height-tight);
-}
-
-</style>
-
 <script setup lang="ts">
     import { computed, ref, watch } from "vue";
     import BreakpointObserver from "./CheckInConfigurationList/breakpointObserver.partial.obs";

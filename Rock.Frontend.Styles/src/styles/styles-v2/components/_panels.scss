@@ -31,7 +31,7 @@
   margin-bottom:      var(--spacing-large);
   background-color:   var(--color-interface-softest);
   border:             1px solid transparent;
-  border-radius:      var(--rounded-medium);
+  border-radius:      var(--panel-radius);
   box-shadow:         var(--box-shadow);
 
   .panel-title {
@@ -67,8 +67,8 @@
 .panel-header {
   padding:                  14px 18px;
   border-bottom:            1px solid transparent;
-  border-top-left-radius:   var(--rounded-medium);
-  border-top-right-radius:  var(--rounded-medium);
+  border-top-left-radius:   calc(var(--panel-radius) - 1px);
+  border-top-right-radius:  calc(var(--panel-radius) - 1px);
   > .dropdown .dropdown-toggle {
     color: inherit;
   }
@@ -94,8 +94,8 @@
 .panel-footer {
   padding:                      var(--spacing-xsmall) var(--spacing-medium);
   border-top:                   1px solid var(--color-interface-soft);
-  border-bottom-right-radius:   3px;
-  border-bottom-left-radius:    3px;
+  border-bottom-right-radius:   calc(var(--panel-radius) - 1px);
+  border-bottom-left-radius:    calc(var(--panel-radius) - 1px);
   color:              var(--color-interface-stronger);
   background-color:   var(--color-interface-softer);
 }
@@ -116,8 +116,8 @@
     &:first-child {
       .list-group-item:first-child {
         border-top:               0;
-        border-top-left-radius:   3px;
-        border-top-right-radius:  3px;
+        border-top-left-radius:   calc(var(--panel-radius) - 1px);
+        border-top-right-radius:  calc(var(--panel-radius) - 1px);
       }
     }
 
@@ -125,8 +125,8 @@
     &:last-child {
       .list-group-item:last-child {
         border-bottom:              0;
-        border-bottom-right-radius: 3px;
-        border-bottom-left-radius:  3px;
+        border-bottom-right-radius: calc(var(--panel-radius) - 1px);
+        border-bottom-left-radius:  calc(var(--panel-radius) - 1px);
       }
     }
   }
@@ -170,22 +170,22 @@
   // Add border top radius for first one
   > .table:first-child,
   > .table-responsive:first-child > .table:first-child {
-      border-top-left-radius:       3px;
-      border-top-right-radius:      3px;
+      border-top-left-radius:       calc(var(--panel-radius) - 1px);
+      border-top-right-radius:      calc(var(--panel-radius) - 1px);
 
     > thead:first-child,
     > tbody:first-child {
       > tr:first-child {
-        border-top-left-radius:     3px;
-        border-top-right-radius:    3px;
+        border-top-left-radius:     calc(var(--panel-radius) - 1px);
+        border-top-right-radius:    calc(var(--panel-radius) - 1px);
 
         td:first-child,
         th:first-child {
-          border-top-left-radius:   3px;
+          border-top-left-radius:   calc(var(--panel-radius) - 1px);
         }
         td:last-child,
         th:last-child {
-          border-top-right-radius:  3px;
+          border-top-right-radius:  calc(var(--panel-radius) - 1px);
         }
       }
     }
@@ -194,22 +194,22 @@
   // Add border bottom radius for last one
   > .table:last-child,
   > .table-responsive:last-child > .table:last-child {
-    border-bottom-right-radius:       3px;
-    border-bottom-left-radius:        3px;
+    border-bottom-right-radius:       calc(var(--panel-radius) - 1px);
+    border-bottom-left-radius:        calc(var(--panel-radius) - 1px);
 
     > tbody:last-child,
     > tfoot:last-child {
       > tr:last-child {
-        border-bottom-right-radius:   3px;
-        border-bottom-left-radius:    3px;
+        border-bottom-right-radius:   calc(var(--panel-radius) - 1px);
+        border-bottom-left-radius:    calc(var(--panel-radius) - 1px);
 
         td:first-child,
         th:first-child {
-          border-bottom-left-radius:  var(--rounded-medium);
+          border-bottom-left-radius:  calc(var(--panel-radius) - 1px);
         }
         td:last-child,
         th:last-child {
-          border-bottom-right-radius: var(--rounded-medium);
+          border-bottom-right-radius: calc(var(--panel-radius) - 1px);
         }
       }
     }
@@ -276,7 +276,9 @@
   // Tighten up margin so it's only between panels
   .panel {
     margin-bottom:      0;
-    border-radius:      var(--rounded-tiny);
+    // Stacked panels follow the nested radius. The flush parts inside them derive from this local radius.
+    --panel-radius:     var(--nested-radius);
+    border-radius:      var(--panel-radius);
 
     + .panel {
       margin-top:       var(--spacing-tiny);
@@ -936,7 +938,7 @@
 
   .filter-options {
     border-right:               1px solid var(--color-interface-soft);
-    border-bottom-left-radius:  var(--rounded-small);
+    border-bottom-left-radius:  calc(var(--panel-radius) - 1px);
   }
 
   .analysis-types {
@@ -1034,7 +1036,7 @@
       button {
         padding:        $panel-options-button-padding;
         border:         0;
-        border-radius:  0 var(--rounded-small) 0 0;
+        border-radius:  0 calc(var(--panel-radius) - 1px) 0 0;
       }
     }
 

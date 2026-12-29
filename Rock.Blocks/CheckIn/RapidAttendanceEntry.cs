@@ -654,7 +654,7 @@ namespace Rock.Blocks.CheckIn
         {
             var group = GroupCache.Get( groupGuid );
 
-            if ( group == null )
+            if ( group == null || !IsGroupAllowed( group ) )
             {
                 return ActionNotFound( "The selected group no longer exists." );
             }
@@ -706,7 +706,7 @@ namespace Rock.Blocks.CheckIn
             var group = GroupCache.Get( groupGuid );
             var location = NamedLocationCache.Get( locationGuid );
 
-            if ( group == null || location == null )
+            if ( group == null || location == null || !IsGroupAllowed( group ) )
             {
                 return ActionNotFound( "The selected group or location no longer exists." );
             }
@@ -1514,8 +1514,10 @@ namespace Rock.Blocks.CheckIn
 
             if ( session != null )
             {
+#if REVIEW_NETFRAMEWORK
                 // Kiosks read this cache for live location counts.
                 Rock.CheckIn.KioskLocationAttendance.Remove( location.Id );
+#endif
 
                 attendanceCount = GetAttendedPersonIds( group.Id, location.Id, schedule.Id, session.AttendanceDate ).Count;
             }

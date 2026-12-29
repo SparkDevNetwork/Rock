@@ -6,103 +6,124 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Connection;
+#endif
 using Rock.Model;
+using Rock.Tasks;
 using Rock.Tests.Integration.TestFramework.Database;
 
 namespace Rock.Tests.Integration.Engagement.Connections
 {
     [TestClass]
+    [IsolatedTestDatabase]
     public class ConnectionOpportunityTests : DatabaseTestsBase
     {
+        /// <summary>
+        /// The Serve Children's Opportunity.
+        /// </summary>
+        private const string ServeChildrenOpportunityGuid = "2C09211F-E19E-4685-9B67-4EDAA9945A97";
+
+        /// <summary>
+        /// Saving a new request must tell the bus about it, but not until the
+        /// transaction commits. Otherwise the handler could look for a request
+        /// that is not in the database yet.
+        /// </summary>
         [TestMethod]
-        public void ConnectionOpportunity_NewSignupProducesWorkflow()
+        public async Task ConnectionRequest_AddedInTransaction_SendsChangeMessageAfterCommit()
         {
-            var testStartDateTime = RockDateTime.Now;
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                var connectionRequest = CreateConnectionRequest( rockContext );
+                var wasSentBeforeCommit = false;
 
-            var rockContext = RockApp.Current.CreateRockContext();
+                rockContext.WrapTransaction( () =>
+                {
+                    new ConnectionRequestService( rockContext ).Add( connectionRequest );
+                    rockContext.SaveChanges();
 
-            var connectionRequestService = new ConnectionRequestService( rockContext );
+                    // The message is sent from a background thread, so give it
+                    // time to be sent too early.
+                    Thread.Sleep( 250 );
 
-            // Serve Children's Opportunity
-            var connectionOpportunity = new ConnectionOpportunityService( rockContext ).Get( "2c09211f-e19e-4685-9b67-4edaa9945a97".AsGuid() );
+                    wasSentBeforeCommit = CurrentRockAppScope.GetBusMessages<ProcessConnectionRequestChange.Message>()
+                        .Any( m => m.ConnectionRequestGuid == connectionRequest.Guid );
+                } );
 
-            int defaultStatusId = connectionOpportunity.ConnectionType.ConnectionStatuses
+                var message = await CurrentRockAppScope.WaitForBusMessageAsync<ProcessConnectionRequestChange.Message>( m => m.ConnectionRequestGuid == connectionRequest.Guid );
+
+                Assert.IsFalse( wasSentBeforeCommit, "The message was sent before the transaction was committed." );
+                Assert.AreEqual( EntityContextState.Added, message.State );
+                Assert.AreEqual( connectionRequest.ConnectionOpportunityId, message.ConnectionOpportunityId );
+                Assert.AreEqual( new PersonAliasService( rockContext ).GetPersonId( connectionRequest.PersonAliasId ), message.PersonId );
+            }
+        }
+
+        /// <summary>
+        /// The bus handler must launch the workflows that are triggered by a new
+        /// connection request.
+        /// </summary>
+        [TestMethod]
+        public void ProcessConnectionRequestChange_ForAddedRequest_LaunchesRequestStartedWorkflow()
+        {
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                var connectionRequest = CreateConnectionRequest( rockContext );
+                new ConnectionRequestService( rockContext ).Add( connectionRequest );
+
+                // Whatever workflow type id. 13 is 'External Inquiry'. Make sure
+                // it is persisted so the workflow gets saved to the database.
+                var workflowType = new WorkflowTypeService( rockContext ).Get( 13 );
+                workflowType.IsPersisted = true;
+
+                var connectionWorkflow = new ConnectionWorkflow
+                {
+                    WorkflowTypeId = workflowType.Id,
+                    TriggerType = ConnectionWorkflowTriggerType.RequestStarted,
+                    ConnectionOpportunityId = connectionRequest.ConnectionOpportunityId
+                };
+                new ConnectionWorkflowService( rockContext ).Add( connectionWorkflow );
+
+                rockContext.SaveChanges();
+                ConnectionWorkflowService.RemoveCachedTriggers();
+
+                new ProcessConnectionRequestChange().Execute( new ProcessConnectionRequestChange.Message
+                {
+                    State = EntityContextState.Added,
+                    ConnectionRequestGuid = connectionRequest.Guid,
+                    ConnectionOpportunityId = connectionRequest.ConnectionOpportunityId,
+                    PersonId = new PersonAliasService( rockContext ).GetPersonId( connectionRequest.PersonAliasId )
+                } );
+
+                var launchedWorkflows = new ConnectionRequestWorkflowService( rockContext )
+                    .Queryable()
+                    .Where( w => w.ConnectionRequestId == connectionRequest.Id && w.ConnectionWorkflowId == connectionWorkflow.Id )
+                    .ToList();
+
+                Assert.HasCount( 1, launchedWorkflows );
+                Assert.AreEqual( workflowType.Id, launchedWorkflows[0].Workflow.WorkflowTypeId );
+            }
+        }
+
+        /// <summary>
+        /// Creates a connection request that has not been added to the context.
+        /// </summary>
+        /// <param name="rockContext">The context to read the opportunity with.</param>
+        /// <returns>The connection request.</returns>
+        private static ConnectionRequest CreateConnectionRequest( RockContext rockContext )
+        {
+            var connectionOpportunity = new ConnectionOpportunityService( rockContext ).Get( ServeChildrenOpportunityGuid.AsGuid() );
+
+            return new ConnectionRequest
+            {
+                ConnectionOpportunityId = connectionOpportunity.Id,
+                ConnectionTypeId = connectionOpportunity.ConnectionTypeId,
+                PersonAliasId = connectionOpportunity.ModifiedByPersonAliasId.Value,
+                ConnectionStatusId = connectionOpportunity.ConnectionType.ConnectionStatuses
                     .Where( s => s.IsDefault )
                     .Select( s => s.Id )
-                    .FirstOrDefault();
-
-            var connectionRequest = new ConnectionRequest();
-            connectionRequest.ConnectionOpportunityId = connectionOpportunity.Id;
-            connectionRequest.ConnectionTypeId = connectionOpportunity.ConnectionTypeId;
-            connectionRequest.PersonAliasId = connectionOpportunity.ModifiedByPersonAliasId.Value;
-            connectionRequest.ConnectionStatusId = defaultStatusId;
-            ConnectionWorkflow testConnectionWorkflow = null;
-
-            if ( !connectionOpportunity.ConnectionWorkflows.Any() )
-            {
-                testConnectionWorkflow = new ConnectionWorkflow();
-
-                // Whatever workflow type id. 13 is 'External Inquiry'
-                var workflowType = new WorkflowTypeService( rockContext ).Get( 13 );
-                if ( !workflowType.IsPersisted )
-                {
-                    // make sure it is Persisted so that the produced workflow gets saved to the database
-                    workflowType.IsPersisted = true;
-                    rockContext.SaveChanges();
-                }
-
-                testConnectionWorkflow.WorkflowTypeId = 13;
-                testConnectionWorkflow.TriggerType = ConnectionWorkflowTriggerType.RequestStarted;
-                testConnectionWorkflow.ConnectionTypeId = connectionOpportunity.ConnectionTypeId;
-                connectionOpportunity.ConnectionWorkflows.Add( testConnectionWorkflow );
-                rockContext.SaveChanges();
-            }
-
-            rockContext.WrapTransaction( () =>
-            {
-                connectionRequestService.Add( connectionRequest );
-                rockContext.SaveChanges();
-                connectionRequest.SaveAttributeValues( rockContext );
-
-                // simulate the transaction taking longer. This helps test that the 'ProcessConnectionRequestChange.SendWhen' message is waiting for the database commit.
-                Thread.Sleep( 1000 );
-            } );
-
-            using ( var rockContext2 = RockApp.Current.CreateRockContext() )
-            {
-                var connectionRequestWorkflowService = new ConnectionRequestWorkflowService( rockContext2 );
-                bool producedConnectionRequestWorkflow = false;
-                int retryAttempt = 0;
-
-                // the connection request workflow gets produced in a seperate thread, so check for up to 10 seconds to see if it created one
-                while ( !producedConnectionRequestWorkflow && retryAttempt < 10 )
-                {
-                    var connectionRequestWorkflowQuery = connectionRequestWorkflowService.Queryable()
-                        .Where( a => a.ConnectionRequestId == connectionRequest.Id && a.CreatedDateTime > testStartDateTime );
-
-                    producedConnectionRequestWorkflow = connectionRequestWorkflowQuery.Any();
-                    if ( producedConnectionRequestWorkflow )
-                    {
-                        // Looks like it created it, so cleanup and break out
-                        connectionRequestWorkflowService.DeleteRange( connectionRequestWorkflowQuery.ToList() );
-
-                        break;
-                    }
-
-                    retryAttempt++;
-                    Task.Delay( 1000 ).Wait();
-                }
-
-                // clean up if we needed to create a testConnectionWorkflow
-                if ( testConnectionWorkflow != null )
-                {
-                    new ConnectionWorkflowService( rockContext ).Delete( testConnectionWorkflow );
-                    rockContext.SaveChanges();
-                }
-
-                // test expected condition
-                Assert.IsTrue( producedConnectionRequestWorkflow );
-            }
+                    .First()
+            };
         }
     }
 }

@@ -24,6 +24,8 @@ using System.Linq;
 using System.Text;
 using System.Web.UI.WebControls;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Rock;
 using Rock.Attribute;
 using Rock.BulkExport;
@@ -31,12 +33,17 @@ using Rock.Communication.Chat;
 using Rock.Communication.Chat.DTO;
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Net;
 using Rock.Security;
 using Rock.SystemKey;
 using Rock.Utility;
 using Rock.Utility.Enums;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
+
+#if NET
+using DbGeography = NetTopologySuite.Geometries.Geometry;
+#endif
 
 namespace Rock.Model
 {
@@ -474,9 +481,24 @@ namespace Rock.Model
             {
                 var mobilePhoneTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_PHONE_TYPE_MOBILE ).Id;
                 var phoneNumberService = new PhoneNumberService( rockContext );
-                phoneNumberService.Queryable( "Person" )
+                var mobilePhoneQuery = phoneNumberService.Queryable( "Person" )
                     .AsNoTracking()
-                    .Where( n => n.Number == searchParameters.MobilePhone && n.NumberTypeValueId == mobilePhoneTypeId )
+                    .Where( n => n.Number == searchParameters.MobilePhone && n.NumberTypeValueId == mobilePhoneTypeId );
+
+                // Numbers with the same digits but different country codes are
+                // different numbers, so only match the same country code when one
+                // was given.
+                if ( searchParameters.MobilePhoneCountryCode.IsNotNullOrWhiteSpace() )
+                {
+                    var countryCode = PhoneNumber.CleanNumber( searchParameters.MobilePhoneCountryCode );
+                    var isDefaultCountryCode = countryCode == PhoneNumber.DefaultCountryCode();
+
+                    mobilePhoneQuery = mobilePhoneQuery
+                        .Where( n => n.CountryCode == countryCode
+                            || ( isDefaultCountryCode && ( n.CountryCode == null || n.CountryCode == string.Empty ) ) );
+                }
+
+                mobilePhoneQuery
                     .Select( n => new PersonSummary()
                     {
                         Id = n.Person.Id,
@@ -617,6 +639,18 @@ namespace Rock.Model
             /// The mobile phone.
             /// </value>
             public string MobilePhone { get; set; }
+
+            /// <summary>
+            /// Gets or sets the country code of <see cref="MobilePhone"/>. When this
+            /// has a value, a stored mobile number only matches if its country code
+            /// is the same. A stored number with no country code counts as the
+            /// default country code. When this is <c>null</c> or empty, the country
+            /// code is not compared, which keeps the original behavior.
+            /// </summary>
+            /// <value>
+            /// The mobile phone country code.
+            /// </value>
+            public string MobilePhoneCountryCode { get; set; }
 
             /// <summary>
             /// Gets or sets the gender.
@@ -950,27 +984,39 @@ namespace Rock.Model
                 }
             }
 
+            /*
+                12/08/2026 - MSE
+
+                The phone and street must match exactly. A partial match (one digit, a phone with no
+                digits, or part of a street) let a form submission match a business it does not belong to.
+
+                Reason: Prevent matching an unrelated business on a partial phone number or street.
+            */
             if ( phone.IsNotNullOrWhiteSpace() )
             {
-                var workPhoneTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_PHONE_TYPE_WORK ).Id;
                 var numericPhone = phone.AsNumeric();
-                var phnNumberMatchingQry = query.Where( p => p.PhoneNumbers.Any( n => n.NumberTypeValueId == workPhoneTypeId && n.Number.Contains( numericPhone ) ) );
-                var phnNumberMatchedPerson = phnNumberMatchingQry.FirstOrDefault();
-                if ( phnNumberMatchedPerson != null )
+                if ( numericPhone.IsNotNullOrWhiteSpace() )
                 {
-                    return phnNumberMatchedPerson;
+                    var workPhoneTypeId = DefinedValueCache.Get( SystemGuid.DefinedValue.PERSON_PHONE_TYPE_WORK ).Id;
+                    var phnNumberMatchingQry = query.Where( p => p.PhoneNumbers.Any( n => n.NumberTypeValueId == workPhoneTypeId && n.Number == numericPhone ) );
+                    var phnNumberMatchedPerson = phnNumberMatchingQry.FirstOrDefault();
+                    if ( phnNumberMatchedPerson != null )
+                    {
+                        return phnNumberMatchedPerson;
+                    }
                 }
             }
 
             if ( street1.IsNotNullOrWhiteSpace() )
             {
+                var trimmedStreet = street1.Trim();
                 var rockContext = this.Context as RockContext;
                 var groupMemberService = new GroupMemberService( rockContext );
                 int groupTypeIdFamilyOrBusiness = GroupTypeCache.GetFamilyGroupType().Id;
 
                 var personIdAddressQry = groupMemberService.Queryable()
                     .Where( m => m.Group.GroupTypeId == groupTypeIdFamilyOrBusiness )
-                    .Where( m => m.Group.GroupLocations.Any( gl => gl.Location.Street1.Contains( street1 ) ) )
+                    .Where( m => m.Group.GroupLocations.Any( gl => gl.Location.Street1 == trimmedStreet ) )
                     .Select( a => a.PersonId );
 
                 return query.Where( a => personIdAddressQry.Contains( a.Id ) ).FirstOrDefault();
@@ -2200,6 +2246,49 @@ namespace Rock.Model
         {
             var groupMemberService = new GroupMemberService( ( RockContext ) this.Context );
 
+#if REVIEW_NET
+            /*
+                12/3/26 - CLAUDE
+
+                EF Core rejects Include after a Select, so the EF6 query below
+                fails there. This version joins the person's memberships to all
+                members of the same groups (archived ones too, like the
+                Group.Members navigation) and applies Include on the root
+                query, which EF Core carries through to the projected members.
+
+                Reason: EF Core cannot apply Include after Select.
+            */
+            var personMembershipsQry = groupMemberService.Queryable( true )
+                .Where( m =>
+                    m.PersonId == personId &&
+                    m.Group.GroupTypeId == groupTypeId );
+
+            var groupMembersQry = groupMemberService.AsNoFilter()
+                .Include( a => a.Person )
+                .Include( a => a.GroupRole )
+                .Join( personMembershipsQry,
+                    x => x.GroupId,
+                    m => m.GroupId,
+                    ( x, m ) => new
+                    {
+                        GroupMember = x,
+                        PersonGroupOrder = m.GroupOrder
+                    } )
+                .OrderBy( a => a.PersonGroupOrder ?? int.MaxValue )
+                .Select( a => a.GroupMember );
+
+            if ( !includeDeceased )
+            {
+                groupMembersQry = groupMembersQry.Where( m => !m.Person.IsDeceased );
+            }
+
+            if ( !includeSelf )
+            {
+                groupMembersQry = groupMembersQry.Where( m => m.PersonId != personId );
+            }
+
+            return groupMembersQry;
+#else
             // construct the linq in a way that will return the group members sorted by the GroupOrder setting of the person
             var groupMembersQry = groupMemberService.Queryable( true )
                 .Where( m =>
@@ -2228,6 +2317,7 @@ namespace Rock.Model
             }
 
             return groupMembersQry.Include( a => a.Person ).Include( a => a.GroupRole );
+#endif
         }
 
         /// <summary>
@@ -2843,10 +2933,20 @@ namespace Rock.Model
         /// Gets the current person.
         /// </summary>
         /// <returns>Person.</returns>
+        [RockObsolete( "21.0" )]
+        [Obsolete( "Use RockRequestContext.CurrentPerson instead." )]
         public Person GetCurrentPerson()
         {
-            var currentUser = new UserLoginService( ( RockContext ) this.Context ).GetByUserName( UserLogin.GetCurrentUserName() );
-            return currentUser != null ? currentUser.Person : null;
+            var currentPerson = RockApp.Current.GetRequiredService<IRockRequestContextAccessor>().RockRequestContext?.CurrentPerson;
+
+            if ( currentPerson == null )
+            {
+                return null;
+            }
+
+            // Load a new person to match the previous logic of always returning
+            // a new Person instance loaded from the current Context.
+            return new PersonService( ( RockContext ) Context ).Get( currentPerson.Id );
         }
 
         /// <summary>
@@ -3218,7 +3318,11 @@ namespace Rock.Model
                 .Where( m => !isBibleStrictSpouse || m.Person.Gender != person.Gender || m.Person.Gender == Gender.Unknown || person.Gender == Gender.Unknown )
                 .Where( m => m.Person.MaritalStatusValueId == marriedDefinedValueId )
                 .OrderBy( m => groupOrderQuery.FirstOrDefault( x => x.GroupId == m.GroupId && x.PersonId == person.Id ).GroupOrder ?? int.MaxValue )
+#if NET
+                .ThenBy( m => Math.Abs( EF.Functions.DateDiffDay( m.Person.BirthDate ?? new DateTime( 1, 1, 1 ), person.BirthDate ?? new DateTime( 1, 1, 1 ) ) ) )
+#else
                 .ThenBy( m => Math.Abs( DbFunctions.DiffDays( m.Person.BirthDate ?? new DateTime( 1, 1, 1 ), person.BirthDate ?? new DateTime( 1, 1, 1 ) ) ?? 0 ) )
+#endif
                 .ThenBy( m => m.PersonId )
                 .Select( selector )
                 .FirstOrDefault();
@@ -3304,10 +3408,17 @@ namespace Rock.Model
                 .Where( m => !m.Spouse.Person.IsDeceased )
                 .Where( m => m.Spouse.PersonId != m.MatchedPerson.PersonId )
                 .OrderBy( m => m.Spouse.GroupOrder ?? int.MaxValue )
+#if REVIEW_NETFRAMEWORK
                 .ThenBy( m => Math.Abs( DbFunctions.DiffDays(
                     m.Spouse.Person.BirthDate ?? new DateTime( 1, 1, 1 ),
                     m.MatchedPerson.Person.BirthDate ?? new DateTime( 1, 1, 1 )
                 ) ?? 0 ) )
+#else
+                .ThenBy( m => Math.Abs( EF.Functions.DateDiffDay(
+                    m.Spouse.Person.BirthDate ?? new DateTime( 1, 1, 1 ),
+                    m.MatchedPerson.Person.BirthDate ?? new DateTime( 1, 1, 1 )
+                ) ) )
+#endif
                 .ThenBy( m => m.Spouse.PersonId )
                 // IMPORTANT: project only primitives; DO NOT use Person.FullName here (it triggers lazy loading).
                 .Select( m => new
@@ -4764,7 +4875,7 @@ FROM (
         /// <returns></returns>
         public static int UpdateGivingIdAll( RockContext rockContext )
         {
-            return rockContext.Database.ExecuteSqlCommand( @"
+            var sql = @"
 UPDATE Person
 SET GivingId = (
 		CASE 
@@ -4779,7 +4890,8 @@ WHERE GivingId IS NULL OR GivingId != (
 				THEN 'G' + CONVERT([varchar], [GivingGroupId])
 			ELSE 'P' + CONVERT([varchar], [Id])
 			END
-		)" );
+		)";
+            return rockContext.Database.ExecuteSqlCommand( sql );
         }
 
         /// <summary>

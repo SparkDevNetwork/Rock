@@ -178,7 +178,7 @@ namespace Rock.Blocks.Core
         /// <returns></returns>
         private string GetCellPhone( Person person )
         {
-            return person.PhoneNumbers.Where( n => n.NumberTypeValueId.Equals( _cellPhoneDefinedValueId ) )
+            return person.PhoneNumbers.Where( n => n.NumberTypeValueId.Equals( _cellPhoneDefinedValueId ) && !n.IsUnlisted )
                 .Select( n => n.NumberFormatted )
                 .FirstOrDefault();
         }
@@ -190,7 +190,7 @@ namespace Rock.Blocks.Core
         /// <returns></returns>
         private string GetHomePhone( Person person )
         {
-            return person.PhoneNumbers.Where( n => n.NumberTypeValueId.Equals( _homePhoneDefinedValueId ) )
+            return person.PhoneNumbers.Where( n => n.NumberTypeValueId.Equals( _homePhoneDefinedValueId ) && !n.IsUnlisted )
                 .Select( n => n.NumberFormatted )
                 .FirstOrDefault();
         }

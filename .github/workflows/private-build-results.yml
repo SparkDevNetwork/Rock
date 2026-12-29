@@ -1,13 +1,15 @@
 name: Private Build Results
 
-# Receives AppVeyor results for public develop (sent by appveyor-relay.yml) and
-# matches them to shipped PRs labeled `awaiting-build` (and, on success,
-# `build-failed`).
+# Receives the results of the GitHub Actions CI build (ci.yml) of public
+# develop, sent by ci-relay.yml, and matches them to shipped PRs labeled
+# `awaiting-build` (and, on success, `build-failed`).
 #
 # Which PRs a build covers: a PR is covered when the commit it shipped as
 # (recorded by private-ship.yml in a "shipped-sha" marker comment) is included
 # in the built develop commit. That handles:
-#   - AppVeyor skipping commits: the next build that includes it counts.
+#   - Commits without a finished build of their own, and builds that finish
+#     out of order (CI builds every push side by side): the first build that
+#     includes the commit counts.
 #   - `ship-only`: the PR waits until someone merges it up to develop by hand,
 #     and the first develop build after that covers it.
 # Older PRs carry a "develop-sha" marker instead; it's read the same way.
@@ -19,18 +21,30 @@ name: Private Build Results
 #            branch, then runs ONE Claude analysis for the whole build and posts
 #            it on every covered PR. Several PRs caught in one build never start
 #            several analyses.
-#   error    AppVeyor itself had a problem (not a build failure). Covered PRs
-#            stay `awaiting-build` and are picked up by the next build.
+#   error    The CI run was cancelled or couldn't start (not a build failure).
+#            Covered PRs stay `awaiting-build` and are picked up by the next
+#            build.
 #
 # This file also exists in the public repo (the mirror copies develop), but the
 # repository check below keeps it from ever running there.
 #
 # Required in the private repo:
 #   secrets.ANTHROPIC_API_KEY  For the failure analysis.
+#
+#   vars.SHIP_APP_ID, secrets.SHIP_APP_PRIVATE_KEY  The "Rock Ship Bot" App
+#                              (shared with private-ship.yml). The analysis
+#                              uses its "Actions: read" permission on
+#                              SparkDevNetwork/Rock to download the logs of the
+#                              failed jobs. GitHub only serves Actions logs to a
+#                              token that can read the repo's Actions, even for
+#                              a public repo. If the logs can't be read, the
+#                              analysis still gets each job's result, its
+#                              failed steps and its error annotations, which
+#                              are public.
 
 on:
   repository_dispatch:
-    types: [appveyor-result]
+    types: [ci-result]
 
 permissions:
   # Write is only used to delete PR branches after a passing build.
@@ -89,7 +103,7 @@ jobs:
           done
 
           covered=$(echo $covered)
-          echo "AppVeyor $STATE on ${SHA:0:7} covers PRs: ${covered:-none}"
+          echo "CI $STATE on ${SHA:0:7} covers PRs: ${covered:-none}"
           echo "prs=$covered" >> "$GITHUB_OUTPUT"
 
       - name: Update the covered PRs
@@ -122,7 +136,7 @@ jobs:
                   branch_note="Branch \`$head\` kept."
                 fi
                 gh pr comment "$pr" -R "$GITHUB_REPOSITORY" \
-                  -b "AppVeyor passed on \`develop\` ([build]($URL), commit \`${SHA:0:7}\`). $branch_note"
+                  -b "The CI build passed on \`develop\` ([run]($URL), commit \`${SHA:0:7}\`). $branch_note"
                 ;;
 
               failure)
@@ -130,13 +144,13 @@ jobs:
                 gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$pr/labels" -f "labels[]=build-failed" > /dev/null
                 # The marker lets a later passing build find this PR again.
                 gh pr comment "$pr" -R "$GITHUB_REPOSITORY" \
-                  -b "**AppVeyor failed on \`develop\`** ([build]($URL), commit \`${SHA:0:7}\`), and that build includes this PR's change. Your branch \`$head\` was kept. An analysis of the failure will be posted here in a few minutes.
+                  -b "**The CI build failed on \`develop\`** ([run]($URL), commit \`${SHA:0:7}\`), and that build includes this PR's change. Your branch \`$head\` was kept. An analysis of the failure will be posted here in a few minutes.
 
           <!-- build-failed-sha: $SHA -->"
                 ;;
 
               error)
-                echo "AppVeyor error (not a build failure); PR #$pr stays awaiting-build."
+                echo "CI run was cancelled or didn't start (not a build failure); PR #$pr stays awaiting-build."
                 ;;
             esac
           done
@@ -158,51 +172,110 @@ jobs:
           ref: ${{ github.event.client_payload.sha }}
           fetch-depth: 100
 
-      - name: Download the AppVeyor logs
-        run: |
-          # URL looks like https://ci.appveyor.com/project/<account>/<project>/builds/<id>
-          path=$(echo "$URL" | sed -E 's#^https://ci.appveyor.com/project/##')
-          account=$(echo "$path" | cut -d/ -f1)
-          project=$(echo "$path" | cut -d/ -f2)
-          build=$(echo "$path" | cut -d/ -f4)
+      # The Rock Ship Bot is installed on public Rock with "Actions: read" (see
+      # the top of this file). If the token can't be made, the next step falls
+      # back to what is public.
+      - name: Create a token that can read the CI logs
+        id: logs-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.SHIP_APP_ID }}
+          private-key: ${{ secrets.SHIP_APP_PRIVATE_KEY }}
+          owner: SparkDevNetwork
+          repositories: Rock
+          permission-actions: read
 
-          mkdir -p .appveyor
-          for job in $(curl -sf "https://ci.appveyor.com/api/projects/$account/$project/builds/$build" | jq -r '.build.jobs[].jobId'); do
-            curl -sf "https://ci.appveyor.com/api/buildjobs/$job/log" > ".appveyor/$job.log" || true
-          done
+      - name: Download the CI logs
+        id: logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGS_TOKEN: ${{ steps.logs-token.outputs.token }}
+          RUN_ID: ${{ github.event.client_payload.run_id }}
+          ATTEMPT: ${{ github.event.client_payload.attempt }}
+        run: |
+          public=SparkDevNetwork/Rock
+          mkdir -p .ci-logs
+
+          # Public, so the mirror's own token can read it. If it can't be read,
+          # the analysis still runs from the code and the PRs.
+          gh api "repos/$public/actions/runs/$RUN_ID/attempts/${ATTEMPT:-1}/jobs?per_page=100" > .ci-logs/jobs.json \
+            || echo '{"jobs": []}' > .ci-logs/jobs.json
+
+          # Every job and its result, with the steps each failed job failed on.
+          jq -r '.jobs[] | "\(.name): \(.conclusion)" + (if .conclusion == "failure" then " (failed steps: " + ([.steps[] | select(.conclusion == "failure") | .name] | join(", ")) + ")" else "" end)' \
+            .ci-logs/jobs.json > .ci-logs/jobs.txt
+          cat .ci-logs/jobs.txt
+
+          : > .ci-logs/annotations.txt
+          jq -r '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id)\t\(.name)"' .ci-logs/jobs.json > .ci-logs/failed-jobs.tsv
+          while IFS=$'\t' read -r id name; do
+            file=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
+
+            # Errors the build and test tools reported (MSBuild, TypeScript,
+            # Jest, ::error:: lines). A job's ID is also its check run ID.
+            gh api "repos/$public/check-runs/$id/annotations?per_page=100" \
+              -q '.[] | "\(.annotation_level) \(.path):\(.start_line) \(.message)"' \
+              | sed "s#^#[$name] #" >> .ci-logs/annotations.txt || true
+
+            # The full log, when a token that can read it is available. curl, not
+            # gh api: gh refuses output with terminal escape sequences, which the
+            # logs have. curl doesn't send the token on to the redirected host.
+            for token in "$LOGS_TOKEN" "$GH_TOKEN"; do
+              [ -n "$token" ] || continue
+              if curl -sfL -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" \
+                "$GITHUB_API_URL/repos/$public/actions/jobs/$id/logs" > ".ci-logs/$file.log"; then
+                break
+              fi
+              rm -f ".ci-logs/$file.log"
+            done
+          done < .ci-logs/failed-jobs.tsv
 
           # A short list of the errors, so the analysis starts in the right place.
-          grep -hE ': error |error [A-Z]+[0-9]+:|Build FAILED|npm error' .appveyor/*.log | sort -u | head -200 > .appveyor/errors.txt || true
-          ls -la .appveyor
+          {
+            cat .ci-logs/annotations.txt
+            grep -hE ': error |error [A-Z]+[0-9]+:|Build FAILED|npm error|##\[error\]|● ' .ci-logs/*.log 2> /dev/null \
+              | sed -E 's/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z //' || true
+          } | sort -u | head -300 > .ci-logs/errors.txt
+
+          if ls .ci-logs/*.log > /dev/null 2>&1; then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Couldn't download the CI job logs, so the analysis uses the job results and annotations only."
+          fi
+          ls -la .ci-logs
 
       - name: Analyze the failure
         uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          # The event comes from appveyor-relay.yml, which sends it as the
+          # The event comes from ci-relay.yml, which sends it as the
           # "Rock Mirror Sync" GitHub App. The action refuses to run for a bot
           # unless it's listed here.
           allowed_bots: rock-mirror-sync[bot]
           prompt: |
             REPO: ${{ github.repository }}
 
-            AppVeyor's build of public Rock `develop` failed at commit ${{ github.event.client_payload.sha }}.
-            Build: ${{ github.event.client_payload.url }}
+            The GitHub Actions CI build (.github/workflows/ci.yml) of public Rock
+            `develop` failed at commit ${{ github.event.client_payload.sha }}.
+            Run: ${{ github.event.client_payload.url }}
 
-            The full AppVeyor logs are in `.appveyor/*.log`, and `.appveyor/errors.txt`
-            lists the error lines. The repository is checked out at the failed commit.
+            `.ci-logs/jobs.txt` lists each job's result and the steps that failed,
+            and `.ci-logs/errors.txt` lists the error annotations and error lines.
+            ${{ steps.logs.outputs.full == 'true' && 'The full log of each failed job is in `.ci-logs/<job name>.log`.' || 'The full job logs could not be downloaded, so work from the failed steps, the annotations and the code.' }}
+            The repository is checked out at the failed commit.
 
             These pull requests shipped changes into this build: ${{ needs.match.outputs.prs }}
             Use `gh pr view <number>` and `gh pr diff <number>` to see what each changed.
 
             1. Find the root cause of the failure.
             2. Say which PR's change caused it, if any. It may come from a commit that
-               didn't go through a PR, or from AppVeyor itself; say so if so.
+               didn't go through a PR, or from the CI runner itself; say so if so.
             3. Propose a concrete fix, as a code change.
 
             Do not push any changes. Post the same analysis as one comment on each
             PR listed above with `gh pr comment <number> -b "..."`, titled
-            "AppVeyor build failure analysis". Never @-mention anyone.
+            "CI build failure analysis". Never @-mention anyone.
           claude_args: |
             --model claude-opus-5-5
             --allowedTools "Read,Grep,Glob,Bash(gh pr comment:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*)"

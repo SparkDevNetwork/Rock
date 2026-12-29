@@ -2,17 +2,17 @@
 <template>
     <div v-if="visible"
          ref="flyoutEl"
-         class="reminder-action-flyout position-fixed"
+         class="reminder-action-flyout"
          :style="positionStyle">
         <RockForm v-model:submit="formSubmit" :onSubmit="onFormValid" hideErrors>
             <div class="reminder-action-flyout-body">
-                <div class="reminder-action-flyout-header d-flex align-items-center gap-spacing-tiny">
+                <div class="reminder-action-flyout-header">
                     <i :class="iconCssClass" class="reminder-action-flyout-header-icon"></i>
-                    <h6 class="reminder-action-flyout-header-title m-0">{{ title }}</h6>
+                    <h6 class="reminder-action-flyout-header-title">{{ title }}</h6>
                 </div>
                 <slot />
             </div>
-            <div class="reminder-action-flyout-footer d-flex justify-content-end align-items-center gap-spacing-tiny">
+            <div class="reminder-action-flyout-footer">
                 <RockButton btnType="primary"
                             btnSize="sm"
                             type="submit"
@@ -29,51 +29,6 @@
         </RockForm>
     </div>
 </template>
-
-<style scoped>
-.reminder-action-flyout {
-    z-index: 1050;
-    width: 380px;
-    background: var(--color-interface-softest, #fdfdfd);
-    border-radius: 12px;
-    box-shadow:
-        0 0 2px 0 rgba(145, 158, 171, 0.2),
-        0 12px 24px 0 rgba(145, 158, 171, 0.1),
-        0 12px 12px -4px rgba(0, 0, 0, 0.1);
-    overflow: hidden;
-}
-
-.reminder-action-flyout-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--spacing-medium);
-    padding: var(--spacing-large);
-}
-
-.reminder-action-flyout-header-icon {
-    font-size: 20px;
-    color: var(--color-primary);
-}
-
-.reminder-action-flyout-header-title {
-    font-size: var(--font-size-h6);
-    font-weight: var(--font-weight-semibold);
-    color: var(--color-interface-stronger);
-    line-height: 1.055;
-}
-
-.reminder-action-flyout-footer {
-    padding: var(--spacing-xsmall) var(--spacing-large);
-    background: var(--color-interface-softer, #f8f8fc);
-    border-top: 1px solid var(--color-interface-soft, #d9d9e3);
-}
-
-/* Compact form-group margins inside the flyout body since the body's flex
-   gap already supplies spacing. */
-.reminder-action-flyout-body :deep(.form-group) {
-    margin-bottom: 0;
-}
-</style>
 
 <script setup lang="ts">
     import { computed, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";

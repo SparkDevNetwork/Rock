@@ -64,7 +64,8 @@
                             <div class="header">
                                 <h4>Check-in Setup Options</h4>
 
-                                <RockButton btnType="default"
+                                <RockButton v-if="blockConfiguration.isEditAllowed"
+                                            btnType="default"
                                             class="save-new-configuration-button"
                                             :disabled="!isCustomConfigurationValid"
                                             @click="onSaveNewKioskTemplateClick">

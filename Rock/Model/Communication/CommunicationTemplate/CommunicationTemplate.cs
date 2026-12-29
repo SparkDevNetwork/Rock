@@ -480,6 +480,21 @@ namespace Rock.Model
         /// </summary>
         public CommunicationTemplateConfiguration()
         {
+#if NET
+            /*
+                11/17/26 - CLAUDE
+
+                EF6 never maps LavaFields (a Dictionary), but EF Core tries to and
+                cannot build the model. It is ignored here rather than with
+                [NotMapped] so the attribute stays off the property: Rock code
+                checks for [NotMapped] by reflection (for example report
+                property lists and entity export), and that code must see the
+                same properties on both platforms.
+
+                Reason: Keep LavaFields out of the EF Core model without changing reflection.
+            */
+            Builder.Ignore( p => p.LavaFields );
+#endif
             this.HasOptional( c => c.Category ).WithMany().HasForeignKey( c => c.CategoryId ).WillCascadeOnDelete( false );
             this.HasOptional( c => c.ImageFile ).WithMany().HasForeignKey( c => c.ImageFileId ).WillCascadeOnDelete( false );
             this.HasOptional( c => c.LogoBinaryFile ).WithMany().HasForeignKey( c => c.LogoBinaryFileId ).WillCascadeOnDelete( false );

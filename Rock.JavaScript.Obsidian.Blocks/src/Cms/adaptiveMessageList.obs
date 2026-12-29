@@ -12,7 +12,7 @@
           liveUpdates
           :onAddItem="config.isAddEnabled ? onAddItem : undefined"
           @selectItem="onSelectItem">
-        <ReorderColumn @orderChanged="onOrderChanged" />
+        <ReorderColumn v-if="config.isAddEnabled" @orderChanged="onOrderChanged" />
 
         <HighlightDetailColumn name="name"
                                title="Name"
@@ -30,14 +30,14 @@
         <NumberColumn name="views"
                       title="Views"
                       field="views"
-                      headerClass="header-text-right"
+                      headerClass="title-right"
                       :filter="numberValueFilter"
                       visiblePriority="sm" />
 
         <NumberColumn name="adaptations"
                       title="Adaptations"
                       field="adaptations"
-                      headerClass="header-text-right"
+                      headerClass="title-right"
                       :filter="numberValueFilter"
                       visiblePriority="xs" />
 
@@ -47,19 +47,13 @@
     </Grid>
 </template>
 
-<style scoped>
-:deep(.header-text-right .grid-column-title) {
-    text-align: right;
-}
-</style>
-
 <script setup lang="ts">
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { EntityType } from "@Obsidian/SystemGuids/entityType";
     import Grid, { HighlightDetailColumn, LabelColumn, NumberColumn, ReorderColumn, pickExistingValueFilter, textValueFilter, DeleteColumn, numberValueFilter, AttributeColumns } from "@Obsidian/Controls/grid";
     import { alert } from "@Obsidian/Utility/dialogs";
     import { ListBlockBox } from "@Obsidian/ViewModels/Blocks/listBlockBox";
-    import { AdaptiveMessageListOptionsBag } from "@Obsidian/ViewModels/Blocks/Cms/AdaptiveMessageList/AdaptiveMessageListOptionsBag";
+    import { AdaptiveMessageListOptionsBag } from "@Obsidian/ViewModels/Blocks/Cms/AdaptiveMessageList/adaptiveMessageListOptionsBag";
     import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
     import { NavigationUrlKey } from "./AdaptiveMessageList/types.partial";
     import { reactive, ref } from "vue";

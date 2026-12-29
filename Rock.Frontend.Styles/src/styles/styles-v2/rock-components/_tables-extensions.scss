@@ -21,6 +21,11 @@
 
 // ===================== GRID TABLE ===================
 
+.grid {
+  // Outer corner radius of the grid. A grid follows the panel radius; a grid pulled flush inside a panel body overrides this in _panels.scss.
+  --grid-radius: var(--panel-radius);
+}
+
 .grid.grid-panel {
 
   .grid-table {
@@ -28,31 +33,41 @@
     // If there is no table footer, round the bottom corners of the last row, first and last cell to match the rounded grid panel.
     &:not(:has(tfoot)) tr:last-child,
     &:not(:has(tfoot)) tr:last-child > td:first-child {
-      border-bottom-left-radius: var(--rounded-medium);
+      border-bottom-left-radius: var(--grid-radius, var(--panel-radius));
     }
 
     &:not(:has(tfoot)) tr:last-child > td:last-child {
-      border-bottom-right-radius: var(--rounded-medium);
+      border-bottom-right-radius: var(--grid-radius, var(--panel-radius));
     }
 
     // If there is a table footer without any elements, round the bottom corners of the last row, first and last cell to match the rounded grid panel.
     &:not(:has(tfoot > *)) tr:last-child,
     &:not(:has(tfoot > *)) tr:last-child > td:first-child {
-      border-bottom-left-radius: var(--rounded-medium);
+      border-bottom-left-radius: var(--grid-radius, var(--panel-radius));
     }
 
     &:not(:has(tfoot > *)) tr:last-child > td:last-child {
-      border-bottom-right-radius: var(--rounded-medium);
+      border-bottom-right-radius: var(--grid-radius, var(--panel-radius));
     }
 
+  }
+
+  tfoot > tr:last-child {
+    td:first-child {
+      border-bottom-left-radius: var(--grid-radius);
+    }
+
+    td:last-child {
+      border-bottom-right-radius: var(--grid-radius);
+    }
   }
 
 }
 
 .grid-actions:has(.btn-grid-custom-action) {
   padding-top: var(--spacing-xsmall) !important;
-  border-bottom-left-radius: var(--rounded-medium);
-  border-bottom-right-radius: var(--rounded-medium);
+  border-bottom-left-radius: var(--grid-radius, var(--panel-radius));
+  border-bottom-right-radius: var(--grid-radius, var(--panel-radius));
 }
 
 td.grid-actions {

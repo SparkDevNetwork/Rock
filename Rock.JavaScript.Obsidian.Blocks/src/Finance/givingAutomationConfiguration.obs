@@ -11,7 +11,8 @@
             <GivingAlerts v-model="settings" :options="options" />
 
             <div class="actions">
-                <RockButton btnType="primary"
+                <RockButton v-if="options.isEditable"
+                            btnType="primary"
                             type="submit"
                             accessKey="s"
                             :isLoading="isSaving"

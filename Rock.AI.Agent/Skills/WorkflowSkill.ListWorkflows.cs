@@ -84,7 +84,7 @@ internal partial class WorkflowSkill
             return helper.ErrorResult;
         }
 
-        var query = new WorkflowService( rockContext ).Queryable()
+        IQueryable<Rock.Model.Workflow> query = new WorkflowService( rockContext ).Queryable()
             .Include( w => w.InitiatorPersonAlias.Person )
             .Include( w => w.Activities );
 

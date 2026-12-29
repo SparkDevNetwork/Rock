@@ -78,6 +78,10 @@ namespace Rock.Jobs
         /// </summary>
         public string Name => "RockTriggerListener";
 
+#if REVIEW_NET
+        /// <inheritdoc/>
+        public async Task<bool> VetoJobExecution( ITrigger trigger, IJobExecutionContext context, CancellationToken cancellationToken )
+#else
         /// <summary>
         /// Called by the <see cref="IScheduler" /> when a  <see cref="ITrigger" /> has fired, and it's
         /// associated <see cref="IJobDetail" /> is about to be executed. It is called after the
@@ -88,6 +92,7 @@ namespace Rock.Jobs
         /// <param name="context">The context.</param>
         /// <returns>Returns true if job execution should be vetoed, false otherwise.</returns>
         public bool VetoJobExecution( ITrigger trigger, IJobExecutionContext context )
+#endif
         {
             // ServiceJob.Id is stashed on JobDetail.Description at
             // BuildQuartzJob time, so this pulls the Rock domain identity we
@@ -207,6 +212,7 @@ namespace Rock.Jobs
             return true;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Called by the <see cref="IScheduler"/> when a <see cref="ITrigger"/> has fired, it's associated <see cref="IJobDetail"/>
         /// has been executed, and it's Triggered(<see cref="ICalendar"/>) method has been called.
@@ -225,7 +231,15 @@ namespace Rock.Jobs
                 context.JobDetail?.Key
             );
         }
+#endif
 
+#if REVIEW_NET
+        /// <inheritdoc/>
+        public Task TriggerFired( ITrigger trigger, IJobExecutionContext context, CancellationToken cancellationToken )
+        {
+            return Task.CompletedTask;
+        }
+#else
         /// <summary>
         /// Called by the <see cref="IScheduler" /> when a <see cref="ITrigger" /> has fired, and it's
         /// associated <see cref="IJobDetail" /> is about to be executed.
@@ -244,7 +258,15 @@ namespace Rock.Jobs
                 context.JobDetail?.Key
             );
         }
+#endif
 
+#if REVIEW_NET
+        /// <inheritdoc/>
+        public Task TriggerMisfired( ITrigger trigger, CancellationToken cancellationToken )
+        {
+            return Task.CompletedTask;
+        }
+#else
         /// <summary>
         /// Called by the <see cref="IScheduler" /> when a <see cref="ITrigger" />
         /// has misfired.
@@ -262,6 +284,7 @@ namespace Rock.Jobs
             );
             return;
         }
+#endif
 
         /// <summary>
         /// Called by the <see cref="T:Quartz.IScheduler" /> when a <see cref="T:Quartz.ITrigger" />

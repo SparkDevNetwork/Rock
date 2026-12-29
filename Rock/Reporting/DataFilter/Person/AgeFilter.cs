@@ -185,6 +185,7 @@ function() {
             }
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -287,6 +288,7 @@ function() {
                 }
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.
@@ -314,11 +316,24 @@ function() {
 
             if ( values.Length >= 3 && comparisonType == ComparisonType.Between )
             {
+#if REVIEW_NETFRAMEWORK
                 var numberRangeEditor = new NumberRangeEditor();
                 numberRangeEditor.DelimitedValues = values[2];
 
                 decimal ageValueStart = numberRangeEditor.LowerValue ?? 0;
                 decimal ageValueEnd = numberRangeEditor.UpperValue ?? decimal.MaxValue;
+#else
+                var numberValues = values[2].Split( new char[] { ',' }, StringSplitOptions.None );
+                if ( numberValues.Length != 2 || !decimal.TryParse( numberValues[0], out var ageValueStart ) )
+                {
+                    ageValueStart = 0;
+                }
+
+                if ( numberValues.Length != 2 || !decimal.TryParse( numberValues[1], out var ageValueEnd ) )
+                {
+                    ageValueEnd = decimal.MaxValue;
+                }
+#endif
                 var personAgeBetweenQuery = personAgeQuery.Where( p => p.Age >= ageValueStart && p.Age <= ageValueEnd );
 
                 BinaryExpression result = FilterExpressionExtractor.Extract<Rock.Model.Person>( personAgeBetweenQuery, parameterExpression, "p" ) as BinaryExpression;

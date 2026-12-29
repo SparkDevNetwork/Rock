@@ -682,6 +682,7 @@ table.utility-payment-entry-summary > tbody > tr:not(.utility-payment-entry-summ
     const confirmationHeaderHtml = ref(config.options?.confirmationHeaderHtml ?? "");
     const confirmationFooterHtml = ref(config.options?.confirmationFooterHtml ?? "");
     const confirmationBodyHtml = ref("");
+    const confirmationToken = ref("");
     const isPossibleDuplicate = ref(false);
 
     // Transaction Processing
@@ -1057,6 +1058,7 @@ table.utility-payment-entry-summary > tbody > tr:not(.utility-payment-entry-summ
     function onPreviousClick(): void {
         currentStep.value = Step.Entry;
         paymentToken.value = null;
+        confirmationToken.value = "";
         validationErrors.value = [];
         isPossibleDuplicate.value = false;
         // The CAPTCHA token was consumed validating the "Next" submit, so the
@@ -1295,6 +1297,7 @@ table.utility-payment-entry-summary > tbody > tr:not(.utility-payment-entry-summ
         }
 
         confirmationBodyHtml.value = result.data.bodyHtml ?? "";
+        confirmationToken.value = result.data.confirmationToken ?? "";
         validationErrors.value = [];
         isPossibleDuplicate.value = false;
         currentStep.value = Step.Confirmation;
@@ -1336,12 +1339,14 @@ table.utility-payment-entry-summary > tbody > tr:not(.utility-payment-entry-summ
             businessContactEmail: businessContactEmail.value,
             businessContactPhone: businessContactPhone.value,
             businessContactPhoneCountryCode: businessContactPhoneCountryCode.value,
-            isBusinessContactSmsOptIn: isBusinessContactSmsOptIn.value
+            isBusinessContactSmsOptIn: isBusinessContactSmsOptIn.value,
+            confirmationToken: confirmationToken.value
         };
 
         // With a confirmation step the CAPTCHA was validated at "Next"
         // (GetConfirmation), and this is the Finish, so no fresh token rides
-        // along. Without one, this is the entry submit, so send the token.
+        // along; the confirmation token stands in for it. Without one, this
+        // is the entry submit, so send the CAPTCHA token.
         const actionContext: BlockActionContextBag = isConfirmationStepShown.value ? {} : await buildActionContext();
         const result = await invokeBlockAction<UtilityPaymentEntryProcessResponseBag>("ProcessTransaction", { request }, actionContext);
 
@@ -1350,14 +1355,18 @@ table.utility-payment-entry-summary > tbody > tr:not(.utility-payment-entry-summ
         if (!result.isSuccess || !result.data?.isSuccess) {
             validationErrors.value = toFormErrors(result.data?.errorMessages ?? [result.errorMessage || "There was a problem processing your gift."]);
 
-            // Without a confirmation step, a hosted-field gateway is still
-            // visible and needs to be remounted after a failed submit, since
-            // it tears down its tokenizer after tokenizing and would otherwise
-            // be left on a stuck spinner. A CAPTCHA is also re-shown so the
-            // giver must solve it again before retrying.
-            if (!isConfirmationStepShown.value) {
-                resetEntryAfterFailedSubmit();
+            // Either way the giver retries from the entry step with a fresh
+            // CAPTCHA and a remounted gateway control (hosted-field gateways
+            // tear down their tokenizer after tokenizing). With a confirmation
+            // step, this attempt used up the confirmation token, so the giver
+            // also leaves the confirmation step.
+            if (isConfirmationStepShown.value) {
+                confirmationToken.value = "";
+                currentStep.value = Step.Entry;
+                paymentToken.value = null;
             }
+
+            resetEntryAfterFailedSubmit();
 
             return;
         }

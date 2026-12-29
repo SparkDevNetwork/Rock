@@ -120,6 +120,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
         private const string _CtlGroup = "pnlGroupAttributeFilterControls";
         private const string _CtlProperty = "ddlProperty";
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -181,6 +182,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
                 ddlProperty.SetValue( selection );
             }
         }
+#endif
 
         /// <summary>
         /// Gets the expression.
@@ -198,9 +200,14 @@ namespace Rock.Reporting.DataSelect.GroupMember
             var entityField = groupAttributeEntityFields.FirstOrDefault( f => f.AttributeGuid == attributeGuid );
             if ( entityField != null )
             {
+                var attribute = AttributeCache.Get( attributeGuid );
+                var isViewable = attribute != null
+                    && ( !ReportingHelper.TryGetReportViewer( out var viewer ) || attribute.IsAuthorized( Rock.Security.Authorization.VIEW, viewer ) );
+                var attributeIds = isViewable ? new List<int> { attribute.Id } : new List<int>();
+
                 var serviceInstance = new AttributeValueService( context );
                 var valuesQuery = serviceInstance.Queryable()
-                    .Where( x => x.Attribute.Guid == attributeGuid )
+                    .Where( x => attributeIds.Contains( x.AttributeId ) )
                     .Select( x => new { x.EntityId, x.Value } );
 
                 var groupMemberService = new GroupMemberService( context );
@@ -214,6 +221,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
             return null;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the grid field.
         /// </summary>
@@ -267,6 +275,7 @@ namespace Rock.Reporting.DataSelect.GroupMember
 
             return null;
         }
+#endif
 
         /// <inheritdoc/>
         public override ObsidianGridField GetObsidianGridField( Type entityType, string selection, RockContext rockContext, RockRequestContext requestContext )

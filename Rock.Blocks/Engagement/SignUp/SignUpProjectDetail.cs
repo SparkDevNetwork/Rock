@@ -1101,6 +1101,7 @@ namespace Rock.Blocks.Engagement.SignUp
                         return null;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     DbGeography point;
                     try
                     {
@@ -1112,6 +1113,19 @@ namespace Rock.Blocks.Engagement.SignUp
                         // empty or partial selection, which is treated as no location.
                         return null;
                     }
+#else
+                    NetTopologySuite.Geometries.Point point;
+                    try
+                    {
+                        point = Rock.Core.Geography.GeographyHelpers.ParsePoint( wellKnownText );
+                    }
+                    catch
+                    {
+                        // Intentionally ignored: the picker emits invalid text for an
+                        // empty or partial selection, which is treated as no location.
+                        return null;
+                    }
+#endif
 
                     return locationService.GetByGeoPoint( point );
                 }
@@ -1124,6 +1138,7 @@ namespace Rock.Blocks.Engagement.SignUp
                         return null;
                     }
 
+#if REVIEW_NETFRAMEWORK
                     DbGeography fence;
                     try
                     {
@@ -1135,6 +1150,19 @@ namespace Rock.Blocks.Engagement.SignUp
                         // empty or partial selection, which is treated as no location.
                         return null;
                     }
+#else
+                    NetTopologySuite.Geometries.Polygon fence;
+                    try
+                    {
+                        fence = Rock.Core.Geography.GeographyHelpers.ParsePolygon( wellKnownText );
+                    }
+                    catch
+                    {
+                        // Intentionally ignored: the picker emits invalid text for an
+                        // empty or partial selection, which is treated as no location.
+                        return null;
+                    }
+#endif
 
                     return locationService.GetByGeoFence( fence );
                 }
@@ -1601,10 +1629,25 @@ namespace Rock.Blocks.Engagement.SignUp
                 return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb> { addCrumb } };
             }
 
-            var project = new GroupService( RockContext ).GetSelect( key, g => new { g.Name, g.Id }, !PageCache.Layout.Site.DisablePredictableIds );
-            if ( project == null )
+            var project = new GroupService( RockContext ).Get( key, !PageCache.Layout.Site.DisablePredictableIds );
+
+            /*
+                12/1/2026 - MSE
+
+                Breadcrumbs are built for any person who can view the page, before the block body
+                runs its own checks. Only show the name of a sign-up project the person can view,
+                the same checks the block body makes. RequestContext is not set when breadcrumbs
+                are built, so fall back to the current request for the person.
+
+                Reason: Prevent the breadcrumb from showing the name of a group the person cannot view.
+            */
+            var currentPerson = RequestContext?.CurrentPerson ?? Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+            if ( project == null
+                || !SignUpOpportunityHelper.IsSignUpGroupType( project.GroupTypeId )
+                || !project.IsAuthorized( Authorization.VIEW, currentPerson ) )
             {
-                return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb>() };
+                var genericCrumb = new BreadCrumbLink( "Sign-Up Project", new PageReference( pageReference.PageId, 0 ) );
+                return new BreadCrumbResult { BreadCrumbs = new List<IBreadCrumb> { genericCrumb } };
             }
 
             var pageParameters = new Dictionary<string, string>
@@ -1612,7 +1655,15 @@ namespace Rock.Blocks.Engagement.SignUp
                 [PageParameterKey.GroupId] = IdHasher.Instance.GetHash( project.Id )
             };
             var breadCrumbPageRef = new PageReference( pageReference.PageId, 0, pageParameters );
-            var breadCrumb = new BreadCrumbLink( project.Name, breadCrumbPageRef );
+
+            /*
+                12/1/2026 - MSE
+
+                The breadcrumb name is written to the page as HTML, so the project name must be encoded.
+
+                Reason: Prevent stored HTML in a project name from rendering in the breadcrumb.
+            */
+            var breadCrumb = new BreadCrumbLink( project.Name.EncodeHtml(), breadCrumbPageRef );
 
             return new BreadCrumbResult
             {

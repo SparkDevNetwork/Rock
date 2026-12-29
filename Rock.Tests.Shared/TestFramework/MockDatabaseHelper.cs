@@ -1,3 +1,8 @@
+#if NET
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
+#endif
+
 using Moq;
 using Moq.Protected;
 
@@ -53,9 +58,41 @@ namespace Rock.Tests.Shared.TestFramework
             }
 
             // Ignore any call to dispose.
+#if NET
+            // EF Core has no protected Dispose( bool ); Dispose() and
+            // DisposeAsync() are public and virtual.
+            rockContextMock.Setup( m => m.Dispose() );
+            rockContextMock.Setup( m => m.DisposeAsync() ).Returns( default( System.Threading.Tasks.ValueTask ) );
+
+            // Database is virtual in EF Core but not in EF6, so the strict mock
+            // would reject things like setting the command timeout.
+            rockContextMock.Setup( m => m.Database ).Returns( () => CreateDatabaseFacade( rockContextMock.Object ) );
+#else
             rockContextMock.Protected().Setup( "Dispose", ItExpr.IsAny<bool>() );
+#endif
 
             return rockContextMock;
         }
+
+#if NET
+        /// <summary>
+        /// Creates a <see cref="DatabaseFacade"/> that accepts connection
+        /// settings, such as the command timeout, without a real database.
+        /// </summary>
+        /// <param name="rockContext">The context the facade belongs to.</param>
+        /// <returns>A mocked <see cref="DatabaseFacade"/>.</returns>
+        private static DatabaseFacade CreateDatabaseFacade( RockContext rockContext )
+        {
+            var dependenciesMock = new Mock<IRelationalDatabaseFacadeDependencies>();
+            dependenciesMock.Setup( d => d.RelationalConnection ).Returns( new Mock<IRelationalConnection>().Object );
+
+            var facadeMock = new Mock<DatabaseFacade>( rockContext );
+            facadeMock.As<IDatabaseFacadeDependenciesAccessor>()
+                .Setup( a => a.Dependencies )
+                .Returns( dependenciesMock.Object );
+
+            return facadeMock.Object;
+        }
+#endif
     }
 }

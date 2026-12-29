@@ -8,6 +8,7 @@
 //  + Contributions
 //  + Scheduled Transactions
 //  + Transaction Matching
+//  + Transaction Detail
 // =============================================================
 
 
@@ -115,3 +116,127 @@
 }
 // ====================== END TRANSACTIONS MATCHING ======================
 
+
+
+// ======================== TRANSACTION DETAIL ========================
+// From TransactionDetail/editPanel.partial.obs and TransactionDetail/viewPanel.partial.obs.
+// The amounts in the allocation grids' Total row.
+.transaction-detail-total {
+  font-weight: var(--font-weight-semibold);
+}
+
+// From TransactionDetail/editPanel.partial.obs
+.transaction-detail-edit {
+  .contentsection-list {
+    min-width: 0;
+  }
+
+  // The Transaction Images uploaders. Spacing uses the nearest tokens to the mt-2 and gap-3 utilities
+  // they replace (7px and 14px in the admin theme): 8px and 16px.
+  .transaction-detail-edit-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-medium);
+    width: 100%;
+    margin-top: var(--spacing-xsmall);
+  }
+
+  .transaction-detail-edit-image {
+    width: fit-content;
+  }
+
+  // Contain the Grid's overflow to just the allocation stack's body on mobile.
+  .transaction-detail-edit-allocation-stack .contentstack-body {
+    min-width: 0;
+    overflow-x: auto;
+  }
+}
+
+// From TransactionDetail/viewPanel.partial.obs. Spacing uses the nearest tokens to the mb-4, gap-3 and
+// gap-2 utilities it replaces (21px, 14px and 7px in the admin theme): 24px, 16px and 8px.
+.transaction-detail-view {
+  .form-group {
+    margin-bottom: 0;
+  }
+
+  .transaction-detail-view-authorized {
+    margin-bottom: var(--spacing-large);
+  }
+
+  // The Authorized By card only uses the prepend and middle sections, so its heading is hidden.
+  .displaycard-heading {
+    display: none;
+  }
+
+  .displaycard-content {
+    gap: var(--spacing-large);
+    justify-content: flex-end;
+  }
+
+  .transaction-detail-view-person {
+    display: flex;
+    align-items: center;
+  }
+
+  .transaction-detail-view-person-name {
+    margin: 0;
+  }
+
+  .transaction-detail-view-person-email {
+    margin: 0;
+    color: var(--color-interface-medium);
+    opacity: .8;
+  }
+
+  // 1200px moved unchanged from the old scoped style; Rock has no layout width token for it.
+  .transaction-detail-view-addresses {
+    display: flex;
+    gap: var(--spacing-medium);
+    width: 100%;
+    max-width: 1200px;
+  }
+
+  .transaction-detail-view-address {
+    display: flex;
+    gap: var(--spacing-xsmall);
+  }
+
+  // From the old scoped style. 5px and 1.25rem (17.5px in the admin theme) use the nearest tokens, 4px and 18px.
+  .transaction-detail-view-address-icon {
+    padding-top: var(--spacing-tiny);
+    font-size: var(--font-size-h5);
+  }
+
+  .transaction-detail-view-address-type {
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  .transaction-detail-view-label {
+    font-weight: var(--font-weight-regular);
+    color: var(--color-interface-medium);
+  }
+
+  // Payment, status and list values whose lines sit together, with half a line of space below the group.
+  .transaction-detail-view-multi-line {
+    margin: 0 0 calc(var(--font-size-regular) * var(--line-height-normal) / 2);
+
+    p {
+      margin-bottom: 0;
+    }
+  }
+
+  .transaction-detail-view-image {
+    width: 100%;
+    cursor: pointer;
+  }
+
+  .transaction-detail-view-grid-section {
+    margin-bottom: var(--spacing-large);
+  }
+
+  .transaction-detail-view-grid {
+    margin-bottom: 0;
+  }
+}
+// ====================== END TRANSACTION DETAIL ======================

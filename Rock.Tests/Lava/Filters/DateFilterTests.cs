@@ -202,15 +202,17 @@ namespace Rock.Tests.Lava.Filters
         /// Converts an input value to a date/time value.
         /// </summary>
         [TestMethod]
-        [DataRow( "5/1/2018", "May 1, 2018", "en-US" )]
-        [DataRow( "5/1/2018", "Jan 5, 2018", "de-DE" )] // Note: Mai is May in German
+        [DataRow( "5/1/2018", "2018-05-01", "en-US" )]
+        [DataRow( "5/1/2018", "2018-01-05", "de-DE" )]
         public void AsDateTime_UsingAmbiguousDate_ProducesDifferentDates( string input, string expectedResult, string clientCulture )
         {
             var output = TestConfigurationHelper.ExecuteWithCulture<object>( () =>
             {
                 LavaRenderTestHelper.ExecuteForActiveEngines( engine =>
                 {
-                    var output = LavaRenderTestHelper.Render( engine, "{{ '" + input + "' | AsDateTime | Date:'MMM d, yyyy' }}" );
+                    // A numeric format is used because the month abbreviations
+                    // differ between NLS and ICU (de-DE "Jan" and "Jan.").
+                    var output = LavaRenderTestHelper.Render( engine, "{{ '" + input + "' | AsDateTime | Date:'yyyy-MM-dd' }}" );
 
                     Assert.AreEqual( expectedResult, output );
                 } );
@@ -2482,7 +2484,7 @@ End: {{ iCalString | DatesFromICal:1,'enddatetime' | First | ToJSON }}
             {
                 var output = LavaRenderTestHelper.Render( engine, template );
 
-                StringAssert.Matches( output, new Regex( "[23] days" ) );
+                Assert.MatchesRegex( new Regex( "[23] days" ), output );
             } );
         }
 
@@ -2499,7 +2501,7 @@ End: {{ iCalString | DatesFromICal:1,'enddatetime' | First | ToJSON }}
             {
                 var output = LavaRenderTestHelper.Render( engine, template );
 
-                StringAssert.Matches( output, new Regex( "[23] days" ) );
+                Assert.MatchesRegex( new Regex( "[23] days" ), output );
             } );
 
         }

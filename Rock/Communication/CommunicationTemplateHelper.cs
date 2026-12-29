@@ -19,7 +19,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+#if REVIEW_NETFRAMEWORK
 using System.Web.Hosting;
+#endif
 using System.Web.UI.WebControls;
 
 using Humanizer;
@@ -379,6 +381,7 @@ namespace Rock.Communication
 
         #region Controls
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the dynamic lava value controls.
         /// </summary>
@@ -432,6 +435,7 @@ namespace Rock.Communication
 
             return lavaFieldsTemplateDictionary;
         }
+#endif
 
         #endregion Controls
     }

@@ -1051,6 +1051,16 @@ namespace Rock.Blocks.Finance
         private const string CaptchaValidationMessage = "Please complete the verification again to continue.";
 
         /// <summary>
+        /// The cache key prefix for the server-side proof that the confirmation step passed its CAPTCHA check.
+        /// </summary>
+        private const string ConfirmationTokenCachePrefix = "UtilityPaymentEntry:confirmation:";
+
+        /// <summary>
+        /// Makes checking and removing a confirmation proof a single step, so one proof allows one charge attempt.
+        /// </summary>
+        private static readonly object _confirmationTokenLock = new object();
+
+        /// <summary>
         /// The strings a first name may not contain, blocking combined names such as "Ted &amp; Cindy". Must stay in
         /// sync with the list the First Name field enforces client-side (firstNameTextBox.obs).
         /// </summary>
@@ -1145,7 +1155,8 @@ namespace Rock.Blocks.Finance
             return ActionOk( new UtilityPaymentEntryConfirmationResponseBag
             {
                 IsSuccess = true,
-                BodyHtml = GetAttributeValue( AttributeKey.ConfirmationBody ).ResolveMergeFields( mergeFields )
+                BodyHtml = GetAttributeValue( AttributeKey.ConfirmationBody ).ResolveMergeFields( mergeFields ),
+                ConfirmationToken = IssueConfirmationToken()
             } );
         }
 
@@ -1161,9 +1172,16 @@ namespace Rock.Blocks.Finance
         public BlockActionResult ProcessTransaction( UtilityPaymentEntryProcessRequestBag request )
         {
             // When there is no confirmation step, this action is the entry submit, so validate the CAPTCHA
-            // here. With a confirmation step, GetConfirmation already validated it at the Next transition,
-            // and the one-shot token would no longer be valid.
-            if ( !GetAttributeValue( AttributeKey.ShowConfirmationStep ).AsBoolean() && !IsCaptchaSatisfied() )
+            // here. With a confirmation step, GetConfirmation validated it at the Next transition, so require
+            // the single-use proof it issued, which ties this charge to that check.
+            if ( !GetAttributeValue( AttributeKey.ShowConfirmationStep ).AsBoolean() )
+            {
+                if ( !IsCaptchaSatisfied() )
+                {
+                    return ActionOk( ProcessError( CaptchaValidationMessage ) );
+                }
+            }
+            else if ( !IsCaptchaDisabled() && !TryConsumeConfirmationToken( request.ConfirmationToken ) )
             {
                 return ActionOk( ProcessError( CaptchaValidationMessage ) );
             }
@@ -1427,6 +1445,7 @@ namespace Rock.Blocks.Finance
                 return options;
             }
 
+#if REVIEW_NETFRAMEWORK
             if ( !( financialGatewayComponent is IHostedGatewayComponent ) )
             {
                 options.ConfigurationWarningTitle = "Unsupported Gateway";
@@ -1455,6 +1474,9 @@ namespace Rock.Blocks.Finance
             SetConfirmationOptions( options );
 
             return options;
+#else
+            throw new NotSupportedException( "Hosted gateways are not supported." );
+#endif
         }
 
         /// <summary>
@@ -1491,6 +1513,7 @@ namespace Rock.Blocks.Finance
         /// <returns>The supported gateway components.</returns>
         private List<SupportedGatewayBag> GetSupportedGateways()
         {
+#if REVIEW_NETFRAMEWORK
             var hostedGatewayComponents = GatewayContainer.Instance.Components
                 .Select( component => component.Value.Value )
                 .OfType<IHostedGatewayComponent>()
@@ -1529,6 +1552,9 @@ namespace Rock.Blocks.Finance
             }
 
             return supportedGateways;
+#else
+            return new List<SupportedGatewayBag>();
+#endif
         }
 
         /// <summary>
@@ -2280,7 +2306,11 @@ namespace Rock.Blocks.Finance
             options.DefaultFrequencyGuid = oneTimeFrequency.Guid;
             options.DefaultStartDate = RockDateTime.Today.ToString( DatePickerDateFormat );
 
+#if REVIEW_NETFRAMEWORK
             var earliestScheduledStartDate = ( financialGatewayComponent as IHostedGatewayComponent )?.GetEarliestScheduledStartDate( financialGateway ) ?? RockDateTime.Today;
+#else
+            var earliestScheduledStartDate = RockDateTime.Today;
+#endif
             options.EarliestScheduledStartDate = earliestScheduledStartDate.ToString( DatePickerDateFormat );
 
             ApplyScheduleUrlOptions( options, frequencies );
@@ -2798,9 +2828,59 @@ namespace Rock.Blocks.Finance
         /// <returns>True when the submit may proceed with respect to the CAPTCHA.</returns>
         private bool IsCaptchaSatisfied()
         {
-            var isCaptchaDisabled = Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCAPTCHA ).AsBoolean() );
+            return IsCaptchaDisabled() || RequestContext.IsCaptchaValid;
+        }
 
-            return isCaptchaDisabled || RequestContext.IsCaptchaValid;
+        /// <summary>
+        /// Whether the CAPTCHA is off for this block, by the block setting or because none is configured server-wide.
+        /// </summary>
+        /// <returns><c>true</c> when no CAPTCHA applies to this block.</returns>
+        private bool IsCaptchaDisabled()
+        {
+            return Captcha.CaptchaService.ShouldDisableCaptcha( GetAttributeValue( AttributeKey.DisableCAPTCHA ).AsBoolean() );
+        }
+
+        /// <summary>
+        /// Records that the confirmation step passed its CAPTCHA check, for one charge attempt on this block.
+        /// </summary>
+        /// <returns>The proof's identifier to send with the charge, or <c>null</c> when no CAPTCHA applies.</returns>
+        private string IssueConfirmationToken()
+        {
+            if ( IsCaptchaDisabled() )
+            {
+                return null;
+            }
+
+            var token = Guid.NewGuid().ToString( "N" );
+            RockCache.AddOrUpdate( ConfirmationTokenCachePrefix + BlockCache.Guid + ":" + token, null, true, RockDateTime.Now.AddMinutes( 15 ) );
+
+            return token;
+        }
+
+        /// <summary>
+        /// Uses up a proof issued by <see cref="GetConfirmation(UtilityPaymentEntryConfirmationRequestBag)"/>, so it allows exactly one charge attempt.
+        /// </summary>
+        /// <param name="token">The proof's identifier the client sent with the charge.</param>
+        /// <returns><c>true</c> if the proof existed on this block and was unused; otherwise <c>false</c>.</returns>
+        private bool TryConsumeConfirmationToken( string token )
+        {
+            if ( token.IsNullOrWhiteSpace() )
+            {
+                return false;
+            }
+
+            var key = ConfirmationTokenCachePrefix + BlockCache.Guid + ":" + token;
+
+            lock ( _confirmationTokenLock )
+            {
+                if ( RockCache.Get( key ) == null )
+                {
+                    return false;
+                }
+
+                RockCache.Remove( key );
+                return true;
+            }
         }
 
         /// <summary>
@@ -3532,7 +3612,11 @@ namespace Rock.Blocks.Finance
                 // A recurring gift cannot start before the gateway's earliest scheduled date (it may already
                 // have run today's automated giving), so clamp the start forward to that date. Sending an
                 // earlier date makes a hosted gateway reject the subscription.
+#if REVIEW_NETFRAMEWORK
                 var earliestStartDate = ( financialGatewayComponent as IHostedGatewayComponent )?.GetEarliestScheduledStartDate( financialGateway ) ?? RockDateTime.Today;
+#else
+                var earliestStartDate = RockDateTime.Today;
+#endif
                 scheduleStartDate = startDate.HasValue && startDate.Value > earliestStartDate ? startDate.Value : earliestStartDate;
             }
 

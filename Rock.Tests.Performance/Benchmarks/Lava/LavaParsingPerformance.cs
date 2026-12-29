@@ -6,7 +6,7 @@ using BenchmarkDotNet.Configs;
 using Rock.Lava;
 using Rock.Lava.Fluid;
 
-namespace Rock.Tests.Performance.Benchmarks.Security
+namespace Rock.Tests.Performance.Benchmarks.Lava
 {
     /// <summary>
     /// Performs some basic performance tests on the...

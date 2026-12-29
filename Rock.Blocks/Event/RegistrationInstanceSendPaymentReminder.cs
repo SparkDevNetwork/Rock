@@ -374,6 +374,31 @@ namespace Rock.Blocks.Event
             return GetOutstandingBalances( registrationInstance ).FirstOrDefault();
         }
 
+        /// <summary>
+        /// Gets the keys of the registrations with an outstanding balance in the page's
+        /// registration instance, when the current person may view the instance.
+        /// </summary>
+        /// <param name="allowedEntityKeys">On success, the keys of the registrations listed in the grid.</param>
+        /// <param name="errorResult">On failure, the action result to return to the client.</param>
+        /// <returns><c>true</c> if the registrations were loaded; otherwise <c>false</c>.</returns>
+        private bool TryGetRegistrationEntityKeys( out GridEntityKeys allowedEntityKeys, out BlockActionResult errorResult )
+        {
+            allowedEntityKeys = null;
+            errorResult = null;
+
+            var registrationInstance = GetRegistrationInstance();
+            if ( registrationInstance == null )
+            {
+                errorResult = ActionBadRequest( "Registration instance not found." );
+                return false;
+            }
+
+            allowedEntityKeys = new GridEntityKeys();
+            allowedEntityKeys.AddKeys( EntityTypeCache.Get<Registration>().Id, GetOutstandingBalances( registrationInstance ).Select( r => r.IdKey ) );
+
+            return true;
+        }
+
         #endregion Methods
 
         #region Block Actions
@@ -390,7 +415,14 @@ namespace Rock.Blocks.Event
                 return ActionBadRequest( "No entity set data was provided." );
             }
 
-            var rockEntitySet = GridHelper.CreateEntitySet( entitySet );
+            GridEntityKeys allowedEntityKeys = null;
+            if ( entitySet.EntityTypeKey.IsNotNullOrWhiteSpace()
+                && !TryGetRegistrationEntityKeys( out allowedEntityKeys, out var errorResult ) )
+            {
+                return errorResult;
+            }
+
+            var rockEntitySet = GridHelper.CreateEntitySet( entitySet, allowedEntityKeys );
 
             if ( rockEntitySet == null )
             {

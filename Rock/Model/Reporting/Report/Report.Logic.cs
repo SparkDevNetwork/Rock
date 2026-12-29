@@ -62,11 +62,13 @@ namespace Rock.Model
             {
                 var result = base.IsValid;
 
+#if REVIEW_NETFRAMEWORK
                 if ( !string.IsNullOrWhiteSpace( this.QueryHint ) && QueryHintDbCommandInterceptor.GetSafeQueryHint( this.QueryHint ) == null )
                 {
                     this.ValidationResults.Add( new ValidationResult( "Query Hint must be one or more of the following, separated by commas: RECOMPILE, OPTIMIZE FOR UNKNOWN, FORCE ORDER, MAXDOP n.", new[] { nameof( QueryHint ) } ) );
                     result = false;
                 }
+#endif
 
                 return result;
             }

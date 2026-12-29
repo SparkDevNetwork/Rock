@@ -20,6 +20,7 @@ using System.ComponentModel;
 
 using Rock.Attribute;
 using Rock.Model;
+using Rock.Security;
 using Rock.ViewModels.Blocks.Finance.ScheduledPaymentDownload;
 
 namespace Rock.Blocks.Finance
@@ -102,7 +103,10 @@ namespace Rock.Blocks.Finance
         /// <inheritdoc />
         public override object GetObsidianBlockInitialization()
         {
-            var bag = new ScheduledPaymentDownloadInitializationBag();
+            var bag = new ScheduledPaymentDownloadInitializationBag
+            {
+                CanDownload = BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+            };
 
             return bag;
         }
@@ -152,6 +156,11 @@ namespace Rock.Blocks.Finance
         [BlockAction]
         public BlockActionResult DownloadTransactions( DownloadTransactionsRequestBag bag )
         {
+            if ( !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return ActionForbidden( "You are not authorized to download transactions." );
+            }
+
             // The helper already makes End exclusive, so no extra day is added here.
             var dateRange = bag?.DateRange?.ToActualDateRange();
 

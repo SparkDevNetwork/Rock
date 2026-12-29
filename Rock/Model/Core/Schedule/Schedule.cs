@@ -208,6 +208,10 @@ namespace Rock.Model
         [DataMember]
         public virtual Category Category { get; set; }
 
+#if REVIEW_NET
+        public virtual ICollection<GroupLocation> GroupLocations { get; set; } = new System.Collections.ObjectModel.Collection<GroupLocation>();
+#endif
+
         /// <summary>
         /// The set of specific dates that this schedule has. This list only
         /// includes a few years in the past and in the future.

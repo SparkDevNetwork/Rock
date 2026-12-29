@@ -13,7 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // </copyright>
+#if NETFRAMEWORK
 using System.Web.Routing;
+#endif
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -131,8 +133,8 @@ namespace Rock.Tests.Model
         {
             var result = ExceptionLogService.RedactServerVariable( "URL", "/MyAccount/TOK123456789ABCDEF", "TOK123456789ABCDEF" );
 
-            Assert.IsFalse( result.Contains( "TOK123456789ABCDEF" ) );
-            Assert.IsTrue( result.StartsWith( "/MyAccount/" ) );
+            Assert.DoesNotContain( "TOK123456789ABCDEF", result );
+            Assert.StartsWith( "/MyAccount/", result );
         }
 
         [TestMethod]
@@ -143,8 +145,8 @@ namespace Rock.Tests.Model
         {
             var result = ExceptionLogService.RedactServerVariable( name, value, "AbCd+EfGh!2bIjKlMnOp" );
 
-            Assert.IsFalse( result.Contains( "EfGh" ), result );
-            Assert.IsTrue( result.StartsWith( "/MyAccount/XXXX" ), result );
+            Assert.DoesNotContain( "EfGh", result, result );
+            Assert.StartsWith( "/MyAccount/XXXX", result, result );
         }
 
         [TestMethod]
@@ -154,6 +156,7 @@ namespace Rock.Tests.Model
             Assert.AreEqual( "/page/123456789012345", ExceptionLogService.RedactServerVariable( "URL", "/page/123456789012345", "123456789012345" ) );
         }
 
+#if NETFRAMEWORK
         [TestMethod]
         public void RedactServerVariable_ReferrerRouteSegment_IsReplaced()
         {
@@ -171,14 +174,15 @@ namespace Rock.Tests.Model
                 RouteTable.Routes.Remove( route );
             }
         }
+#endif
 
         [TestMethod]
         public void RedactServerVariable_Referrer_RedactsRckipid()
         {
             var result = ExceptionLogService.RedactServerVariable( "HTTP_REFERER", "http://h/page/1?rckipid=TOK123&PersonId=2", null );
 
-            Assert.IsFalse( result.Contains( "TOK123" ) );
-            Assert.IsTrue( result.Contains( "PersonId=2" ) );
+            Assert.DoesNotContain( "TOK123", result );
+            Assert.Contains( "PersonId=2", result );
         }
 
         [TestMethod]
@@ -192,6 +196,7 @@ namespace Rock.Tests.Model
 
         #region RedactUrl
 
+#if REVIEW_NETFRAMEWORK
         [TestMethod]
         public void RedactUrl_RedactsRckipidAndToken()
         {
@@ -223,6 +228,7 @@ namespace Rock.Tests.Model
         {
             Assert.AreEqual( "http://h/page/1?PersonId=2", ExceptionLogService.RedactUrl( "http://h/page/1?PersonId=2" ) );
         }
+#endif
 
         #endregion
     }

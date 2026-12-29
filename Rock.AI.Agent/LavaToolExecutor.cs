@@ -80,6 +80,24 @@ internal class LavaToolExecutor
         mergeFields["AgentContext"] = _agentRequestContext;
         mergeFields["$_ProxyFunction"] = proxyFunctionResponse;
 
+        /*
+            12/03/2026 - MSE
+
+            The parameter schema advertises Allowed Values and Required to the
+            language model, but MCP clients (including anonymous callers of a
+            public agent) are not bound by that schema. Enforce both here so
+            the template never runs on a value its author declared impossible.
+
+            Reason: Lava tool parameter constraints must be enforced on the server.
+        */
+        var validationError = ValidateArguments( function.Parameters, args );
+
+        if ( validationError != null )
+        {
+            return AgentToolResult.Error( validationError )
+                .WithInstructions( "Correct the parameter value and call the tool again." );
+        }
+
         AddParametersToMergeFields( mergeFields, function.Parameters, args );
 
         // Because only administrators (or those granted access by an
@@ -154,6 +172,69 @@ internal class LavaToolExecutor
                 mergeFields.Add( parameter.Name, ConvertValueToType( value, parameter.DataType ) );
             }
         }
+    }
+
+    /// <summary>
+    /// Validates the arguments against the Required and Allowed Values
+    /// settings of the parameters defined on the function.
+    /// </summary>
+    /// <param name="parameters">The parameters that were defined on the function.</param>
+    /// <param name="args">The arguments passed from the language model to the function.</param>
+    /// <returns><c>null</c> if the arguments are valid; otherwise a message describing the first problem found.</returns>
+    internal static string ValidateArguments( List<ParameterSchema> parameters, KernelArguments args )
+    {
+        if ( parameters == null )
+        {
+            return null;
+        }
+
+        foreach ( var parameter in parameters )
+        {
+            var isSupplied = args != null && args.ContainsKey( parameter.Name );
+            List<object> values;
+
+            if ( !isSupplied )
+            {
+                values = new List<object>();
+            }
+            else if ( parameter.IsCollection )
+            {
+                values = ConvertValueToCollection( args[parameter.Name], parameter.DataType );
+            }
+            else
+            {
+                values = new List<object> { ConvertValueToType( args[parameter.Name], parameter.DataType ) };
+            }
+
+            var providedValues = values
+                .Where( v => v != null && v.ToString().IsNotNullOrWhiteSpace() )
+                .ToList();
+
+            if ( parameter.IsRequired && providedValues.Count == 0 )
+            {
+                // A missing non-collection value gets its default value in
+                // AddParametersToMergeFields, so it is not really missing.
+                var hasDefaultValue = !isSupplied
+                    && !parameter.IsCollection
+                    && parameter.DefaultValue.IsNotNullOrWhiteSpace();
+
+                if ( !hasDefaultValue )
+                {
+                    return $"The parameter '{parameter.Name}' is required.";
+                }
+            }
+
+            // Allowed values are only valid for String parameters. Values of
+            // other types are already constrained by their conversion.
+            if ( parameter.DataType == ParameterSchemaDataType.String
+                && parameter.AllowedValues?.Any() == true
+                && providedValues.Any( v => !parameter.AllowedValues.Contains( v.ToString(), StringComparer.OrdinalIgnoreCase ) ) )
+            {
+                return $"The parameter '{parameter.Name}' must be one of: {string.Join( ", ", parameter.AllowedValues )}.";
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

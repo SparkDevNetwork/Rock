@@ -23,6 +23,7 @@ using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI;
 using Rock.Web.UI.Controls;
@@ -315,8 +316,20 @@ namespace RockWeb.Blocks.Core
 
             if ( !Page.IsPostBack )
             {
-                // Set previous URL into ViewState so we can return back to it
-                PreviousUrl = Request.UrlReferrer.ToString();
+                /*
+                    12/08/2026 - MSE
+
+                    Save and Cancel redirect to this address. The Referer header is set by
+                    the browser (or a link on another site), so only keep it when it is a
+                    safe address for this site, and fall back to the home page when there
+                    is none.
+
+                    Reason: Stop the block from sending people to another site.
+                */
+                var referrer = Request.UrlReferrer?.ToString();
+                PreviousUrl = referrer.IsNotNullOrWhiteSpace() && RockPage.Site.IsSafeRedirectUrl( referrer, Request.UrlProxySafe() )
+                    ? referrer
+                    : "/";
 
                 // Ensure we're properly configured
                 if ( !configurationCorrect )
@@ -346,6 +359,14 @@ namespace RockWeb.Blocks.Core
         {
             
             var rockContext = RockApp.Current.CreateRockContext();
+
+            if ( !CanViewRelatedEntities( rockContext ) )
+            {
+                nbMessages.Text = "You are not authorized to connect these records.";
+                pnlEdit.Visible = false;
+                return;
+            }
+
             var relatedEntityService = new RelatedEntityService( rockContext );
 
             RelatedEntity relatedEntity = null;
@@ -470,6 +491,13 @@ namespace RockWeb.Blocks.Core
                 pnlEdit.Visible = false;
             }
 
+            if ( !CanViewRelatedEntities( RockApp.Current.CreateRockContext() ) )
+            {
+                nbMessages.Text = "You are not authorized to connect these records.";
+                pnlEdit.Visible = false;
+                return;
+            }
+
             lTitle.Text = HeaderTitle;
             lIcon.Text = $"<i class=\"{ HeaderIconCssClass}\"></i> ";
             avcAttributes.NumberOfColumns = AttributeColumns;
@@ -521,6 +549,56 @@ namespace RockWeb.Blocks.Core
                 avcAttributes.AddEditControls( relatedEntity, Rock.Security.Authorization.EDIT, CurrentPerson );
             }
             
+        }
+
+        /// <summary>
+        /// Determines whether the current person may view both the source and the target records.
+        /// A missing id or record is not refused here.
+        /// </summary>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the current person may view both records; otherwise, <c>false</c>.</returns>
+        private bool CanViewRelatedEntities( RockContext rockContext )
+        {
+            /*
+                12/08/2026 - MSE
+
+                The source and target ids come from the page's query string, so a person
+                could name any record. Require View on each record that has its own security.
+                A person alias has none of its own, so check the person it belongs to.
+
+                Reason: Stop people from linking records they are not allowed to see.
+            */
+            return CanViewEntity( sourceEntityTypeId, sourceEntityId, rockContext )
+                && CanViewEntity( targetEntityTypeId, targetEntityId, rockContext );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may view the record.
+        /// </summary>
+        /// <param name="entityTypeId">The entity type identifier.</param>
+        /// <param name="entityId">The entity identifier.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the record is missing, not secured or viewable; otherwise, <c>false</c>.</returns>
+        private bool CanViewEntity( int entityTypeId, int? entityId, RockContext rockContext )
+        {
+            if ( !entityId.HasValue )
+            {
+                return true;
+            }
+
+            var entity = Rock.Reflection.GetIEntityForEntityType( entityTypeId, entityId.Value, rockContext );
+
+            if ( entity is PersonAlias personAlias )
+            {
+                entity = personAlias.Person;
+            }
+
+            if ( entity is ISecured securedEntity )
+            {
+                return securedEntity.IsAuthorized( Authorization.VIEW, CurrentPerson );
+            }
+
+            return true;
         }
 
         /// <summary>

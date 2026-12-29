@@ -227,7 +227,7 @@ namespace Rock.Model
                     code = alphaNumericCode + alphaCode + numericCode;
 
                     // Check if code is already in use or contains bad/non-allowed strings.
-                    if ( NoGood.Any( s => code.Contains( s ) ) || _todaysUsedCodes.Contains( code ) )
+                    if ( ContainsNoGoodSequence( code ) || _todaysUsedCodes.Contains( code ) )
                     {
                         lastCode = code;
                         alphaNumericCode = string.Empty;
@@ -326,7 +326,7 @@ namespace Rock.Model
                  Reason: Nothing less than a "4" could be practically used -- even if using a alphanumeric or alpha
                          prefix.
             */
-            while ( NoGood.Any( s => numericCode.Contains( s ) ) )
+            while ( ContainsNoGoodSequence( numericCode ) )
             {
                 attempts++;
 
@@ -368,7 +368,7 @@ namespace Rock.Model
             }
 
             int attempts = 0;
-            while ( NoGood.Any( s => numericCode.Contains( s ) ) )
+            while ( ContainsNoGoodSequence( numericCode ) )
             {
                 attempts++;
 
@@ -437,6 +437,29 @@ namespace Rock.Model
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Determines whether the code contains any of the <see cref="NoGood"/> sequences.
+        /// </summary>
+        /// <remarks>
+        /// This runs on every generation attempt, up to <see cref="_maxAttempts"/> times
+        /// while holding the generation lock, so sequences longer than the code are
+        /// skipped without a search.
+        /// </remarks>
+        /// <param name="code">The code to check.</param>
+        /// <returns><c>true</c> if the code contains a sequence that is not allowed; otherwise <c>false</c>.</returns>
+        private static bool ContainsNoGoodSequence( string code )
+        {
+            foreach ( var sequence in NoGood )
+            {
+                if ( sequence.Length <= code.Length && code.IndexOf( sequence, StringComparison.Ordinal ) >= 0 )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

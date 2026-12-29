@@ -6,6 +6,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Configuration;
 using Rock.Data;
+#if NET
+using Rock.Enums.Connection;
+#endif
 using Rock.Model;
 using Rock.Tests.Integration.TestData;
 using Rock.Tests.Integration.TestFramework.Database;
@@ -694,20 +697,6 @@ namespace Rock.Tests.Integration.Modes.Core.Model
         {
             DeleteTestData();
             CreateTestData();
-        }
-
-        /// <summary>
-        /// Runs after all tests in this class is executed.
-        /// </summary>
-        [ClassCleanup]
-        public static void ClassCleanup()
-        {
-            if ( IsContainersEnabled )
-            {
-                return;
-            }
-
-            DeleteTestData();
         }
 
         #endregion Setup Methods

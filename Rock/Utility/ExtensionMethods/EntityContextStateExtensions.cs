@@ -16,6 +16,12 @@
 //
 using Rock.Data;
 
+#if REVIEW_NET
+using EFEntityState = Microsoft.EntityFrameworkCore.EntityState;
+#else
+using EFEntityState = System.Data.Entity.EntityState;
+#endif
+
 namespace Rock
 {
     /// <summary>
@@ -31,23 +37,23 @@ namespace Rock
         /// </summary>
         /// <param name="entityState">State of the entity.</param>
         /// <returns>The entity state as a Rock enumeration value.</returns>
-        public static EntityContextState ToEntityContextState( this System.Data.Entity.EntityState entityState )
+        public static EntityContextState ToEntityContextState( this EFEntityState entityState )
         {
             switch ( entityState )
             {
-                case System.Data.Entity.EntityState.Unchanged:
+                case EFEntityState.Unchanged:
                     return EntityContextState.Unchanged;
 
-                case System.Data.Entity.EntityState.Added:
+                case EFEntityState.Added:
                     return EntityContextState.Added;
 
-                case System.Data.Entity.EntityState.Deleted:
+                case EFEntityState.Deleted:
                     return EntityContextState.Deleted;
 
-                case System.Data.Entity.EntityState.Modified:
+                case EFEntityState.Modified:
                     return EntityContextState.Modified;
 
-                case System.Data.Entity.EntityState.Detached:
+                case EFEntityState.Detached:
                 default:
                     return EntityContextState.Detached;
             }

@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+#if REVIEW_NETFRAMEWORK
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
@@ -183,7 +184,7 @@ namespace Rock.Web
                                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                                 {
                                     var pageShortLink = new PageShortLinkService( rockContext ).GetByToken( shortlink, site.Id );
-                                    var pageShortLinkCache = pageShortLink != null ? PageShortLinkCache.Get( pageShortLink.Id ) : null;
+                                    var pageShortLinkCache = pageShortLink != null && !IsShortLinkExpired( pageShortLink ) ? PageShortLinkCache.Get( pageShortLink.Id ) : null;
 
                                     // Use the short link if the site IDs match or the current site and shortlink site are not exclusive.
                                     // Note: this is only a restriction based on the site chosen as the owner of the shortlink, the actual URL can go anywhere.
@@ -224,7 +225,7 @@ namespace Rock.Web
                                                 DateViewed = RockDateTime.Now,
                                                 IPAddress = WebRequestHelper.GetClientIpAddress( routeHttpRequest ),
                                                 UserAgent = routeHttpRequest.UserAgent ?? string.Empty,
-                                                UserName = requestContext.HttpContext.User?.Identity.Name,
+                                                UserName = RockRequestContextAccessor.Current?.CurrentUser?.UserName,
                                                 VisitorPersonAliasIdKey = visitorPersonAliasIdKey,
                                                 UtmSource = UtmHelper.GetUtmSourceNameFromDefinedValueOrText( interactionUtm.SourceValueId, interactionUtm.Source ),
                                                 UtmMedium = UtmHelper.GetUtmMediumNameFromDefinedValueOrText( interactionUtm.MediumValueId, interactionUtm.Medium ),
@@ -390,14 +391,42 @@ namespace Rock.Web
             }
             catch ( Exception ex )
             {
+                /*
+                    11/25/2026 - MSE
+
+                    Keep the exception in this request's Items so only the error page
+                    built for this request can read it. Do not set the "66" level here:
+                    it shows details to everyone and is only for startup failures. The
+                    error page shows details to active administrators.
+
+                    Reason: Error details must not be shared across requests or shown to everyone.
+                */
                 if ( requestContext.HttpContext != null )
                 {
-                    requestContext.HttpContext.Cache["RockExceptionOrder"] = "66";
-                    requestContext.HttpContext.Cache["RockLastException"] = ex;
+                    requestContext.HttpContext.Items["RockLastException"] = ex;
                 }
 
                 return ( System.Web.UI.Page ) BuildManager.CreateInstanceFromVirtualPath( "~/Error.aspx", typeof( System.Web.UI.Page ) );
             }
+        }
+
+        /// <summary>
+        /// Determines whether the short link is past its expiration date. A short link
+        /// is good through its expiration date, matching how Rock Cleanup removes them.
+        /// </summary>
+        /// <param name="pageShortLink">The page short link.</param>
+        /// <returns><c>true</c> if the short link has expired; otherwise, <c>false</c>.</returns>
+        private static bool IsShortLinkExpired( PageShortLink pageShortLink )
+        {
+            /*
+                11/30/2026 - MSE
+
+                Expired short links stay in the database until Rock Cleanup runs, so
+                the route handler must ignore them itself or they keep redirecting.
+
+                Reason: An expired short link must stop working on time.
+            */
+            return pageShortLink.ExpireDate.HasValue && pageShortLink.ExpireDate.Value < RockDateTime.Today;
         }
 
         /// <summary>
@@ -631,7 +660,11 @@ namespace Rock.Web
                 if ( pageShortLink != null && pageShortLink.SiteId == site.Id )
                 {
                     // The route entered matches a shortlink for the site, so lets NOT set the page ID for a catch-all route and let the shortlink logic take over.
-                    return;
+                    // An expired short link is ignored, so the catch-all route still applies.
+                    if ( !IsShortLinkExpired( pageShortLink ) )
+                    {
+                        return;
+                    }
                 }
             }
                 
@@ -776,3 +809,4 @@ namespace Rock.Web
         }
     }
 }
+#endif

@@ -15,9 +15,15 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
+using System.Data.Entity;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+
+using Rock.Data;
+using Rock.Security;
+using Rock.Web.Cache;
 
 namespace Rock.Model
 {
@@ -111,6 +117,219 @@ namespace Rock.Model
             var verificationHash = $"{revisionPrefix}{hashed}";
 
             return verificationHash;
+        }
+
+        /// <summary>
+        /// Gets whether a person may view a signed document file whose parent is a signature document template.
+        /// </summary>
+        /// <remarks>
+        /// The signer and the people the document applies to or is assigned to are always allowed.
+        /// Otherwise a View rule on the template, or on the template entity type, that matches
+        /// the person decides. When no rule matches, people who manage the related registration
+        /// instance, group or workflow are allowed, and the file type security decides for everyone else.
+        /// </remarks>
+        /// <param name="binaryFileId">The identifier of the signed document file.</param>
+        /// <param name="signatureDocumentTemplate">The template the file was signed from.</param>
+        /// <param name="person">The person requesting the file, or <c>null</c> for an anonymous visitor.</param>
+        /// <returns><c>true</c> if allowed, <c>false</c> if not allowed, or <c>null</c> when the file type security decides.</returns>
+        internal bool? GetSignedFileViewAuthorization( int binaryFileId, SignatureDocumentTemplate signatureDocumentTemplate, Person person )
+        {
+            var templateAuthorization = Authorization.AuthorizedForEntity( signatureDocumentTemplate, Authorization.VIEW, person )
+                ?? Authorization.AuthorizedForEntity( new SignatureDocumentTemplate(), Authorization.VIEW, person );
+
+            if ( templateAuthorization == true || person == null )
+            {
+                return templateAuthorization;
+            }
+
+            var documents = GetSignedFileDocuments( binaryFileId );
+
+            // The people named on a document keep access even when a template rule denies them.
+            var isPartyToDocument = documents.Any( d => d.SignedByPersonId == person.Id
+                || d.AppliesToPersonId == person.Id
+                || d.AssignedToPersonId == person.Id );
+
+            if ( isPartyToDocument )
+            {
+                return true;
+            }
+
+            if ( templateAuthorization == false )
+            {
+                return false;
+            }
+
+            if ( ManagesSourceOfSignedFile( documents, person ) )
+            {
+                return true;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gets the signature documents that use the file, with the people named on each.
+        /// </summary>
+        /// <param name="binaryFileId">The identifier of the signed document file.</param>
+        /// <returns>The documents that use the file.</returns>
+        private List<SignedFileDocument> GetSignedFileDocuments( int binaryFileId )
+        {
+            return Queryable()
+                .AsNoTracking()
+                .Where( d => d.BinaryFileId == binaryFileId )
+                .Select( d => new SignedFileDocument
+                {
+                    Id = d.Id,
+                    SignatureDocumentTemplateId = d.SignatureDocumentTemplateId,
+                    EntityTypeId = d.EntityTypeId,
+                    EntityId = d.EntityId,
+                    SignedByPersonId = ( int? ) d.SignedByPersonAlias.PersonId,
+                    AppliesToPersonId = ( int? ) d.AppliesToPersonAlias.PersonId,
+                    AssignedToPersonId = ( int? ) d.AssignedToPersonAlias.PersonId
+                } )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Determines whether a person manages the registration instance, group or workflow that any of the documents belongs to.
+        /// </summary>
+        /// <param name="documents">The documents that use the signed file.</param>
+        /// <param name="person">The person requesting the file.</param>
+        /// <returns><c>true</c> if the person manages the source of one of the documents; otherwise <c>false</c>.</returns>
+        private bool ManagesSourceOfSignedFile( List<SignedFileDocument> documents, Person person )
+        {
+            if ( !documents.Any() )
+            {
+                return false;
+            }
+
+            var rockContext = ( RockContext ) Context;
+            var documentIds = documents.Select( d => d.Id ).ToList();
+
+            var registrationInstanceIds = new RegistrationRegistrantService( rockContext )
+                .Queryable()
+                .Where( r => r.SignatureDocumentId.HasValue && documentIds.Contains( r.SignatureDocumentId.Value ) )
+                .Select( r => r.Registration.RegistrationInstanceId );
+
+            var registrationInstances = new RegistrationInstanceService( rockContext )
+                .Queryable()
+                .Where( ri => registrationInstanceIds.Contains( ri.Id ) )
+                .ToList();
+
+            if ( registrationInstances.Any( ri => ri.IsAuthorized( Authorization.EDIT, person ) || ri.IsAuthorized( Authorization.ADMINISTRATE, person ) ) )
+            {
+                return true;
+            }
+
+            var templateIds = documents.Select( d => d.SignatureDocumentTemplateId ).Distinct().ToList();
+            var appliesToPersonIds = documents
+                .Where( d => d.AppliesToPersonId.HasValue )
+                .Select( d => d.AppliesToPersonId.Value )
+                .Distinct()
+                .ToList();
+
+            if ( appliesToPersonIds.Any() )
+            {
+                var groups = new GroupService( rockContext )
+                    .Queryable()
+                    .Where( g => g.RequiredSignatureDocumentTemplateId.HasValue
+                        && templateIds.Contains( g.RequiredSignatureDocumentTemplateId.Value )
+                        && g.Members.Any( m => !m.IsArchived
+                            && m.GroupMemberStatus == GroupMemberStatus.Active
+                            && appliesToPersonIds.Contains( m.PersonId ) ) )
+                    .ToList();
+
+                if ( groups.Any( g => g.IsAuthorized( Authorization.EDIT, person ) || g.IsAuthorized( Authorization.MANAGE_MEMBERS, person ) ) )
+                {
+                    return true;
+                }
+            }
+
+            var workflowEntityTypeId = EntityTypeCache.GetId<Workflow>();
+            var workflowIds = documents
+                .Where( d => d.EntityTypeId.HasValue && d.EntityTypeId == workflowEntityTypeId && d.EntityId.HasValue )
+                .Select( d => d.EntityId.Value )
+                .Distinct()
+                .ToList();
+
+            if ( !workflowIds.Any() )
+            {
+                return false;
+            }
+
+            /*
+                12/02/26 - JMH
+
+                Workflow View is too broad to grant access to a signed document. Approvers are
+                recognized by Edit on the workflow or by an assignment to one of its activities.
+                A person assigned directly keeps access after the activity completes, since they
+                acted on the document. A group assignment counts only while the activity is open
+                and the group is active, because those groups are often broad.
+
+                Reason: Workflow approvers keep access without opening it to everyone.
+            */
+            var workflows = new WorkflowService( rockContext )
+                .Queryable()
+                .Where( w => workflowIds.Contains( w.Id ) )
+                .ToList();
+
+            if ( workflows.Any( w => w.IsAuthorized( Authorization.EDIT, person ) ) )
+            {
+                return true;
+            }
+
+            return new WorkflowActivityService( rockContext )
+                .Queryable()
+                .Any( a => workflowIds.Contains( a.WorkflowId )
+                    && ( ( a.AssignedPersonAliasId.HasValue && a.AssignedPersonAlias.PersonId == person.Id )
+                        || ( a.AssignedGroupId.HasValue
+                            && !a.CompletedDateTime.HasValue
+                            && a.AssignedGroup.IsActive
+                            && !a.AssignedGroup.IsArchived
+                            && a.AssignedGroup.Members.Any( m => m.PersonId == person.Id
+                                && m.GroupMemberStatus == GroupMemberStatus.Active
+                                && !m.IsArchived ) ) ) );
+        }
+
+        /// <summary>
+        /// A signature document that uses a signed file, with the people named on it.
+        /// </summary>
+        private sealed class SignedFileDocument
+        {
+            /// <summary>
+            /// Gets or sets the signature document identifier.
+            /// </summary>
+            public int Id { get; set; }
+
+            /// <summary>
+            /// Gets or sets the template the document was signed from.
+            /// </summary>
+            public int SignatureDocumentTemplateId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the entity type of the record the document belongs to, such as a workflow.
+            /// </summary>
+            public int? EntityTypeId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the identifier of the record the document belongs to.
+            /// </summary>
+            public int? EntityId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the person who signed the document.
+            /// </summary>
+            public int? SignedByPersonId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the person the document applies to.
+            /// </summary>
+            public int? AppliesToPersonId { get; set; }
+
+            /// <summary>
+            /// Gets or sets the person the document is assigned to.
+            /// </summary>
+            public int? AssignedToPersonId { get; set; }
         }
     }
 }

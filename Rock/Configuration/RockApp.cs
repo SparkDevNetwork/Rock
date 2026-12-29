@@ -78,7 +78,7 @@ namespace Rock.Configuration
         /// </summary>
         static RockApp()
         {
-#if WEBFORMS
+#if NETFRAMEWORK
             if ( System.Diagnostics.Process.GetCurrentProcess().ProcessName == "ef6" )
             {
                 // Special case for a process named "ef6". This means we are running
@@ -100,7 +100,7 @@ namespace Rock.Configuration
 #endif
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
         /// <summary>
         /// Builds the minimal <see cref="RockApp"/> used during EF6 design-time
         /// operations (migrations run from the CLI). Intentionally not inlined
@@ -114,7 +114,7 @@ namespace Rock.Configuration
             var sc = new ServiceCollection();
 
             sc.AddSingleton<IConnectionStringProvider, WebFormsConnectionStringProvider>();
-            sc.AddSingleton<IInitializationSettings, WebFormsInitializationSettings>();
+            sc.AddSingleton<IInitializationSettings>( provider => new WebFormsInitializationSettings( provider.GetRequiredService<IConnectionStringProvider>(), true ) );
             sc.AddSingleton<IDatabaseConfiguration, DatabaseConfiguration>();
             sc.AddSingleton<IHostingSettings, HostingSettings>();
             sc.AddSingleton<IChatProvider, StreamChatProvider>();

@@ -349,7 +349,11 @@ namespace Rock.Model
                         .AsNoTracking()
                         .Where( a => a.GroupMemberStatus == GroupMemberStatus.Inactive
                                      && a.InactiveDateTime.HasValue
+#if REVIEW_NET
+                                     && Math.Abs( EF.Functions.DateDiffHour( a.InactiveDateTime.Value, originalInactiveDateTime.Value ) ) < 24 )
+#else
                                      && Math.Abs( SqlFunctions.DateDiff( "hour", a.InactiveDateTime.Value, originalInactiveDateTime.Value ).Value ) < 24 )
+#endif
                         .Select( a => a.Id )
                         .ToList();
 
@@ -393,7 +397,11 @@ namespace Rock.Model
                 else if ( originalArchivedDateTime.HasValue )
                 {
                     // group IsArchived was changed from true to false, so change all archived GroupMember's IsArchived if their ArchivedDateTime is within 24 hours of the Group's ArchivedDateTime
+#if REVIEW_NET
+                    var membersToUnarchiveQuery = groupMemberQuery.Where( a => a.IsArchived && a.ArchivedDateTime.HasValue && Math.Abs( EF.Functions.DateDiffHour( a.ArchivedDateTime.Value, originalArchivedDateTime.Value ) ) < 24 );
+#else
                     var membersToUnarchiveQuery = groupMemberQuery.Where( a => a.IsArchived && a.ArchivedDateTime.HasValue && Math.Abs( SqlFunctions.DateDiff( "hour", a.ArchivedDateTime.Value, originalArchivedDateTime.Value ).Value ) < 24 );
+#endif
 
                     rockContext.BulkUpdate( membersToUnarchiveQuery, m => new GroupMember
                     {

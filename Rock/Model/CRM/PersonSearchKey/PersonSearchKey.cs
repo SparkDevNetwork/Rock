@@ -61,7 +61,9 @@ namespace Rock.Model
         [Required]
         [DataMember( IsRequired = true )]
         [DefinedValue( SystemGuid.DefinedType.PERSON_SEARCH_KEYS )]
+#if NETFRAMEWORK
         [Index( "IX_SearchTypeValueId_SearchValue", IsUnique = false, Order = 1 )]
+#endif
         public int SearchTypeValueId { get; set; }
 
         /// <summary>
@@ -72,7 +74,9 @@ namespace Rock.Model
         /// </value>
         [MaxLength( 255 )]
         [DataMember]
+#if NETFRAMEWORK
         [Index( "IX_SearchTypeValueId_SearchValue", IsUnique = false, Order = 2 )]
+#endif
         [StringValidation( StringValidationProfile.PlainText )]
         public string SearchValue { get; set; }
 

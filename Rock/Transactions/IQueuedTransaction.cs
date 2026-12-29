@@ -26,5 +26,12 @@ namespace Rock.Transactions
         /// Called when the transaction is about to be placed into the queue.
         /// </summary>
         void OnEnqueue();
+
+        /// <summary>
+        /// Called when the transaction has been removed from the queue without
+        /// being executed. Anything stored by <see cref="OnEnqueue"/> must be
+        /// thrown away.
+        /// </summary>
+        void OnDiscard();
     }
 }

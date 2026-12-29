@@ -58,6 +58,26 @@ namespace Rock.Jobs
         {
         }
 
+        /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Emails every person in a data view. It sends again on every run, so check the data view count and the schedule with the person first.
+
+                Settings:
+                - DatabaseTimeout: seconds the data view query may run.
+                - DataView: Guid of a data view of people, from ListDataViews.
+                - SystemEmail: Guid of a system communication, from ListSystemCommunications.
+
+                Example settings (replace each Guid that starts with 00000000 with a real one):
+                [
+                    { "key": "DatabaseTimeout", "value": "180" },
+                    { "key": "DataView", "value": "00000000-0000-0000-0000-000000000001" },
+                    { "key": "SystemEmail", "value": "00000000-0000-0000-0000-000000000002" }
+                ]
+                """;
+        }
+
         /// <inheritdoc cref="RockJob.Execute()" />
         public override void Execute()
         {
@@ -94,8 +114,12 @@ namespace Rock.Jobs
                     dataViewException = new RockDataViewFilterExpressionException( ( IDataViewFilterDefinition ) dataView.DataViewFilter, exceptionMessage, sqlTimeoutException );
                 }
 
+#if REVIEW_NETFRAMEWORK
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( dataViewException, context2 );
+#else
+                ExceptionLogService.LogException( dataViewException );
+#endif
                 this.Result = dataViewException.Message;
                 throw dataViewException;
             }
@@ -133,8 +157,12 @@ namespace Rock.Jobs
                 string errorMessage = sb.ToString();
                 this.Result += errorMessage;
                 var exception = new Exception( errorMessage );
+#if REVIEW_NETFRAMEWORK
                 HttpContext context2 = HttpContext.Current;
                 ExceptionLogService.LogException( exception, context2 );
+#else
+                ExceptionLogService.LogException( exception );
+#endif
                 throw exception;
             }
         }

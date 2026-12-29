@@ -66,7 +66,9 @@ namespace Rock.Model
         [Required]
         [DataMember]
         [MaxLength( 50 )]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [StringValidation( StringValidationProfile.Name )]
         public string Name { get; set; }
 

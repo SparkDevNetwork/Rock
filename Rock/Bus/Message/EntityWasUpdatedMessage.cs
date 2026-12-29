@@ -17,11 +17,19 @@
 
 using System;
 using System.Collections.Generic;
+#if NETFRAMEWORK
 using System.Data.Entity;
+#endif
 
 using Rock.Bus.Queue;
 using Rock.Data;
 using Rock.Web.Cache;
+
+#if NETFRAMEWORK
+using EFEntityState = System.Data.Entity.EntityState;
+#else
+using EFEntityState = Microsoft.EntityFrameworkCore.EntityState;
+#endif
 
 namespace Rock.Bus.Message
 {
@@ -83,9 +91,9 @@ namespace Rock.Bus.Message
         /// The of an entity that will cause publishing a message on the <see cref="RockMessageBus"/>
         /// </summary>
         private static readonly HashSet<EntityState> _statesToPublishOnBus = new HashSet<EntityState> {
-            System.Data.Entity.EntityState.Added,
-            System.Data.Entity.EntityState.Modified,
-            System.Data.Entity.EntityState.Deleted
+            EFEntityState.Added,
+            EFEntityState.Modified,
+            EFEntityState.Deleted
         };
 
         /// <summary>

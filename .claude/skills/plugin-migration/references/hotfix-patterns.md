@@ -196,6 +196,8 @@ END
 
 ## File Template (Complete)
 
+The namespace stays a block here, even though other new files use file-scoped namespaces: `.github/scripts/hotfix-conversion.mjs` only converts HotFixes that use a block.
+
 ```csharp
 // <copyright>
 // Copyright by the Spark Development Network

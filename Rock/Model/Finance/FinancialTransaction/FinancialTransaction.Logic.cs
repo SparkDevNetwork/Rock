@@ -35,7 +35,9 @@ namespace Rock.Model
         /// The total amount.
         /// </value>
         [LavaVisible]
+#if NETFRAMEWORK
         [BoundFieldTypeAttribute( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         public virtual decimal TotalAmount
         {
             get { return TransactionDetails.Sum( d => d.Amount ); }
@@ -48,7 +50,9 @@ namespace Rock.Model
         /// The total amount.
         /// </value>
         [LavaVisible]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         public virtual decimal? TotalFeeAmount
         {
             get
@@ -73,7 +77,9 @@ namespace Rock.Model
         /// The total amount.
         /// </value>
         [LavaVisible]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         public virtual decimal? TotalFeeCoverageAmount
         {
             get

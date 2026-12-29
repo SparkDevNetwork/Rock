@@ -213,7 +213,7 @@ namespace Rock.Reporting.DataFilter.Person
             return selectionOutput;
         }
 
-#if WEBFORMS
+#if NETFRAMEWORK
 
         /// <inheritdoc/>
         public override Control[] CreateChildControls( Type entityType, FilterField filterControl )

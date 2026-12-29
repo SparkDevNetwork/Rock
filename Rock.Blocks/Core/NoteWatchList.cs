@@ -194,6 +194,11 @@ namespace Rock.Blocks.Core
             {
                 var rockContext = RockApp.Current.CreateRockContext();
                 var entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId.Value, entityId.Value );
+                if ( entity is ISecured securedEntity && !securedEntity.IsAuthorized( Authorization.VIEW, RequestContext.CurrentPerson ) )
+                {
+                    return $"{entityTypeName} (Not authorized to view {entityTypeName} with Id {entityId})";
+                }
+
                 if ( entity != null )
                 {
                     var entityName = entity.ToString();

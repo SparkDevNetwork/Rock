@@ -21,7 +21,9 @@ using System.ComponentModel.Composition;
 using MassTransit;
 
 using Microsoft.Extensions.Logging;
+#if REVIEW_NETFRAMEWORK
 using Microsoft.ServiceBus;
+#endif
 
 using Rock.Attribute;
 using Rock.Configuration;
@@ -134,6 +136,7 @@ namespace Rock.Bus.Transport
         /// <param name="url"></param>
         private static void ConfigureBusResources( TimeSpan messageExpiration, bool enableDeadletterOnMessageExpiration, string url )
         {
+#if REVIEW_NETFRAMEWORK
             var namespaceManager = NamespaceManager.CreateFromConnectionString( url );
 
             // Get all of the current queues
@@ -183,6 +186,59 @@ namespace Rock.Bus.Transport
                     }
                 }
             }
+#else
+            /*
+                12/3/2026 - CLAUDE
+
+                The Azure administration client only has async methods. The
+                .NET Framework code above runs synchronously, so we block on
+                the task here to keep the same behavior: the settings are
+                applied before the bus starts, and any error is thrown to the
+                caller. Task.Run makes sure the async code runs on the thread
+                pool without a synchronization context, so blocking on it
+                cannot deadlock.
+
+                Reason: Match the synchronous .NET Framework behavior.
+            */
+            System.Threading.Tasks.Task.Run( async () =>
+            {
+                var client = new Azure.Messaging.ServiceBus.Administration.ServiceBusAdministrationClient( url );
+
+                // Get all of the current queues
+                await foreach ( var queue in client.GetQueuesAsync() )
+                {
+                    if ( queue.DefaultMessageTimeToLive != messageExpiration || queue.DeadLetteringOnMessageExpiration != enableDeadletterOnMessageExpiration )
+                    {
+                        queue.DefaultMessageTimeToLive = messageExpiration;
+                        queue.DeadLetteringOnMessageExpiration = enableDeadletterOnMessageExpiration;
+                        await client.UpdateQueueAsync( queue );
+                    }
+                }
+
+                // Get all of the current topics
+                await foreach ( var topic in client.GetTopicsAsync() )
+                {
+                    if ( topic.DefaultMessageTimeToLive != messageExpiration )
+                    {
+                        topic.DefaultMessageTimeToLive = messageExpiration;
+                        await client.UpdateTopicAsync( topic );
+                    }
+
+                    // Get all of the topic subscriptions
+                    await foreach ( var sub in client.GetSubscriptionsAsync( topic.Name ) )
+                    {
+                        // If the topic specifies a smaller TTL than the subscription, the topic TTL is applied ⬆.
+
+                        if ( sub.DeadLetteringOnMessageExpiration != enableDeadletterOnMessageExpiration )
+                        {
+                            sub.DeadLetteringOnMessageExpiration = enableDeadletterOnMessageExpiration;
+
+                            await client.UpdateSubscriptionAsync( sub );
+                        }
+                    }
+                }
+            } ).GetAwaiter().GetResult();
+#endif
         }
 
         /// <summary>

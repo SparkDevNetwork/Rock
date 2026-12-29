@@ -24,8 +24,15 @@
 /** The initialization options for the Remote Authentication block. */
 export type RemoteAuthenticationOptionsBag = {
     /**
-     * Gets or sets an error message from an initialization-time authentication
-     * attempt. When set, the form remains available so the person can retry.
+     * Gets or sets the confirmation token that must be sent back when the
+     * person submits or confirms a code.
+     */
+    confirmationToken?: string | null;
+
+    /**
+     * Gets or sets an error message shown when the prefilled code from the
+     * AuthCode page parameter is not valid or has expired. When set, the form
+     * remains available so the person can enter another code.
      */
     errorMessage?: string | null;
 
@@ -37,9 +44,25 @@ export type RemoteAuthenticationOptionsBag = {
 
     /**
      * Gets or sets a value indicating whether authentication already succeeded
-     * during block initialization (for example, via an AuthCode page parameter).
+     * during block initialization. Always false because opening the page
+     * never completes a sign-in; kept for compatibility.
      */
     isSuccess: boolean;
+
+    /**
+     * Gets or sets the security code from the AuthCode page parameter,
+     * used to prefill the code entry box.
+     */
+    prefilledCode?: string | null;
+
+    /** Gets or sets the date and time the prefilled code was requested. */
+    requestedDateTime?: string | null;
+
+    /**
+     * Gets or sets the name of the application that requested the prefilled
+     * code. Only set when the prefilled code matches a pending sign-in request.
+     */
+    requestingApplicationName?: string | null;
 
     /** Gets or sets the resolved Lava HTML shown after a successful authentication. */
     successHtml?: string | null;

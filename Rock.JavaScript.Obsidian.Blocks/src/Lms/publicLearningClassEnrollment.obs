@@ -41,7 +41,7 @@
 
 <script setup lang="ts">
     import { onConfigurationValuesChanged, useConfigurationValues, useInvokeBlockAction, useReloadBlock } from "@Obsidian/Utility/block";
-    import { PublicLearningClassEnrollmentBlockBox } from "@Obsidian/ViewModels/Blocks/Lms/publicLearningClassEnrollment/publicLearningClassEnrollmentBlockBox";
+    import { PublicLearningClassEnrollmentBlockBox } from "@Obsidian/ViewModels/Blocks/Lms/PublicLearningClassEnrollment/publicLearningClassEnrollmentBlockBox";
     import { ref } from "vue";
     import { NavigationUrlKey } from "./PublicLearningClassEnrollment/types.partial";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";

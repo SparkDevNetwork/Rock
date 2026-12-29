@@ -304,6 +304,42 @@ namespace Rock.Checkr.CheckrApi
         }
 
         /// <summary>
+        /// Retrieves Checkr's current copy of an invitation using the stored access token.
+        /// </summary>
+        /// <param name="invitationId">The Checkr invitation identifier.</param>
+        /// <param name="invitation">The invitation as Checkr reports it, or <c>null</c> when the request fails.</param>
+        /// <param name="errorMessages">The list that receives any error messages.</param>
+        /// <returns><c>true</c> if Checkr returned the invitation; otherwise <c>false</c>.</returns>
+        internal static bool GetInvitation( string invitationId, out InvitationDataObject invitation, List<string> errorMessages )
+        {
+            invitation = null;
+            RestClient restClient = RestClient();
+            RestRequest restRequest = new RestRequest( CheckrConstants.CHECKR_INVITATIONS_URL + "/" + invitationId );
+            IRestResponse restResponse = restClient.Execute( restRequest );
+
+            if ( restResponse.StatusCode == HttpStatusCode.Unauthorized )
+            {
+                errorMessages.Add( "Invalid Checkr access token. To Re-authenticate go to Admin Tools > System Settings > Checkr. Click edit to change your access token." );
+                return false;
+            }
+
+            if ( restResponse.StatusCode != HttpStatusCode.OK )
+            {
+                errorMessages.Add( "Failed to get Checkr Invitation: " + restResponse.Content );
+                return false;
+            }
+
+            invitation = JsonConvert.DeserializeObject<InvitationDataObject>( restResponse.Content );
+            if ( invitation == null )
+            {
+                errorMessages.Add( "Get Invitation is not valid: " + restResponse.Content );
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Gets the document.
         /// </summary>
         /// <param name="documentId">The document identifier.</param>

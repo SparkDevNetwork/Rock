@@ -489,15 +489,7 @@ ORDER BY [Text]",
         /// <param name="e">The <see cref="EventArgs"/> instance containing the event data.</param>
         protected void btnLogin_Click( object sender, EventArgs e )
         {
-            var site = RockPage.Layout.Site;
-            if ( site.LoginPageId.HasValue )
-            {
-                site.RedirectToLoginPage( true );
-            }
-            else
-            {
-                System.Web.Security.FormsAuthentication.RedirectToLoginPage();
-            }
+            RockPage.Layout.Site.RedirectToLoginPage( true );
         }
 
         /// <summary>
@@ -889,9 +881,10 @@ ORDER BY [Text]",
                 SaveHomeAddress( rockContext, family );
             }
 
+            UserLogin userLogin = null;
             if ( isAccountRequired )
             {
-                var userLogin = UserLoginService.Create(
+                userLogin = UserLoginService.Create(
                     rockContext,
                     person,
                     Rock.Model.AuthenticationServiceType.Internal,
@@ -907,11 +900,21 @@ ORDER BY [Text]",
 
             if ( isAccountRequired )
             {
-                Authorization.SetAuthCookie(
-                    txtUserName.Text,
-                    isPersisted: false,
-                    isImpersonated: false,
-                    isTwoFactorAuthenticated: false );
+                // NOTE: PersonSessionService.StartComponentSession and
+                // SignInWithSession are public only so this RockWeb WebForms
+                // block can reach them (RockWeb's runtime-generated assembly
+                // name cannot be granted InternalsVisibleTo). They should be switched back to
+                // internal once this block is converted to Obsidian.
+                var personSessionService = new PersonSessionService( rockContext );
+                var session = personSessionService.StartComponentSession(
+                    RockPage.RequestContext,
+                    person.PrimaryAliasId.Value,
+                    userLogin.Id,
+                    userLogin.EntityTypeId.Value,
+                    isPersistent: false,
+                    null );
+
+                personSessionService.SignInWithSession( session, RockPage.RequestContext );
             }
 
             pnlAccount.Visible = false;

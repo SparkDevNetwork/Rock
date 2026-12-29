@@ -16,14 +16,33 @@ namespace Rock.Tests.Jobs
     [TestClass]
     public class RockCleanupJobTests
     {
+        /// <summary>
+        /// The folder that holds the cache files created by the current test. It
+        /// is unique so that runs at the same time, such as one for each target
+        /// framework, don't share files.
+        /// </summary>
+        private readonly string _testFolderPath = Path.Combine( Path.GetTempPath(), $"RockCleanupJobTests_{Guid.NewGuid():N}" );
+
+        /// <summary>
+        /// Removes the cache files created by the test.
+        /// </summary>
+        [TestCleanup]
+        public void TestCleanup()
+        {
+            if ( Directory.Exists( _testFolderPath ) )
+            {
+                Directory.Delete( _testFolderPath, recursive: true );
+            }
+        }
+
         #region Cleanup Task: ClearCache
 
         [TestMethod]
         public void RockCleanup_ClearCache_RemovesExpiredFilesOnly()
         {
             // Create some test files in the cache.
-            var avatarCachePath = Path.GetTempPath() + "App_Data/Image/Cache";
-            var imageCachePath = Path.GetTempPath() + "App_Data/Avatar/Cache";
+            var avatarCachePath = _testFolderPath + "/App_Data/Image/Cache";
+            var imageCachePath = _testFolderPath + "/App_Data/Avatar/Cache";
 
             CreateCacheFilesTestData( avatarCachePath, imageCachePath );
 
@@ -47,8 +66,8 @@ namespace Rock.Tests.Jobs
         public void RockCleanup_ClearCache_EnforcesFileRemoveLimit()
         {
             // Create some test files in the cache.
-            var avatarCachePath = Path.GetTempPath() + "App_Data/Image/Cache";
-            var imageCachePath = Path.GetTempPath() + "App_Data/Avatar/Cache";
+            var avatarCachePath = _testFolderPath + "/App_Data/Image/Cache";
+            var imageCachePath = _testFolderPath + "/App_Data/Avatar/Cache";
 
             CreateCacheFilesTestData( avatarCachePath, imageCachePath );
 
@@ -79,8 +98,8 @@ namespace Rock.Tests.Jobs
         public void RockCleanup_ClearCache_TargetDirectoryMustIncludeAppData()
         {
             // Create some test files in the cache.
-            var avatarCachePath = Path.GetTempPath() + "/RockAvatarCacheTest";
-            var imageCachePath = Path.GetTempPath() + "/RockImageCacheTest";
+            var avatarCachePath = _testFolderPath + "/RockAvatarCacheTest";
+            var imageCachePath = _testFolderPath + "/RockImageCacheTest";
 
             CreateCacheFilesTestData( avatarCachePath, imageCachePath );
 

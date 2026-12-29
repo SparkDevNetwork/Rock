@@ -186,7 +186,8 @@ namespace Rock.Model
                         newQualifier.Id = 0;
                         newQualifier.Guid = Guid.NewGuid();
                         newQualifier.IsSystem = false;
-                        newAttribute.AttributeQualifiers.Add( qualifier );
+                        newAttribute.AttributeQualifiers.Add( newQualifier );
+                        rockContext.MarkTrusted( newQualifier, TrustReason.VerbatimCopy, qualifier.Id );
                     }
                 }
 
@@ -295,13 +296,19 @@ namespace Rock.Model
             var campusGuid = options?.CampusGuid;
             var connectionOpportunityGuid = options?.ConnectionOpportunityGuid;
 
+            // EF cannot compare a list to null in SQL, so use a flag and a non-null list.
+            var isFilteredByOpportunityIds = options?.ConnectionOpportunityIds != null;
+            var opportunityIds = options?.ConnectionOpportunityIds ?? new List<int>();
+
             var baseQuery =
                 from ct in connectionTypeQuery
 
                 from co in ct.ConnectionOpportunities
                     .Where(co =>
-                        !connectionOpportunityGuid.HasValue
-                        || co.Guid == connectionOpportunityGuid.Value
+                        ( !connectionOpportunityGuid.HasValue
+                            || co.Guid == connectionOpportunityGuid.Value )
+                        && ( !isFilteredByOpportunityIds
+                            || opportunityIds.Contains( co.Id ) )
                     )
 
                 from cr in co.ConnectionRequests
@@ -319,16 +326,28 @@ namespace Rock.Model
                     IsDueSoon =
                         cr.ConnectionState == ConnectionState.Active
                         && cr.DueSoonDate.HasValue
+#if REVIEW_NETFRAMEWORK
                         && DbFunctions.TruncateTime(cr.DueSoonDate.Value) <= today
+#else
+                        && cr.DueSoonDate.Value.Date <= today
+#endif
                         && !(
                             cr.DueDate.HasValue
+#if REVIEW_NETFRAMEWORK
                             && DbFunctions.TruncateTime(cr.DueDate.Value) < today
+#else
+                            && cr.DueDate.Value.Date < today
+#endif
                         ),
 
                     IsOverdue =
                         cr.ConnectionState == ConnectionState.Active
                         && cr.DueDate.HasValue
+#if REVIEW_NETFRAMEWORK
                         && DbFunctions.TruncateTime(cr.DueDate.Value) < today,
+#else
+                        && cr.DueDate.Value.Date < today,
+#endif
 
                     IsUnassigned =
                         cr.ConnectionState == ConnectionState.Active
@@ -369,12 +388,18 @@ namespace Rock.Model
             var campusGuid = options?.CampusGuid;
             var connectionOpportunityGuid = options?.ConnectionOpportunityGuid;
 
+            // EF cannot compare a list to null in SQL, so use a flag and a non-null list.
+            var isFilteredByOpportunityIds = options?.ConnectionOpportunityIds != null;
+            var opportunityIds = options?.ConnectionOpportunityIds ?? new List<int>();
+
             return
                 from ct in connectionTypeQuery
                 from co in ct.ConnectionOpportunities
                     .Where(co =>
-                        !connectionOpportunityGuid.HasValue
-                        || co.Guid == connectionOpportunityGuid.Value
+                        ( !connectionOpportunityGuid.HasValue
+                            || co.Guid == connectionOpportunityGuid.Value )
+                        && ( !isFilteredByOpportunityIds
+                            || opportunityIds.Contains( co.Id ) )
                     )
                 from cr in co.ConnectionRequests
                 where
@@ -425,13 +450,19 @@ namespace Rock.Model
             var campusGuid = options?.CampusGuid;
             var connectionOpportunityGuid = options?.ConnectionOpportunityGuid;
 
+            // EF cannot compare a list to null in SQL, so use a flag and a non-null list.
+            var isFilteredByOpportunityIds = options?.ConnectionOpportunityIds != null;
+            var opportunityIds = options?.ConnectionOpportunityIds ?? new List<int>();
+
             var query =
                 from cr in connectionTypeQuery
                     .SelectMany( ct =>
                         ct.ConnectionOpportunities
                             .Where( co =>
-                                !connectionOpportunityGuid.HasValue
-                                || co.Guid == connectionOpportunityGuid.Value
+                                ( !connectionOpportunityGuid.HasValue
+                                    || co.Guid == connectionOpportunityGuid.Value )
+                                && ( !isFilteredByOpportunityIds
+                                    || opportunityIds.Contains( co.Id ) )
                             )
                             .SelectMany( co =>
                                 co.ConnectionRequests
@@ -447,7 +478,11 @@ namespace Rock.Model
                 where cr.FollowupDate.HasValue
                       && cr.FollowupDate > today
                       && cr.FollowupDate <= maxFollowUpDate
+#if REVIEW_NETFRAMEWORK
                 let dayOffset = DbFunctions.DiffDays( today, cr.FollowupDate.Value )
+#else
+                let dayOffset = EF.Functions.DateDiffDay( today, cr.FollowupDate.Value )
+#endif
                 let window =
                     dayOffset <= 3 ? new { Start = 0, End = 3 } :
                     dayOffset <= 7 ? new { Start = 3, End = 7 } :
@@ -498,13 +533,19 @@ namespace Rock.Model
             var connectionOpportunityGuid = options?.ConnectionOpportunityGuid;
             var connectorGuid = options?.ConnectorPersonAliasGuid;
 
+            // EF cannot compare a list to null in SQL, so use a flag and a non-null list.
+            var isFilteredByOpportunityIds = options?.ConnectionOpportunityIds != null;
+            var opportunityIds = options?.ConnectionOpportunityIds ?? new List<int>();
+
             var query =
                 from cr in connectionTypeQuery
                     .SelectMany( ct =>
                         ct.ConnectionOpportunities
                             .Where( co =>
-                                !connectionOpportunityGuid.HasValue
-                                || co.Guid == connectionOpportunityGuid.Value
+                                ( !connectionOpportunityGuid.HasValue
+                                    || co.Guid == connectionOpportunityGuid.Value )
+                                && ( !isFilteredByOpportunityIds
+                                    || opportunityIds.Contains( co.Id ) )
                             )
                             .SelectMany( co => co.ConnectionRequests )
                             .Where( cr =>
@@ -555,7 +596,11 @@ namespace Rock.Model
                             x.cr.CreatedDateTime.HasValue
                             && x.firstActivityDate.HasValue
                         )
+#if REVIEW_NETFRAMEWORK
                         .Select( x => ( decimal ) DbFunctions.DiffDays( x.cr.CreatedDateTime.Value, x.firstActivityDate.Value ) )
+#else
+                        .Select( x => ( decimal ) EF.Functions.DateDiffDay( x.cr.CreatedDateTime.Value, x.firstActivityDate.Value ) )
+#endif
                         .DefaultIfEmpty()
                         .Average(),
 
@@ -565,7 +610,11 @@ namespace Rock.Model
                             && x.cr.ConnectionState == ConnectionState.Connected
                             && x.cr.ConnectedDateTime.HasValue
                         )
-                        .Select( x => ( decimal )DbFunctions.DiffDays( x.cr.CreatedDateTime.Value, x.cr.ConnectedDateTime.Value ) )
+#if REVIEW_NETFRAMEWORK
+                        .Select( x => ( decimal ) DbFunctions.DiffDays( x.cr.CreatedDateTime.Value, x.cr.ConnectedDateTime.Value ) )
+#else
+                        .Select( x => ( decimal ) EF.Functions.DateDiffDay( x.cr.CreatedDateTime.Value, x.cr.ConnectedDateTime.Value ) )
+#endif
                         .DefaultIfEmpty()
                         .Average()
                 };
@@ -678,13 +727,19 @@ namespace Rock.Model
             var connectionOpportunityGuid = options?.ConnectionOpportunityGuid;
             var connectorGuid = options?.ConnectorPersonAliasGuid;
 
+            // EF cannot compare a list to null in SQL, so use a flag and a non-null list.
+            var isFilteredByOpportunityIds = options?.ConnectionOpportunityIds != null;
+            var opportunityIds = options?.ConnectionOpportunityIds ?? new List<int>();
+
             var query =
                 from cr in connectionTypeQuery
                     .SelectMany( ct =>
                         ct.ConnectionOpportunities
                             .Where( co =>
-                                !connectionOpportunityGuid.HasValue
-                                || co.Guid == connectionOpportunityGuid.Value
+                                ( !connectionOpportunityGuid.HasValue
+                                    || co.Guid == connectionOpportunityGuid.Value )
+                                && ( !isFilteredByOpportunityIds
+                                    || opportunityIds.Contains( co.Id ) )
                             )
                             .SelectMany( co => co.ConnectionRequests )
                             .Where( cr =>
@@ -740,7 +795,11 @@ namespace Rock.Model
                             x.cr.CreatedDateTime.HasValue
                             && x.firstActivityDate.HasValue
                         )
+#if REVIEW_NETFRAMEWORK
                         .Select( x => ( decimal ) DbFunctions.DiffDays( x.cr.CreatedDateTime.Value, x.firstActivityDate.Value ) )
+#else
+                        .Select( x => ( decimal ) EF.Functions.DateDiffDay( x.cr.CreatedDateTime.Value, x.firstActivityDate.Value ) )
+#endif
                         .DefaultIfEmpty()
                         .Average(),
 
@@ -750,7 +809,11 @@ namespace Rock.Model
                             && x.cr.ConnectionState == ConnectionState.Connected
                             && x.cr.ConnectedDateTime.HasValue
                         )
-                        .Select( x => ( decimal )DbFunctions.DiffDays( x.cr.CreatedDateTime.Value, x.cr.ConnectedDateTime.Value ) )
+#if REVIEW_NETFRAMEWORK
+                        .Select( x => ( decimal ) DbFunctions.DiffDays( x.cr.CreatedDateTime.Value, x.cr.ConnectedDateTime.Value ) )
+#else
+                        .Select( x => ( decimal ) EF.Functions.DateDiffDay( x.cr.CreatedDateTime.Value, x.cr.ConnectedDateTime.Value ) )
+#endif
                         .DefaultIfEmpty()
                         .Average()
                 };

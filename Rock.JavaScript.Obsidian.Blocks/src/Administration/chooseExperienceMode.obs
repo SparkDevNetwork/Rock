@@ -1,6 +1,6 @@
 <template>
     <TransitionVerticalCollapse>
-        <Panel v-if="isVisible" :hasTitle="false">
+        <Panel v-if="isVisible && config.canSave" :hasTitle="false">
             <div class="choose-experience-mode">
                 <div class="choose-experience-logo">
                     <svg width="126" height="126" viewBox="0 0 126 126" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -53,10 +53,11 @@
     import Panel from "@Obsidian/Controls/panel.obs";
     import RockButton from "@Obsidian/Controls/rockButton.obs";
     import TransitionVerticalCollapse from "@Obsidian/Controls/transitionVerticalCollapse.obs";
-    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { alert } from "@Obsidian/Utility/dialogs";
     import { ref } from "vue";
 
+    const config = useConfigurationValues<{ canSave?: boolean }>();
     const invokeBlockAction = useInvokeBlockAction();
 
     // #region Values

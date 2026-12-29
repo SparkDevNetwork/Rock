@@ -220,7 +220,17 @@ namespace Rock.Model
             this.HasRequired( t => t.Location ).WithMany( l => l.GroupLocations).HasForeignKey( t => t.LocationId );
             this.HasOptional( t => t.GroupLocationTypeValue ).WithMany().HasForeignKey( t => t.GroupLocationTypeValueId ).WillCascadeOnDelete( false );
             this.HasOptional( t => t.GroupMemberPersonAlias ).WithMany().HasForeignKey( t => t.GroupMemberPersonAliasId ).WillCascadeOnDelete( true );
+#if NET
+            Builder.HasMany( a => a.Schedules )
+                .WithMany( s => s.GroupLocations )
+                .UsingEntity<Dictionary<string, object>>(
+                    "GroupLocationSchedule",
+                    j => j.HasOne<Schedule>().WithMany().HasForeignKey( "ScheduleId" ),
+                    j => j.HasOne<GroupLocation>().WithMany().HasForeignKey( "GroupLocationId" )
+                );
+#else
             this.HasMany( t => t.Schedules ).WithMany().Map( t => { t.MapLeftKey( "GroupLocationId" ); t.MapRightKey( "ScheduleId" ); t.ToTable( "GroupLocationSchedule" ); } );
+#endif
         }
     }
 

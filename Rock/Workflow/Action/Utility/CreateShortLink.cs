@@ -155,7 +155,7 @@ namespace Rock.Workflow.Action
             }
 
             // Get the token
-            string token = GetAttributeValue( action, AttributeKey.Token, true ).ResolveMergeFields( mergeFields );
+            string token = GetTextOrAttributeValue( action, AttributeKey.Token, mergeFields );
             if ( token.IsNullOrWhiteSpace() )
             {
                 int tokenLen = GetAttributeValue( action, AttributeKey.RandomTokenLength ).AsIntegerOrNull() ?? 7;
@@ -163,7 +163,7 @@ namespace Rock.Workflow.Action
             }
 
             // Get the target url
-            var url = GetAttributeValue( action, AttributeKey.Url, true ).ResolveMergeFields( mergeFields ).RemoveCrLf().Trim();
+            var url = GetTextOrAttributeValue( action, AttributeKey.Url, mergeFields ).RemoveCrLf().Trim();
             if ( url.IsNullOrWhiteSpace() )
             {
                 errorMessages.Add( "A valid Target URL was not specified." );
@@ -202,6 +202,22 @@ namespace Rock.Workflow.Action
 
             // Save the short link
             var link = service.GetByToken( token, site.Id );
+
+            /*
+                11/30/2026 - MSE
+
+                GetByToken falls back to a link on any site when the configured site has no
+                link with this token. Tokens are unique per site, so only a link on the
+                configured site may be reused or overwritten here. Otherwise a new link is
+                created on the configured site.
+
+                Reason: Keep this action from changing short links that belong to another site.
+            */
+            if ( link != null && link.SiteId != site.Id )
+            {
+                link = null;
+            }
+
             if ( link != null )
             {
                 if ( !GetAttributeValue( action, AttributeKey.Overwrite ).AsBoolean() )

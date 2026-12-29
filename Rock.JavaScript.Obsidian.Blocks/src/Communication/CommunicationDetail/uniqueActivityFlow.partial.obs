@@ -59,7 +59,7 @@
 
 <script setup lang="ts">
     import { computed, nextTick, onMounted, onUnmounted, PropType, ref } from "vue";
-    import SankeyDiagram from "@Obsidian/Controls/internal/SankeyDiagram/sankeyDiagram.obs";
+    import SankeyDiagram from "@Obsidian/Controls/Internal/SankeyDiagram/sankeyDiagram.obs";
     import { getCssVariableValue } from "@Obsidian/Utility/cssUtils";
     import { toKebabCase } from "@Obsidian/Utility/stringUtils";
     import { CommunicationActivityFlowBag } from "@Obsidian/ViewModels/Blocks/Communication/CommunicationDetail/communicationActivityFlowBag";

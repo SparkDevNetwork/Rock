@@ -935,11 +935,12 @@ namespace Rock.Model
         [LavaVisible]
         public virtual ICollection<RegistrationInstance> Instances
         {
-            get { return _registrationInstances ?? ( _registrationInstances = new Collection<RegistrationInstance>() ); }
-            set { _registrationInstances = value; }
+            get { return _instances ?? ( _instances = new Collection<RegistrationInstance>() ); }
+            set { _instances = value; }
         }
 
-        private ICollection<RegistrationInstance> _registrationInstances;
+        // EF Core finds this field by name, so it must match the property.
+        private ICollection<RegistrationInstance> _instances;
 
         /// <summary>
         /// Gets or sets the forms.
@@ -950,11 +951,12 @@ namespace Rock.Model
         [DataMember]
         public virtual ICollection<RegistrationTemplateForm> Forms
         {
-            get { return _registrationTemplateForms ?? ( _registrationTemplateForms = new Collection<RegistrationTemplateForm>() ); }
-            set { _registrationTemplateForms = value; }
+            get { return _forms ?? ( _forms = new Collection<RegistrationTemplateForm>() ); }
+            set { _forms = value; }
         }
 
-        private ICollection<RegistrationTemplateForm> _registrationTemplateForms;
+        // EF Core finds this field by name, so it must match the property.
+        private ICollection<RegistrationTemplateForm> _forms;
 
         /// <summary>
         /// Provides a <see cref="Dictionary{TKey, TValue}"/> of actions that this model supports, and the description of each.

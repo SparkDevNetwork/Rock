@@ -219,7 +219,7 @@ namespace Rock.Tests.Shared.TestFramework
         /// <typeparam name="T">The entity type being seeded.</typeparam>
         /// <param name="rockContext">The mocked context.</param>
         /// <returns>The next Id to assign.</returns>
-        private static int GetNextId<T>( RockContext rockContext ) where T : class, IEntity
+        internal static int GetNextId<T>( RockContext rockContext ) where T : class, IEntity
         {
             var set = rockContext.Set<T>();
 

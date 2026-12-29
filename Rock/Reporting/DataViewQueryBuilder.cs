@@ -20,7 +20,9 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Web.UI.WebControls;
 
+#if REVIEW_NETFRAMEWORK
 using EF6.TagWith;
+#endif
 
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +32,12 @@ using Rock.Model;
 using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
+
+#if NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
 
 namespace Rock.Reporting
 {
@@ -240,7 +248,11 @@ namespace Rock.Reporting
              */
             if ( returnType != null && !dataViewGetQueryArgs.IsQueryTaggingDisabled )
             {
+#if REVIEW_NET
+                var tagWithMethod = typeof( EntityFrameworkQueryableExtensions ).GetMethod( nameof( EntityFrameworkQueryableExtensions.TagWith ) );
+#else
                 var tagWithMethod = typeof( TagWithExtensions ).GetMethod( "TagWith" );
+#endif
                 if ( tagWithMethod != null )
                 {
                     tagWithMethod = tagWithMethod.MakeGenericMethod( returnType );
@@ -676,7 +688,7 @@ namespace Rock.Reporting
         /// Gets the most appropriate database context for this DataView's EntityType
         /// </summary>
         /// <returns></returns>
-        private System.Data.Entity.DbContext GetDbContextForDataView( IDataViewDefinition dataView )
+        private EFDbContext GetDbContextForDataView( IDataViewDefinition dataView )
         {
             if ( dataView.DisableUseOfReadOnlyContext )
             {
@@ -684,7 +696,11 @@ namespace Rock.Reporting
             }
             else
             {
+#if REVIEW_NET
+                return new RockContext();
+#else
                 return new RockContextReadOnly();
+#endif
             }
         }
 
@@ -694,7 +710,7 @@ namespace Rock.Reporting
         /// <param name="entityTypeId"></param>
         /// <param name="dbContext">The database context.</param>
         /// <returns></returns>
-        private IService GetServiceForEntityType( int? entityTypeId, System.Data.Entity.DbContext dbContext )
+        private IService GetServiceForEntityType( int? entityTypeId, EFDbContext dbContext )
         {
             if ( entityTypeId.HasValue )
             {

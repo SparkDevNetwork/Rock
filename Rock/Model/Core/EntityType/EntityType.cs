@@ -48,7 +48,9 @@ namespace Rock.Model
         /// A <see cref="System.String"/> representing the full name of the EntityType.
         /// </value>
         [MaxLength( 100 )]
+#if NETFRAMEWORK
         [Index( IsUnique = true )]
+#endif
         [DataMember]
         [StringValidation( StringValidationProfile.Name )]
         public string Name { get; set; }

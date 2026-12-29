@@ -103,6 +103,7 @@ namespace Rock.Reporting.DataFilter.Person
             return "Has duplicate emails";
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -144,6 +145,7 @@ namespace Rock.Reporting.DataFilter.Person
         public override void SetSelection( Type entityType, Control[] controls, string selection )
         {
         }
+#endif
 
         /// <summary>
         /// Creates a Linq Expression that can be applied to an IQueryable to filter the result set.

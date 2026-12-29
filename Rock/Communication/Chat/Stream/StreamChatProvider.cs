@@ -838,6 +838,7 @@ namespace Rock.Communication.Chat
         /// <inheritdoc/>
         public async Task<ChatSyncSetupResult> UpdatePushNotificationSettingsAsync()
         {
+#if REVIEW_NETFRAMEWORK
             var result = new ChatSyncSetupResult();
 
             var operationName = nameof( UpdatePushNotificationSettingsAsync ).SplitCase();
@@ -911,6 +912,9 @@ namespace Rock.Communication.Chat
             result.IsSetUp = !result.HasException;
 
             return result;
+#else
+            throw new NotSupportedException( "Stream Chat provider does not support Push on this platform." );
+#endif
         }
 
         #endregion Configuration
@@ -2276,6 +2280,7 @@ namespace Rock.Communication.Chat
         /// <inheritdoc />
         public async Task<ChatSyncCrudResult> UpdateChatChannelMemberPushPreferencesAsync( List<ChatChannelMember> chatChannelMembers )
         {
+#if REVIEW_NETFRAMEWORK
             var result = new ChatSyncCrudResult();
 
             var operationName = nameof( UpdateChatChannelMemberPushPreferencesAsync ).SplitCase();
@@ -2333,6 +2338,9 @@ namespace Rock.Communication.Chat
             }
 
             return result;
+#else
+            throw new NotSupportedException( "Stream Chat does not support Push notifications on this platform." );
+#endif
         }
 
         /// <inheritdoc/>
@@ -3728,7 +3736,9 @@ namespace Rock.Communication.Chat
                     PushNotifications = true,
                     Blocklist = null,
                     BlocklistBehavior = null,
+#if REVIEW_NETFRAMEWORK
                     Quotes = true,
+#endif
                     Commands = new List<string> { "giphy" }
                 };
             }

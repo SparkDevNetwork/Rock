@@ -60,12 +60,12 @@
     {
         base.OnInit( e );
 
-        lTitle.Text = Request.QueryString["t"] ?? "Title";
+        lTitle.Text = ( Request.QueryString["t"] ?? "Title" ).EncodeHtml();
 
-        btnSave.Text = Request.QueryString["pb"] ?? "Save";
+        btnSave.Text = ( Request.QueryString["pb"] ?? "Save" ).EncodeHtml();
         btnSave.Visible = btnSave.Text.Trim() != string.Empty;
 
-        btnCancel.Text = Request.QueryString["sb"] ?? "Cancel";
+        btnCancel.Text = ( Request.QueryString["sb"] ?? "Cancel" ).EncodeHtml();
         btnCancel.Visible = btnCancel.Text.Trim() != string.Empty;
         if ( !btnSave.Visible )
         {

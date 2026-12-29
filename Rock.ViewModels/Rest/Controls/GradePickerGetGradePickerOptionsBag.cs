@@ -16,6 +16,7 @@
 //
 
 using System;
+using System.Collections.Generic;
 
 namespace Rock.ViewModels.Rest.Controls
 {
@@ -34,5 +35,12 @@ namespace Rock.ViewModels.Rest.Controls
         /// Whether to use a GUID instead of a grade offset as the picker value
         /// </summary>
         public bool UseGuidAsValue { get; set; } = false;
+
+        /// <summary>
+        /// The values of the grades that are currently selected in the picker.
+        /// These grades are included in the results even if they are inactive,
+        /// so that an existing selection is not lost.
+        /// </summary>
+        public List<string> SelectedValues { get; set; }
     }
 }

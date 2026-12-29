@@ -217,7 +217,7 @@ namespace Rock.Web.Cache
                 var attributeCache = Attributes.FirstOrDefault( a => a.Key.Equals( key, StringComparison.OrdinalIgnoreCase ) );
                 if ( attributeCache != null )
                 {
-                    value = attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, false );
+                    value = attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, false );
                 }
             }
 
@@ -296,7 +296,7 @@ namespace Rock.Web.Cache
             var attributeCache = Attributes.FirstOrDefault( a => a.Key.Equals( key, StringComparison.OrdinalIgnoreCase ) );
             if ( attributeCache != null )
             {
-                value = attributeCache.FieldType.Field.FormatValue( null, value, attributeCache.QualifierValues, false );
+                value = attributeCache.FieldType.Field.FormatValue( value, attributeCache.ConfigurationValues, false );
             }
             AttributeValuesFormatted.AddOrUpdate( key, value, ( k, v ) => value );
 
@@ -343,12 +343,14 @@ namespace Rock.Web.Cache
         {
             Clear();
 
+#if REVIEW_NETFRAMEWORK
             if ( HttpContext.Current == null ) return;
 
             var appSettings = HttpContext.Current.Application;
             appSettings[ORG_LOC_GUID] = null;
             appSettings[ORG_LOC_STATE] = null;
             appSettings[ORG_LOC_COUNTRY] = null;
+#endif
         }
 
         /// <summary>
@@ -471,6 +473,7 @@ namespace Rock.Web.Cache
                 var locGuid = GetValue( "OrganizationAddress" ).AsGuidOrNull();
                 if ( !locGuid.HasValue ) return string.Empty;
 
+#if REVIEW_NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     var appSettings = HttpContext.Current.Application;
@@ -495,6 +498,7 @@ namespace Rock.Web.Cache
                         return location.State;
                     }
                 }
+#endif
 
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
@@ -523,6 +527,7 @@ namespace Rock.Web.Cache
                 var locGuid = GetValue( "OrganizationAddress" ).AsGuidOrNull();
                 if ( !locGuid.HasValue ) return string.Empty;
 
+#if REVIEW_NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     var appSettings = HttpContext.Current.Application;
@@ -547,6 +552,7 @@ namespace Rock.Web.Cache
                         return location.Country;
                     }
                 }
+#endif
 
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {
@@ -575,6 +581,7 @@ namespace Rock.Web.Cache
                 var locGuid = GetValue( "OrganizationAddress" ).AsGuidOrNull();
                 if ( !locGuid.HasValue ) return string.Empty;
 
+#if REVIEW_NETFRAMEWORK
                 if ( HttpContext.Current != null )
                 {
                     var appSettings = HttpContext.Current.Application;
@@ -598,6 +605,7 @@ namespace Rock.Web.Cache
                         return location.ToString();
                     }
                 }
+#endif
 
                 using ( var rockContext = RockApp.Current.CreateRockContext() )
                 {

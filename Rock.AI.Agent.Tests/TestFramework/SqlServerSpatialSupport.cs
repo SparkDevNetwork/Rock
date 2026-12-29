@@ -30,27 +30,27 @@ namespace Rock.AI.Agent.Tests.TestFramework
     /// test that computes distances or builds geography points in memory can run
     /// only on a non-ARM process. On ARM those tests are skipped rather than
     /// failed. This mirrors the ARM handling in
-    /// <c>Rock/SqlServerTypes/Loader.cs</c>. A Windows-specific check
-    /// is unnecessary because this test project targets .NET Framework, which
-    /// only runs on Windows.
+    /// <c>Rock/SqlServerTypes/Loader.cs</c>. The library only exists on Windows.
+    /// Other systems always run .NET, where geography values use the managed
+    /// NetTopologySuite library, so the tests can run without it.
     /// </remarks>
     internal static class SqlServerSpatialSupport
     {
         /// <summary>
-        /// Gets a value indicating whether the current process can load the SQL
-        /// Server spatial native library.
+        /// Gets a value indicating whether the current process can run tests that
+        /// evaluate geography operations.
         /// </summary>
         public static bool IsSupported =>
             RuntimeInformation.ProcessArchitecture != Architecture.Arm
             && RuntimeInformation.ProcessArchitecture != Architecture.Arm64;
 
         /// <summary>
-        /// Loads the SQL Server spatial native libraries when the current process
-        /// architecture supports them. Does nothing otherwise.
+        /// Loads the SQL Server spatial native libraries when the operating system
+        /// and the current process architecture support them. Does nothing otherwise.
         /// </summary>
         public static void EnsureNativeAssembliesLoaded()
         {
-            if ( IsSupported )
+            if ( IsSupported && RuntimeInformation.IsOSPlatform( OSPlatform.Windows ) )
             {
                 SqlServerTypes.Utilities.LoadNativeAssemblies( AppDomain.CurrentDomain.BaseDirectory );
             }

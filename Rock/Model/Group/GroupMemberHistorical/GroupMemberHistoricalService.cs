@@ -80,6 +80,16 @@ namespace Rock.Model
                 groupMemberHistoricalQuery = groupMemberHistoricalQuery.Where( a => groupTypeIds.Contains( a.Group.GroupTypeId ) );
             }
 
+            var historicalGroupIds = groupMemberHistoricalQuery.Select( a => a.GroupId ).Distinct().ToList();
+            var viewableGroupIds = new GroupService( rockContext ).AsNoFilter()
+                .Where( g => historicalGroupIds.Contains( g.Id ) )
+                .ToList()
+                .Where( g => g.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                .Select( g => g.Id )
+                .ToList();
+
+            groupMemberHistoricalQuery = groupMemberHistoricalQuery.Where( a => viewableGroupIds.Contains( a.GroupId ) );
+
             return this.GetGroupHistoricalSummary( groupMemberHistoricalQuery );
         }
 

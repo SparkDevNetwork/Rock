@@ -17,6 +17,7 @@
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Tests.Lava.Shared;
+using Rock.Tests.Shared.Utility;
 
 [assembly: DoNotParallelize]
 
@@ -39,6 +40,7 @@ namespace Rock.Tests
         [AssemblyInitialize]
         public static void AssemblyInitialize( TestContext context )
         {
+            TestConfigurationHelper.SetDefaultCulture();
             LavaTestEngineFactory.RegisterEngineFactory();
         }
 

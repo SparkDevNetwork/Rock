@@ -18,6 +18,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
+#if NET
+using Rock.Enums.Cms;
+#endif
 using Rock.Model;
 using Rock.Lava;
 using Rock.Tests.Lava.Shared;

@@ -48,6 +48,45 @@ namespace Rock.Web
 
         #endregion
 
+        #region Login Fallback Settings
+
+        /// <summary>
+        /// The fallback login page URL, used only when a <see cref="Rock.Model.Site"/>
+        /// does not define its own login page (the authoritative source is
+        /// <c>Site.LoginPageId</c>).
+        /// </summary>
+        /// <remarks>
+        /// The single seam for the fallback login URL, so the value has one place
+        /// to change.
+        /// </remarks>
+        internal static string FallbackLoginUrl
+        {
+#if NETFRAMEWORK
+            get => System.Web.Security.FormsAuthentication.LoginUrl;
+#else
+            get => "Login";
+#endif
+        }
+
+        /// <summary>
+        /// The fallback URL a user is returned to after a successful login when
+        /// the request did not supply an explicit return URL.
+        /// </summary>
+        /// <remarks>
+        /// The single seam for the fallback return URL, so the value has one place
+        /// to change.
+        /// </remarks>
+        internal static string FallbackLoginReturnUrl
+        {
+#if NETFRAMEWORK
+            get => System.Web.Security.FormsAuthentication.DefaultUrl;
+#else
+            get => "page/12";
+#endif
+        }
+
+        #endregion Login Fallback Settings
+
         /// <summary>
         /// Adds configuration specific to the Rock Page to the observability
         /// activity.
@@ -316,6 +355,7 @@ Obsidian.onReady(() => {
             {
                 try
                 {
+#if REVIEW_NETFRAMEWORK
                     var requestUrl = System.Web.HttpContext.Current.Request.Url;
                     requestUrl = requestContext.RequestUri;
 
@@ -326,6 +366,7 @@ Obsidian.onReady(() => {
                         Port = requestUrl.Port,
                         Path = "/rock-rt"
                     }.ToString();
+#endif
                 }
                 catch ( Exception ex )
                 {
@@ -364,7 +405,7 @@ Rock.settings.initialize({{
                 }
                 else
                 {
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
                     return GetFormsLoginPage();
 #endif
                 }
@@ -382,7 +423,7 @@ Rock.settings.initialize({{
             }
         }
 
-#if NET472_OR_GREATER
+#if NETFRAMEWORK
         /// <summary>
         /// This is used on .NET Framework systems to get the Forms Authentication
         /// login page if it wasn't defined on the Site.
@@ -391,7 +432,7 @@ Rock.settings.initialize({{
         internal static string GetFormsLoginPage()
         {
             var current = System.Web.HttpContext.Current;
-            var loginComponents = System.Web.Security.FormsAuthentication.LoginUrl.Split( '?' );
+            var loginComponents = FallbackLoginUrl.Split( '?' );
             var loginUrl = loginComponents[0];
 
             var queryString = loginComponents.Length > 1

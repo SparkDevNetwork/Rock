@@ -69,6 +69,11 @@ namespace Rock.Blocks.Cms
     {
         private int _minTokenLength = 7;
 
+        /// <summary>
+        /// The maximum number of date buckets the analytics chart will generate.
+        /// </summary>
+        private const int MaxChartBuckets = 10000;
+
         #region Keys
 
         private static class AttributeKey
@@ -324,7 +329,7 @@ namespace Rock.Blocks.Cms
                 .EnsureTrailingForwardslash()
                 + entity.Token;
 
-            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false );
+            bag.LoadAttributesAndValuesForPublicView( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeViewable );
 
             bag.QRCodeSVG = GetQrCode( bag.CopyLink );
 
@@ -358,7 +363,7 @@ namespace Rock.Blocks.Cms
                 UtmContent = utmSettings.UtmContent ?? ""
             };
 
-            bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false );
+            bag.LoadAttributesAndValuesForPublicEdit( entity, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditable );
 
             return bag;
         }
@@ -415,7 +420,7 @@ namespace Rock.Blocks.Cms
                 {
                     entity.LoadAttributes( RockContext );
 
-                    entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false );
+                    entity.SetPublicAttributeValues( box.Bag.AttributeValues, RequestContext.CurrentPerson, enforceSecurity: false, attributeFilter: IsAttributeEditable );
                 } );
 
             box.IfValidProperty( nameof( box.Bag.UtmSettings ), () =>
@@ -596,6 +601,53 @@ namespace Rock.Blocks.Cms
             return scheduleData;
         }
 
+        /*
+            12/03/2026 - MSE
+
+            This block is secured by block security, not entity security, so the
+            attribute helpers are called with enforceSecurity: false. Turning it on
+            would fall back to entity and Global Default security when an attribute
+            has no rule of its own, which would hide attributes from people the
+            block already allows. Instead these filters apply only the rules set
+            explicitly on the attribute itself (AuthorizedForEntity without the
+            parent authority walk). When the attribute has no rule for the action
+            the block security that was already checked decides. Attributes that
+            are viewable but not editable are left out of the edit form, and their
+            stored values are kept on save.
+
+            Reason: Honor attribute-level View and Edit security.
+        */
+
+        /// <summary>
+        /// Determines if the current person is allowed to view the attribute
+        /// on this block. Only security rules defined directly on the attribute
+        /// are considered; otherwise the block security applies.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be viewed; otherwise <c>false</c>.</returns>
+        private bool IsAttributeViewable( AttributeCache attribute )
+        {
+            return Authorization.AuthorizedForEntity( attribute, Authorization.VIEW, RequestContext.CurrentPerson ) ?? true;
+        }
+
+        /// <summary>
+        /// Determines if the current person is allowed to edit the attribute
+        /// on this block. The attribute must also be viewable. Only security
+        /// rules defined directly on the attribute are considered; otherwise
+        /// the block security applies.
+        /// </summary>
+        /// <param name="attribute">The attribute to check.</param>
+        /// <returns><c>true</c> if the attribute can be edited; otherwise <c>false</c>.</returns>
+        private bool IsAttributeEditable( AttributeCache attribute )
+        {
+            if ( !IsAttributeViewable( attribute ) )
+            {
+                return false;
+            }
+
+            return Authorization.AuthorizedForEntity( attribute, Authorization.EDIT, RequestContext.CurrentPerson ) ?? true;
+        }
+
         /// <summary>
         /// Gets the text that describes the date range this schedule is valid for.
         /// </summary>
@@ -736,12 +788,14 @@ GROUP BY [Bucket], [Partition]";
                 allPartitions.Add( string.Empty );
             }
 
+            var existing = new HashSet<(DateTime, string)>( results.Select( r => ( r.Bucket, r.Partition ) ) );
+
             // Fill in any missing date buckets.
             for ( var date = origin; date <= endDateTime; date = nextInterval( date ) )
             {
                 foreach ( var partition in allPartitions )
                 {
-                    if ( results.FirstOrDefault( r => r.Bucket == date && r.Partition == partition ) != null )
+                    if ( existing.Contains( ( date, partition ) ) )
                     {
                         continue;
                     }
@@ -1016,9 +1070,43 @@ GROUP BY [Bucket], [Partition]";
                 return ActionBadRequest( "Invalid page short link." );
             }
 
+            var start = startDateTime.ToOrganizationDateTime();
+            var end = endDateTime.ToOrganizationDateTime();
+
+            if ( end < start )
+            {
+                return ActionBadRequest( "The end date must be after the start date." );
+            }
+
+            // Limit the number of date buckets that will be generated.
+            var span = end - start;
+            double? bucketEstimate = null;
+
+            if ( dateBucket == "HOUR" )
+            {
+                bucketEstimate = span.TotalHours;
+            }
+            else if ( dateBucket == "DAY" )
+            {
+                bucketEstimate = span.TotalDays;
+            }
+            else if ( dateBucket == "WEEK" )
+            {
+                bucketEstimate = span.TotalDays / 7;
+            }
+            else if ( dateBucket == "MONTH" )
+            {
+                bucketEstimate = span.TotalDays / 28;
+            }
+
+            if ( bucketEstimate.HasValue && Math.Ceiling( bucketEstimate.Value ) + 1 > MaxChartBuckets )
+            {
+                return ActionBadRequest( "The date range is too large for the selected grouping." );
+            }
+
             var data = GetChartData( shortLinkIdNumber.Value,
-                startDateTime.ToOrganizationDateTime(),
-                endDateTime.ToOrganizationDateTime(),
+                start,
+                end,
                 dateBucket,
                 partitionBy,
                 RockContext );

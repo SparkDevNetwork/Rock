@@ -267,6 +267,7 @@ function() {
             return result;
         }
 
+#if REVIEW_NETFRAMEWORK
         private const string _CtlDataView = "dvpDataView";
         private const string _CtlLocationType = "ddlLocationType";
 
@@ -356,6 +357,7 @@ function() {
             dvpDataView.SetValue( DataComponentSettingsHelper.GetDataViewId( settings.DataViewGuid ) );
             ddlLocationType.SelectedValue = settings.LocationTypeGuid.ToStringSafe();
         }
+#endif
 
         /// <summary>
         /// Creates a Linq Expression that can be applied to an IQueryable to filter the result set.
@@ -415,6 +417,7 @@ function() {
             return extractedFilterExpression;
         }
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Gets the related data view identifier.
         /// </summary>
@@ -435,6 +438,7 @@ function() {
 
             return ddlDataView.SelectedValueAsId();
         }
+#endif
 
         /// <inheritdoc/>
         public override int? GetRelatedDataViewId( Type entityType, string selection, RockContext rockContext )

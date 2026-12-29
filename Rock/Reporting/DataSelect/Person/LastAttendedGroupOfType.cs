@@ -190,6 +190,7 @@ namespace Rock.Reporting.DataSelect.Person
         }
 
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// Creates the child controls.
         /// </summary>
@@ -249,6 +250,7 @@ namespace Rock.Reporting.DataSelect.Person
             var groupType = new GroupTypeService( RockApp.Current.CreateRockContext() ).Get( selection.AsGuid() );
             ( controls[0] as GroupTypePicker ).SetValue( groupType != null ? groupType.Id : ( int? ) null );
         }
+#endif
 
         #endregion
     }

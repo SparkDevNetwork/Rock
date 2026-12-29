@@ -89,7 +89,11 @@ namespace Rock.Workflow.Action
 
                     Reason: Ensure the attribute only reflects the current person.
                 */
+#if REVIEW_NETFRAMEWORK
                 if ( HttpContext.Current != null )
+#else
+                if ( Rock.Net.RockRequestContextAccessor.Current != null )
+#endif
                 {
                     SetWorkflowAttributeValue( action, guid, personAttribute.DefaultValue );
                     action.AddLogEntry( string.Format( "No person is signed in. Set '{0}' attribute to its default value.", personAttribute.Name ) );
@@ -116,12 +120,22 @@ namespace Rock.Workflow.Action
         /// <returns>The current person or <c>null</c> if no one is signed in.</returns>
         private static Person GetCurrentPerson()
         {
+            // RockRequestContext is the source of truth for the current person.
+            // HttpContext.Items["CurrentPerson"] is only a backward-compat fallback.
+            var requestContext = Rock.Net.RockRequestContextAccessor.Current;
+            if ( requestContext != null )
+            {
+                return requestContext.CurrentPerson;
+            }
+
+#if NETFRAMEWORK
             if ( HttpContext.Current != null && HttpContext.Current.Items["CurrentPerson"] is Person currentPerson )
             {
                 return currentPerson;
             }
+#endif
 
-            return Rock.Net.RockRequestContextAccessor.Current?.CurrentPerson;
+            return null;
         }
     }
 }

@@ -70,6 +70,19 @@ namespace Rock.Workflow.Action.CheckIn
                     {
                         string numericPhone = checkInState.CheckIn.SearchValue.AsNumeric();
 
+                        /*
+                            11/30/2026 - MSE
+
+                            A search value with no digits would match every phone number,
+                            so treat it as a search with no results.
+
+                            Reason: Prevent listing unrelated families on a kiosk.
+                        */
+                        if ( numericPhone.IsNullOrWhiteSpace() )
+                        {
+                            return true;
+                        }
+
                         var phoneQry = new PhoneNumberService( rockContext ).Queryable().AsNoTracking();
                         if ( checkInState.CheckInType == null || checkInState.CheckInType.PhoneSearchType == PhoneSearchType.EndsWith )
                         {

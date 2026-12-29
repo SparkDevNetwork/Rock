@@ -156,6 +156,7 @@ namespace Rock.WebFarm
         /// </summary>
         private static IntervalAction _pollingInterval;
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// The CPU counter
         /// </summary>
@@ -165,16 +166,19 @@ namespace Rock.WebFarm
         /// The ram counter
         /// </summary>
         private static PerformanceCounter _ramCounter = null;
+#endif
 
         /// <summary>
         /// The process start date time
         /// </summary>
         public static readonly DateTime ProcessStartDateTime = RockDateTime.Now;
 
+#if REVIEW_NETFRAMEWORK
         /// <summary>
         /// The total ram megabytes
         /// </summary>
         private static readonly int TotalRamMb = ( int ) ( new Microsoft.VisualBasic.Devices.ComputerInfo().TotalPhysicalMemory / BytesPerMegabyte );
+#endif
 
         /// <summary>
         /// Gets the name of the node.
@@ -421,9 +425,14 @@ namespace Rock.WebFarm
         /// <summary>
         /// Stops this instance.
         /// </summary>
+#if REVIEW_NET
+        public static void Shutdown( string shutdownReasonText )
+        {
+#else
         public static void Shutdown( ApplicationShutdownReason shutdownReason )
         {
             var shutdownReasonText = shutdownReason.ConvertToString();
+#endif
 
             if ( !_isWebFarmEnabledAndUnlocked )
             {
@@ -738,6 +747,7 @@ namespace Rock.WebFarm
         /// </summary>
         private static void InitializePerformanceCounters()
         {
+#if REVIEW_NETFRAMEWORK
             try
             {
                 _cpuCounter = new PerformanceCounter( "Processor", "% Processor Time", "_Total" );
@@ -753,6 +763,7 @@ namespace Rock.WebFarm
                 _cpuCounter = null;
                 _ramCounter = null;
             }
+#endif
         }
 
         /// <summary>
@@ -761,6 +772,7 @@ namespace Rock.WebFarm
         /// <param name="rockContext">The rock context.</param>
         private static void AddMetrics( RockContext rockContext )
         {
+#if REVIEW_NETFRAMEWORK
             var webFarmNodeMetricService = new WebFarmNodeMetricService( rockContext );
 
             if ( _cpuCounter != null )
@@ -795,6 +807,7 @@ namespace Rock.WebFarm
 
                 Debug( $"Added metric: RAM {ramUsage:N0}MB" );
             }
+#endif
         }
 
         /// <summary>
@@ -1078,7 +1091,11 @@ namespace Rock.WebFarm
         /// <param name="message">The message.</param>
         private static void Debug( string message )
         {
+#if REVIEW_NET
+            if ( DEBUG )
+#else
             if ( DEBUG && System.Web.Hosting.HostingEnvironment.IsDevelopmentEnvironment )
+#endif
             {
                 System.Diagnostics.Debug.WriteLine( $"\tFARM {RockDateTime.Now:mm.ss.f} {message}" );
             }

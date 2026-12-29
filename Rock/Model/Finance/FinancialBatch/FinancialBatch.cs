@@ -129,7 +129,9 @@ namespace Rock.Model
         /// A <see cref="System.Decimal"/> representing the control amount of the batch.
         /// </value>
         [DataMember]
+#if NETFRAMEWORK
         [BoundFieldType( typeof( Rock.Web.UI.Controls.CurrencyField ) )]
+#endif
         public decimal ControlAmount { get; set; }
 
         /// <summary>
@@ -170,6 +172,7 @@ namespace Rock.Model
         /// <value>
         /// The Batch Key
         /// </value>
+        [MaxLength( 50 )]
         [StringValidation( StringValidationProfile.PlainText )]
         public string RemoteSettlementBatchKey { get; set; }
 

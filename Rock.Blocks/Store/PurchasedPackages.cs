@@ -24,6 +24,7 @@ using System.Text.RegularExpressions;
 using Rock;
 using Rock.Attribute;
 using Rock.Model;
+using Rock.Security;
 using Rock.Store;
 using Rock.Utility;
 using Rock.ViewModels.Blocks.Store.PurchasedPackages;
@@ -136,12 +137,15 @@ namespace Rock.Blocks.Store
         /// <returns>The initialization box.</returns>
         private PurchasedPackagesInitializationBox GetInitializationBox()
         {
+            var isRevokeEnabled = CanEdit();
+
             // When the store has not been linked to an organization, the
             // component redirects to the Link Organization page
             if ( !StoreService.OrganizationIsConfigured() )
             {
                 return new PurchasedPackagesInitializationBox
                 {
+                    IsRevokeEnabled = isRevokeEnabled,
                     IsStoreConfigured = false,
                     LinkOrganizationPageUrl = GetLinkOrganizationPageUrl()
                 };
@@ -149,6 +153,7 @@ namespace Rock.Blocks.Store
 
             var box = new PurchasedPackagesInitializationBox
             {
+                IsRevokeEnabled = isRevokeEnabled,
                 IsStoreConfigured = true
             };
 
@@ -322,6 +327,17 @@ namespace Rock.Blocks.Store
             return this.GetLinkedPageUrl( AttributeKey.LinkOrganizationPage, queryParams );
         }
 
+        /// <summary>
+        /// Determines whether the current person may revoke the store key.
+        /// Requires EDIT or ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may revoke the store key; otherwise <c>false</c>.</returns>
+        private bool CanEdit()
+        {
+            return BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson )
+                || BlockCache.IsAuthorized( Authorization.ADMINISTRATE, RequestContext.CurrentPerson );
+        }
+
         #endregion Methods
 
         #region Block Actions
@@ -335,6 +351,19 @@ namespace Rock.Blocks.Store
         [BlockAction]
         public BlockActionResult RevokeStoreKey()
         {
+            /*
+                12/08/2026 - MSE
+
+                Revoking the store key unlinks the whole organization from the
+                Rock Store, so View on the block is not enough.
+
+                Reason: Only people who can edit the block may revoke the store key.
+            */
+            if ( !CanEdit() )
+            {
+                return ActionForbidden( "You are not authorized to revoke the store key." );
+            }
+
             try
             {
                 StoreService.RevokeOrganizationKey();

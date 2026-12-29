@@ -32,6 +32,7 @@ using Rock.Enums.Core;
 using Rock.Enums.Engagement;
 using Rock.Mobile;
 using Rock.Model;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace Rock.Jobs
@@ -158,6 +159,34 @@ namespace Rock.Jobs
         #region Methods
 
         /// <inheritdoc/>
+        public override string GetAgentInstructions()
+        {
+            return """
+                Creates outreach touchpoints for people who use the mobile app and sends them push notifications in the morning, afternoon, and evening. It must run at least once an hour.
+
+                Settings:
+                - MorningNotificationHour: hour from 0 to 23. Blank uses 7.
+                - AfternoonNotificationHour: hour from 0 to 23. Blank uses 13.
+                - EveningNotificationHour: hour from 0 to 23. Blank uses 18.
+                - RelationshipPulseIntervalInDays: days between relationship check-ins for the same person.
+                - MaximumActivePulseTouchpoints: most relationship check-ins a person can have open at once.
+                - MobileApplication: integer Id of a mobile app site, not a Guid or an IdKey. Get the IdKey from LookupSites and convert it with ConvertIdKeyToId. Blank uses the first active mobile app.
+                - CommandTimeout: seconds a SQL command may run. Blank uses 300.
+
+                Example settings:
+                [
+                    { "key": "MorningNotificationHour", "value": "7" },
+                    { "key": "AfternoonNotificationHour", "value": "13" },
+                    { "key": "EveningNotificationHour", "value": "18" },
+                    { "key": "RelationshipPulseIntervalInDays", "value": "120" },
+                    { "key": "MaximumActivePulseTouchpoints", "value": "3" },
+                    { "key": "MobileApplication", "value": "5" },
+                    { "key": "CommandTimeout", "value": "300" }
+                ]
+                """;
+        }
+
+        /// <inheritdoc/>
         public override void Execute()
         {
             var morningHour = GetAttributeValue( AttributeKey.MorningNotificationHour ).AsInteger();
@@ -215,7 +244,12 @@ namespace Rock.Jobs
 
             if ( runContext.Errors.Count > 0 )
             {
-                runContext.Warning( "Some steps have errors. See exception log for details." );
+                // List the errors in the status, since job warnings are not written to the Exception Log.
+                runContext.Warning( "Some steps have errors:" );
+                foreach ( var errorDetail in RockJobStatusHelper.GetLimitedExceptionDetails( runContext.Errors ) )
+                {
+                    runContext.Messages.Add( errorDetail.EncodeHtml() );
+                }
             }
 
             Result = "Summary\n\n" + string.Join( "\n", runContext.Messages );
@@ -1267,8 +1301,22 @@ namespace Rock.Jobs
                 };
             }
 
+            /*
+                12/18/26 - JMH
+
+                The push text includes the contact's name, which any app user can enter, and the transport renders it as Lava.
+                So it renders with no Lava commands and with person tokens turned off.
+                The command list is empty rather than null because null falls back to the default commands.
+
+                Reason: App users are not trusted Lava authors.
+            */
+            pushMessage.EnabledLavaCommands = string.Empty;
             pushMessage.AddRecipient( recipient );
-            pushMessage.Send();
+
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                pushMessage.Send();
+            }
         }
 
         /// <summary>
@@ -1313,8 +1361,22 @@ namespace Rock.Jobs
                 };
             }
 
+            /*
+                12/18/26 - JMH
+
+                The push text includes contact names, which any app user can enter, and the transport renders it as Lava.
+                So it renders with no Lava commands and with person tokens turned off.
+                The command list is empty rather than null because null falls back to the default commands.
+
+                Reason: App users are not trusted Lava authors.
+            */
+            pushMessage.EnabledLavaCommands = string.Empty;
             pushMessage.AddRecipient( recipient );
-            pushMessage.Send();
+
+            using ( PersonTokenScope.RestrictTo( null ) )
+            {
+                pushMessage.Send();
+            }
         }
 
         /// <summary>
