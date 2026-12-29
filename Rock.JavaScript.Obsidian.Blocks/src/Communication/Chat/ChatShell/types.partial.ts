@@ -1479,7 +1479,7 @@ export type PendingMessage = {
     /** Set until its first try begins: it only waited so far, so it cannot have been posted. */
     isUntried?: boolean;
 
-    /** Written in a room the person was not in: sending it may join them. Any other never does. */
+    /** Written in a room the page knew the person was not in: sending it may join them. Any other never does. */
     isGuest?: boolean;
 
     /** Set on a message the person's own AI prepared, whose words are never kept on the device. */

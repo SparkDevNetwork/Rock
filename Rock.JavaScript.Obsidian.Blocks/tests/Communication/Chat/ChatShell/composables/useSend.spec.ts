@@ -412,7 +412,7 @@ describe("a send into a room the person has not joined", () => {
                 }
                 return "promise" in answer ? answer.promise : Promise.resolve(answer);
             },
-            isMember: () => false,
+            isKnownGuest: () => true,
             waitBeforeResend: () => {
                 const wait = deferred<void>();
                 waits.push(wait);
@@ -1911,7 +1911,7 @@ describe("one message at a time in each conversation", () => {
     ])("a refusal that asks to join first joins nobody once %s", async (_what, happen, isMember) => {
         const first = deferred<SendResult>();
         const join = jest.fn(async (): Promise<JoinResult> => ({ code: "ok", isPending: false }));
-        const { sender, sent } = await setup([first], { join, isMember: () => isMember });
+        const { sender, sent } = await setup([first], { join, isKnownGuest: () => !isMember });
         const sending = sender.send(channel, "one");
 
         happen(sender);

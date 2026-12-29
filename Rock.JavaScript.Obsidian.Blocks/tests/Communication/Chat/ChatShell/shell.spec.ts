@@ -14738,6 +14738,85 @@ describe("an answer that arrives after the person has gone on", () => {
 
     const sentBy = (h: ReturnType<typeof build>): unknown[] => h.sent.map(sent => [sent.channelId, sent.body, sent.args.p_quoted_message_id ?? null]);
 
+    // The page shows itself before a slow sidebar and slow facts are in, so a message can be written
+    // before anything says whether the person is in the channel. That alone never joins them to it.
+    test.each([
+        ["a member taken out since", "waiting behind the first", true, false],
+        ["a member taken out since", "tried again", true, true],
+        ["a guest", "waiting behind the first", false, false],
+        ["a guest", "tried again", false, true]
+    ])("words %s wrote before the page knew whether they were in join nobody, %s, and go once they press Join", async (_who, _how, isMember, isRetried) => {
+        const refusal = { status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } };
+        const joinChannel = jest.fn(async () => ({ code: "ok", message: null, isPending: false }) as never);
+        const factsOf = (isIn: boolean): Record<string, unknown> => memberFacts(channelA, { is_public: true, is_member: isIn, can_post: isIn, can_post_code: isIn ? null : "authz.join_required" });
+        const h = await mountChat({ joinChannel }, h => {
+            h.heldBootstraps.value = [];
+            h.heldFacts[channelA] = deferred<Response>();
+            h.heldSends.value = [];
+            h.sendRefusals.value = isRetried ? [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }] : isMember ? [] : [refusal];
+        });
+        await flush(2600);
+        expect([h.shell.channels.rowOf(channelA), h.shell.rooms.factsOf(channelA)]).toEqual([undefined, null]);
+        for (const body of ["first", "second"]) {
+            box().focus();
+            type(body);
+            await flush(50);
+            await enter();
+        }
+        expect(h.sent.map(sent => sent.body)).toEqual(["first"]);
+        const [first] = h.heldSends.value!;
+        h.heldSends.value = null;
+
+        // both reads land, and then a leader takes the member out
+        const listed = h.bootstrap.value as { channels: SidebarRow[] };
+        const without = { ...listed, channels: listed.channels.filter(row => row.channel_id !== channelA) };
+        h.heldBootstraps.value![0].resolve(fakeResponse(200, isMember ? listed : without));
+        h.heldBootstraps.value = null;
+        h.heldFacts[channelA].resolve(fakeResponse(200, factsOf(isMember)));
+        delete h.heldFacts[channelA];
+        await flush(100);
+        expect(h.shell.rooms.isMember(channelA)).toBe(isMember);
+        h.bootstrap.value = without;
+        h.channelFacts[channelA] = factsOf(false);
+        personal(h, "membership.changed", { channel_id: channelA });
+        await flush(200);
+
+        if (isMember && !isRetried) {
+            h.sendRefusals.value = [refusal];
+        }
+        first.resolve();
+        await flush(300);
+        const waiting = (): string[] => h.shell.sender.pending(channelA).map(row => `${row.body} ${row.status}`);
+        const left = isMember && !isRetried ? ["second failed"] : ["first failed", "second failed"];
+        const keys = h.shell.sender.pending(channelA).map(row => row.localId);
+        if (isRetried) {
+            h.sendRefusals.value = [refusal];
+            expect(await h.shell.sender.retryAll(keys)).toBe(false);
+        }
+        expect(waiting()).toEqual(left);
+        expect(joinChannel).not.toHaveBeenCalled();
+
+        h.bootstrap.value = listed;
+        h.channelFacts[channelA] = factsOf(true);
+        await wrapper.get(target("join-channel")).trigger("click");
+        await flush(200);
+        expect(joinChannel).toHaveBeenCalledTimes(1);
+        expect(await h.shell.sender.retryAll(keys)).toBe(true);
+        expect(waiting()).toEqual([]);
+    });
+
+    test("facts older than the sidebar make no guest of a member", async () => {
+        const joinChannel = jest.fn(async () => ({ code: "ok", message: null, isPending: false }) as never);
+        const h = await mountChat({ joinChannel }, h => h.channelFacts[channelA] = memberFacts(channelA, { is_public: true, is_member: false }));
+        expect(h.shell.channels.rowOf(channelA)?.is_member).toBe(true);
+        h.sendRefusals.value = [{ status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } }];
+
+        await h.shell.send("hello");
+
+        expect(joinChannel).not.toHaveBeenCalled();
+        expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "hello", status: "failed" }]);
+    });
+
     /** Chat with Reply in direct message to Ted chosen in Team, its lookup held. */
     async function replyingToTed(setUp?: (h: ReturnType<typeof build>) => void, before?: () => Promise<void>): Promise<{ h: ReturnType<typeof build>, answer: () => Promise<void> }> {
         const held = deferred<unknown>();

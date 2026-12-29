@@ -499,8 +499,8 @@ export type SenderDependencies = {
      */
     join?: (channelId: string) => Promise<JoinResult>;
 
-    /** Whether the person is in a room as they press Send: only what they write in one they are not in may join it. */
-    isMember?: (channelId: string) => boolean;
+    /** Whether the page knows, as they press Send, that the person is not in a room: only what a guest writes may join it. */
+    isKnownGuest?: (channelId: string) => boolean;
 
     /**
      * Waits before a send is tried again while a join is still reaching the platform; a short
@@ -1157,7 +1157,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 errorCode: null,
                 startedAt: Date.now(),
                 isUntried: true,
-                ...(dependencies.isMember?.(channelId) === false ? { isGuest: true } : {}),
+                ...(dependencies.isKnownGuest?.(channelId) ? { isGuest: true } : {}),
                 ...(quoted ? { quoted } : {}),
                 ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.

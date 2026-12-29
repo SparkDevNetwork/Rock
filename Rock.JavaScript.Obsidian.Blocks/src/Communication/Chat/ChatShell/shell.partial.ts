@@ -1355,6 +1355,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         };
     }
 
+    /** Whether the page knows the person is not in a room: its facts say so and no newer list says otherwise. Facts not read yet say nothing. */
+    const isKnownGuest = (channelId: string): boolean => rooms.factsOf(channelId)?.is_member === false && !rooms.isMember(channelId);
+
     const sender = createSender({
         drafts,
         send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind, people) => {
@@ -1393,7 +1396,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         },
         onReplyConfirmed: (channelId, message) => threads.upsertReply(channelId, message),
         join: joinChannel,
-        isMember: channelId => rooms.isMember(channelId),
+        isKnownGuest,
         waitBeforeResend: attempt => new Promise(resolve => setTimeout(resolve,
             computeBackoff(attempt, session.settings().limits.reconnect_base_ms, session.settings().limits.reconnect_cap_ms, Math.random))),
         // the quote and the chips of the place's box, read as the send's row goes up
@@ -1460,10 +1463,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const unplaced = computed(() => {
         // A public channel the person is out of can still be read, but nothing leads them back to
         // it. While it is on screen, the message itself says there that it was not sent.
-        const isLeftBehind = (row: PendingMessage): boolean => {
-            const facts = rooms.factsOf(row.channelId);
-            return !row.isGuest && row.channelId !== state.activeChannelId && !!facts?.is_public && !facts.is_member;
-        };
+        const isLeftBehind = (row: PendingMessage): boolean => !row.isGuest && row.channelId !== state.activeChannelId && isKnownGuest(row.channelId);
         // the rows asked first, so an ordinary send reads nothing of the sign-in here
         const isShown = (state.lostRooms.length > 0 || sender.failedRows(isLeftBehind).length > 0) && state.phase === "ready" && !isLoginOver();
         const lost = new Set(isShown ? state.lostRooms : []);
