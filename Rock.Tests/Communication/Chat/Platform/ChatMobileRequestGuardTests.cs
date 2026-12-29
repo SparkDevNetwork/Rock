@@ -229,13 +229,13 @@ namespace Rock.Tests.Communication.Chat.Platform
             // would go on to read the database, which a unit test has none of.
             var controller = new Rock.Rest.v2.ChatController();
 
-            foreach ( var route in new System.Func<System.Web.Http.IHttpActionResult>[] { controller.MobileSession, controller.MobileToken } )
+            foreach ( var route in new System.Func<ChatMobileSessionOptionsBag, System.Threading.Tasks.Task<System.Web.Http.IHttpActionResult>>[] { controller.MobileSession, controller.MobileToken } )
             {
                 controller.Request = BrowserRequest( System.Net.Http.HttpMethod.Post );
-                Assert.AreEqual( HttpStatusCode.Forbidden, ( ( System.Web.Http.Results.StatusCodeResult ) route() ).StatusCode, route.Method.Name );
+                Assert.AreEqual( HttpStatusCode.Forbidden, ( ( System.Web.Http.Results.StatusCodeResult ) route( null ).GetAwaiter().GetResult() ).StatusCode, route.Method.Name );
 
                 controller.Request = BrowserRequest( System.Net.Http.HttpMethod.Get );
-                Assert.AreEqual( HttpStatusCode.MethodNotAllowed, ( ( System.Web.Http.Results.StatusCodeResult ) route() ).StatusCode, route.Method.Name );
+                Assert.AreEqual( HttpStatusCode.MethodNotAllowed, ( ( System.Web.Http.Results.StatusCodeResult ) route( null ).GetAwaiter().GetResult() ).StatusCode, route.Method.Name );
             }
         }
 

@@ -341,7 +341,7 @@ namespace Rock.Communication.Chat.Platform.Doors
         {
             // A window left open can send this after another window signed someone else in, and the
             // sign-in travels with the request, so the change would land on the wrong person.
-            if ( caller != null && !IsCaller( caller, shownPersonAliasGuid, rockContext ) )
+            if ( IsSomeoneElse( caller, shownPersonAliasGuid, rockContext ) )
             {
                 return new ChatPersonSettingResultBag { Code = PersonChangedCode, Message = PersonChangedMessage };
             }
@@ -1985,19 +1985,30 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Whether an alias a client names is the caller's, so a request made for one person is not
-        /// carried out as whoever has signed in since. Any of their aliases will do, since a merge
-        /// leaves a client with an older one.
+        /// Whether someone other than the person a client names is signed in, so a request made for
+        /// one person is not carried out as whoever has signed in since. Any of their aliases will
+        /// do, since a merge leaves a client with an older one.
         /// </summary>
-        /// <param name="caller">The person signed in.</param>
-        /// <param name="personAliasGuid">The alias the client names, or an empty Guid, which is nobody's.</param>
+        /// <remarks>
+        /// Nobody signed in is nobody else: the sign-in only ran out, and the caller's own gates say
+        /// so. Answered as a change of person, the page would reload and forget the words not sent.
+        /// </remarks>
+        /// <param name="caller">The person signed in, or null.</param>
+        /// <param name="personAliasGuid">The alias the client names; null and an empty Guid are nobody's.</param>
         /// <param name="rockContext">The context the alias is read in.</param>
-        /// <returns><c>true</c> when the alias is the caller's.</returns>
-        internal static bool IsCaller( Person caller, Guid personAliasGuid, RockContext rockContext )
+        /// <returns><c>true</c> when somebody is signed in and the alias is not theirs.</returns>
+        internal static bool IsSomeoneElse( Person caller, Guid? personAliasGuid, RockContext rockContext )
         {
-            return caller != null && personAliasGuid != Guid.Empty
-                && new PersonAliasService( rockContext ).Queryable()
-                    .Any( a => a.Guid == personAliasGuid && a.PersonId == caller.Id );
+            if ( caller == null )
+            {
+                return false;
+            }
+
+            var named = personAliasGuid ?? Guid.Empty;
+
+            return named == Guid.Empty
+                || !new PersonAliasService( rockContext ).Queryable()
+                    .Any( a => a.Guid == named && a.PersonId == caller.Id );
         }
 
         /// <summary>

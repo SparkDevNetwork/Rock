@@ -2354,6 +2354,25 @@ describe("the live cut", () => {
         expect(h.shell.state.appSignOut).toBe("none");
     });
 
+    test("when a sign-in expires the page stays and the same person gets their draft back", async () => {
+        const signInMark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+        const h = await started({ signInMark });
+        h.shell.drafts.write(channelA, "half a thought");
+        h.shell.drafts.flush();
+        h.mintGate.value = "sign_in_required";
+
+        personal(h, "session.recheck", {});
+        await settle();
+
+        expect(h.shell.state.gate).toBe("sign_in_required");
+        expect(h.reloads.count).toBe(0);
+        await h.shell.stop();
+
+        const again = await started({ signInMark, stored: h.stored });
+        expect(again.shell.drafts.of(channelA).text).toBe("half a thought");
+        await again.shell.stop();
+    });
+
     test("a refreshed token that names another person, after a merge, reloads the page", async () => {
         const h = await started();
         h.tokenPerson.value = "a0000099-0000-4000-8000-000000000000";

@@ -307,7 +307,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         leaveChannel: channelId => membershipDoor("LeaveChannel", asCaller(session, { channelGuid: channelId })),
         renameConversation: (channelId, name) => membershipDoor("RenameConversation", asCaller(session, { channelGuid: channelId, name })),
         getMemberRights: async channelId => {
-            const result = await invokeBlockAction<ChatMemberRightsBag>("GetMemberRights", { channelGuid: channelId });
+            const result = await invokeBlockAction<ChatMemberRightsBag>("GetMemberRights", asCaller(session, { channelGuid: channelId }));
             // Without Rock's answer nothing is offered; the doors still decide every change.
             const rights = result.isSuccess ? result.data : null;
             return {
@@ -317,7 +317,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             };
         },
         getProfileDetails: async personAliasGuid => {
-            const result = await invokeBlockAction<ChatProfileDetailsBag>("GetProfileDetails", { personAliasGuid });
+            const result = await invokeBlockAction<ChatProfileDetailsBag>("GetProfileDetails", asCaller(session, { personAliasGuid }));
             // Without Rock's answer the card shows only what chat holds.
             return result.isSuccess && result.data ? result.data : null;
         },

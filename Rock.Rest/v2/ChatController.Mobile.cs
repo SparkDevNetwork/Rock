@@ -35,7 +35,6 @@ using Rock.ViewModels.Rest.Chat;
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
-using NonActionAttribute = System.Web.Http.NonActionAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
 #endif
 
@@ -47,15 +46,6 @@ namespace Rock.Rest.v2
     /// </summary>
     public sealed partial class ChatController
     {
-        /// <summary>
-        /// Keeps the original entry point for callers without an intended alias.
-        /// </summary>
-        [NonAction]
-        public IActionResult MobileSession()
-        {
-            return MobileSession( null ).GetAwaiter().GetResult();
-        }
-
         /// <summary>
         /// Runs the chat gates for the person signed in to the app, enrols them on their first
         /// open, and answers what the web's chat block is given plus the first church token.
@@ -77,15 +67,6 @@ namespace Rock.Rest.v2
                 ( caller, rockContext ) => Task.FromResult( ChatSessionHelper.OpenMobileSession( caller, rockContext ) ),
                 ( code, message ) => new ChatMobileSessionBag { Session = new ChatShellSessionBag { Gate = code } },
                 isCallerRequired: false );
-        }
-
-        /// <summary>
-        /// Keeps the original entry point for callers without an intended alias.
-        /// </summary>
-        [NonAction]
-        public IActionResult MobileToken()
-        {
-            return MobileToken( null ).GetAwaiter().GetResult();
         }
 
         /// <summary>
@@ -202,7 +183,7 @@ namespace Rock.Rest.v2
                 // the sign-in travels with it. This comes before the door's own gates, whose refusal
                 // would tell the first person's app about the second.
                 if ( ( isCallerRequired || callerPersonAliasGuid.HasValue )
-                    && !ChatDoorHelper.IsCaller( caller, callerPersonAliasGuid ?? Guid.Empty, rockContext ) )
+                    && ChatDoorHelper.IsSomeoneElse( caller, callerPersonAliasGuid, rockContext ) )
                 {
                     return Ok( refuse( ChatDoorHelper.PersonChangedCode, "Your chat session has ended. Open chat again to continue." ) );
                 }

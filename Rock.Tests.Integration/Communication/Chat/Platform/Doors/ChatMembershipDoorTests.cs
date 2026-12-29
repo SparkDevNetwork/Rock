@@ -68,7 +68,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 ["LeaveChannel"] = new[] { ( "channelGuid", typeof( Guid ) ), ( "callerPersonAliasGuid", typeof( Guid? ) ) },
                 ["AddMembers"] = new[] { ( "channelGuid", typeof( Guid ) ), ( "personAliasGuids", typeof( List<Guid> ) ), ( "callerPersonAliasGuid", typeof( Guid? ) ) },
                 ["RemoveMember"] = new[] { ( "channelGuid", typeof( Guid ) ), ( "personAliasGuid", typeof( Guid ) ), ( "replacementPersonAliasGuid", typeof( Guid? ) ), ( "callerPersonAliasGuid", typeof( Guid? ) ) },
-                ["GetMemberRights"] = new[] { ( "channelGuid", typeof( Guid ) ) },
+                ["GetMemberRights"] = new[] { ( "channelGuid", typeof( Guid ) ), ( "callerPersonAliasGuid", typeof( Guid? ) ) },
+                ["GetProfileDetails"] = new[] { ( "personAliasGuid", typeof( Guid ) ), ( "callerPersonAliasGuid", typeof( Guid? ) ) },
                 ["RenameConversation"] = new[] { ( "channelGuid", typeof( Guid ) ), ( "name", typeof( string ) ), ( "callerPersonAliasGuid", typeof( Guid? ) ) }
             };
 
@@ -78,7 +79,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.IsNotNull( method, $"the Chat block has a {action.Key} action" );
 
                 var parameters = method.GetParameters().Select( p => (p.Name, p.ParameterType) ).ToArray();
-                CollectionAssert.AreEqual( action.Value, parameters, $"{action.Key} takes only the expected fields, including the intended caller on writes" );
+                CollectionAssert.AreEqual( action.Value, parameters, $"{action.Key} takes only the expected fields, including the intended caller" );
             }
         }
 

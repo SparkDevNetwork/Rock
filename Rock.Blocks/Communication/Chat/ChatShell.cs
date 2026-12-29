@@ -207,9 +207,14 @@ namespace Rock.Blocks.Communication.Chat
         public BlockActionResult EndMyDesktopSignIns( Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
+            }
+
+            if ( person == null )
+            {
+                return ActionForbidden( "Sign in to end your desktop sign-ins." );
             }
 
             ChatDesktopSignInHelper.EndSignIns( RockContext, person.Id );
@@ -226,7 +231,7 @@ namespace Rock.Blocks.Communication.Chat
         public BlockActionResult MintChurchToken( Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return ActionOk( new ChatChurchTokenBag { Gate = ChatDoorHelper.PersonChangedCode } );
             }
@@ -244,7 +249,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> EnsurePerson( Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -263,7 +268,7 @@ namespace Rock.Blocks.Communication.Chat
         public BlockActionResult SaveBirthdate( DatePartsPickerValueBag birthDate, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -287,7 +292,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> StartDirectMessage( List<Guid> personAliasGuids, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -326,7 +331,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> JoinChannel( Guid channelGuid, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -344,7 +349,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> LeaveChannel( Guid channelGuid, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -363,7 +368,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> AddMembers( Guid channelGuid, List<Guid> personAliasGuids, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -386,7 +391,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> RemoveMember( Guid channelGuid, Guid personAliasGuid, Guid? replacementPersonAliasGuid = null, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }
@@ -401,11 +406,17 @@ namespace Rock.Blocks.Communication.Chat
         /// are opened, so the screen offers only what the doors would allow.
         /// </summary>
         /// <param name="channelGuid">The channel.</param>
-        /// <returns>The person's rights in the room.</returns>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
+        /// <returns>The person's rights in the room, or none where someone else has signed in since.</returns>
         [BlockAction]
-        public BlockActionResult GetMemberRights( Guid channelGuid )
+        public BlockActionResult GetMemberRights( Guid channelGuid, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
+            {
+                return ActionOk( new ChatMemberRightsBag() );
+            }
+
             var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
 
             return ActionOk( ChatDoorHelper.GetMemberRights( person, channelGuid, context, RockContext ) );
@@ -417,11 +428,16 @@ namespace Rock.Blocks.Communication.Chat
         /// to their page in Rock for a person the Person Profile Page lets view it.
         /// </summary>
         /// <param name="personAliasGuid">The person on the card, by any of their aliases.</param>
-        /// <returns>The details, or an empty answer where chat would not show them.</returns>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
+        /// <returns>The details, or an empty answer where chat would not show them or someone else has signed in since.</returns>
         [BlockAction]
-        public BlockActionResult GetProfileDetails( Guid personAliasGuid )
+        public BlockActionResult GetProfileDetails( Guid personAliasGuid, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
+            {
+                return ActionOk( new ChatProfileDetailsBag() );
+            }
 
             // The template sees the page's own merge fields for the person looking, made only
             // when a template will run.
@@ -440,7 +456,7 @@ namespace Rock.Blocks.Communication.Chat
         public async Task<BlockActionResult> RenameConversation( Guid channelGuid, string name, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
             {
                 return PersonChanged();
             }

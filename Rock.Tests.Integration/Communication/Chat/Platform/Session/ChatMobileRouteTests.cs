@@ -292,6 +292,31 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        [DataRow( "token" )]
+        [DataRow( "join" )]
+        [DataRow( "desktop" )]
+        public void AnExpiredSignInIsNotAnotherPerson( string action )
+        {
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var block = new ChatShell { RockContext = rockContext, RequestContext = new RockRequestContext() };
+                var owner = Guid.NewGuid();
+
+                if ( action == "desktop" )
+                {
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.EndMyDesktopSignIns( owner ).StatusCode );
+                    return;
+                }
+
+                var gate = action == "token"
+                    ? ( ( ChatChurchTokenBag ) block.MintChurchToken( owner ).Content ).Gate
+                    : ( ( ChatMembershipResultBag ) block.JoinChannel( Guid.NewGuid(), owner ).GetAwaiter().GetResult().Content ).Code;
+                Assert.AreEqual( "sign_in_required", gate, "person_changed reloads the page and loses the draft" );
+            }
+        }
+
+        [TestMethod]
         public void AStaleChatPageCannotWriteAsTheNewPerson()
         {
             using ( var scene = new ChatDoorScene() )
@@ -336,6 +361,41 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 var joined = ( ChatMembershipResultBag ) block.JoinChannel( room, scene.Alias( bob ) ).GetAwaiter().GetResult().Content;
                 Assert.AreEqual( "ok", joined.Code );
                 CollectionAssert.Contains( scene.ActiveMembers( room ), bob );
+            }
+        }
+
+        [TestMethod]
+        public void AStaleChatPageIsNotToldWhatTheNewPersonMaySee()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ann = scene.AddChatPerson( "Ann" );
+                var bob = scene.AddChatPerson( "Bob" );
+                var target = scene.Alias( scene.AddChatPerson( "Target" ) );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                var manager = scene.AddManagerRole();
+                scene.Fixture.AddMember( room, bob, m => m.GroupRoleId = manager );
+
+                var block = new ChatShell
+                {
+                    BlockCache = BlockCache.Get( ChatBlock( rockContext ).Id ),
+                    RockContext = rockContext,
+                    RequestContext = ChatSyncProjectionFixture.RequestFor( new PersonService( rockContext ).Get( bob ), new TrackingResponseContext() )
+                };
+
+                bool MayManage( Guid? owner ) => ( ( ChatMemberRightsBag ) block.GetMemberRights( room, owner ).Content ).CanManageMembers;
+                bool IsShown( Guid? owner ) => ( ( ChatProfileDetailsBag ) block.GetProfileDetails( target, owner ).Content ).IsShown;
+
+                foreach ( var owner in new Guid?[] { scene.Alias( ann ), Guid.Empty, null } )
+                {
+                    Assert.IsFalse( MayManage( owner ), "the new person's rights" );
+                    Assert.IsFalse( IsShown( owner ), "a profile as the new person sees it" );
+                }
+
+                Assert.IsTrue( MayManage( scene.Alias( bob ) ) );
+                Assert.IsTrue( IsShown( scene.Alias( bob ) ) );
             }
         }
 

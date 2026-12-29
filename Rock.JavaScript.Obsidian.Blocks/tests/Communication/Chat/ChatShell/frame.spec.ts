@@ -9643,7 +9643,7 @@ describe("the members panel", () => {
 
         const callerPersonAliasGuid = (mockConfig.session as { personAliasGuid: string }).personAliasGuid;
         expect(mockInvoke.mock.calls).toEqual([
-            ["GetMemberRights", { channelGuid: team.channel_id }],
+            ["GetMemberRights", { callerPersonAliasGuid, channelGuid: team.channel_id }],
             ["AddMembers", { callerPersonAliasGuid, channelGuid: team.channel_id, personAliasGuids: [annaMember.person_alias_guid] }],
             ["RemoveMember", { callerPersonAliasGuid, channelGuid: team.channel_id, personAliasGuid: annaMember.person_alias_guid, replacementPersonAliasGuid: null }]
         ]);
