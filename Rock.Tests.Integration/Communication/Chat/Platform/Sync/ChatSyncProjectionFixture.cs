@@ -1317,8 +1317,9 @@ DROP TABLE #Seeded;",
                 // A merge of two people with different last names records the one that went.
                 + "DELETE FROM [PersonPreviousName] WHERE [PersonAliasId] IN "
                 + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
-                // How a person came in: the record of it, their sessions, link tokens and logins.
-                + "DELETE FROM [HistoryLogin] WHERE [PersonAliasId] IN "
+                // How a person came in: the record of it, their sessions, link tokens and logins. Rock writes
+                // that record a second late on another thread, so the table is held until the person is gone.
+                + "DELETE FROM [HistoryLogin] WITH (TABLOCKX) WHERE [PersonAliasId] IN "
                 + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
                 + "DELETE FROM [PersonSession] WHERE [PersonAliasId] IN "
                 + "( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] IN ( SELECT [Id] FROM [Person] WHERE [ForeignKey] = @p0 ) );"
