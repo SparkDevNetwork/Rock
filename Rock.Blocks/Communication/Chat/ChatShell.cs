@@ -183,6 +183,14 @@ namespace Rock.Blocks.Communication.Chat
             ChatSessionHelper.SetBrowserMark( RequestContext, RequestContext.PersonSession, session.PersonAliasGuid, Rock.Model.PersonSessionService.AuthCookieTimeout );
         }
 
+        /// <summary>
+        /// A second tab changed the sign-in while this page stayed open.
+        /// </summary>
+        private BlockActionResult PersonChanged()
+        {
+            return ActionOk( ChatDoorHelper.Membership( ChatDoorHelper.PersonChangedCode, ChatDoorHelper.PersonChangedMessage ) );
+        }
+
         #endregion Methods
 
         #region Block Actions
@@ -190,17 +198,18 @@ namespace Rock.Blocks.Communication.Chat
         /// <summary>
         /// Ends the signed-in person's desktop logins on every device.
         /// </summary>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>
         /// True once they have ended, so a page answered in this action's place is never
         /// taken for that.
         /// </returns>
         [BlockAction]
-        public BlockActionResult EndMyDesktopSignIns()
+        public BlockActionResult EndMyDesktopSignIns( Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
-            if ( person == null )
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
             {
-                return ActionForbidden( "Sign in to end your desktop sign-ins." );
+                return PersonChanged();
             }
 
             ChatDesktopSignInHelper.EndSignIns( RockContext, person.Id );
@@ -211,22 +220,36 @@ namespace Rock.Blocks.Communication.Chat
         /// Signs a church token for the person, after running every gate again, so a person who
         /// has been banned or has become ineligible since chat opened gets no new token.
         /// </summary>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>The token and its expiry, or the gate that refused it.</returns>
         [BlockAction]
-        public BlockActionResult MintChurchToken()
+        public BlockActionResult MintChurchToken( Guid? callerPersonAliasGuid = null )
         {
-            return ActionOk( ChatSessionHelper.MintToken( GetChatPerson(), RockContext ) );
+            var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return ActionOk( new ChatChurchTokenBag { Gate = ChatDoorHelper.PersonChangedCode } );
+            }
+
+            return ActionOk( ChatSessionHelper.MintToken( person, RockContext ) );
         }
 
         /// <summary>
         /// Sends the person signed in to the chat platform, for a page it answered that it does not
         /// hold them.
         /// </summary>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>True only once the platform holds them.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> EnsurePerson()
+        public async Task<BlockActionResult> EnsurePerson( Guid? callerPersonAliasGuid = null )
         {
-            return ActionOk( await ChatSessionHelper.EnsurePersonAsync( GetChatPerson(), RockContext ) );
+            var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
+            return ActionOk( await ChatSessionHelper.EnsurePersonAsync( person, RockContext ) );
         }
 
         /// <summary>
@@ -234,13 +257,20 @@ namespace Rock.Blocks.Communication.Chat
         /// the session as it now stands so the shell can carry on without reloading.
         /// </summary>
         /// <param name="birthDate">The date the person gave.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>What happened, and the session after it.</returns>
         [BlockAction]
-        public BlockActionResult SaveBirthdate( DatePartsPickerValueBag birthDate )
+        public BlockActionResult SaveBirthdate( DatePartsPickerValueBag birthDate, Guid? callerPersonAliasGuid = null )
         {
+            var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
             var date = birthDate ?? new DatePartsPickerValueBag();
 
-            var result = ChatSessionHelper.SaveBirthdate( GetChatPerson(), date.Year, date.Month, date.Day, RockContext );
+            var result = ChatSessionHelper.SaveBirthdate( person, date.Year, date.Month, date.Day, RockContext );
             MarkBrowserSession( result.Session );
             return ActionOk( result );
         }
@@ -251,11 +281,18 @@ namespace Rock.Blocks.Communication.Chat
         /// worked out by Rock, never named by the browser.
         /// </summary>
         /// <param name="personAliasGuids">The other people, one to eight, by any of their aliases.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>The conversation, or why there is none.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> StartDirectMessage( List<Guid> personAliasGuids )
+        public async Task<BlockActionResult> StartDirectMessage( List<Guid> personAliasGuids, Guid? callerPersonAliasGuid = null )
         {
-            return ActionOk( await ChatDoorHelper.StartDirectMessageAsync( GetChatPerson(), personAliasGuids, RockContext ) );
+            var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
+            return ActionOk( await ChatDoorHelper.StartDirectMessageAsync( person, personAliasGuids, RockContext ) );
         }
 
         /// <summary>
@@ -283,22 +320,36 @@ namespace Rock.Blocks.Communication.Chat
         /// it asks, and waits for chat to take it.
         /// </summary>
         /// <param name="channelGuid">The channel.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>Whether the person is in it now, or why not.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> JoinChannel( Guid channelGuid )
+        public async Task<BlockActionResult> JoinChannel( Guid channelGuid, Guid? callerPersonAliasGuid = null )
         {
-            return ActionOk( await ChatDoorHelper.JoinChannelAsync( GetChatPerson(), channelGuid, RockContext ) );
+            var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
+            return ActionOk( await ChatDoorHelper.JoinChannelAsync( person, channelGuid, RockContext ) );
         }
 
         /// <summary>
         /// Takes the person out of a channel that lets them leave, or a group conversation.
         /// </summary>
         /// <param name="channelGuid">The channel.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>Whether the person has left, or why not.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> LeaveChannel( Guid channelGuid )
+        public async Task<BlockActionResult> LeaveChannel( Guid channelGuid, Guid? callerPersonAliasGuid = null )
         {
-            return ActionOk( await ChatDoorHelper.LeaveChannelAsync( GetChatPerson(), channelGuid, RockContext ) );
+            var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
+            return ActionOk( await ChatDoorHelper.LeaveChannelAsync( person, channelGuid, RockContext ) );
         }
 
         /// <summary>
@@ -306,11 +357,17 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="channelGuid">The channel.</param>
         /// <param name="personAliasGuids">The people, one to eight, by any of their aliases.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>Whether they were added, or who could not be.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> AddMembers( Guid channelGuid, List<Guid> personAliasGuids )
+        public async Task<BlockActionResult> AddMembers( Guid channelGuid, List<Guid> personAliasGuids, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
             var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
 
             return ActionOk( await ChatDoorHelper.AddMembersAsync( person, channelGuid, personAliasGuids, context, RockContext ) );
@@ -323,11 +380,17 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="channelGuid">The channel.</param>
         /// <param name="personAliasGuid">The person removed, by any of their aliases.</param>
         /// <param name="replacementPersonAliasGuid">Who leads next when the person removed is a channel's last leader.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>Whether they were removed, or why not.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> RemoveMember( Guid channelGuid, Guid personAliasGuid, Guid? replacementPersonAliasGuid = null )
+        public async Task<BlockActionResult> RemoveMember( Guid channelGuid, Guid personAliasGuid, Guid? replacementPersonAliasGuid = null, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
             var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
 
             return ActionOk( await ChatDoorHelper.RemoveMemberAsync( person, channelGuid, personAliasGuid, replacementPersonAliasGuid, context, RockContext ) );
@@ -371,11 +434,17 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="channelGuid">The conversation.</param>
         /// <param name="name">The new name, or blank for none.</param>
+        /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>Whether it was renamed, or why not.</returns>
         [BlockAction]
-        public async Task<BlockActionResult> RenameConversation( Guid channelGuid, string name )
+        public async Task<BlockActionResult> RenameConversation( Guid channelGuid, string name, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
+            if ( !ChatDoorHelper.IsCaller( person, callerPersonAliasGuid ?? Guid.Empty, RockContext ) )
+            {
+                return PersonChanged();
+            }
+
             var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
 
             return ActionOk( await ChatDoorHelper.RenameConversationAsync( person, channelGuid, name, context, RockContext ) );

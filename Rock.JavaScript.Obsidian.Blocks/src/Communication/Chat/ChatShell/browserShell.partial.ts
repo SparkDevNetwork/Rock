@@ -271,6 +271,11 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         return { code: undecidedCode(result), message: result.errorMessage ?? null, isPending: false };
     }
 
+    // Capture the person with the shell, even for a join requested later by a waiting send.
+    function asCaller(session: ShellOptions["session"], args: Record<string, unknown> = {}): Record<string, unknown> {
+        return { ...args, callerPersonAliasGuid: session.personAliasGuid };
+    }
+
     return session => createChatShell({
         session,
         linkedChannelId: options.linkedChannelId,
@@ -279,11 +284,11 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
         mentionViews: options.mentionViews,
         areSharedChannelsFilteredByCampus: options.areSharedChannelsFilteredByCampus,
         mintChurchToken: async () => {
-            const result = await invokeBlockAction<ChatChurchTokenBag>("MintChurchToken");
+            const result = await invokeBlockAction<ChatChurchTokenBag>("MintChurchToken", asCaller(session));
             return { isSuccess: result.isSuccess, statusCode: result.statusCode, data: result.data };
         },
         startDirectMessage: async personAliasGuids => {
-            const result = await invokeBlockAction<DoorResult>("StartDirectMessage", { personAliasGuids });
+            const result = await invokeBlockAction<DoorResult>("StartDirectMessage", asCaller(session, { personAliasGuids }));
             if (result.isSuccess && result.data) {
                 return result.data;
             }
@@ -298,9 +303,9 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
                 personAliasGuid: null
             };
         },
-        joinChannel: channelId => membershipDoor("JoinChannel", { channelGuid: channelId }),
-        leaveChannel: channelId => membershipDoor("LeaveChannel", { channelGuid: channelId }),
-        renameConversation: (channelId, name) => membershipDoor("RenameConversation", { channelGuid: channelId, name }),
+        joinChannel: channelId => membershipDoor("JoinChannel", asCaller(session, { channelGuid: channelId })),
+        leaveChannel: channelId => membershipDoor("LeaveChannel", asCaller(session, { channelGuid: channelId })),
+        renameConversation: (channelId, name) => membershipDoor("RenameConversation", asCaller(session, { channelGuid: channelId, name })),
         getMemberRights: async channelId => {
             const result = await invokeBlockAction<ChatMemberRightsBag>("GetMemberRights", { channelGuid: channelId });
             // Without Rock's answer nothing is offered; the doors still decide every change.
@@ -316,8 +321,8 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             // Without Rock's answer the card shows only what chat holds.
             return result.isSuccess && result.data ? result.data : null;
         },
-        addMembers: (channelId, personAliasGuids) => membershipDoor("AddMembers", { channelGuid: channelId, personAliasGuids }),
-        removeMember: (channelId, personAliasGuid, replacementPersonAliasGuid) => membershipDoor("RemoveMember", { channelGuid: channelId, personAliasGuid, replacementPersonAliasGuid }),
+        addMembers: (channelId, personAliasGuids) => membershipDoor("AddMembers", asCaller(session, { channelGuid: channelId, personAliasGuids })),
+        removeMember: (channelId, personAliasGuid, replacementPersonAliasGuid) => membershipDoor("RemoveMember", asCaller(session, { channelGuid: channelId, personAliasGuid, replacementPersonAliasGuid })),
         savePersonSetting: async (setting, value) => {
             // Rock writes to whoever is signed in now, which another window may have changed, so the
             // change names the person this window shows and Rock refuses it for anyone else.
@@ -330,12 +335,12 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
             return { code: undecidedCode(result), isPending: false, message: result.errorMessage ?? null };
         },
         ensurePerson: async () => {
-            const result = await invokeBlockAction<boolean>("EnsurePerson");
+            const result = await invokeBlockAction<boolean>("EnsurePerson", asCaller(session));
             // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
             return result.isSuccess && result.data === true;
         },
         endDesktopSignIns: async () => {
-            const result = await invokeBlockAction<boolean>("EndMyDesktopSignIns");
+            const result = await invokeBlockAction<boolean>("EndMyDesktopSignIns", asCaller(session));
             // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
             return { code: result.isSuccess && result.data === true ? "ok" : undecidedCode(result) };
         },

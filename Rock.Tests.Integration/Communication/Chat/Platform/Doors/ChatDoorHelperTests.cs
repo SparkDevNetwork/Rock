@@ -1086,12 +1086,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 {
                     var result = scene.SaveSetting( bob, scene.Alias( ann ), setting, true );
 
-                    Assert.AreEqual( "door.not_allowed", result.Code, setting );
+                    Assert.AreEqual( "person_changed", result.Code, setting );
                     Assert.AreEqual( "Your chat session has ended. Refresh the page to continue.", result.Message, setting );
                 }
 
                 var refusedNobody = scene.SaveSetting( bob, Guid.Empty, "open_dm", true );
-                Assert.AreEqual( "door.not_allowed", refusedNobody.Code, "a page that names nobody is refused too" );
+                Assert.AreEqual( "person_changed", refusedNobody.Code, "a page that names nobody is refused too" );
 
                 foreach ( var person in new[] { scene.Person( ann ), scene.Person( bob ) } )
                 {

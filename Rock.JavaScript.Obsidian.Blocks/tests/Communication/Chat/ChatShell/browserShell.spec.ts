@@ -389,8 +389,24 @@ describe("Rock's doors", () => {
             mentionViews: {} as never
         });
 
-        return { options: build({} as never) as unknown as ShellOptions, invokeBlockAction };
+        return { options: build({ personAliasGuid: "ann" } as never) as unknown as ShellOptions, invokeBlockAction };
     }
+
+    test.each([
+        ["StartDirectMessage", (o: ShellOptions) => o.startDirectMessage?.(["bo"])],
+        ["JoinChannel", (o: ShellOptions) => o.joinChannel?.("c1")],
+        ["LeaveChannel", (o: ShellOptions) => o.leaveChannel?.("c1")],
+        ["AddMembers", (o: ShellOptions) => o.addMembers?.("c1", ["bo"])],
+        ["RemoveMember", (o: ShellOptions) => o.removeMember?.("c1", "bo", null)],
+        ["RenameConversation", (o: ShellOptions) => o.renameConversation?.("c1", "Name")],
+        ["EnsurePerson", (o: ShellOptions) => o.ensurePerson?.()],
+        ["MintChurchToken", (o: ShellOptions) => o.mintChurchToken()],
+        ["EndMyDesktopSignIns", (o: ShellOptions) => o.endDesktopSignIns?.()]
+    ])("%s names the person the page opened for", async (action, ask) => {
+        const { options, invokeBlockAction } = optionsAnswering({ isSuccess: true, data: { code: "person_changed" } });
+        await ask(options);
+        expect(invokeBlockAction).toHaveBeenCalledWith(action, expect.objectContaining({ callerPersonAliasGuid: "ann" }));
+    });
 
     test.each([
         ["JoinChannel", (o: ShellOptions) => o.joinChannel?.("c1")],
@@ -449,7 +465,7 @@ describe("Rock's doors", () => {
         const { options, invokeBlockAction } = optionsAnswering(answer);
 
         expect(await options.endDesktopSignIns?.()).toEqual({ code });
-        expect(invokeBlockAction).toHaveBeenCalledWith("EndMyDesktopSignIns", undefined);
+        expect(invokeBlockAction).toHaveBeenCalledWith("EndMyDesktopSignIns", { callerPersonAliasGuid: "ann" });
     });
 
     // No call waits forever: a door Rock has not answered in 15 seconds decided nothing the

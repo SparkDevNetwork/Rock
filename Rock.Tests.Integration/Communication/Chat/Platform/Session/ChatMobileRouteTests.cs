@@ -252,6 +252,94 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        [DataRow( "session" )]
+        [DataRow( "token" )]
+        public void OnlyTheIntendedPersonMayOpenOrRefreshChat( string route )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                // Open the original person's page first. This also initializes Rock's attributes
+                // outside the simulated phone request, so they do not retain its temporary login.
+                var ann = scene.AddChatPerson( "Ann" );
+                var original = OpenOnTheWeb( ann ).Session;
+                Assert.AreEqual( "ok", original.Gate );
+                var bob = scene.Fixture.AddPerson( "Bob" );
+                var banned = scene.Fixture.AddPerson( "Banned" );
+                scene.AddToBanList( banned );
+
+                string Gate( JObject answer ) => ( string ) ( route == "session" ? answer["session"]["gate"] : answer["gate"] );
+
+                foreach ( var signedIn in new[] { bob, banned } )
+                {
+                    foreach ( var alias in new[] { original.PersonAliasGuid.Value, Guid.Empty, Guid.NewGuid() } )
+                    {
+                        var answer = app.Post( signedIn, route, new { CallerPersonAliasGuid = alias } );
+                        Assert.AreEqual( "person_changed", Gate( answer ) );
+                        Assert.IsNull( ( string ) answer["churchToken"] );
+                        Assert.IsNull( ( string ) answer["session"]?["personAliasGuid"] );
+                        Assert.IsTrue( answer["token"] == null || answer["token"].Type == JTokenType.Null );
+                    }
+                }
+
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid() ), bob );
+                Assert.IsFalse( scene.Platform.HasTaken( scene.Alias( bob ) ) );
+                Assert.AreEqual( HttpStatusCode.BadRequest, app.Send( bob, route, new { CallerPersonAliasGuid = "invalid" } ).StatusCode );
+                Assert.AreEqual( "ok", Gate( app.Post( bob, route, new { CallerPersonAliasGuid = scene.Alias( bob ) } ) ) );
+                Assert.AreEqual( "ok", Gate( app.Post( ann, route, new { } ) ), "earlier app" );
+                Assert.AreEqual( "ok", Gate( app.Post( ann, route, string.Empty ) ), "earlier app with no body" );
+            }
+        }
+
+        [TestMethod]
+        public void AStaleChatPageCannotWriteAsTheNewPerson()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( ChatSyncProjectionFixture.InsideRequest() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ann = scene.AddChatPerson( "Ann" );
+                var bob = scene.Fixture.AddPerson( "Bob" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+                var block = new ChatShell
+                {
+                    RockContext = rockContext,
+                    RequestContext = ChatSyncProjectionFixture.RequestFor( new PersonService( rockContext ).Get( bob ), new TrackingResponseContext() )
+                };
+                var others = new List<Guid> { scene.Alias( ann ) };
+
+                void Refused( Rock.Blocks.BlockActionResult action )
+                {
+                    Assert.AreEqual( "person_changed", ( string ) JObject.FromObject( action.Content )["Code"] );
+                }
+
+                foreach ( var owner in new Guid?[] { scene.Alias( ann ), Guid.Empty, null } )
+                {
+                    Refused( block.JoinChannel( room, owner ).GetAwaiter().GetResult() );
+                    Refused( block.LeaveChannel( room, owner ).GetAwaiter().GetResult() );
+                    Refused( block.StartDirectMessage( others, owner ).GetAwaiter().GetResult() );
+                    Refused( block.AddMembers( room, others, owner ).GetAwaiter().GetResult() );
+                    Refused( block.RemoveMember( room, others[0], null, owner ).GetAwaiter().GetResult() );
+                    Refused( block.RenameConversation( room, "New name", owner ).GetAwaiter().GetResult() );
+                    Refused( block.SavePersonSetting( "open_dm", true, owner ?? Guid.Empty ).GetAwaiter().GetResult() );
+                    Refused( block.EnsurePerson( owner ).GetAwaiter().GetResult() );
+                    Refused( block.EndMyDesktopSignIns( owner ) );
+                    Refused( block.SaveBirthdate( null, owner ) );
+                    Assert.AreEqual( "person_changed", ( ( ChatChurchTokenBag ) block.MintChurchToken( owner ).Content ).Gate );
+                }
+
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( room ), bob );
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid() ), bob );
+                Assert.IsNull( scene.Person( bob ).IsChatOpenDirectMessageAllowed );
+                Assert.IsFalse( scene.Platform.HasTaken( scene.Alias( bob ) ) );
+
+                var joined = ( ChatMembershipResultBag ) block.JoinChannel( room, scene.Alias( bob ) ).GetAwaiter().GetResult().Content;
+                Assert.AreEqual( "ok", joined.Code );
+                CollectionAssert.Contains( scene.ActiveMembers( room ), bob );
+            }
+        }
+
+        [TestMethod]
         public void AnAliasFromBeforeAMergeIsStillThePerson()
         {
             using ( var scene = new ChatDoorScene() )
@@ -261,7 +349,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 var ada = scene.AddChatPerson( "Ada" );
                 var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
                 var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
-                var known = scene.Alias( former );
+                var known = OpenOnTheWeb( former ).Session.PersonAliasGuid.Value;
 
                 Assert.AreEqual( "person_changed", ( string ) app.Post( ada, "join", new { CallerPersonAliasGuid = known, ChannelGuid = room } )["code"], "two people before the merge" );
 
@@ -276,6 +364,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 }
 
                 scene.WaitForPushes();
+                Assert.AreEqual( "ok", ( string ) app.Post( ada, "session", new { CallerPersonAliasGuid = known } )["session"]["gate"] );
+                Assert.AreEqual( "ok", ( string ) app.Post( ada, "token", new { CallerPersonAliasGuid = known } )["gate"] );
                 Assert.AreNotEqual( known, scene.Alias( ada ), "the app holds an alias that is not the primary one" );
 
                 Assert.AreEqual( "ok", ( string ) app.Post( ada, "join", new { CallerPersonAliasGuid = known, ChannelGuid = room } )["code"] );

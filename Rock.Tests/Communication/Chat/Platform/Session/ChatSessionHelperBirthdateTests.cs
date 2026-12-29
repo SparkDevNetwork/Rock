@@ -99,6 +99,8 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             _rockContext.Set<Rock.Model.Attribute>().AddRange( settings.Set<Rock.Model.Attribute>().ToList() );
 
             var person = Stored( null, null, null );
+            var alias = new PersonAlias { Id = 8, Guid = person.PrimaryAliasGuid.Value, PersonId = person.Id, Person = person };
+            _rockContext.Set<PersonAlias>().Add( alias );
             var response = new TrackingResponseContext();
             var request = new RockRequestContext( response );
             request.SetPersonSession( new PersonSession
@@ -107,13 +109,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 IsPersistent = true,
                 UserLoginId = 7,
                 UserLogin = new UserLogin { Id = 7, UserName = "first", PersonId = person.Id, IsConfirmed = true },
-                PersonAlias = new PersonAlias { PersonId = person.Id, Person = person }
+                PersonAlias = alias
             } );
             var block = new Rock.Blocks.Communication.Chat.ChatShell { RequestContext = request, RockContext = _rockContext };
             Assert.AreEqual( "age_verification_required", ChatSessionHelper.OpenSession( person, _rockContext ).Gate );
             Assert.IsNull( request.GetCookieValue( ChatSessionHelper.SignedInCookieName ) );
 
-            var action = block.SaveBirthdate( new DatePartsPickerValueBag { Year = RockDateTime.Now.Year - 30, Month = 4, Day = 12 } );
+            var date = new DatePartsPickerValueBag { Year = RockDateTime.Now.Year - 30, Month = 4, Day = 12 };
+            var action = block.SaveBirthdate( date, person.PrimaryAliasGuid );
             var result = ( ChatBirthdateResultBag ) action.Content;
             Assert.AreEqual( "ok", result.Session.Gate );
             Assert.AreEqual( person.PrimaryAliasGuid, result.Session.PersonAliasGuid );

@@ -57,10 +57,10 @@ namespace Rock.Communication.Chat.Platform.Doors
         internal const string OkCode = "ok";
 
         /// <summary>
-        /// The code the mobile app is answered with when the person signed in is not the one it
-        /// means to act as. It is about the sign-in, like the session gates' codes, and no door's own.
+        /// The sign-in changed since the page or app made the request.
         /// </summary>
         internal const string PersonChangedCode = "person_changed";
+        internal const string PersonChangedMessage = "Your chat session has ended. Refresh the page to continue.";
 
         // The contract's code for a platform that gave no usable answer, so asking again is worth it.
         private const string UnavailableCode = "rpc.unavailable";
@@ -339,18 +339,18 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>Whether it was saved, and whether the platform had taken it yet.</returns>
         internal static async Task<ChatPersonSettingResultBag> SavePersonSettingAsync( Person caller, Guid shownPersonAliasGuid, string setting, bool value, ChatSessionContext context, RockContext rockContext )
         {
+            // A window left open can send this after another window signed someone else in, and the
+            // sign-in travels with the request, so the change would land on the wrong person.
+            if ( caller != null && !IsCaller( caller, shownPersonAliasGuid, rockContext ) )
+            {
+                return new ChatPersonSettingResultBag { Code = PersonChangedCode, Message = PersonChangedMessage };
+            }
+
             // The same gates a session obeys, so nobody chat refuses can change how chat shows them.
             var gate = ChatSessionHelper.Evaluate( caller, context, rockContext );
             if ( !gate.Success )
             {
                 return new ChatPersonSettingResultBag { Code = ChatSessionHelper.ToGateCode( gate.Gate ), Message = "Chat is not available to you right now." };
-            }
-
-            // A window left open can send this after another window signed someone else in, and the
-            // sign-in travels with the request, so the change would land on the wrong person.
-            if ( !IsCaller( caller, shownPersonAliasGuid, rockContext ) )
-            {
-                return new ChatPersonSettingResultBag { Code = "door.not_allowed", Message = "Your chat session has ended. Refresh the page to continue." };
             }
 
             var isProfileDetails = setting == "profile_details";
@@ -1995,8 +1995,9 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns><c>true</c> when the alias is the caller's.</returns>
         internal static bool IsCaller( Person caller, Guid personAliasGuid, RockContext rockContext )
         {
-            return new PersonAliasService( rockContext ).Queryable()
-                .Any( a => a.Guid == personAliasGuid && a.PersonId == caller.Id );
+            return caller != null && personAliasGuid != Guid.Empty
+                && new PersonAliasService( rockContext ).Queryable()
+                    .Any( a => a.Guid == personAliasGuid && a.PersonId == caller.Id );
         }
 
         /// <summary>

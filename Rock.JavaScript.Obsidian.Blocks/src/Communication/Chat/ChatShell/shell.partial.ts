@@ -294,6 +294,9 @@ export type ReloadLoss = "extras" | "all";
 
 /** The shell a block holds. */
 export type ChatShell = {
+    /** Rock has answered for a different sign-in. */
+    personChanged: () => void;
+
     state: ShellState;
 
     /** The one decider of whether chat reaches its server, whose Try again the page offers. */
@@ -1798,6 +1801,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     return {
         state,
+        personChanged: signIn.personChanged,
         get hasUnsent() {
             return sender.hasPending || drafts.hasWords || attachments.hasFiles
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && (!ai.message.state.ended || ai.message.isChanged);

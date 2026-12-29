@@ -91,6 +91,9 @@ export type ShellSessionDependencies = {
 export type ShellSession = {
     session: ChatSession;
 
+    /** Stop using this person's session before loading the new sign-in. */
+    personChanged: () => void;
+
     /**
      * The start's wait as the page tells it: when it began, how many of its tries failed, and
      * whether the first quiet second is over.
@@ -379,9 +382,7 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         // first: a stopped session keeps no answer, so nothing written here leaves under this one.
         const person = answer.ok ? tokenPerson(answer.accessToken) : null;
         if (person !== null && personAliasGuid !== "" && person !== personAliasGuid.toLowerCase()) {
-            session.stop();
-            state.alertOwner = undefined;
-            (options.reloadPage ?? (() => globalThis.location?.reload()))();
+            personChanged();
             return answer;
         }
 
@@ -396,8 +397,15 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         return answer;
     }
 
+    function personChanged(): void {
+        session.stop();
+        state.alertOwner = undefined;
+        (options.reloadPage ?? (() => globalThis.location?.reload()))();
+    }
+
     return {
         session,
+        personChanged,
         waited: startWaited,
 
         start: async (): Promise<boolean> => {

@@ -237,11 +237,12 @@ function fakeShell(): Record<string, unknown> {
             removeItem: (key: string) => void mockStorage.delete(key)
         },
         tenantId: "t0000001-0000-4000-8000-000000000000",
-        personAliasGuid: (mockConfig.session as { personAliasGuid: string }).personAliasGuid,
-        signInMark: () => ({ owner: (mockConfig.session as { personAliasGuid: string }).personAliasGuid.toLowerCase(), kept: true })
+        personAliasGuid: (mockConfig.session as { personAliasGuid: string | null }).personAliasGuid ?? "",
+        signInMark: () => ({ owner: (mockConfig.session as { personAliasGuid: string | null }).personAliasGuid?.toLowerCase() ?? "", kept: true })
     });
     mockShell = {
         state,
+        personChanged: jest.fn(),
         // of all the shell asks for this, the drafts alone are real here
         get hasUnsent() {
             return drafts.hasWords;
@@ -806,6 +807,10 @@ function fakeMentions(): Record<string, unknown> {
         stop: jest.fn()
     };
 }
+
+jest.mock("@Obsidian/PageState", () => ({
+    useStore: () => ({ state: { currentPerson: { primaryAliasGuid: "page-owner" } } })
+}));
 
 jest.mock("@Obsidian/Utility/block", () => ({
     useConfigurationValues: () => mockConfig,
@@ -9618,6 +9623,13 @@ describe("the members panel", () => {
         expect(members.dismissRemoval).toHaveBeenCalledWith(annaMember.person_alias_guid);
     });
 
+    test("a join refused because the sign-in changed stops the old session and reloads", async () => {
+        await mountBlock(1200);
+        mockInvoke.mockResolvedValueOnce({ isSuccess: true, data: { code: "person_changed" } });
+        await mockShellOptions!.joinChannel!(team.channel_id);
+        expect(mockShell!.personChanged).toHaveBeenCalledTimes(1);
+    });
+
     test("the page asks Rock's doors for the rights, an add and a remove, and a door Rock answered without is unreached", async () => {
         await mountBlock(1200);
         const options = mockShellOptions!;
@@ -9629,10 +9641,11 @@ describe("the members panel", () => {
         expect(await options.addMembers!(team.channel_id, [annaMember.person_alias_guid])).toEqual({ code: "ok", message: null, isPending: true });
         expect(await options.removeMember!(team.channel_id, annaMember.person_alias_guid, null)).toEqual({ code: "door.unavailable", message: "Request failed", isPending: false });
 
+        const callerPersonAliasGuid = (mockConfig.session as { personAliasGuid: string }).personAliasGuid;
         expect(mockInvoke.mock.calls).toEqual([
             ["GetMemberRights", { channelGuid: team.channel_id }],
-            ["AddMembers", { channelGuid: team.channel_id, personAliasGuids: [annaMember.person_alias_guid] }],
-            ["RemoveMember", { channelGuid: team.channel_id, personAliasGuid: annaMember.person_alias_guid, replacementPersonAliasGuid: null }]
+            ["AddMembers", { callerPersonAliasGuid, channelGuid: team.channel_id, personAliasGuids: [annaMember.person_alias_guid] }],
+            ["RemoveMember", { callerPersonAliasGuid, channelGuid: team.channel_id, personAliasGuid: annaMember.person_alias_guid, replacementPersonAliasGuid: null }]
         ]);
     });
 
@@ -10172,10 +10185,25 @@ describe("a shell rebuilt by a birthdate save", () => {
         await settle();
         await settle();
 
-        expect(mockInvoke).toHaveBeenCalledWith("SaveBirthdate", expect.anything());
+        expect(mockInvoke).toHaveBeenCalledWith("SaveBirthdate", { birthDate: { year: 1990, month: 1, day: 1 }, callerPersonAliasGuid: (mockConfig.session as { personAliasGuid: string }).personAliasGuid });
         expect(mockShell).not.toBe(old);
         return { w, old };
     }
+
+    test("before a session exists the birthdate belongs to the person the Rock page opened for", async () => {
+        mockConfig.session = { gate: "age_verification_required", personAliasGuid: null };
+        const w = await mountBlock(1200);
+        Object.assign(mockShell!.state as Record<string, unknown>, { phase: "refused", gate: "age_verification_required" });
+        await settle();
+
+        mockInvoke.mockResolvedValueOnce({ isSuccess: true, data: { code: "person_changed" } });
+        const prompt = (await import("../../../../src/Communication/Chat/ChatShell/components/birthdatePrompt.partial.obs")).default;
+        w.findComponent(prompt).vm.$emit("save", { year: 1990, month: 1, day: 1 });
+        await settle();
+
+        expect(mockInvoke).toHaveBeenCalledWith("SaveBirthdate", expect.objectContaining({ callerPersonAliasGuid: "page-owner" }));
+        expect(mockShell!.personChanged).toHaveBeenCalledTimes(1);
+    });
 
     test("a composer's focus warms the new shell's @ picker", async () => {
         const { w, old } = await mountRebuilt();

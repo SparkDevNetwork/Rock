@@ -35,6 +35,7 @@ using Rock.ViewModels.Rest.Chat;
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
+using NonActionAttribute = System.Web.Http.NonActionAttribute;
 using RouteAttribute = System.Web.Http.RouteAttribute;
 #endif
 
@@ -47,9 +48,19 @@ namespace Rock.Rest.v2
     public sealed partial class ChatController
     {
         /// <summary>
+        /// Keeps the original entry point for callers without an intended alias.
+        /// </summary>
+        [NonAction]
+        public IActionResult MobileSession()
+        {
+            return MobileSession( null ).GetAwaiter().GetResult();
+        }
+
+        /// <summary>
         /// Runs the chat gates for the person signed in to the app, enrols them on their first
         /// open, and answers what the web's chat block is given plus the first church token.
         /// </summary>
+        /// <param name="options">The intended caller, if the app supplied one.</param>
         /// <returns>The session, the church's name and campuses, and the first token when the gates passed.</returns>
         [HttpPost]
         [Route( "mobile/session" )]
@@ -59,24 +70,29 @@ namespace Rock.Rest.v2
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [ProducesResponse( HttpStatusCode.Forbidden )]
         [SystemGuid.RestActionGuid( "2BD9EF73-7AC4-4029-835F-1E1CA14434B2" )]
-        public IActionResult MobileSession()
+        public Task<IActionResult> MobileSession( [FromBody] ChatMobileSessionOptionsBag options )
         {
-            var refusal = CheckMobileRequest();
-            if ( refusal != HttpStatusCode.OK )
-            {
-                return StatusCode( refusal );
-            }
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => Task.FromResult( ChatSessionHelper.OpenMobileSession( caller, rockContext ) ),
+                ( code, message ) => new ChatMobileSessionBag { Session = new ChatShellSessionBag { Gate = code } },
+                isCallerRequired: false );
+        }
 
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                return Ok( ChatSessionHelper.OpenMobileSession( RockRequestContext.CurrentPerson, rockContext ) );
-            }
+        /// <summary>
+        /// Keeps the original entry point for callers without an intended alias.
+        /// </summary>
+        [NonAction]
+        public IActionResult MobileToken()
+        {
+            return MobileToken( null ).GetAwaiter().GetResult();
         }
 
         /// <summary>
         /// Signs a fresh church token for the person signed in to the app, after running every
         /// chat gate again, so a person who lost access since chat opened gets no new token.
         /// </summary>
+        /// <param name="options">The intended caller, if the app supplied one.</param>
         /// <returns>The token and its expiry, or the gate that refused it.</returns>
         [HttpPost]
         [Route( "mobile/token" )]
@@ -86,18 +102,13 @@ namespace Rock.Rest.v2
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [ProducesResponse( HttpStatusCode.Forbidden )]
         [SystemGuid.RestActionGuid( "CAE2AD74-6AA4-4DF5-A3C5-57888F8B217B" )]
-        public IActionResult MobileToken()
+        public Task<IActionResult> MobileToken( [FromBody] ChatMobileSessionOptionsBag options )
         {
-            var refusal = CheckMobileRequest();
-            if ( refusal != HttpStatusCode.OK )
-            {
-                return StatusCode( refusal );
-            }
-
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                return Ok( ChatSessionHelper.MintToken( RockRequestContext.CurrentPerson, rockContext ) );
-            }
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => Task.FromResult( ChatSessionHelper.MintToken( caller, rockContext ) ),
+                ( code, message ) => new ChatChurchTokenBag { Gate = code },
+                isCallerRequired: false );
         }
 
         /// <summary>
@@ -166,14 +177,16 @@ namespace Rock.Rest.v2
 
         /// <summary>
         /// Runs a door for the person signed in to the app, once they are known to be the person the
-        /// app means. Every route that changes something as the caller goes through here.
+        /// app means. Starting a conversation, joining and leaving require an alias. Earlier apps
+        /// open a session and refresh a token without one.
         /// </summary>
         /// <typeparam name="TResult">The door's answer.</typeparam>
         /// <param name="callerPersonAliasGuid">The person the app means to act as, or null when it named nobody.</param>
         /// <param name="door">The door, given the caller and the context to work in.</param>
         /// <param name="refuse">Makes the door's own kind of refusal from a code and a sentence.</param>
+        /// <param name="isCallerRequired">Whether a missing alias must be refused too.</param>
         /// <returns>The door's answer, or why it was not asked.</returns>
-        private async Task<IActionResult> RunMobileDoorAsync<TResult>( Guid? callerPersonAliasGuid, Func<Person, RockContext, Task<TResult>> door, Func<string, string, TResult> refuse )
+        private async Task<IActionResult> RunMobileDoorAsync<TResult>( Guid? callerPersonAliasGuid, Func<Person, RockContext, Task<TResult>> door, Func<string, string, TResult> refuse, bool isCallerRequired = true )
         {
             var refusal = CheckMobileRequest();
             if ( refusal != HttpStatusCode.OK )
@@ -188,7 +201,8 @@ namespace Rock.Rest.v2
                 // A request can wait on the phone while one person signs out and another signs in, and
                 // the sign-in travels with it. This comes before the door's own gates, whose refusal
                 // would tell the first person's app about the second.
-                if ( !ChatDoorHelper.IsCaller( caller, callerPersonAliasGuid ?? Guid.Empty, rockContext ) )
+                if ( ( isCallerRequired || callerPersonAliasGuid.HasValue )
+                    && !ChatDoorHelper.IsCaller( caller, callerPersonAliasGuid ?? Guid.Empty, rockContext ) )
                 {
                     return Ok( refuse( ChatDoorHelper.PersonChangedCode, "Your chat session has ended. Open chat again to continue." ) );
                 }

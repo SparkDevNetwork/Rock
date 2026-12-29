@@ -1225,6 +1225,8 @@
     import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch, watchEffect } from "vue";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { useStore } from "@Obsidian/PageState";
+    import { HttpBodyData, HttpResult } from "@Obsidian/Types/Utility/http";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { ChatBirthdateResultBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatBirthdateResultBag";
     import { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
@@ -1313,11 +1315,25 @@
     import Skeleton from "./ui/skeleton.partial.obs";
 
     const config = useConfigurationValues<ChatShellInitializationBox>();
-    const invokeBlockAction = useInvokeBlockAction();
+    const invoke = useInvokeBlockAction();
+
+    /** A stale page must stop even when the action was a background enrolment or an automatic join. */
+    async function invokeBlockAction<T>(action: string, args?: HttpBodyData): Promise<HttpResult<T>> {
+        const result = await invoke<T>(action, args);
+        const answer = result.data as { code?: string, gate?: string } | null;
+        if (result.isSuccess && (answer?.code === "person_changed" || answer?.gate === "person_changed")) {
+            shell.value.personChanged();
+        }
+
+        return result;
+    }
 
     // #region Values
 
     const personAliasGuid = ref(config.session?.personAliasGuid ?? "");
+
+    // A birthdate prompt precedes the chat session. Keep the Rock page's owner from this first draw.
+    const birthdateCaller = config.session?.personAliasGuid ?? useStore().state.currentPerson?.primaryAliasGuid;
 
     /** The reader's own name and photo, for their messages the platform has sent no name with yet. */
     const personName = ref(fullName(config.session));
@@ -2148,8 +2164,12 @@
 
     async function onSaveBirthdate(birthDate: DatePartsPickerValueBag): Promise<void> {
         isSavingBirthdate.value = true;
-        const result = await invokeBlockAction<ChatBirthdateResultBag>("SaveBirthdate", { birthDate });
+        const result = await invokeBlockAction<ChatBirthdateResultBag>("SaveBirthdate", { birthDate, callerPersonAliasGuid: birthdateCaller });
         isSavingBirthdate.value = false;
+
+        if (result.data?.code === "person_changed") {
+            return;
+        }
 
         const outcome = birthdateOutcome({ isSuccess: result.isSuccess, statusCode: result.statusCode, data: result.data });
 
