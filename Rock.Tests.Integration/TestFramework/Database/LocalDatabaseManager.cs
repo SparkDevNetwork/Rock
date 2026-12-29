@@ -153,6 +153,55 @@ namespace Rock.Tests.Integration.TestFramework.Database
         }
 
         /// <summary>
+        /// Adds what Rock's exception log holds to the file the run names, when it names one: how often
+        /// each exception was logged, its type and its message. The next reset replaces the database,
+        /// and with it the only record of why a test failed where nobody was watching.
+        /// </summary>
+        /// <remarks>
+        /// Only counts, types and messages. The stack traces, form values and cookies Rock keeps beside
+        /// them stay out, because the file is made to be uploaded.
+        /// </remarks>
+        public void KeepExceptionLog()
+        {
+            var path = Environment.GetEnvironmentVariable( "ROCK_TEST_EXCEPTION_LOG" );
+            if ( path.IsNullOrWhiteSpace() )
+            {
+                return;
+            }
+
+            try
+            {
+                using ( var connection = new SqlConnection( ConnectionString ) )
+                using ( var command = connection.CreateCommand() )
+                {
+                    connection.Open();
+                    command.CommandText = @"
+SELECT COUNT(*), [ExceptionType], [Description]
+FROM [ExceptionLog]
+GROUP BY [ExceptionType], [Description]
+ORDER BY MIN( [Id] )";
+
+                    var lines = new List<string> { $"{DateTime.UtcNow:u} a test database was given up" };
+                    using ( var reader = command.ExecuteReader() )
+                    {
+                        while ( reader.Read() )
+                        {
+                            lines.Add( $"  {reader[0]} x {reader[1]}: {reader[2]}" );
+                        }
+                    }
+
+                    Directory.CreateDirectory( Path.GetDirectoryName( Path.GetFullPath( path ) ) );
+                    File.AppendAllLines( path, lines );
+                }
+            }
+            catch ( Exception ex )
+            {
+                // The record explains a failure; losing it must not become one.
+                LogHelper.LogWarning( $"The exception log was not kept: {ex.Message}" );
+            }
+        }
+
+        /// <summary>
         /// Runs the plugin migrations for the specified plugin assembly.
         /// </summary>
         /// <param name="pluginAssembly">The plugin assembly.</param>
