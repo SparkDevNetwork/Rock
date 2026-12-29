@@ -21,13 +21,19 @@ using Rock.AI.Agent.Mcp;
 namespace Rock.AI.Agent;
 
 /// <summary>
-/// Called automatically by Rock during startup to allow this plugin to
-/// register services with the dependency injection system.
+/// Registers the AI agent services with the dependency injection system.
 /// </summary>
-internal class ConfigureAgentServices : Plugin.IConfigureServices
+internal static class ConfigureAgentServices
 {
-    /// <inheritdoc/>
-    public void ConfigureServices( IServiceCollection services )
+    /// <summary>
+    /// Adds the AI agent services to the service collection.
+    /// </summary>
+    /// <remarks>
+    /// This is called early during application startup, before the database or
+    /// cache can be used.
+    /// </remarks>
+    /// <param name="services">The service collection the services are added to.</param>
+    public static void ConfigureServices( IServiceCollection services )
     {
         services.AddSingleton<AI.TextProcessingService, TextProcessingServiceImplementation>();
         services.AddScoped<ChatAgentBuilder, ChatAgentBuilderImplementation>();

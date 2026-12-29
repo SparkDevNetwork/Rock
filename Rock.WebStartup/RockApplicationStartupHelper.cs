@@ -503,21 +503,7 @@ namespace Rock.WebStartup
 
             sc.AddSingleton<IRockContextFactory, RockContextFactory>();
 
-            foreach ( var configurationType in Rock.Reflection.FindTypes( typeof( Plugin.IConfigureServices ) ) )
-            {
-                try
-                {
-                    var configurationInstance = Activator.CreateInstance( configurationType.Value ) as Plugin.IConfigureServices;
-                    configurationInstance.ConfigureServices( sc );
-
-                }
-                catch ( Exception ex )
-                {
-                    // We are too early in the startup to use any meaningful
-                    // logging. So just write it to the debug console for now.
-                    Debug.WriteLine( $"Error configuring services for {configurationType.Value.FullName}: {ex.Message}" );
-                }
-            }
+            AI.Agent.ConfigureAgentServices.ConfigureServices( sc );
         }
 
         /// <summary>
