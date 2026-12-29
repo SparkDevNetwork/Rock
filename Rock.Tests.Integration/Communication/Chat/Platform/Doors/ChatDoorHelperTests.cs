@@ -144,13 +144,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
 
                 // Each side three times, all released together, each in its own request and context.
+                // Each on a thread of its own too: a start here blocks its thread while it waits for its
+                // push, which needs one of the pool's. Rock awaits that push and blocks none. Six starts on
+                // the pool of a small machine left the pushes none until the wait was over.
                 var gate = new ManualResetEventSlim( false );
                 var starts = Enumerable.Range( 0, 6 )
-                    .Select( i => Task.Run( () =>
+                    .Select( i => Task.Factory.StartNew( () =>
                     {
                         gate.Wait();
                         return i % 2 == 0 ? scene.Start( ada, scene.Alias( bo ) ) : scene.Start( bo, scene.Alias( ada ) );
-                    } ) )
+                    }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default ) )
                     .ToList();
                 gate.Set();
                 Task.WaitAll( starts.ToArray() );
