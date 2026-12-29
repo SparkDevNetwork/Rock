@@ -146,6 +146,26 @@ describe("a tray's files", () => {
         expect(tray.files.map(f => [f.name, f.status])).toEqual([["notes.txt", "uploading"]]);
     });
 
+    // A hosted project's own address refuses an upload that takes longer than the token lives. Storage's address does not.
+    test.each([
+        ["https://church.supabase.co", "https://church.storage.supabase.co"],
+        ["https://church.supabase.co/", "https://church.storage.supabase.co"],
+        ["https://church.storage.supabase.co", "https://church.storage.supabase.co"],
+        ["https://chat.church.org", "https://chat.church.org"],
+        ["https://church.supabase.co.church.org", "https://church.supabase.co.church.org"],
+        ["https://church.notsupabase.co", "https://church.notsupabase.co"],
+        ["http://localhost:47321", "http://localhost:47321"]
+    ])("a file for the platform at %s goes up to %s", async (project, storage) => {
+        const h = harness();
+        h.dependencies.projectUrl = project;
+        const attachments = createAttachments(h.dependencies);
+
+        attachments.trayFor(channel, channel).add([picked("notes.txt", "text/plain")]);
+        await settle();
+
+        expect(h.requests.map(request => request.url)).toEqual([expect.stringMatching(new RegExp(`^${storage}/storage/v1/object/chat-attachments/${tenant}/[0-9a-f-]{36}$`))]);
+    });
+
     test("an upload reports its progress, and once Storage takes it the tray is ready and hands it over in the order picked", async () => {
         const h = harness();
         const attachments = createAttachments(h.dependencies);

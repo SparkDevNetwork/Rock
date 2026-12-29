@@ -729,6 +729,13 @@ type KeptFile = { blob: Blob, item: FileItem, file: TrayFile, channelId: string 
  */
 export function createAttachments(dependencies: AttachmentDependencies): Attachments {
     const projectUrl = dependencies.projectUrl.replace(/\/+$/, "");
+
+    // Where a file's bytes are sent. A hosted project's own address holds them back until it has
+    // them all, and an upload that takes longer than the platform token lives is then refused, so
+    // they go to Storage's address instead. Any other address has no second one. The person's token
+    // goes there, so all of the host has to be one supabase-js knows as hosted.
+    const uploadUrl = projectUrl.replace(/^(https?:\/\/[^./]+)\.(supabase\.(?:co|in|red))(?=[:/]|$)/i, "$1.storage.$2");
+
     const codec = dependencies.codec ?? browserImageCodec;
     const objectUrls = dependencies.objectUrls ?? { create: (blob: Blob) => URL.createObjectURL(blob), revoke: (url: string) => URL.revokeObjectURL(url) };
     const now = dependencies.now ?? ((): number => Date.now());
@@ -834,7 +841,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                 }
                 resolve(isUp);
             };
-            request.open("POST", `${projectUrl}/storage/v1/object/${bucket}/${key}`);
+            request.open("POST", `${uploadUrl}/storage/v1/object/${bucket}/${key}`);
             request.setRequestHeader("apikey", dependencies.publishableKey);
             request.setRequestHeader("Authorization", `Bearer ${token}`);
             // A key is taken once; a second upload to it is refused rather than replacing the first.
