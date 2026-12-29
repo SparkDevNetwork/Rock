@@ -33,6 +33,12 @@ using Rock.Security;
 using Rock.Web.Cache;
 using Rock.Web.UI.Controls;
 
+#if NET
+using EFDbContext = Microsoft.EntityFrameworkCore.DbContext;
+#else
+using EFDbContext = System.Data.Entity.DbContext;
+#endif
+
 namespace Rock.Reporting
 {
     /// <summary>
@@ -682,11 +688,7 @@ namespace Rock.Reporting
         /// Gets the most appropriate database context for this DataView's EntityType
         /// </summary>
         /// <returns></returns>
-#if REVIEW_NET
-        private Microsoft.EntityFrameworkCore.DbContext GetDbContextForDataView( IDataViewDefinition dataView )
-#else
-        private System.Data.Entity.DbContext GetDbContextForDataView( IDataViewDefinition dataView )
-#endif
+        private EFDbContext GetDbContextForDataView( IDataViewDefinition dataView )
         {
             if ( dataView.DisableUseOfReadOnlyContext )
             {
@@ -708,11 +710,7 @@ namespace Rock.Reporting
         /// <param name="entityTypeId"></param>
         /// <param name="dbContext">The database context.</param>
         /// <returns></returns>
-#if REVIEW_NET
-        private IService GetServiceForEntityType( int? entityTypeId, Microsoft.EntityFrameworkCore.DbContext dbContext )
-#else
-        private IService GetServiceForEntityType( int? entityTypeId, System.Data.Entity.DbContext dbContext )
-#endif
+        private IService GetServiceForEntityType( int? entityTypeId, EFDbContext dbContext )
         {
             if ( entityTypeId.HasValue )
             {

@@ -45,7 +45,10 @@ using Rock.Web.Cache;
 #if NETFRAMEWORK
 using System.Web.Http.Results;
 
+using EFEntityState = System.Data.Entity.EntityState;
 using IActionResult = System.Web.Http.IHttpActionResult;
+#else
+using EFEntityState = Microsoft.EntityFrameworkCore.EntityState;
 #endif
 
 namespace Rock.Rest
@@ -516,11 +519,7 @@ namespace Rock.Rest
         /// <returns><c>true</c> if the entity is tracked by the context; otherwise <c>false</c>.</returns>
         private static bool IsTrackedEntity( object entity, DbContext context )
         {
-#if REVIEW_NETFRAMEWORK
-            return context != null && context.Entry( entity ).State != System.Data.Entity.EntityState.Detached;
-#else
-            return context != null && context.Entry( entity ).State != Microsoft.EntityFrameworkCore.EntityState.Detached;
-#endif
+            return context != null && context.Entry( entity ).State != EFEntityState.Detached;
         }
 
         #region .NET Core compatible methods

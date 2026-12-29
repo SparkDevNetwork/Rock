@@ -30,7 +30,7 @@ namespace Rock.Reporting
         /// <value>
         /// The database context.
         /// </value>
-#if REVIEW_NET
+#if NET
         public Microsoft.EntityFrameworkCore.DbContext DbContext { get; set; }
 #else
         public System.Data.Entity.DbContext DbContext { get; set; }

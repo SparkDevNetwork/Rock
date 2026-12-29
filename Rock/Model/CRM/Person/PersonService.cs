@@ -4031,11 +4031,7 @@ namespace Rock.Model
             rockContext = rockContext ?? RockApp.Current.CreateRockContext();
             using ( rockContext )
             {
-#if REVIEW_NET
-                rockContext.Database.ExecuteSqlRaw( sql );
-#else
                 rockContext.Database.ExecuteSqlCommand( sql );
-#endif
             }
         }
 
@@ -4829,11 +4825,7 @@ FROM (
             }
             else
             {
-#if REVIEW_NET
-                return rockContext.Database.ExecuteSqlRaw( sqlUpdateBuilder.ToString() );
-#else
                 return rockContext.Database.ExecuteSqlCommand( sqlUpdateBuilder.ToString() );
-#endif
             }
         }
 
@@ -4872,11 +4864,7 @@ FROM (
             // Make sure the GivingId is correct.
             if ( person.GivingId != correctGivingId )
             {
-#if REVIEW_NET
-                rockContext.Database.ExecuteSqlRaw( $"UPDATE [Person] SET [GivingId] = '{correctGivingId}' WHERE [Id] = {personId}" );
-#else
                 rockContext.Database.ExecuteSqlCommand( $"UPDATE [Person] SET [GivingId] = '{correctGivingId}' WHERE [Id] = {personId}" );
-#endif
             }
         }
 
@@ -4903,11 +4891,7 @@ WHERE GivingId IS NULL OR GivingId != (
 			ELSE 'P' + CONVERT([varchar], [Id])
 			END
 		)";
-#if REVIEW_NET
-            return rockContext.Database.ExecuteSqlRaw( sql );
-#else
             return rockContext.Database.ExecuteSqlCommand( sql );
-#endif
         }
 
         /// <summary>
@@ -4969,11 +4953,7 @@ FROM (
             }
             else
             {
-#if REVIEW_NET
-                return rockContext.Database.ExecuteSqlRaw( sqlUpdateBuilder.ToString() );
-#else
                 return rockContext.Database.ExecuteSqlCommand( sqlUpdateBuilder.ToString() );
-#endif
             }
         }
 

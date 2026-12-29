@@ -39,15 +39,9 @@ If you are not sure, leave the `REVIEW_` prefix.
 
 These blocks work on .NET, but one code path could probably replace the `#if`. They keep the `REVIEW_` prefix until that is decided. This list is written by hand and is not complete.
 
-**.NET Framework would keep running the same code:**
+The ones found so far where .NET Framework keeps running the same code are done. For a block where only a type name differs, use a `using` alias at the top of the file, like `EFDbContext` in `DataViewQueryBuilder.cs`. For SQL that returns no rows, call `ExecuteSqlCommand`, which works on both.
 
-| File | Idea |
-|---|---|
-| `PersonService.cs` (five updates of every person), `RegistrationSessionService.cs` (table lock) | Call `ExecuteSqlCommand` on both. `DatabaseFacadeExtensions` already has it for .NET, and it also handles SQL that contains braces, which `ExecuteSqlRaw` does not. |
-| `DataViewQueryBuilder.cs`, `GetQueryableOptions.cs`, `BenevolenceRequestChangeTransaction.cs`, `ApiControllerBase.cs` (`EntityState` check) | Only a type name differs. Use a `using` alias, like `EFDbContext` in `DataView.Logic.cs`. |
-| `DataViewFilter.cs` (`ChildFilters`), `BenevolenceRequest.cs` (`BenevolenceResults`) | Only the name of a private field differs. Use the .NET name on both. |
-
-**.NET Framework would run different code, so a person has to approve each one:**
+In the ones below, .NET Framework would run different code, so a person has to approve each one:
 
 | File | Idea | Check first |
 |---|---|---|
@@ -76,14 +70,14 @@ These blocks work on .NET, but one code path could probably replace the `#if`. T
 
 ## Counts
 
-Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29). **1108** `REVIEW_` blocks in **540** files.
+Generated from `feature-dh-single-code-path` (based on `5e87fe6c2e`, 2026-12-29). **1079** `REVIEW_` blocks in **529** files.
 
 | Kind | Blocks | Files | What it means |
 |---|---|---|---|
 | Stub | 63 | 39 | The .NET side is empty, throws, or only returns a default value. |
-| Converted | 441 | 211 | The .NET side has code that nobody has signed off. |
+| Converted | 413 | 200 | The .NET side has code that nobody has signed off. |
 | No .NET side | 501 | 342 | The code only exists on .NET Framework. |
-| `using` only | 96 | 86 | Only swaps `using` directives. Not listed below. |
+| `using` only | 95 | 85 | Only swaps `using` directives. Not listed below. |
 | Attribute only | 5 | 5 | Only .NET Framework attributes. Not listed below. |
 | Not built for .NET | 2 | 2 | The project files leave the whole file out of the .NET build. Not listed below. |
 
@@ -97,10 +91,9 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock.Blocks/CheckIn` |  |  | 1 |
 | `Rock.Blocks/CheckIn/Manager` |  |  | 2 |
 | `Rock.Blocks/Cms` | 1 | 4 | 3 |
-| `Rock.Blocks/Communication` |  | 1 |  |
 | `Rock.Blocks/Connection` |  | 8 |  |
 | `Rock.Blocks/Core` | 2 | 5 |  |
-| `Rock.Blocks/Engagement` |  | 4 |  |
+| `Rock.Blocks/Engagement` |  | 3 |  |
 | `Rock.Blocks/Engagement/SignUp` |  | 4 |  |
 | `Rock.Blocks/Engagement/Steps` |  | 1 |  |
 | `Rock.Blocks/Event` | 1 |  |  |
@@ -116,7 +109,7 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock.Blocks/Utility` |  | 1 |  |
 | `Rock.Blocks/Workflow` | 1 | 1 | 2 |
 | `Rock.NCOA` |  | 3 |  |
-| `Rock.Rest` |  | 20 | 3 |
+| `Rock.Rest` |  | 19 | 3 |
 | `Rock.Rest/Filters` |  | 11 | 3 |
 | `Rock.Rest/v2` | 3 | 68 | 12 |
 | `Rock.Rest/v2/Models` |  | 1 |  |
@@ -181,17 +174,17 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/MergeTemplates` |  |  | 4 |
 | `Rock/Mobile` | 2 |  |  |
 | `Rock/Model/CMS` | 2 | 2 | 10 |
-| `Rock/Model/CRM` |  | 10 | 1 |
+| `Rock/Model/CRM` |  | 5 | 1 |
 | `Rock/Model/Communication` |  | 2 |  |
 | `Rock/Model/Connection` |  | 9 |  |
-| `Rock/Model/Core` |  | 20 | 6 |
+| `Rock/Model/Core` |  | 18 | 6 |
 | `Rock/Model/Engagement` |  | 1 |  |
-| `Rock/Model/Event` |  | 12 |  |
-| `Rock/Model/Finance` | 2 | 3 | 1 |
+| `Rock/Model/Event` |  | 7 |  |
+| `Rock/Model/Finance` | 2 | 1 | 1 |
 | `Rock/Model/Group` | 1 | 7 | 2 |
 | `Rock/Model/LMS` |  | 1 |  |
 | `Rock/Model/Prayer` |  | 1 |  |
-| `Rock/Model/Reporting` | 1 | 15 | 1 |
+| `Rock/Model/Reporting` | 1 | 9 | 1 |
 | `Rock/Model/Security` |  | 2 | 1 |
 | `Rock/Model/Workflow` |  |  | 1 |
 | `Rock/Net` |  |  | 7 |
@@ -199,7 +192,7 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/Personalization/PersonalizationRequestFilters` |  |  | 8 |
 | `Rock/Plugin` |  |  | 1 |
 | `Rock/Polyfills` |  | 1 |  |
-| `Rock/Reporting` |  | 5 | 9 |
+| `Rock/Reporting` |  | 2 | 9 |
 | `Rock/Reporting/Dashboard` |  |  | 2 |
 | `Rock/Reporting/DataFilter` |  | 8 | 60 |
 | `Rock/Reporting/DataSelect` | 1 | 1 | 63 |
@@ -209,11 +202,11 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/Storage/AssetStorage` | 3 | 2 | 9 |
 | `Rock/Storage/Provider` |  | 1 | 1 |
 | `Rock/Tasks` |  | 1 |  |
-| `Rock/Transactions` |  | 3 | 2 |
+| `Rock/Transactions` |  | 2 | 2 |
 | `Rock/Tv` | 3 |  | 1 |
 | `Rock/UniversalSearch/IndexComponents` |  | 2 |  |
 | `Rock/UniversalSearch/IndexModels` |  |  | 1 |
-| `Rock/Utility` |  | 3 | 19 |
+| `Rock/Utility` |  | 2 | 19 |
 | `Rock/Utility/ExtensionMethods` |  | 6 | 9 |
 | `Rock/Utility/Settings` |  | 2 |  |
 | `Rock/Web` | 1 | 7 | 16 |
@@ -310,12 +303,6 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock.Blocks/Cms/MediaElementDetail.cs:870-885` | `LoadIndividualPlays` | `#if` / `#else` | 5 |
 | `Rock.Blocks/Cms/PageMenu.cs:209-213` | `Render` | `#if` / `#else` | 1 |
 
-### Rock.Blocks/Communication (1)
-
-| Location | Near member | Shape | .NET lines |
-|---|---|---|---|
-| `Rock.Blocks/Communication/CommunicationEntry.cs:2418-2422` | `UpdateCommunication` | `#if` / `#else` | 1 |
-
 ### Rock.Blocks/Connection (8)
 
 | Location | Near member | Shape | .NET lines |
@@ -339,13 +326,12 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock.Blocks/Core/ExceptionList.cs:620-624` | `GetExceptionCountsPerDay` | `#if` / `#else` | 1 |
 | `Rock.Blocks/Core/LocationDetail.cs:466-478` | `UpdateEntityFromBox` | `#if` / `#else` | 4 |
 
-### Rock.Blocks/Engagement (4)
+### Rock.Blocks/Engagement (3)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock.Blocks/Engagement/ConnectionOperationalSnapshot.cs:733-737` | `GetConnectors` | `#if` / `#else` | 1 |
 | `Rock.Blocks/Engagement/ConnectionOperationalSnapshot.cs:753-757` | `GetConnectors` | `#if` / `#else` | 1 |
-| `Rock.Blocks/Engagement/ConnectionTypeDetail.cs:1805-1817` | `Save` | `#if` / `#else` | 5 |
 | `Rock.Blocks/Engagement/StepProgramDetail.cs:2052-2066` | `GetStepFlowParameters` | `#if` / `#else` | 2 |
 
 ### Rock.Blocks/Engagement/SignUp (4)
@@ -424,15 +410,14 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock.NCOA/Ncoa.cs:829-837` | `IsCloseToCampus` | `#if` / `#else` | 3 |
 | `Rock.NCOA/Ncoa.cs:843-860` | `IsCloseToCampus` | `#if` / `#else` | 1 |
 
-### Rock.Rest (20)
+### Rock.Rest (19)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock.Rest/ApiControllerBase.cs:64-69` | `ApiControllerBase` | `#if` / `#else` | 1 |
-| `Rock.Rest/ApiControllerBase.cs:79-94` | `RockRequestContext` | `#if` / `#else` | 1 |
-| `Rock.Rest/ApiControllerBase.cs:126-130` | `GetPerson` | `#if` / `#else` | 1 |
-| `Rock.Rest/ApiControllerBase.cs:216-237` | `IsCurrentPersonAuthorized` | `#if` / `#else` | 6 |
-| `Rock.Rest/ApiControllerBase.cs:519-523` | `IsTrackedEntity` | `#if` / `#else` | 1 |
+| `Rock.Rest/ApiControllerBase.cs:67-72` | `ApiControllerBase` | `#if` / `#else` | 1 |
+| `Rock.Rest/ApiControllerBase.cs:82-97` | `RockRequestContext` | `#if` / `#else` | 1 |
+| `Rock.Rest/ApiControllerBase.cs:129-133` | `GetPerson` | `#if` / `#else` | 1 |
+| `Rock.Rest/ApiControllerBase.cs:219-240` | `IsCurrentPersonAuthorized` | `#if` / `#else` | 6 |
 | `Rock.Rest/ApprovalFieldGuard.cs:585-589` | `HasContentChanged` | `#if` / `#else` | 1 |
 | `Rock.Rest/CrudEndpointHelper.cs:171-175` | `Create` | `#if` / `#else` | 1 |
 | `Rock.Rest/CrudEndpointHelper.cs:363-367` | `Get` | `#if` / `#else` | 1 |
@@ -802,7 +787,7 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/Model/CMS/BlockType/BlockTypeService.cs:93-98` | `VerifyBlockTypeInstanceProperties` | `#if` / `#else` | 1 |
 | `Rock/Model/CMS/BlockType/BlockTypeService.cs:689-693` | `BlockTypesToDisplay` | `#if` / `#else` | 1 |
 
-### Rock/Model/CRM (10)
+### Rock/Model/CRM (5)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
@@ -810,11 +795,6 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/Model/CRM/Person/PersonExtensionMethods.cs:499-507` | `WhereAgeRange` | `#if` / `#else` | 3 |
 | `Rock/Model/CRM/Person/PersonService.cs:2249-2320` | `GetGroupMembers` | `#if` / `#else` | 26 |
 | `Rock/Model/CRM/Person/PersonService.cs:3411-3421` | `GetSpousesFullName` | `#if` / `#else` | 4 |
-| `Rock/Model/CRM/Person/PersonService.cs:4034-4038` | `UpdateBirthDateAll` | `#if` / `#else` | 1 |
-| `Rock/Model/CRM/Person/PersonService.cs:4832-4836` | `UpdatePersonsPrimaryFamily` | `#if` / `#else` | 1 |
-| `Rock/Model/CRM/Person/PersonService.cs:4875-4879` | `UpdateGivingId` | `#if` / `#else` | 1 |
-| `Rock/Model/CRM/Person/PersonService.cs:4906-4910` | `UpdateGivingIdAll` | `#if` / `#else` | 1 |
-| `Rock/Model/CRM/Person/PersonService.cs:4972-4976` | `UpdatePersonGivingLeaderId` | `#if` / `#else` | 1 |
 | `Rock/Model/CRM/UserLogin/UserLogin.Logic.cs:190-205` | `GetCurrentUserName` | `#if` / `#else` | 5 |
 
 ### Rock/Model/Communication (2)
@@ -838,18 +818,16 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/Model/Connection/ConnectionType/ConnectionTypeService.cs:798-802` | `GetConnectionRequestCompletionMetricsAggregateSummary` | `#if` / `#else` | 1 |
 | `Rock/Model/Connection/ConnectionType/ConnectionTypeService.cs:812-816` | `GetConnectionRequestCompletionMetricsAggregateSummary` | `#if` / `#else` | 1 |
 
-### Rock/Model/Core (20)
+### Rock/Model/Core (18)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Model/Core/AttributeMatrixItem/AttributeMatrixItem.Logic.cs:118-122` | `BuildHistoryItems` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/AttributeValue/AttributeValue.SaveHook.cs:89-93` | `PreSave` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/AttributeValue/AttributeValueService.cs:158-162` | `UpdateAllValueAsDateTimeFromTextValue` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/BinaryFile/BinaryFile.SaveHook.cs:191-195` | `PreSave` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/Document/Document.cs:137-141` | `BinaryFileId` | .NET only | 2 |
 | `Rock/Model/Core/ExceptionLog/ExceptionLogService.cs:212-222` | `LogException` | .NET only | 4 |
 | `Rock/Model/Core/Location/Location.cs:435-437` | `Devices` | .NET only | 1 |
-| `Rock/Model/Core/Note/Note.SaveHook.cs:150-154` | `RunAIApproval` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/PersonToken/PersonToken.WebForms.cs:39-64` | `ObfuscateRockMagicToken` | `#if` / `#else` | 10 |
 | `Rock/Model/Core/Reminder/ReminderService.cs:267-271` | `GetActiveReminders` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/Schedule/Schedule.cs:211-213` | `GroupLocations` | .NET only | 1 |
@@ -869,7 +847,7 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 |---|---|---|---|
 | `Rock/Model/Engagement/StreakType/StreakTypeService.cs:1795-1799` | `HandleInteractionRecord` | `#if` / `#else` | 1 |
 
-### Rock/Model/Event (12)
+### Rock/Model/Event (7)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
@@ -877,21 +855,14 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/Model/Event/Attendance/AttendanceService.cs:4159-4163` | `GetAttendanceWithSummaryDateTime` | `#if` / `#else` | 1 |
 | `Rock/Model/Event/EventCalendar/EventCalendar.cs:106-118` | `EventCalendarItems` | `#if` / `#else` | 4 |
 | `Rock/Model/Event/EventItem/EventItem.cs:159-172` | `EventCalendarItems` | `#if` / `#else` | 4 |
-| `Rock/Model/Event/EventItem/EventItem.cs:198-210` | `EventItemAudiences` | `#if` / `#else` | 4 |
 | `Rock/Model/Event/InteractiveExperienceAnswer/InteractiveExperienceAnswerService.cs:120-124` | `RecordActionResponse` | `#if` / `#else` | 1 |
 | `Rock/Model/Event/InteractiveExperienceOccurrence/InteractiveExperienceOccurrenceService.cs:536-540` | `GetValidOccurrences` | `#if` / `#else` | 1 |
 | `Rock/Model/Event/InteractiveExperienceOccurrence/InteractiveExperienceOccurrenceService.cs:546-553` | `GetValidOccurrences` | `#if` / `#else` | 4 |
-| `Rock/Model/Event/RegistrationSession/RegistrationSessionService.cs:67-71` | `TryToRenewSession` | `#if` / `#else` | 1 |
-| `Rock/Model/Event/RegistrationSession/RegistrationSessionService.cs:194-198` | `CreateOrUpdateSession` | `#if` / `#else` | 1 |
-| `Rock/Model/Event/RegistrationTemplate/RegistrationTemplate.cs:938-950` | `Instances` | `#if` / `#else` | 4 |
-| `Rock/Model/Event/RegistrationTemplate/RegistrationTemplate.cs:961-973` | `Forms` | `#if` / `#else` | 4 |
 
-### Rock/Model/Finance (3)
+### Rock/Model/Finance (1)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Model/Finance/BenevolenceRequest/BenevolenceRequest.cs:262-266` | `BenevolenceRequest` | `#if` / `#else` | 1 |
-| `Rock/Model/Finance/BenevolenceRequest/BenevolenceRequest.cs:337-349` | `BenevolenceResults` | `#if` / `#else` | 4 |
 | `Rock/Model/Finance/FinancialScheduledTransaction/FinancialScheduledTransactionService.cs:51-55` | `Get` | `#if` / `#else` | 1 |
 
 ### Rock/Model/Group (7)
@@ -918,24 +889,18 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 |---|---|---|---|
 | `Rock/Model/Prayer/PrayerRequest/PrayerRequestService.cs:873-877` | `FilterByRecentlyPrayedFor` | `#if` / `#else` | 1 |
 
-### Rock/Model/Reporting (15)
+### Rock/Model/Reporting (9)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Model/Reporting/AnalyticsSourceDate/AnalyticsSourceDate.Logic.cs:171-175` | `GenerateAnalyticsSourceDateData` | `#if` / `#else` | 1 |
-| `Rock/Model/Reporting/AnalyticsSourceDate/AnalyticsSourceDate.Logic.cs:341-345` | `GenerateAnalyticsSourceDateData` | `#if` / `#else` | 1 |
-| `Rock/Model/Reporting/AnalyticsSourceDate/AnalyticsSourceDate.Logic.cs:348-352` | `GenerateAnalyticsSourceDateData` | `#if` / `#else` | 1 |
+| `Rock/Model/Reporting/AnalyticsSourceDate/AnalyticsSourceDate.Logic.cs:337-341` | `GenerateAnalyticsSourceDateData` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:107-112` | `SaveBoundaryAndCensusData` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:127-132` | `SaveBoundaryAndCensusData` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:172-224` | `GetZipCodeCensusData` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:344-353` | `CalculateGeoFence` | `#if` / `#else` | 2 |
 | `Rock/Model/Reporting/DataView/DataView.Logic.cs:212-216` | `GetDbContext` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/DataView/DataView.Logic.cs:528-532` | `GetQuery` | `#if` / `#else` | 1 |
-| `Rock/Model/Reporting/DataViewFilter/DataViewFilter.cs:157-167` | `ChildFilters` | `#if` / `#else` | 4 |
-| `Rock/Model/Reporting/Metric/MetricService.cs:75-79` | `EnsureMetricAnalyticsViews` | `#if` / `#else` | 1 |
-| `Rock/Model/Reporting/Metric/MetricService.cs:176-182` | `EnsureMetricAnalyticsViews` | `#if` / `#else` | 2 |
-| `Rock/Model/Reporting/Metric/MetricService.cs:187-191` | `EnsureMetricAnalyticsViews` | `#if` / `#else` | 1 |
-| `Rock/Model/Reporting/Metric/MetricService.cs:198-202` | `EnsureMetricAnalyticsViews` | `#if` / `#else` | 1 |
+| `Rock/Model/Reporting/Metric/MetricService.cs:185-189` | `EnsureMetricAnalyticsViews` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/Report/Report.WebForms.cs:316-320` | `GetQueryable` | `#if` / `#else` | 1 |
 
 ### Rock/Model/Security (2)
@@ -951,15 +916,12 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 |---|---|---|---|
 | `Rock/Polyfills/EFSqlFunctions.cs` (whole file) |  | .NET only | 9 |
 
-### Rock/Reporting (5)
+### Rock/Reporting (2)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Reporting/DataViewQueryBuilder.cs:245-249` | `GetDataViewQuery` | `#if` / `#else` | 1 |
-| `Rock/Reporting/DataViewQueryBuilder.cs:685-689` | `GetDbContextForDataView` | `#if` / `#else` | 1 |
-| `Rock/Reporting/DataViewQueryBuilder.cs:697-701` | `GetDbContextForDataView` | `#if` / `#else` | 1 |
-| `Rock/Reporting/DataViewQueryBuilder.cs:711-715` | `GetServiceForEntityType` | `#if` / `#else` | 1 |
-| `Rock/Reporting/GetQueryableOptions.cs:33-37` | `DbContext` | `#if` / `#else` | 1 |
+| `Rock/Reporting/DataViewQueryBuilder.cs:251-255` | `GetDataViewQuery` | `#if` / `#else` | 1 |
+| `Rock/Reporting/DataViewQueryBuilder.cs:699-703` | `GetDbContextForDataView` | `#if` / `#else` | 1 |
 
 ### Rock/Reporting/DataFilter (8)
 
@@ -1019,11 +981,10 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 |---|---|---|---|
 | `Rock/Tasks/UpdatePersonAliasPersonalizationData.cs:53-57` | `Execute` | `#if` / `#else` | 1 |
 
-### Rock/Transactions (3)
+### Rock/Transactions (2)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Transactions/BenevolenceRequestChangeTransaction.cs:55-59` | `BenevolenceRequestChangeTransaction` | `#if` / `#else` | 1 |
 | `Rock/Transactions/IdentifySmsOptOutCommunicationRecipientTransaction.cs:104-108` | `Execute` | `#if` / `#else` | 1 |
 | `Rock/Transactions/InteractionTransaction.cs:624-652` | `Initialize` | `#if` / `#else` | 2 |
 
@@ -1034,13 +995,12 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock/UniversalSearch/IndexComponents/Lucene.cs:925-930` | `CreateIndex` | `#if` / `#else` | 1 |
 | `Rock/UniversalSearch/IndexComponents/Lucene.cs:997-1002` | `IndexDocument` | `#if` / `#else` | 1 |
 
-### Rock/Utility (3)
+### Rock/Utility (2)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Utility/IdHasher.cs:50-64` | `IdHasher` | `#if` / `#else` | 1 |
 | `Rock/Utility/Reflection.cs:1165-1173` | `GetPluginAssemblies` | `#if` / `#else` | 3 |
-| `Rock/Utility/RockDateTimeHelper.cs:141-169` | `UpdateSundayDateData` | `#if` / `#else` | 12 |
 
 ### Rock/Utility/ExtensionMethods (6)
 
@@ -1141,7 +1101,7 @@ Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29).
 | `Rock.Blocks/Rsvp/RsvpDetail.cs` | 644 | 4 |
 | `Rock.Blocks/Security/Login.cs` | whole file | 1721 |
 | `Rock.Blocks/Workflow/WorkflowEntry.cs` | 1567, 2097 | 287 |
-| `Rock.Rest/ApiControllerBase.cs` | 132, 142, 528 | 24 |
+| `Rock.Rest/ApiControllerBase.cs` | 135, 145, 527 | 24 |
 | `Rock.Rest/Filters/AuthenticateAttribute.cs` | 61, 106, 216 | 73 |
 | `Rock.Rest/v2/BlockActionsController.cs` | 683 | 8 |
 | `Rock.Rest/v2/ControlsController.cs` | 5131, 5371, 5562, 5572, 5821, 5862, 5942, 6011, 6908, 11520, 12518 | 24 |

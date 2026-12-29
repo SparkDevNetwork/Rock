@@ -195,19 +195,12 @@ namespace Rock.Model
         [LavaVisible]
         public virtual ICollection<EventItemAudience> EventItemAudiences
         {
-#if REVIEW_NET
             get { return _eventItemAudiences ?? ( _eventItemAudiences = new Collection<EventItemAudience>() ); }
             set { _eventItemAudiences = value; }
         }
 
+        // EF Core finds this field by name, so it must match the property.
         private ICollection<EventItemAudience> _eventItemAudiences;
-#else
-            get { return _calendarItemAudiences ?? ( _calendarItemAudiences = new Collection<EventItemAudience>() ); }
-            set { _calendarItemAudiences = value; }
-        }
-
-        private ICollection<EventItemAudience> _calendarItemAudiences;
-#endif
 
         /// <summary>
         /// Gets or sets the approved by <see cref="Rock.Model.PersonAlias"/>.

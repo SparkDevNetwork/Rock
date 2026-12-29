@@ -259,11 +259,7 @@ namespace Rock.Model
         public BenevolenceRequest()
             : base()
         {
-#if REVIEW_NET
             _benevolenceResults = new Collection<BenevolenceResult>();
-#else
-            _results = new Collection<BenevolenceResult>();
-#endif
             _documents = new Collection<BenevolenceRequestDocument>();
         }
 
@@ -334,19 +330,12 @@ namespace Rock.Model
         [DataMember]
         public virtual ICollection<BenevolenceResult> BenevolenceResults
         {
-#if REVIEW_NET
             get { return _benevolenceResults; }
             set { _benevolenceResults = value; }
         }
 
+        // EF Core finds this field by name, so it must match the property.
         private ICollection<BenevolenceResult> _benevolenceResults;
-#else
-            get { return _results; }
-            set { _results = value; }
-        }
-
-        private ICollection<BenevolenceResult> _results;
-#endif
 
         /// <summary>
         /// Gets or sets the request source date.

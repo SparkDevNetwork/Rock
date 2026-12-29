@@ -168,11 +168,7 @@ SET [SundayDateYear] = YEAR([SundayDate]);";
                 {
                     // if TRUNCATE takes more than 5 seconds, it is probably due to a lock. If so, do a DELETE FROM instead
                     rockContext.Database.SetCommandTimeout( 5 );
-#if REVIEW_NET
-                    rockContext.Database.ExecuteSqlRaw( string.Format( "TRUNCATE TABLE {0}", typeof( AnalyticsSourceDate ).GetCustomAttribute<TableAttribute>().Name ) );
-#else
                     rockContext.Database.ExecuteSqlCommand( string.Format( "TRUNCATE TABLE {0}", typeof( AnalyticsSourceDate ).GetCustomAttribute<TableAttribute>().Name ) );
-#endif
                 }
                 catch
                 {
@@ -345,11 +341,7 @@ SET [SundayDateYear] = YEAR([SundayDate]);";
 #endif
 
                 // Update the Sunday of the Year data
-#if REVIEW_NET
-                rockContext.Database.ExecuteSqlRaw( SundayOfTheYearSql );
-#else
                 rockContext.Database.ExecuteSqlCommand( SundayOfTheYearSql );
-#endif
             }
         }
 
