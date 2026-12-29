@@ -68,9 +68,9 @@ namespace Rock.Communication.Chat.Platform.Doors
         // missed chat email does.
         internal const string DirectMessageName = "Chat Direct Message";
 
-        // How long a start waits for another start of the same people, whose save it then finds. Longer
+        // How long a start or a join waits for another of the same, whose save it then finds. Longer
         // than a save of nine people takes, and within a workflow's wait. An estimate.
-        private static readonly TimeSpan StartWait = TimeSpan.FromSeconds( 5 );
+        private static readonly TimeSpan LockWait = TimeSpan.FromSeconds( 5 );
 
         // The immediate sync's own background timeout, so a workflow waits as long as a push may take.
         private static readonly TimeSpan WorkflowWait = TimeSpan.FromSeconds( 10 );
@@ -436,15 +436,41 @@ namespace Rock.Communication.Chat.Platform.Doors
                 return Membership( OkCode, null );
             }
 
-            if ( HoldsBannedRow( rockContext, room.GroupId, caller.Id ) )
-            {
-                return Membership( "door.not_allowed", "You can't join this channel." );
-            }
+            // No sentence where the lock was not had in time, since asking again helps, as for a start.
+            var answer = Membership( UnavailableCode, null );
 
-            AddOrRestoreMember( rockContext, room.GroupId, caller.Id );
-            if ( !HasCapacityFor( rockContext, room.GroupId, new List<int> { caller.Id } ) || !TrySave( rockContext ) )
+            // The lock, the read and the save are one transaction. Two joins of one person at once, on
+            // any of the church's servers, make one membership: the second waits until the first has
+            // committed, then finds the person in and posts no second line.
+            var isJoined = rockContext.WrapTransactionIf( () =>
             {
-                return Membership( "door.not_allowed", "You can't join this channel." );
+                if ( !TryLock( rockContext, "join:" + room.GroupId + "-" + caller.Id ) )
+                {
+                    return false;
+                }
+
+                answer = Membership( "door.not_allowed", "You can't join this channel." );
+                if ( HoldsBannedRow( rockContext, room.GroupId, caller.Id ) )
+                {
+                    return false;
+                }
+
+                var isIn = new GroupMemberService( rockContext ).Queryable()
+                    .Any( m => m.GroupId == room.GroupId && m.PersonId == caller.Id && m.GroupMemberStatus == GroupMemberStatus.Active );
+                if ( isIn )
+                {
+                    answer = Membership( OkCode, null );
+                    return false;
+                }
+
+                AddOrRestoreMember( rockContext, room.GroupId, caller.Id );
+
+                return HasCapacityFor( rockContext, room.GroupId, new List<int> { caller.Id } ) && TrySave( rockContext );
+            } );
+
+            if ( !isJoined )
+            {
+                return answer;
             }
 
             return await FinishAsync( context.Configuration, rockContext, channelGuid, caller.FullName + " joined the channel.", SystemKind.Joined ).ConfigureAwait( false );
@@ -1356,7 +1382,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             // the first has committed, and then finds it.
             rockContext.WrapTransactionIf( () =>
             {
-                if ( !TryLockStart( rockContext, personIds ) )
+                if ( !TryLock( rockContext, "dm:" + string.Join( "-", personIds.OrderBy( id => id ) ) ) )
                 {
                     return false;
                 }
@@ -1386,25 +1412,23 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Takes the lock on starting a conversation of these people, waiting a short while for
-        /// another start that holds it.
+        /// Takes the lock on one change of who is in a room, such as a start of a conversation or a
+        /// join, waiting a short while for another of the same that holds it.
         /// </summary>
         /// <param name="rockContext">The context, in the transaction the lock is to end with.</param>
-        /// <param name="personIds">Everyone in the conversation.</param>
+        /// <param name="change">The change, named alike by every request that would make it.</param>
         /// <returns>True when it is held.</returns>
         /// <remarks>
         /// It is SQL Server's own and the transaction's, rather than Rock's distributed lock, which a
-        /// church can switch off: then every start would be granted it, and two would make two.
+        /// church can switch off: then every request would be granted it, and two would each make the change.
         /// </remarks>
-        private static bool TryLockStart( RockContext rockContext, IEnumerable<int> personIds )
+        private static bool TryLock( RockContext rockContext, string change )
         {
-            var key = typeof( ChatDoorHelper ).FullName + ":dm:" + string.Join( "-", personIds.OrderBy( id => id ) );
-
             // 0 and 1 mean granted; a negative value means it was not in time, or an error.
             return rockContext.Database.SqlQuery<int>(
                 "DECLARE @Result int; EXEC @Result = sys.sp_getapplock @Resource = @p0, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @p1; SELECT @Result;",
-                key,
-                ( int ) StartWait.TotalMilliseconds ).Single() >= 0;
+                typeof( ChatDoorHelper ).FullName + ":" + change,
+                ( int ) LockWait.TotalMilliseconds ).Single() >= 0;
         }
 
         /// <summary>

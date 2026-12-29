@@ -421,6 +421,86 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
+        [Timeout( 60000 )]
+        [DataRow( false )]
+        [DataRow( true )]
+        public async Task TwoJoinsOfOnePersonAtOnceMakeOneMembershipAndOneLine( bool isReturning )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var firstContext = new RockContext() )
+            using ( var overlap = new PausedMembershipWrite( firstContext ) )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+                if ( isReturning )
+                {
+                    scene.Fixture.AddMember( room, ada, m => m.GroupMemberStatus = GroupMemberStatus.Inactive );
+                }
+
+                scene.WaitForPushes();
+
+                var first = Task.Run( async () =>
+                {
+                    using ( ChatSyncProjectionFixture.InsideRequest() )
+                    {
+                        var caller = new PersonService( firstContext ).Get( ada );
+                        var session = ChatSessionHelper.BuildSessionContext( caller, scene.Configuration, firstContext );
+                        return await ChatDoorHelper.JoinChannelAsync( caller, room, session, firstContext );
+                    }
+                } );
+
+                Task<Rock.ViewModels.Blocks.Communication.Chat.ChatShell.ChatMembershipResultBag> second = null;
+                try
+                {
+                    Assert.IsTrue( overlap.WriteReached.Wait( TimeSpan.FromSeconds( 15 ) ), "the first join reached its membership write" );
+                    second = Task.Run( () => scene.Join( ada, room ) );
+                    Assert.IsTrue( await IsDoneOrWaitingForALock( second ), "the second join overlapped the first, rather than starting after it" );
+                }
+                finally
+                {
+                    overlap.ReleaseWrite.Set();
+                    await first;
+                    if ( second != null )
+                    {
+                        await second;
+                    }
+                }
+
+                TestContext.WriteLine( $"First: {first.Result.Code}; second: {second.Result.Code}; memberships: {scene.Memberships( room, ada ).Count}; lines: {scene.Platform.Posts}." );
+                Assert.AreEqual( 1, scene.Platform.Posts, "the room is told once" );
+                Assert.AreEqual( 1, scene.Memberships( room, ada ).Count );
+                Assert.AreEqual( "ok", first.Result.Code, first.Result.Message );
+                Assert.AreEqual( "ok", second.Result.Code, second.Result.Message );
+            }
+        }
+
+        [TestMethod]
+        [Timeout( 60000 )]
+        public void AJoinThatWaitsTooLongForAnotherAnswersTryAgainAndChangesNothing()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var other = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Open room" );
+
+                // A separate SQL session stands for another server that is joining the same person.
+                other.Database.Connection.Open();
+                Assert.IsTrue( other.Database.SqlQuery<int>(
+                    "DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = @p0,"
+                    + " @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0; SELECT @result;",
+                    typeof( ChatDoorHelper ).FullName + ":join:" + scene.Group( room ).Id + "-" + ada ).Single() >= 0 );
+
+                var result = scene.Join( ada, room );
+
+                Assert.AreEqual( "rpc.unavailable", result.Code, "worth asking again" );
+                Assert.IsNull( result.Message );
+                Assert.AreEqual( 0, scene.Memberships( room, ada ).Count, "nothing changed without the lock" );
+                Assert.AreEqual( 0, scene.Platform.Posts );
+            }
+        }
+
+        [TestMethod]
         public void ACallerTheSessionGatesRefuseJoinsNothing()
         {
             using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
@@ -1119,27 +1199,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     Assert.IsTrue( overlap.WriteReached.Wait( TimeSpan.FromSeconds( 15 ) ), "the first request reached its actual membership write" );
                     second = RemoveAsync( secondContext, secondAdmin, boAlias );
 
-                    // Keep the first write suspended until the second request either commits its
-                    // stale decision, or SQL proves it is waiting for the room's application lock.
-                    // Merely sleeping here would let a slow request hide the race.
-                    var wait = Stopwatch.StartNew();
-                    var isWaitingForLock = false;
-                    using ( var observer = new RockContext() )
-                    {
-                        while ( !second.IsCompleted && !isWaitingForLock && wait.Elapsed < TimeSpan.FromSeconds( 10 ) )
-                        {
-                            isWaitingForLock = observer.Database.SqlQuery<int>(
-                                "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION'"
-                                + " AND resource_database_id = DB_ID() AND request_status = 'WAIT'"
-                                + " AND resource_description LIKE '%Rock.Communication.Chat.Platform%'" ).Single() > 0;
-                            if ( !isWaitingForLock )
-                            {
-                                await Task.Delay( 20 );
-                            }
-                        }
-                    }
-
-                    Assert.IsTrue( second.IsCompleted || isWaitingForLock, "the second request overlapped the first write, rather than starting after it" );
+                    Assert.IsTrue( await IsDoneOrWaitingForALock( second ), "the second request overlapped the first write, rather than starting after it" );
                 }
                 finally
                 {
@@ -1231,6 +1291,34 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// Whether a second request, while the first is held at its write, either commits its stale
+        /// decision or is proved by SQL to wait for one of chat's application locks. Merely sleeping
+        /// would let a slow request hide the race.
+        /// </summary>
+        private static async Task<bool> IsDoneOrWaitingForALock( Task request )
+        {
+            var wait = Stopwatch.StartNew();
+            using ( var observer = new RockContext() )
+            {
+                while ( !request.IsCompleted && wait.Elapsed < TimeSpan.FromSeconds( 10 ) )
+                {
+                    var isWaiting = observer.Database.SqlQuery<int>(
+                        "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION'"
+                        + " AND resource_database_id = DB_ID() AND request_status = 'WAIT'"
+                        + " AND resource_description LIKE '%Rock.Communication.Chat.Platform%'" ).Single() > 0;
+                    if ( isWaiting )
+                    {
+                        return true;
+                    }
+
+                    await Task.Delay( 20 );
+                }
+            }
+
+            return request.IsCompleted;
+        }
+
+        /// <summary>
         /// Owns an EF command interceptor that pauses one request immediately before its first
         /// membership write, after its leader and projection reads have completed.
         /// </summary>
@@ -1263,7 +1351,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             private void PauseWrite( DbCommand command, DbInterceptionContext interceptionContext )
             {
                 var isMembershipWrite = command.CommandText.Contains( "[GroupMember]" )
-                    && ( command.CommandText.Contains( "DELETE " ) || command.CommandText.Contains( "UPDATE " ) );
+                    && ( command.CommandText.Contains( "DELETE " ) || command.CommandText.Contains( "UPDATE " ) || command.CommandText.Contains( "INSERT " ) );
                 if ( !interceptionContext.DbContexts.Contains( _context ) || !isMembershipWrite || Interlocked.Exchange( ref _hasPaused, 1 ) != 0 )
                 {
                     return;

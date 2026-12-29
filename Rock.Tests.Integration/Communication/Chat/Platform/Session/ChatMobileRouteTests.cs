@@ -39,6 +39,7 @@ using Rock.Data;
 using Rock.Mobile;
 using Rock.Model;
 using Rock.Net;
+using Rock.Rest.Filters;
 using Rock.Rest.Utility;
 using Rock.Rest.v2;
 using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
@@ -179,6 +180,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        [DataRow( "join", "{ \"ChannelGuid\": \"not a guid\" }" )]
+        [DataRow( "leave", "{ \"ChannelGuid\": " )]
+        [DataRow( "direct-message", "{ \"PersonAliasGuids\": [ \"not a guid\" ] }" )]
+        public void ABodyThatCannotBeReadIsABadRequest( string route, string body )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                Assert.AreEqual( HttpStatusCode.BadRequest, app.Send( scene.AddChatPerson( "Ada" ), route, body ).StatusCode );
+            }
+        }
+
+        [TestMethod]
         public void TheSessionSaysWhatTheWebIsToldAboutFilteringByCampus()
         {
             using ( var scene = new ChatDoorScene() )
@@ -283,6 +297,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
 
                 var config = new HttpConfiguration { IncludeErrorDetailPolicy = IncludeErrorDetailPolicy.Always };
                 config.Services.Replace( typeof( IHttpControllerTypeResolver ), this );
+                config.Filters.Add( new ValidateAttribute() );
                 config.Services.Replace( typeof( IActionValueBinder ), new RockActionValueBinder() );
                 config.Formatters.Insert( 0, new ApiPickerJsonMediaTypeFormatter() );
                 config.MapHttpAttributeRoutes();
@@ -305,6 +320,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 return JObject.Parse( content );
             }
 
+            /// <summary>
+            /// Sends a route a body, an object as JSON and a string as it stands.
+            /// </summary>
             public (HttpStatusCode StatusCode, string Content) Send( int? personId, string route, object body, string origin = null, bool isFromApp = true )
             {
                 var accessor = new RockRequestContextAccessor();
@@ -334,7 +352,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     // Rock signs the request in from the cookie before a route is chosen.
                     var userName = accessor.RockRequestContext.CurrentUser?.UserName ?? string.Empty;
                     request.SetRequestContext( new HttpRequestContext { Principal = new GenericPrincipal( new GenericIdentity( userName ), null ) } );
-                    request.Content = new StringContent( JsonConvert.SerializeObject( body ), Encoding.UTF8, "application/json" );
+                    request.Content = new StringContent( body as string ?? JsonConvert.SerializeObject( body ), Encoding.UTF8, "application/json" );
 
                     if ( origin != null )
                     {
