@@ -23,7 +23,9 @@ using System.Threading.Tasks;
 using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
+using Rock.Data;
 using Rock.Mobile;
+using Rock.Model;
 using Rock.Rest.Filters;
 using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
@@ -102,7 +104,7 @@ namespace Rock.Rest.v2
         /// Starts a direct message with the people chosen, or reopens the one they already have.
         /// Only people cross: the conversation is worked out by Rock, never named by the app.
         /// </summary>
-        /// <param name="options">The people chosen.</param>
+        /// <param name="options">The person the app means to act as, and the people chosen.</param>
         /// <returns>The conversation, or why there is none.</returns>
         [HttpPost]
         [Route( "mobile/direct-message" )]
@@ -112,24 +114,18 @@ namespace Rock.Rest.v2
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [ProducesResponse( HttpStatusCode.Forbidden )]
         [SystemGuid.RestActionGuid( "42AEC5A7-AFAC-42CF-B247-692AFA56F38D" )]
-        public async Task<IActionResult> MobileDirectMessage( [FromBody] ChatMobileDirectMessageOptionsBag options )
+        public Task<IActionResult> MobileDirectMessage( [FromBody] ChatMobileDirectMessageOptionsBag options )
         {
-            var refusal = CheckMobileRequest();
-            if ( refusal != HttpStatusCode.OK )
-            {
-                return StatusCode( refusal );
-            }
-
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                return Ok( await ChatDoorHelper.StartDirectMessageAsync( RockRequestContext.CurrentPerson, options?.PersonAliasGuids, rockContext ) );
-            }
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.StartDirectMessageAsync( caller, options?.PersonAliasGuids, rockContext ),
+                ChatDoorHelper.Refuse );
         }
 
         /// <summary>
         /// Joins the person to a public or pinned channel, and waits for chat to take it.
         /// </summary>
-        /// <param name="options">The channel.</param>
+        /// <param name="options">The person the app means to act as, and the channel.</param>
         /// <returns>Whether the person is in it now, or why not.</returns>
         [HttpPost]
         [Route( "mobile/join" )]
@@ -139,24 +135,18 @@ namespace Rock.Rest.v2
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [ProducesResponse( HttpStatusCode.Forbidden )]
         [SystemGuid.RestActionGuid( "8695B05C-8B8E-4EA2-849A-55D2AA3E7017" )]
-        public async Task<IActionResult> MobileJoin( [FromBody] ChatMobileChannelOptionsBag options )
+        public Task<IActionResult> MobileJoin( [FromBody] ChatMobileChannelOptionsBag options )
         {
-            var refusal = CheckMobileRequest();
-            if ( refusal != HttpStatusCode.OK )
-            {
-                return StatusCode( refusal );
-            }
-
-            using ( var rockContext = RockApp.Current.CreateRockContext() )
-            {
-                return Ok( await ChatDoorHelper.JoinChannelAsync( RockRequestContext.CurrentPerson, options?.ChannelGuid ?? Guid.Empty, rockContext ) );
-            }
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.JoinChannelAsync( caller, options?.ChannelGuid ?? Guid.Empty, rockContext ),
+                ChatDoorHelper.Membership );
         }
 
         /// <summary>
         /// Takes the person out of a channel that lets them leave, or a group conversation.
         /// </summary>
-        /// <param name="options">The channel.</param>
+        /// <param name="options">The person the app means to act as, and the channel.</param>
         /// <returns>Whether the person has left, or why not.</returns>
         [HttpPost]
         [Route( "mobile/leave" )]
@@ -166,7 +156,24 @@ namespace Rock.Rest.v2
         [ProducesResponse( HttpStatusCode.Unauthorized )]
         [ProducesResponse( HttpStatusCode.Forbidden )]
         [SystemGuid.RestActionGuid( "D0636C71-2160-4A03-A25D-BBAEFEE3671F" )]
-        public async Task<IActionResult> MobileLeave( [FromBody] ChatMobileChannelOptionsBag options )
+        public Task<IActionResult> MobileLeave( [FromBody] ChatMobileChannelOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.LeaveChannelAsync( caller, options?.ChannelGuid ?? Guid.Empty, rockContext ),
+                ChatDoorHelper.Membership );
+        }
+
+        /// <summary>
+        /// Runs a door for the person signed in to the app, once they are known to be the person the
+        /// app means. Every route that changes something as the caller goes through here.
+        /// </summary>
+        /// <typeparam name="TResult">The door's answer.</typeparam>
+        /// <param name="callerPersonAliasGuid">The person the app means to act as, or null when it named nobody.</param>
+        /// <param name="door">The door, given the caller and the context to work in.</param>
+        /// <param name="refuse">Makes the door's own kind of refusal from a code and a sentence.</param>
+        /// <returns>The door's answer, or why it was not asked.</returns>
+        private async Task<IActionResult> RunMobileDoorAsync<TResult>( Guid? callerPersonAliasGuid, Func<Person, RockContext, Task<TResult>> door, Func<string, string, TResult> refuse )
         {
             var refusal = CheckMobileRequest();
             if ( refusal != HttpStatusCode.OK )
@@ -174,9 +181,19 @@ namespace Rock.Rest.v2
                 return StatusCode( refusal );
             }
 
+            var caller = RockRequestContext.CurrentPerson;
+
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                return Ok( await ChatDoorHelper.LeaveChannelAsync( RockRequestContext.CurrentPerson, options?.ChannelGuid ?? Guid.Empty, rockContext ) );
+                // A request can wait on the phone while one person signs out and another signs in, and
+                // the sign-in travels with it. This comes before the door's own gates, whose refusal
+                // would tell the first person's app about the second.
+                if ( !ChatDoorHelper.IsCaller( caller, callerPersonAliasGuid ?? Guid.Empty, rockContext ) )
+                {
+                    return Ok( refuse( ChatDoorHelper.PersonChangedCode, "Your chat session has ended. Open chat again to continue." ) );
+                }
+
+                return Ok( await door( caller, rockContext ) );
             }
         }
 

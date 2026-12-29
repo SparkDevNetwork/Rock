@@ -56,6 +56,12 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// </summary>
         internal const string OkCode = "ok";
 
+        /// <summary>
+        /// The code the mobile app is answered with when the person signed in is not the one it
+        /// means to act as. It is about the sign-in, like the session gates' codes, and no door's own.
+        /// </summary>
+        internal const string PersonChangedCode = "person_changed";
+
         // The contract's code for a platform that gave no usable answer, so asking again is worth it.
         private const string UnavailableCode = "rpc.unavailable";
 
@@ -342,9 +348,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // A window left open can send this after another window signed someone else in, and the
             // sign-in travels with the request, so the change would land on the wrong person.
-            var isCallerShown = new PersonAliasService( rockContext ).Queryable()
-                .Any( a => a.Guid == shownPersonAliasGuid && a.PersonId == caller.Id );
-            if ( !isCallerShown )
+            if ( !IsCaller( caller, shownPersonAliasGuid, rockContext ) )
             {
                 return new ChatPersonSettingResultBag { Code = "door.not_allowed", Message = "Your chat session has ended. Refresh the page to continue." };
             }
@@ -1981,9 +1985,24 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// Whether an alias a client names is the caller's, so a request made for one person is not
+        /// carried out as whoever has signed in since. Any of their aliases will do, since a merge
+        /// leaves a client with an older one.
+        /// </summary>
+        /// <param name="caller">The person signed in.</param>
+        /// <param name="personAliasGuid">The alias the client names, or an empty Guid, which is nobody's.</param>
+        /// <param name="rockContext">The context the alias is read in.</param>
+        /// <returns><c>true</c> when the alias is the caller's.</returns>
+        internal static bool IsCaller( Person caller, Guid personAliasGuid, RockContext rockContext )
+        {
+            return new PersonAliasService( rockContext ).Queryable()
+                .Any( a => a.Guid == personAliasGuid && a.PersonId == caller.Id );
+        }
+
+        /// <summary>
         /// A door refusal with the sentence the person reads.
         /// </summary>
-        private static ChatDirectMessageResultBag Refuse( string code, string message )
+        internal static ChatDirectMessageResultBag Refuse( string code, string message )
         {
             return new ChatDirectMessageResultBag { Code = code, Message = message };
         }
@@ -2006,7 +2025,7 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <summary>
         /// A membership door's answer with the sentence the person reads.
         /// </summary>
-        private static ChatMembershipResultBag Membership( string code, string message )
+        internal static ChatMembershipResultBag Membership( string code, string message )
         {
             return new ChatMembershipResultBag { Code = code, Message = message };
         }

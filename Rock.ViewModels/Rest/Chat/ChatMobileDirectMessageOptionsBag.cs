@@ -26,6 +26,12 @@ namespace Rock.ViewModels.Rest.Chat
     public class ChatMobileDirectMessageOptionsBag
     {
         /// <summary>
+        /// Gets or sets the person the app means to act as, by any of their aliases: the one its
+        /// session named. The request is refused when somebody else is signed in, or nobody is named.
+        /// </summary>
+        public Guid? CallerPersonAliasGuid { get; set; }
+
+        /// <summary>
         /// Gets or sets the other people, one to eight, by any of their aliases.
         /// </summary>
         public List<Guid> PersonAliasGuids { get; set; }

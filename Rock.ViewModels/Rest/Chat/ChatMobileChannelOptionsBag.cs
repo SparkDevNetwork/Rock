@@ -25,6 +25,12 @@ namespace Rock.ViewModels.Rest.Chat
     public class ChatMobileChannelOptionsBag
     {
         /// <summary>
+        /// Gets or sets the person the app means to act as, by any of their aliases: the one its
+        /// session named. The request is refused when somebody else is signed in, or nobody is named.
+        /// </summary>
+        public Guid? CallerPersonAliasGuid { get; set; }
+
+        /// <summary>
         /// Gets or sets the channel, which is the chat group's Guid.
         /// </summary>
         public Guid ChannelGuid { get; set; }
