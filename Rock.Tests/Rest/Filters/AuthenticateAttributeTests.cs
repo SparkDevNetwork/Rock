@@ -25,8 +25,9 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
 using System.Net.Http;
+using System.ServiceModel.Channels;
 using System.Web.Http.Controllers;
 #else
 using Microsoft.AspNetCore.Http;
@@ -263,8 +264,11 @@ public class AuthenticateAttributeTests
 
         new AuthenticateAttribute().OnAuthorization( actionContext );
 
+        var expectedUserName = isLockedOut ? string.Empty : userLogin.UserName;
+
         Assert.IsNull( GetStatusCode( actionContext ) );
         Assert.AreEqual( expectedPersonId, requestContext.CurrentPerson?.Id );
+        Assert.AreEqual( expectedUserName, GetUserName( actionContext ) );
     }
 
     /// <summary>
@@ -302,7 +306,7 @@ public class AuthenticateAttributeTests
 
         new AuthenticateAttribute().OnAuthorization( actionContext );
 
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
         actionContext.Request.Properties.TryGetValue( "Person", out var person );
 #else
         var person = requestContext.CurrentPerson;
@@ -399,7 +403,7 @@ public class AuthenticateAttributeTests
         var serviceProvider = new TestServiceProvider( accessor );
         var method = typeof( TestActions ).GetMethod( actionName );
 
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
         var request = new HttpRequestMessage
         {
             RequestUri = new Uri( $"http://localhost/api/v2/models/people{query}" )
@@ -443,10 +447,24 @@ public class AuthenticateAttributeTests
     /// <returns>The status code, or <c>null</c> if the request can continue.</returns>
     private static int? GetStatusCode( HttpActionContext actionContext )
     {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
         return ( int? ) actionContext.Response?.StatusCode;
 #else
         return ( actionContext.Result as StatusCodeResult )?.StatusCode;
+#endif
+    }
+
+    /// <summary>
+    /// Gets the name of the user the filter signed the request in as.
+    /// </summary>
+    /// <param name="actionContext">The context that was passed to the filter.</param>
+    /// <returns>The user name, or an empty string if the request is anonymous.</returns>
+    private static string GetUserName( HttpActionContext actionContext )
+    {
+#if NETFRAMEWORK
+        return actionContext.Request.GetUserPrincipal()?.Identity.Name ?? string.Empty;
+#else
+        return actionContext.HttpContext.User.Identity?.Name ?? string.Empty;
 #endif
     }
 

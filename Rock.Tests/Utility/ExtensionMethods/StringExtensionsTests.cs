@@ -17,6 +17,25 @@ namespace Rock.Tests.Utility.ExtensionMethods
             DateTimeTestHelper.SetRockDateTimeToLocalTimezone();
         }
 
+        #region XxHash
+
+        /// <summary>
+        /// The hash is used in cache keys and to detect changes, so it must not
+        /// depend on the framework. The expected values are the published
+        /// XXH32 results for these strings with a seed of zero.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "", "46947589" )]
+        [DataRow( "a", "1426945110" )]
+        [DataRow( "abc", "852579327" )]
+        [DataRow( "Nobody inspects the spammish repetition", "3794352943" )]
+        public void XxHash_ReturnsStandardHash( string input, string expected )
+        {
+            Assert.AreEqual( expected, input.XxHash() );
+        }
+
+        #endregion
+
         #region AsDateTime
 
         [TestMethod]

@@ -302,7 +302,7 @@ namespace Rock.Rest
                 }
 
                 var routePrefixAttribute = _controller.GetType().GetCustomAttribute<RoutePrefixAttribute>();
-#if REVIEW_NET
+#if NET
                 var locationUri = new Uri( $"{routePrefixAttribute.Template}/{entity.Id}", UriKind.Relative );
 #else
                 var locationUri = new Uri( $"{routePrefixAttribute.Prefix}/{entity.Id}", UriKind.Relative );
@@ -317,7 +317,7 @@ namespace Rock.Rest
                 // A relative Location header would be resolved against the request URL, which is the wrong address.
                 locationUri = new Uri( response.Location, UriKind.RelativeOrAbsolute );
 
-#if REVIEW_NET
+#if NET
                 return new CreatedResult( locationUri, response );
 #else
                 return new CreatedNegotiatedContentResult<CreatedAtResponseBag>( locationUri, response, _controller );

@@ -168,7 +168,7 @@ internal static class RockJobStatusHelper
 
             Reason: Show the real database error in the job status, not the EF wrapper text.
         */
-#if REVIEW_NET
+#if NET
         // EF Core only wraps errors from saves, not errors from queries.
         var isEntityFrameworkWrapper = exception is DbUpdateException;
 #else

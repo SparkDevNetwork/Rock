@@ -89,7 +89,7 @@ namespace Rock.Jobs
         {
         }
 
-#if REVIEW_NET
+#if NET
         /// <inheritdoc/>
         public Task JobToBeExecuted( IJobExecutionContext context, CancellationToken cancellationToken )
 #else
@@ -193,7 +193,7 @@ namespace Rock.Jobs
                 activity?.AddTag( "rock.job.description", job.Description );
             }
 
-#if REVIEW_NET
+#if NET
             return Task.CompletedTask;
 #endif
         }
@@ -252,7 +252,7 @@ namespace Rock.Jobs
         }
 #endif
 
-#if REVIEW_NET
+#if NET
         /// <inheritdoc/>
         public virtual Task JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException, CancellationToken cancellationToken )
 #else
@@ -467,7 +467,7 @@ namespace Rock.Jobs
             // fire this job and race the same columns until we release.
             ReleaseDistributedLock( context );
 
-#if REVIEW_NET
+#if NET
             return Task.CompletedTask;
 #endif
         }

@@ -178,7 +178,7 @@ namespace Rock.Communication.SmsActions
                     .Queryable()
                     .AsNoTracking()
                     .Include( o => o.ConnectionType.ConnectionStatuses )
-#if REVIEW_NET
+#if NET
                     .Include( o => o.ConnectionOpportunityCampuses )
                         .ThenInclude( c => c.DefaultConnectorPersonAlias )
 #else

@@ -25,6 +25,40 @@ How to read it:
 - A nested block is counted on its own, and its lines also count toward the block around it.
 - A block can be listed as converted and still be incomplete. The script only finds stubs that throw, are empty, or return a default value.
 
+## When to sign off a block
+
+Changing `REVIEW_NET` to `NET`, or `REVIEW_NETFRAMEWORK` to `NETFRAMEWORK`, says all three of these are true:
+
+1. **Both sides are needed.** The two frameworks have a different API, and one code path cannot cover both cleanly. The `Include` chain in `SmsActionCreateConnectionRequest.cs` is a good example.
+2. **Nothing behaves differently.** Both sides do the same thing in every case, not only in the cases that have a test. A person has to approve any difference first.
+3. **The .NET side has run.** A test or a live run covers it.
+
+If you are not sure, leave the `REVIEW_` prefix.
+
+## Blocks that may not need two sides
+
+These blocks work on .NET, but one code path could probably replace the `#if`. They keep the `REVIEW_` prefix until that is decided. This list is written by hand and is not complete.
+
+**.NET Framework would keep running the same code:**
+
+| File | Idea |
+|---|---|
+| `PersonService.cs` (five updates of every person), `RegistrationSessionService.cs` (table lock) | Call `ExecuteSqlCommand` on both. `DatabaseFacadeExtensions` already has it for .NET, and it also handles SQL that contains braces, which `ExecuteSqlRaw` does not. |
+| `DataViewQueryBuilder.cs`, `GetQueryableOptions.cs`, `BenevolenceRequestChangeTransaction.cs`, `ApiControllerBase.cs` (`EntityState` check) | Only a type name differs. Use a `using` alias, like `EFDbContext` in `DataView.Logic.cs`. |
+| `DataViewFilter.cs` (`ChildFilters`), `BenevolenceRequest.cs` (`BenevolenceResults`) | Only the name of a private field differs. Use the .NET name on both. |
+
+**.NET Framework would run different code, so a person has to approve each one:**
+
+| File | Idea | Check first |
+|---|---|---|
+| `LavaFilters.cs` (`SetUrlParameter`), `LavaHelper.cs`, `LavaPersonalizationHelper.cs`, `Person.Logic.cs` (photo URL) | Always use `RockRequestContext`, never `HttpContext`. | The two can give a different host name behind a proxy. Code that runs outside a request can also differ. |
+| `Service.cs` (`GetIds`) | Use the .NET version on both, as the comment there suggests. | Data transforms on EF6. |
+| `PersonService.cs` (`GetGroupMembers`) | Use the .NET query on both. | Results, order and speed on EF6. |
+| `Ncoa.cs` (address point) | Call `Location.GetGeoPoint` on both. | Coordinates that are empty or not valid. |
+| `IdHasher.cs`, `Encryption.cs` | Read the key from `InitializationSettings` on both. | Saved id keys and encrypted values must still work. |
+| `StringRockExtensions.cs` (`XxHash`) | Use `System.IO.Hashing` on both. | It adds a package to the .NET Framework build. |
+| `Entity.cs` (`AdditionalLavaFields`) | See DATA-33 in the gap audit. | |
+
 ## Suggested review approach
 
 1. Start with the stubs. Fix each one, or confirm that the gap audit covers it.
@@ -42,14 +76,14 @@ How to read it:
 
 ## Counts
 
-Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `REVIEW_` blocks in **559** files.
+Generated from `feature-dh-review-inventory` (0af6073114, committed 2026-12-29). **1108** `REVIEW_` blocks in **540** files.
 
 | Kind | Blocks | Files | What it means |
 |---|---|---|---|
-| Stub | 70 | 44 | The .NET side is empty, throws, or only returns a default value. |
-| Converted | 509 | 231 | The .NET side has code that nobody has signed off. |
+| Stub | 63 | 39 | The .NET side is empty, throws, or only returns a default value. |
+| Converted | 441 | 211 | The .NET side has code that nobody has signed off. |
 | No .NET side | 501 | 342 | The code only exists on .NET Framework. |
-| `using` only | 101 | 90 | Only swaps `using` directives. Not listed below. |
+| `using` only | 96 | 86 | Only swaps `using` directives. Not listed below. |
 | Attribute only | 5 | 5 | Only .NET Framework attributes. Not listed below. |
 | Not built for .NET | 2 | 2 | The project files leave the whole file out of the .NET build. Not listed below. |
 
@@ -65,7 +99,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Blocks/Cms` | 1 | 4 | 3 |
 | `Rock.Blocks/Communication` |  | 1 |  |
 | `Rock.Blocks/Connection` |  | 8 |  |
-| `Rock.Blocks/Core` | 6 | 1 |  |
+| `Rock.Blocks/Core` | 2 | 5 |  |
 | `Rock.Blocks/Engagement` |  | 4 |  |
 | `Rock.Blocks/Engagement/SignUp` |  | 4 |  |
 | `Rock.Blocks/Engagement/Steps` |  | 1 |  |
@@ -82,15 +116,15 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Blocks/Utility` |  | 1 |  |
 | `Rock.Blocks/Workflow` | 1 | 1 | 2 |
 | `Rock.NCOA` |  | 3 |  |
-| `Rock.Rest` |  | 22 | 3 |
-| `Rock.Rest/Filters` |  | 19 | 3 |
+| `Rock.Rest` |  | 20 | 3 |
+| `Rock.Rest/Filters` |  | 11 | 3 |
 | `Rock.Rest/v2` | 3 | 68 | 12 |
 | `Rock.Rest/v2/Models` |  | 1 |  |
 | `Rock.Slingshot/BulkImport` |  |  | 6 |
 | `Rock.Slingshot/SlingshotImport` |  | 2 | 1 |
 | `Rock.Tests.Integration/Core` |  |  | 2 |
 | `Rock.Tests.Integration/Core/Field` |  |  | 2 |
-| `Rock.Tests.Integration/Core/Lava` |  | 1 | 4 |
+| `Rock.Tests.Integration/Core/Lava` |  |  | 4 |
 | `Rock.Tests.Integration/Core/Model` |  |  | 4 |
 | `Rock.Tests.Integration/Finance/CheckScanner` |  |  | 1 |
 | `Rock.Tests.Integration/Issues` |  |  | 1 |
@@ -106,7 +140,6 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Tests/Model` |  |  | 3 |
 | `Rock.Tests/Net` |  |  | 3 |
 | `Rock.Tests/Rest` |  |  | 3 |
-| `Rock.Tests/Rest/Filters` |  | 3 |  |
 | `Rock.Tests/Security` |  |  | 2 |
 | `Rock.Tests/Slingshot` |  |  | 2 |
 | `Rock.Tests/Web` |  |  | 1 |
@@ -125,22 +158,20 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Communication` |  | 1 | 2 |
 | `Rock/Communication/Chat` | 2 |  | 2 |
 | `Rock/Communication/Medium` |  | 2 | 3 |
-| `Rock/Communication/SmsActions` |  | 1 |  |
 | `Rock/Communication/Transport` |  |  | 1 |
 | `Rock/Communication/VideoEmbed` | 2 |  | 1 |
 | `Rock/Configuration` |  | 1 | 2 |
 | `Rock/Constants` |  |  | 2 |
 | `Rock/Core/EntitySearch` |  | 1 |  |
-| `Rock/Core/Geography` |  | 3 |  |
-| `Rock/Data` |  | 20 | 12 |
+| `Rock/Data` |  | 16 | 12 |
 | `Rock/Data/Interception` |  |  | 3 |
-| `Rock/Data/Internal` |  | 4 |  |
+| `Rock/Data/Internal` |  | 3 |  |
 | `Rock/Data/Udf` |  |  | 4 |
 | `Rock/Extension` |  |  | 1 |
 | `Rock/Field` |  |  | 15 |
-| `Rock/Field/Types` |  | 3 | 5 |
+| `Rock/Field/Types` |  | 2 | 5 |
 | `Rock/Financial` |  | 1 | 5 |
-| `Rock/Jobs` |  | 80 | 7 |
+| `Rock/Jobs` |  | 72 | 7 |
 | `Rock/Jobs/PostUpdateJobs` |  |  | 2 |
 | `Rock/Lava` |  | 4 | 9 |
 | `Rock/Lava/Blocks` | 6 | 3 | 12 |
@@ -149,16 +180,15 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Lava/Shortcodes` | 1 |  | 2 |
 | `Rock/MergeTemplates` |  |  | 4 |
 | `Rock/Mobile` | 2 |  |  |
-| `Rock/Model` |  | 1 |  |
 | `Rock/Model/CMS` | 2 | 2 | 10 |
-| `Rock/Model/CRM` |  | 11 | 1 |
+| `Rock/Model/CRM` |  | 10 | 1 |
 | `Rock/Model/Communication` |  | 2 |  |
 | `Rock/Model/Connection` |  | 9 |  |
-| `Rock/Model/Core` |  | 44 | 6 |
+| `Rock/Model/Core` |  | 20 | 6 |
 | `Rock/Model/Engagement` |  | 1 |  |
 | `Rock/Model/Event` |  | 12 |  |
 | `Rock/Model/Finance` | 2 | 3 | 1 |
-| `Rock/Model/Group` | 1 | 8 | 2 |
+| `Rock/Model/Group` | 1 | 7 | 2 |
 | `Rock/Model/LMS` |  | 1 |  |
 | `Rock/Model/Prayer` |  | 1 |  |
 | `Rock/Model/Reporting` | 1 | 15 | 1 |
@@ -171,8 +201,8 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Polyfills` |  | 1 |  |
 | `Rock/Reporting` |  | 5 | 9 |
 | `Rock/Reporting/Dashboard` |  |  | 2 |
-| `Rock/Reporting/DataFilter` | 3 | 10 | 60 |
-| `Rock/Reporting/DataSelect` | 1 | 7 | 63 |
+| `Rock/Reporting/DataFilter` |  | 8 | 60 |
+| `Rock/Reporting/DataSelect` | 1 | 1 | 63 |
 | `Rock/Security` |  | 4 | 5 |
 | `Rock/Security/Authentication` | 8 | 6 | 20 |
 | `Rock/Storage` |  |  | 1 |
@@ -183,11 +213,11 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Tv` | 3 |  | 1 |
 | `Rock/UniversalSearch/IndexComponents` |  | 2 |  |
 | `Rock/UniversalSearch/IndexModels` |  |  | 1 |
-| `Rock/Utility` |  | 4 | 19 |
+| `Rock/Utility` |  | 3 | 19 |
 | `Rock/Utility/ExtensionMethods` |  | 6 | 9 |
 | `Rock/Utility/Settings` |  | 2 |  |
 | `Rock/Web` | 1 | 7 | 16 |
-| `Rock/Web/Cache` | 2 | 8 | 12 |
+| `Rock/Web/Cache` | 2 | 4 | 12 |
 | `Rock/Web/HttpModules` |  | 1 | 5 |
 | `Rock/Web/UI` |  |  | 3 |
 | `Rock/Web/Utilities` |  | 1 | 2 |
@@ -199,12 +229,8 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | Location | Near member | .NET side |
 |---|---|---|
 | `Rock.Blocks/Cms/CacheManager.cs:364-369` | `SetEnableStatistics` | `throw new System.NotSupportedException( "Updating web.config is not supported...` |
-| `Rock.Blocks/Core/DeviceDetail.cs:393-397` | `SaveGeoFence` | `throw new NotImplementedException();` |
-| `Rock.Blocks/Core/DeviceDetail.cs:410-414` | `SaveGeoPoint` | `throw new NotImplementedException();` |
-| `Rock.Blocks/Core/DeviceDetail.cs:549-554` | `SaveLocations` | `throw new NotImplementedException();` |
 | `Rock.Blocks/Core/EntitySearchDetail.cs:531-535` | `Preview` | `throw new NotImplementedException();` |
 | `Rock.Blocks/Core/EntitySearchList.cs:416-420` | `Preview` | `throw new NotImplementedException();` |
-| `Rock.Blocks/Core/LocationDetail.cs:466-474` | `UpdateEntityFromBox` | `throw new System.NotImplementedException();` |
 | `Rock.Blocks/Event/RegistrationDetail.cs:3412-3418` | `IsHostedPaymentSupported` | `return false;` |
 | `Rock.Blocks/Finance/ScheduledTransactionEditV2.cs:1571-1680` | `UpdateScheduledTransaction` | `throw new NotSupportedException( "Hosted gateway updates are not supported in...` |
 | `Rock.Blocks/Finance/UtilityPaymentEntry.cs:1448-1479` | `GetBoxOptions` | `throw new NotSupportedException( "Hosted gateways are not supported." );` |
@@ -247,9 +273,6 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Model/Finance/FinancialPersonSavedAccount/FinancialPersonSavedAccountService.cs:378-446` | `CreateAchAccountFromToken` | `throw new NotImplementedException();` |
 | `Rock/Model/Group/GroupSync/GroupSyncService.cs:357-361` | `SyncGroups` | `throw new NotImplementedException();` |
 | `Rock/Model/Reporting/DataView/DataViewService.cs:353-458` | `UpdateDataViewPersistedValues` | `throw new NotImplementedException();` |
-| `Rock/Reporting/DataFilter/Group/DistanceFromFilter.cs:198-213` | `GetSelectionFromObsidianComponentData` | `throw new NotImplementedException();` |
-| `Rock/Reporting/DataFilter/Person/DistanceFromFilter.cs:184-199` | `GetSelectionFromObsidianComponentData` | `throw new NotImplementedException();` |
-| `Rock/Reporting/DataFilter/Person/InLocationGeofenceFilter.cs:158-163` | `GetSelectionFromObsidianComponentData` | `throw new NotImplementedException();` |
 | `Rock/Reporting/DataSelect/FormattedFieldSelect.cs:539-550` | `GetNavigationPropertyNames` | `throw new NotImplementedException( "GetNavigationPropertyNames is not impleme...` |
 | `Rock/Security/Authentication/ActiveDirectory.cs:178-208` | `ChangePassword` | `throw new NotSupportedException();` |
 | `Rock/Security/Authentication/ActiveDirectory.cs:219-237` | `SetPassword` | `throw new NotSupportedException();` |
@@ -306,11 +329,15 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Blocks/Connection/ConnectionTypeNavigation.cs:363-367` | `LoadConnectionTypeSummaries` | `#if` / `#else` | 1 |
 | `Rock.Blocks/Connection/ConnectionTypeNavigation.cs:372-376` | `LoadConnectionTypeSummaries` | `#if` / `#else` | 1 |
 
-### Rock.Blocks/Core (1)
+### Rock.Blocks/Core (5)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
+| `Rock.Blocks/Core/DeviceDetail.cs:393-397` | `SaveGeoFence` | `#if` / `#else` | 1 |
+| `Rock.Blocks/Core/DeviceDetail.cs:410-414` | `SaveGeoPoint` | `#if` / `#else` | 1 |
+| `Rock.Blocks/Core/DeviceDetail.cs:549-555` | `SaveLocations` | `#if` / `#else` | 2 |
 | `Rock.Blocks/Core/ExceptionList.cs:620-624` | `GetExceptionCountsPerDay` | `#if` / `#else` | 1 |
+| `Rock.Blocks/Core/LocationDetail.cs:466-478` | `UpdateEntityFromBox` | `#if` / `#else` | 4 |
 
 ### Rock.Blocks/Engagement (4)
 
@@ -397,7 +424,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.NCOA/Ncoa.cs:829-837` | `IsCloseToCampus` | `#if` / `#else` | 3 |
 | `Rock.NCOA/Ncoa.cs:843-860` | `IsCloseToCampus` | `#if` / `#else` | 1 |
 
-### Rock.Rest (22)
+### Rock.Rest (20)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
@@ -408,8 +435,6 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Rest/ApiControllerBase.cs:519-523` | `IsTrackedEntity` | `#if` / `#else` | 1 |
 | `Rock.Rest/ApprovalFieldGuard.cs:585-589` | `HasContentChanged` | `#if` / `#else` | 1 |
 | `Rock.Rest/CrudEndpointHelper.cs:171-175` | `Create` | `#if` / `#else` | 1 |
-| `Rock.Rest/CrudEndpointHelper.cs:305-309` | `Create` | `#if` / `#else` | 1 |
-| `Rock.Rest/CrudEndpointHelper.cs:320-324` | `Create` | `#if` / `#else` | 1 |
 | `Rock.Rest/CrudEndpointHelper.cs:363-367` | `Get` | `#if` / `#else` | 1 |
 | `Rock.Rest/CrudEndpointHelper.cs:785-789` | `GetAttributeValues` | `#if` / `#else` | 1 |
 | `Rock.Rest/CrudEndpointHelper.cs:936-955` | `Search` | `#if` / `#else` | 9 |
@@ -424,23 +449,15 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Rest/EnableCorsFromOriginAttribute.cs:55-60` | `GetCorsPolicyAsync` | `#if` / `#else` | 1 |
 | `Rock.Rest/EnableCorsFromOriginAttribute.cs:66-74` | `GetCorsPolicyAsync` | `#if` / `#else` | 5 |
 
-### Rock.Rest/Filters (19)
+### Rock.Rest/Filters (11)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:54-59` | `AuthenticateAttribute` | `#if` / `#else` | 2 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:88-92` | `OnAuthorization` | `#if` / `#else` | 1 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:187-191` | `TryAuthenticateFromCurrentPrincipal` | `#if` / `#else` | 1 |
 | `Rock.Rest/Filters/AuthenticateAttribute.cs:206-210` | `TryAuthenticateFromCurrentPrincipal` | `#if` / `#else` | 1 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:330-335` | `TryAuthenticateFromApiKey` | `#if` / `#else` | 1 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:370-374` | `TryAuthenticateFromApiKey` | `#if` / `#else` | 1 |
 | `Rock.Rest/Filters/AuthenticateAttribute.cs:380-384` | `TryAuthenticateFromApiKey` | `#if` / `#else` | 1 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:441-445` | `TryAuthenticateFromJwt` | `#if` / `#else` | 1 |
 | `Rock.Rest/Filters/AuthenticateAttribute.cs:455-459` | `TryAuthenticateFromJwt` | `#if` / `#else` | 1 |
 | `Rock.Rest/Filters/AuthenticateAttribute.cs:471-475` | `TryAuthenticateFromJwt` | `#if` / `#else` | 1 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:502-506` | `ActionHasRequiredScope` | `#if` / `#else` | 1 |
 | `Rock.Rest/Filters/AuthenticateAttribute.cs:521-525` | `TryRetrieveHeader` | `#if` / `#else` | 1 |
-| `Rock.Rest/Filters/AuthenticateAttribute.cs:591-601` | `TryGetRequestContext` | `#if` / `#else` | 1 |
 | `Rock.Rest/Filters/RockCacheabilityAttribute.cs:44-123` | `RockCacheabilityAttribute` | `#if` / `#else` | 24 |
 | `Rock.Rest/Filters/SecuredAttribute.cs:54-60` | `SecuredAttribute` | `#if` / `#else` | 2 |
 | `Rock.Rest/Filters/SecuredAttribute.cs:107-199` | `OnActionExecutionAsync` | `#if` / `#else` | 13 |
@@ -534,20 +551,6 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Slingshot/SlingshotImport/SlingshotImporter.cs:525-532` | `DoImportPhotos` | `#if` / `#else` | 1 |
 | `Rock.Slingshot/SlingshotImport/SlingshotImporter.cs:753-759` | `GetMimeTypeFromFileName` | `#if` / `#else` | 3 |
 
-### Rock.Tests.Integration/Core/Lava (1)
-
-| Location | Near member | Shape | .NET lines |
-|---|---|---|---|
-| `Rock.Tests.Integration/Core/Lava/Filters/WebFilterTests.cs:611-628` | `GetCurrentRequest` | `#if` / `#else` | 4 |
-
-### Rock.Tests/Rest/Filters (3)
-
-| Location | Near member | Shape | .NET lines |
-|---|---|---|---|
-| `Rock.Tests/Rest/Filters/AuthenticateAttributeTests.cs:305-309` | `OnAuthorization_JwtForPersonSearchKey_SetsPersonWithoutLogin` | `#if` / `#else` | 1 |
-| `Rock.Tests/Rest/Filters/AuthenticateAttributeTests.cs:402-436` | `BuildActionContext` | `#if` / `#else` | 8 |
-| `Rock.Tests/Rest/Filters/AuthenticateAttributeTests.cs:446-450` | `GetStatusCode` | `#if` / `#else` | 1 |
-
 ### Rock.WebStartup (3)
 
 | Location | Near member | Shape | .NET lines |
@@ -624,12 +627,6 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Communication/Medium/Sms.cs:379-383` | `GetCommunicationId` | `#if` / `#else` | 1 |
 | `Rock/Communication/Medium/Sms.cs:475-479` | `GenerateAvailableResponseCodeList` | `#if` / `#else` | 1 |
 
-### Rock/Communication/SmsActions (1)
-
-| Location | Near member | Shape | .NET lines |
-|---|---|---|---|
-| `Rock/Communication/SmsActions/SmsActionCreateConnectionRequest.cs:181-186` | `ProcessMessage` | `#if` / `#else` | 2 |
-
 ### Rock/Configuration (1)
 
 | Location | Near member | Shape | .NET lines |
@@ -642,29 +639,17 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 |---|---|---|---|
 | `Rock/Core/EntitySearch/DynamicLinqCustomTypeProvider.cs:63-67` | `DynamicLinqCustomTypeProvider` | `#if` / `#else` | 1 |
 
-### Rock/Core/Geography (3)
+### Rock/Data (16)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Core/Geography/Classes/GeographyPoint.cs:118-132` | `FromDatabase` | `#if` / `#else` | 5 |
-| `Rock/Core/Geography/Classes/GeographyPoint.cs:265-273` | `ToDatabase` | `#if` / `#else` | 4 |
-| `Rock/Core/Geography/GeographyHelpers.cs:40-78` | `GetDistanceInMeters` | .NET only | 12 |
-
-### Rock/Data (20)
-
-| Location | Near member | Shape | .NET lines |
-|---|---|---|---|
-| `Rock/Data/AttributeValueExpressionVisitor.cs:38-42` | `_checksumMethod` | `#if` / `#else` | 1 |
-| `Rock/Data/DbContext.cs:192-231` | `DbContext` | `#if` / `#else` | 14 |
-| `Rock/Data/DbContext.cs:381-385` | `SaveChanges` | `#if` / `#else` | 1 |
-| `Rock/Data/DbContext.cs:909-913` | `RockPreSave` | `#if` / `#else` | 1 |
-| `Rock/Data/DbContext.cs:1508-1514` | `RemoveSavedTrustMarks` | `#if` / `#else` | 1 |
-| `Rock/Data/DbContext.cs:1580-1599` |  | `#if` / `#else` | 5 |
-| `Rock/Data/DbContext.cs:2256-2280` | `ContextItem` | `#if` / `#else` | 5 |
+| `Rock/Data/DbContext.cs:192-232` | `DbContext` | `#if` / `#else` | 15 |
+| `Rock/Data/DbContext.cs:910-914` | `RockPreSave` | `#if` / `#else` | 1 |
+| `Rock/Data/DbContext.cs:1509-1515` | `RemoveSavedTrustMarks` | `#if` / `#else` | 1 |
+| `Rock/Data/DbContext.cs:1581-1600` |  | `#if` / `#else` | 5 |
+| `Rock/Data/DbContext.cs:2257-2281` | `ContextItem` | `#if` / `#else` | 5 |
 | `Rock/Data/DbService.cs:72-76` | `GetDataSetFromSqlCommand` | `#if` / `#else` | 1 |
 | `Rock/Data/Entity.cs:510-512` | `AdditionalLavaFields` | .NET only | 1 |
-| `Rock/Data/NotClientWritableAttribute.cs:102-106` | `RestoreOriginalValues` | `#if` / `#else` | 1 |
-| `Rock/Data/NotClientWritableAttribute.cs:134-138` | `ClearValues` | `#if` / `#else` | 1 |
 | `Rock/Data/QueryableAttributeValue.cs:110-128` | `IsPersistedValueDirty` | `#if` / `#else` | 1 |
 | `Rock/Data/RockContext.cs:327-331` | `OnModelCreating` | `#if` / `#else` | 1 |
 | `Rock/Data/RockContext.cs:344-348` | `OnModelCreating` | `#if` / `#else` | 1 |
@@ -675,22 +660,20 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Data/Service.cs:928-932` | `ExecuteQuery` | `#if` / `#else` | 1 |
 | `Rock/Data/UploadedBinaryFileOnlyAttribute.cs:106-110` | `AreValuesAllowed` | `#if` / `#else` | 1 |
 
-### Rock/Data/Internal (4)
+### Rock/Data/Internal (3)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Data/Internal/ListSourceGuard.cs:103-109` | `IsAutoDetectChangesEnabled` | `#if` / `#else` | 2 |
 | `Rock/Data/Internal/ListSourceGuard.cs:435-439` | `IsPropertyModified` | `#if` / `#else` | 1 |
 | `Rock/Data/Internal/ListSourceGuard.cs:494-502` | `GetStateEntries` | `#if` / `#else` | 3 |
 | `Rock/Data/Internal/SqlBulkInsertHelper.cs` (whole file) |  | .NET only | 169 |
 
-### Rock/Field/Types (3)
+### Rock/Field/Types (2)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Field/Types/DecimalRangeFieldType.cs:47-51` | `GetTextValue` | `#if` / `#else` | 1 |
 | `Rock/Field/Types/DecimalRangeFieldType.cs:195-243` | `FormatDelimitedValues` | .NET only | 38 |
-| `Rock/Field/Types/LocationFieldType.cs:172-180` | `GetPrivateEditValue` | `#if` / `#else` | 3 |
 
 ### Rock/Financial (1)
 
@@ -698,7 +681,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 |---|---|---|---|
 | `Rock/Financial/TestGateway.cs:116-120` | `TestGateway` | `#if` / `#else` | 1 |
 
-### Rock/Jobs (80)
+### Rock/Jobs (72)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
@@ -736,21 +719,13 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Jobs/RockCleanup.cs:1340-1344` | `CleanUpWorkflows` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RockCleanup.cs:1405-1409` | `CleanUpWorkflowLogs` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RockCleanup.cs:1494-1529` | `CleanCachedFileDirectories` | `#if` / `#else` | 11 |
-| `Rock/Jobs/RockJob.cs:299-312` |  | `#if` / `#else` | 5 |
-| `Rock/Jobs/RockJobListener.cs:92-109` | `JobToBeExecuted` | `#if` / `#else` | 1 |
-| `Rock/Jobs/RockJobListener.cs:196-198` | `JobToBeExecuted` | .NET only | 1 |
 | `Rock/Jobs/RockJobListener.cs:201-253` | `JobExecutionVetoed` | `#if` / `#else` | 14 |
-| `Rock/Jobs/RockJobListener.cs:255-268` | `JobWasExecuted` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RockJobListener.cs:302-306` | `JobWasExecuted` | `#if` / `#else` | 1 |
-| `Rock/Jobs/RockJobListener.cs:470-472` | `JobWasExecuted` | .NET only | 1 |
-| `Rock/Jobs/RockJobStatusHelper.cs:171-178` | `IsWrapperException` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RockTriggerListener.cs:81-95` | `VetoJobExecution` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RockTriggerListener.cs:236-261` | `TriggerFired` | `#if` / `#else` | 4 |
 | `Rock/Jobs/RockTriggerListener.cs:263-287` | `TriggerMisfired` | `#if` / `#else` | 4 |
 | `Rock/Jobs/RunNowRockJobListener.cs:65-69` | `JobExecutionVetoed` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RunNowRockJobListener.cs:82-86` | `JobExecutionVetoed` | `#if` / `#else` | 1 |
-| `Rock/Jobs/RunNowRockJobListener.cs:90-94` | `JobWasExecuted` | `#if` / `#else` | 1 |
-| `Rock/Jobs/RunNowRockJobListener.cs:107-111` | `JobWasExecuted` | `#if` / `#else` | 1 |
 | `Rock/Jobs/RunSQL.cs:94-99` | `Execute` | `#if` / `#else` | 1 |
 | `Rock/Jobs/SendAssessmentReminders.cs:146-154` | `Execute` | `#if` / `#else` | 3 |
 | `Rock/Jobs/SendAssessmentReminders.cs:192-197` | `Execute` | `#if` / `#else` | 1 |
@@ -820,12 +795,6 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Lava/Helpers/LavaPersonalizationHelper.cs:142-160` | `SetPersonalizationSegmentsForContext` | `#if` / `#else` | 1 |
 | `Rock/Lava/Helpers/LavaPersonalizationHelper.cs:204-245` | `GetPersonalizationRequestFilterIdList` | `#if` / `#else` | 5 |
 
-### Rock/Model (1)
-
-| Location | Near member | Shape | .NET lines |
-|---|---|---|---|
-| `Rock/Model/DbGeographyConverter.cs:28-82` | `DbGeographyConverter` | `#if` / `#else` | 1 |
-
 ### Rock/Model/CMS (2)
 
 | Location | Near member | Shape | .NET lines |
@@ -833,14 +802,13 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Model/CMS/BlockType/BlockTypeService.cs:93-98` | `VerifyBlockTypeInstanceProperties` | `#if` / `#else` | 1 |
 | `Rock/Model/CMS/BlockType/BlockTypeService.cs:689-693` | `BlockTypesToDisplay` | `#if` / `#else` | 1 |
 
-### Rock/Model/CRM (11)
+### Rock/Model/CRM (10)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Model/CRM/Person/Person.Logic.cs:1647-1651` | `GetPersonPhotoUrl` | `#if` / `#else` | 1 |
 | `Rock/Model/CRM/Person/PersonExtensionMethods.cs:499-507` | `WhereAgeRange` | `#if` / `#else` | 3 |
 | `Rock/Model/CRM/Person/PersonService.cs:2249-2320` | `GetGroupMembers` | `#if` / `#else` | 26 |
-| `Rock/Model/CRM/Person/PersonService.cs:3321-3325` | `GetSpouse` | `#if` / `#else` | 1 |
 | `Rock/Model/CRM/Person/PersonService.cs:3411-3421` | `GetSpousesFullName` | `#if` / `#else` | 4 |
 | `Rock/Model/CRM/Person/PersonService.cs:4034-4038` | `UpdateBirthDateAll` | `#if` / `#else` | 1 |
 | `Rock/Model/CRM/Person/PersonService.cs:4832-4836` | `UpdatePersonsPrimaryFamily` | `#if` / `#else` | 1 |
@@ -870,41 +838,17 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Model/Connection/ConnectionType/ConnectionTypeService.cs:798-802` | `GetConnectionRequestCompletionMetricsAggregateSummary` | `#if` / `#else` | 1 |
 | `Rock/Model/Connection/ConnectionType/ConnectionTypeService.cs:812-816` | `GetConnectionRequestCompletionMetricsAggregateSummary` | `#if` / `#else` | 1 |
 
-### Rock/Model/Core (44)
+### Rock/Model/Core (20)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Model/Core/AttributeMatrixItem/AttributeMatrixItem.Logic.cs:118-122` | `BuildHistoryItems` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/AttributeValue/AttributeValue.Logic.cs:503-507` | `GetRootMatrixAttributeValue` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/AttributeValue/AttributeValue.Logic.cs:516-520` | `GetRootMatrixAttributeValue` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/AttributeValue/AttributeValue.SaveHook.cs:89-93` | `PreSave` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/AttributeValue/AttributeValueService.cs:158-162` | `UpdateAllValueAsDateTimeFromTextValue` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/BinaryFile/BinaryFile.SaveHook.cs:191-195` | `PreSave` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Device/DeviceService.cs:79-83` | `GetDevicesByGeocode` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/Document/Document.cs:137-141` | `BinaryFileId` | .NET only | 2 |
 | `Rock/Model/Core/ExceptionLog/ExceptionLogService.cs:212-222` | `LogException` | .NET only | 4 |
-| `Rock/Model/Core/InteractionSessionLocation/InteractionSessionLocation.cs:150-154` | `GeoPoint` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/Location.Logic.cs:84-94` | `set` | `#if` / `#else` | 4 |
-| `Rock/Model/Core/Location/Location.Logic.cs:103-113` | `set` | `#if` / `#else` | 4 |
-| `Rock/Model/Core/Location/Location.Logic.cs:170-180` | `GeoFenceCoordinates` | `#if` / `#else` | 3 |
-| `Rock/Model/Core/Location/Location.Logic.cs:198-202` | `Latitude` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/Location.Logic.cs:217-221` | `Longitude` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/Location.Logic.cs:277-284` | `SetLocationPointFromLatLong` | `#if` / `#else` | 4 |
-| `Rock/Model/Core/Location/Location.Logic.cs:345-367` | `ToString` | `#if` / `#else` | 9 |
-| `Rock/Model/Core/Location/Location.Logic.cs:397-408` | `GetGeoPoint` | `#if` / `#else` | 6 |
-| `Rock/Model/Core/Location/Location.Logic.cs:437-441` | `GetGeographySqlParameter` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/Location.Logic.cs:523-537` | `EncodeGooglePolygon` | `#if` / `#else` | 5 |
-| `Rock/Model/Core/Location/Location.cs:102-106` | `GeoPoint` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/Location.cs:121-125` | `GeoFence` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/Location/Location.cs:435-437` | `Devices` | .NET only | 1 |
-| `Rock/Model/Core/Location/LocationService.cs:319-323` | `GetByGeoPoint` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/LocationService.cs:325-340` | `GetByGeoPoint` | .NET only | 4 |
-| `Rock/Model/Core/Location/LocationService.cs:346-350` | `GetByGeoPoint` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/LocationService.cs:383-387` | `GetByGeoFence` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/LocationService.cs:389-396` | `GetByGeoFence` | .NET only | 4 |
-| `Rock/Model/Core/Location/LocationService.cs:402-406` | `GetByGeoFence` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/MapItem.cs:99-103` | `MapItem` | `#if` / `#else` | 1 |
-| `Rock/Model/Core/Location/MapItem.cs:108-114` | `MapItem` | `#if` / `#else` | 3 |
 | `Rock/Model/Core/Note/Note.SaveHook.cs:150-154` | `RunAIApproval` | `#if` / `#else` | 1 |
 | `Rock/Model/Core/PersonToken/PersonToken.WebForms.cs:39-64` | `ObfuscateRockMagicToken` | `#if` / `#else` | 10 |
 | `Rock/Model/Core/Reminder/ReminderService.cs:267-271` | `GetActiveReminders` | `#if` / `#else` | 1 |
@@ -950,14 +894,13 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Model/Finance/BenevolenceRequest/BenevolenceRequest.cs:337-349` | `BenevolenceResults` | `#if` / `#else` | 4 |
 | `Rock/Model/Finance/FinancialScheduledTransaction/FinancialScheduledTransactionService.cs:51-55` | `Get` | `#if` / `#else` | 1 |
 
-### Rock/Model/Group (8)
+### Rock/Model/Group (7)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Model/Group/Group/Group.SaveHook.cs:352-356` | `UpdateGroupMembersActiveStatusFromGroupStatus` | `#if` / `#else` | 1 |
 | `Rock/Model/Group/Group/Group.SaveHook.cs:400-404` | `UpdateGroupMembersArchivedValueFromGroupArchivedValue` | `#if` / `#else` | 1 |
 | `Rock/Model/Group/Group/GroupService.cs:296-300` | `GetGeofencedFamilies` | `#if` / `#else` | 1 |
-| `Rock/Model/Group/GroupLocation/GroupLocationService.cs:92-96` | `GetMappedLocationsByGeofences` | `#if` / `#else` | 1 |
 | `Rock/Model/Group/GroupRequirement/GroupRequirement.Logic.cs:350-354` | `PersonQueryableMeetsGroupRequirement` | `#if` / `#else` | 1 |
 | `Rock/Model/Group/GroupRequirement/GroupRequirement.Logic.cs:538-542` | `UpdateGroupMemberRequirementResult` | `#if` / `#else` | 1 |
 | `Rock/Model/Group/GroupSync/GroupSyncServiceExtensions.cs:58-62` | `NeedToBeSynced` | `#if` / `#else` | 1 |
@@ -985,7 +928,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:107-112` | `SaveBoundaryAndCensusData` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:127-132` | `SaveBoundaryAndCensusData` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:172-224` | `GetZipCodeCensusData` | `#if` / `#else` | 1 |
-| `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:344-354` | `CalculateGeoFence` | `#if` / `#else` | 2 |
+| `Rock/Model/Reporting/AnalyticsSourcePostalCode/AnalyticsSourcePostalCode.Logic.cs:344-353` | `CalculateGeoFence` | `#if` / `#else` | 2 |
 | `Rock/Model/Reporting/DataView/DataView.Logic.cs:212-216` | `GetDbContext` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/DataView/DataView.Logic.cs:528-532` | `GetQuery` | `#if` / `#else` | 1 |
 | `Rock/Model/Reporting/DataViewFilter/DataViewFilter.cs:157-167` | `ChildFilters` | `#if` / `#else` | 4 |
@@ -1018,7 +961,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Reporting/DataViewQueryBuilder.cs:711-715` | `GetServiceForEntityType` | `#if` / `#else` | 1 |
 | `Rock/Reporting/GetQueryableOptions.cs:33-37` | `DbContext` | `#if` / `#else` | 1 |
 
-### Rock/Reporting/DataFilter (10)
+### Rock/Reporting/DataFilter (8)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
@@ -1027,22 +970,14 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Reporting/DataFilter/Person/GivingAmountFilter.cs:726-734` | `ParseFromLegacyConfig` | `#if` / `#else` | 1 |
 | `Rock/Reporting/DataFilter/Person/GroupTypeAttendanceFilter.cs:412-420` | `GetExpression` | `#if` / `#else` | 1 |
 | `Rock/Reporting/DataFilter/Person/GroupTypeFirstAttendanceFilter.cs:384-394` | `GetExpression` | `#if` / `#else` | 3 |
-| `Rock/Reporting/DataFilter/Person/InLocationGeofenceFilter.cs:345-349` | `GetExpression` | `#if` / `#else` | 1 |
-| `Rock/Reporting/DataFilter/Person/InLocationGeofenceFilter.cs:356-360` | `GetExpression` | `#if` / `#else` | 1 |
 | `Rock/Reporting/DataFilter/Person/InRegistrationInstanceRegistrationTemplateFilter.cs:172-176` | `FormatSelection` | `#if` / `#else` | 1 |
 | `Rock/Reporting/DataFilter/Person/InRegistrationInstanceRegistrationTemplateFilter.cs:185-192` | `FormatSelection` | `#if` / `#else` | 1 |
 | `Rock/Reporting/DataFilter/Person/InRegistrationInstanceRegistrationTemplateFilter.cs:205-215` | `FormatSelection` | `#if` / `#else` | 4 |
 
-### Rock/Reporting/DataSelect (7)
+### Rock/Reporting/DataSelect (1)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Reporting/DataSelect/Group/DistanceFromSelect.cs:244-249` | `GetSelectionFromObsidianComponentData` | `#if` / `#else` | 2 |
-| `Rock/Reporting/DataSelect/Group/DistanceFromSelect.cs:255-260` | `GetSelectionFromObsidianComponentData` | `#if` / `#else` | 2 |
-| `Rock/Reporting/DataSelect/Group/DistanceFromSelect.cs:316-320` | `GetExpression` | `#if` / `#else` | 1 |
-| `Rock/Reporting/DataSelect/Person/DistanceFromSelect.cs:244-249` | `GetSelectionFromObsidianComponentData` | `#if` / `#else` | 2 |
-| `Rock/Reporting/DataSelect/Person/DistanceFromSelect.cs:255-260` | `GetSelectionFromObsidianComponentData` | `#if` / `#else` | 2 |
-| `Rock/Reporting/DataSelect/Person/DistanceFromSelect.cs:333-337` | `GetExpression` | `#if` / `#else` | 1 |
 | `Rock/Reporting/DataSelect/Person/PhotoSelect.cs:213-217` | `GetExpression` | `#if` / `#else` | 1 |
 
 ### Rock/Security (4)
@@ -1099,12 +1034,11 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/UniversalSearch/IndexComponents/Lucene.cs:925-930` | `CreateIndex` | `#if` / `#else` | 1 |
 | `Rock/UniversalSearch/IndexComponents/Lucene.cs:997-1002` | `IndexDocument` | `#if` / `#else` | 1 |
 
-### Rock/Utility (4)
+### Rock/Utility (3)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
 | `Rock/Utility/IdHasher.cs:50-64` | `IdHasher` | `#if` / `#else` | 1 |
-| `Rock/Utility/Reflection.cs:1127-1135` | `GetPluginAssemblies` | `#if` / `#else` | 1 |
 | `Rock/Utility/Reflection.cs:1165-1173` | `GetPluginAssemblies` | `#if` / `#else` | 3 |
 | `Rock/Utility/RockDateTimeHelper.cs:141-169` | `UpdateSundayDateData` | `#if` / `#else` | 12 |
 
@@ -1138,14 +1072,10 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Web/PageReference.cs:341-453` | `SetPageFromUri` | .NET only | 65 |
 | `Rock/Web/PageReference.cs:686-701` | `BuildRouteURL` | `#if` / `#else` | 1 |
 
-### Rock/Web/Cache (8)
+### Rock/Web/Cache (4)
 
 | Location | Near member | Shape | .NET lines |
 |---|---|---|---|
-| `Rock/Web/Cache/Entities/CampusCache.cs:396-403` | `ContainsGeoPoint` | `#if` / `#else` | 4 |
-| `Rock/Web/Cache/Entities/CampusCache.cs:413-417` | `ContainsGeoPoint` | `#if` / `#else` | 1 |
-| `Rock/Web/Cache/Entities/CampusCache.cs:673-677` | `GeoFence` | `#if` / `#else` | 1 |
-| `Rock/Web/Cache/Entities/CampusCache.cs:713-719` | `CampusLocation` | `#if` / `#else` | 2 |
 | `Rock/Web/Cache/Entities/DataViewCache.cs:308-312` | `GetQuery` | `#if` / `#else` | 1 |
 | `Rock/Web/Cache/Entities/SiteCache.cs:113-184` | `Theme` | `#if` / `#else` | 1 |
 | `Rock/Web/Cache/Entities/SiteCache.cs:693-709` | `GetLoginUrlWithReturnUrl` | `#if` / `#else` | 1 |
@@ -1182,7 +1112,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 
 ## Blocks with no .NET side
 
-501 blocks with about 29,952 lines of .NET Framework code. A whole-file row means nothing in that file compiles for .NET.
+501 blocks with about 29,931 lines of .NET Framework code. A whole-file row means nothing in that file compiles for .NET.
 
 | File | Blocks starting at line | .NET Framework lines |
 |---|---|---|
@@ -1225,7 +1155,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock.Tests.Integration/Core/Lava/Filters/WebFilterTests.cs` | 59, 161 | 26 |
 | `Rock.Tests.Integration/Core/ListSourceGuardTests.cs` | 587 | 18 |
 | `Rock.Tests.Integration/Core/Model/BinaryFileTests.cs` | 48, 87 | 108 |
-| `Rock.Tests.Integration/Core/Model/DeviceTests.cs` | whole file | 82 |
+| `Rock.Tests.Integration/Core/Model/DeviceTests.cs` | whole file | 61 |
 | `Rock.Tests.Integration/Core/Model/InteractionServiceTests.cs` | 205 | 43 |
 | `Rock.Tests.Integration/Finance/CheckScanner/CheckScannerRestTests.cs` | whole file | 258 |
 | `Rock.Tests.Integration/Issues/Issues_v16.cs` | 92 | 19 |
@@ -1275,7 +1205,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Configuration/WebFormsInitializationSettings.cs` | whole file | 111 |
 | `Rock/Constants/DisplayStrings.cs` | 116, 153 | 14 |
 | `Rock/Data/BoundFieldTypeAttribute.cs` | 44 | 4 |
-| `Rock/Data/DbContext.cs` | 233, 714 | 6 |
+| `Rock/Data/DbContext.cs` | 234, 715 | 6 |
 | `Rock/Data/DecimalPrecisionAttributeConvention.cs` | whole file | 12 |
 | `Rock/Data/IRockStoreModelConvention.cs` | whole file | 9 |
 | `Rock/Data/Interception/QueryHintDbCommandInterceptor.cs` | whole file | 64 |
@@ -1369,7 +1299,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Reporting/DataFilter/FinancialTransaction/TotalAmountFilter.cs` | 165 | 50 |
 | `Rock/Reporting/DataFilter/Group/ContainsGroupMembersFilter.cs` | 276, 377 | 75 |
 | `Rock/Reporting/DataFilter/Group/ContainsPeopleFilter.cs` | 276, 377 | 75 |
-| `Rock/Reporting/DataFilter/Group/DistanceFromFilter.cs` | 284 | 61 |
+| `Rock/Reporting/DataFilter/Group/DistanceFromFilter.cs` | 288 | 61 |
 | `Rock/Reporting/DataFilter/Group/GroupAttributesFilter.cs` | 310 | 178 |
 | `Rock/Reporting/DataFilter/Group/GroupBranchFilter.cs` | 227 | 31 |
 | `Rock/Reporting/DataFilter/Group/GroupTypeFilter.cs` | 165 | 36 |
@@ -1384,7 +1314,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Reporting/DataFilter/Person/AgeFilter.cs` | 188 | 63 |
 | `Rock/Reporting/DataFilter/Person/AttendanceCampusFilter.cs` | 230 | 134 |
 | `Rock/Reporting/DataFilter/Person/CommunicationStatusFilter.cs` | 193 | 47 |
-| `Rock/Reporting/DataFilter/Person/DistanceFromFilter.cs` | 267 | 42 |
+| `Rock/Reporting/DataFilter/Person/DistanceFromFilter.cs` | 271 | 42 |
 | `Rock/Reporting/DataFilter/Person/DocumentTypeFilter.cs` | 203 | 58 |
 | `Rock/Reporting/DataFilter/Person/FinancialScheduledTransactionDataViewFilter.cs` | 108 | 38 |
 | `Rock/Reporting/DataFilter/Person/FirstContributionDateFilter.cs` | 193 | 60 |
@@ -1414,7 +1344,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Reporting/DataSelect/BenevolenceRequest/TotalBenevolenceSelect.cs` | 80, 141 | 19 |
 | `Rock/Reporting/DataSelect/FinancialTransaction/TotalAmountSelect.cs` | 80, 141 | 19 |
 | `Rock/Reporting/DataSelect/FormattedFieldSelect.cs` | 252, 328, 422 | 101 |
-| `Rock/Reporting/DataSelect/Group/DistanceFromSelect.cs` | 333 | 59 |
+| `Rock/Reporting/DataSelect/Group/DistanceFromSelect.cs` | 331 | 59 |
 | `Rock/Reporting/DataSelect/Group/LocationSelect.cs` | 193 | 41 |
 | `Rock/Reporting/DataSelect/Group/MemberCountSelect.cs` | 214 | 39 |
 | `Rock/Reporting/DataSelect/Group/MemberListSelect.cs` | 142, 479 | 144 |
@@ -1432,7 +1362,7 @@ Generated from `origin/develop` (0966d0e76c, committed 2026-12-28). **1188** `RE
 | `Rock/Reporting/DataSelect/Person/CampusSelect.cs` | 151 | 15 |
 | `Rock/Reporting/DataSelect/Person/ChildNamesSelect.cs` | 139, 388 | 103 |
 | `Rock/Reporting/DataSelect/Person/CreatedNotesCountSelect.cs` | 253 | 51 |
-| `Rock/Reporting/DataSelect/Person/DistanceFromSelect.cs` | 351 | 59 |
+| `Rock/Reporting/DataSelect/Person/DistanceFromSelect.cs` | 349 | 59 |
 | `Rock/Reporting/DataSelect/Person/FamilyNameSelect.cs` | 151 | 15 |
 | `Rock/Reporting/DataSelect/Person/FirstLastContributionSelect.cs` | 326 | 79 |
 | `Rock/Reporting/DataSelect/Person/GradeSelect.cs` | 84, 163, 197 | 27 |
@@ -1779,12 +1709,13 @@ def main():
     rules = compile_rules()
     skipped = [ b for b in everything if not is_built( b["file"], rules ) ]
     blocks = [ b for b in everything if is_built( b["file"], rules ) ]
-    with open( OUTPUT, encoding="utf-8", newline="" ) as f:
+    with open( OUTPUT, encoding="utf-8" ) as f:
         text = f.read()
+        line_ending = f.newlines
     before, rest = text.split( START + "\n", 1 )
     after = rest.split( END + "\n", 1 )[1]
     body = "\n".join( render( blocks, skipped ) ).rstrip( "\n" )
-    with open( OUTPUT, "w", encoding="utf-8", newline="" ) as f:
+    with open( OUTPUT, "w", encoding="utf-8", newline=line_ending ) as f:
         f.write( f"{before}{START}\n\n{body}\n\n{END}\n{after}" )
 
 

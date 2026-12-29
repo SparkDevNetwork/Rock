@@ -99,7 +99,7 @@ namespace Rock.Data
 
             foreach ( var name in names )
             {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 if ( entry.CurrentValues.PropertyNames.Contains( name ) )
 #else
                 if ( entry.CurrentValues.Properties.Any( p => p.Name == name ) )
@@ -131,7 +131,7 @@ namespace Rock.Data
 
             foreach ( var name in names )
             {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 if ( entry.CurrentValues.PropertyNames.Contains( name ) )
 #else
                 if ( entry.CurrentValues.Properties.Any( p => p.Name == name ) )

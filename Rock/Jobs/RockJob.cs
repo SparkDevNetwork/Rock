@@ -296,7 +296,7 @@ namespace Rock.Jobs
         /// Executes the specified context.
         /// </summary>
         /// <param name="context">The context.</param>
-#if REVIEW_NET
+#if NET
         System.Threading.Tasks.Task Quartz.IJob.Execute( Quartz.IJobExecutionContext context )
         {
             ExecuteInternal( context );

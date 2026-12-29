@@ -379,7 +379,7 @@ namespace Rock.Data
         /// the Pre and Post processing from being run. This should only be disabled
         /// when updating a large number of records at a time (e.g. importing records).</param>
         /// <returns></returns>
-#if REVIEW_NET
+#if NET
         public new virtual int SaveChanges( bool disablePrePostProcessing )
 #else
         public virtual int SaveChanges( bool disablePrePostProcessing )

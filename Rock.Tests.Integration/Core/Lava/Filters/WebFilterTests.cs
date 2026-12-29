@@ -608,7 +608,7 @@ namespace Rock.Tests.Integration.Core.Lava.Filters
             public string ApplicationPath { get; set; } = "/";
             public string ThemeName { get; set; } = "Rock";
 
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
             internal override HttpRequest GetCurrentRequest()
             {
                 if ( HasActiveHttpRequest )

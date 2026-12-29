@@ -51,7 +51,7 @@ namespace Rock.Rest.Filters
     /// 
     /// </summary>
     /// <seealso cref="System.Web.Http.Filters.AuthorizationFilterAttribute" />
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
     public class AuthenticateAttribute : AuthorizationFilterAttribute
 #else
     [AttributeUsage( AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true )]
@@ -85,7 +85,7 @@ namespace Rock.Rest.Filters
         /// Calls when a process requests authorization.
         /// </summary>
         /// <param name="actionContext">The action context, which encapsulates information for using <see cref="T:System.Web.Http.Filters.AuthorizationFilterAttribute" />.</param>
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
         public override void OnAuthorization( HttpActionContext actionContext )
 #else
         public void OnAuthorization( HttpActionContext actionContext )
@@ -184,7 +184,7 @@ namespace Rock.Rest.Filters
             // current user having been established as a PIN login upstream.
             if ( IsPinAuthentication( currentUser ) )
             {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
 #else
                 actionContext.Result = new UnauthorizedResult();
@@ -327,7 +327,7 @@ namespace Rock.Rest.Filters
 
             if ( string.IsNullOrWhiteSpace( authToken ) )
             {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 string queryString = actionContext.Request.RequestUri.Query;
                 authToken = System.Web.HttpUtility.ParseQueryString( queryString ).Get( "apikey" );
 #else
@@ -367,7 +367,7 @@ namespace Rock.Rest.Filters
             // PIN authentications are not permitted to access the REST API.
             if ( IsPinAuthentication( userLogin ) )
             {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
 #else
                 actionContext.Result = new UnauthorizedResult();
@@ -438,7 +438,7 @@ namespace Rock.Rest.Filters
                 // PIN authentications are not permitted to access the REST API.
                 if ( IsPinAuthentication( userLogin ) )
                 {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                     actionContext.Response = new HttpResponseMessage( HttpStatusCode.Unauthorized );
 #else
                     actionContext.Result = new UnauthorizedResult();
@@ -499,7 +499,7 @@ namespace Rock.Rest.Filters
         /// <returns><c>true</c> if the action accepts the scope; otherwise <c>false</c>.</returns>
         private static bool ActionHasRequiredScope( HttpActionContext actionContext, string scope )
         {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
             return actionContext.ActionDescriptor is ReflectedHttpActionDescriptor descriptor
 #else
             return actionContext.ActionDescriptor is ControllerActionDescriptor descriptor
@@ -588,7 +588,7 @@ namespace Rock.Rest.Filters
         /// <returns>The current <see cref="RockRequestContext"/>, or <c>null</c>.</returns>
         internal static RockRequestContext TryGetRequestContext( HttpActionContext actionContext )
         {
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
             if ( !actionContext.Request.Properties.TryGetValue( "RockServiceProvider", out var objectProvider )
                 || !( objectProvider is IServiceProvider serviceProvider ) )
             {

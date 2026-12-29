@@ -87,7 +87,7 @@ namespace Rock.Jobs
         }
 
         /// <inheritdoc/>
-#if REVIEW_NET
+#if NET
         public override Task JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException, System.Threading.CancellationToken cancellationToken )
 #else
         public override void JobWasExecuted( IJobExecutionContext context, JobExecutionException jobException )
@@ -104,7 +104,7 @@ namespace Rock.Jobs
                 _taskCompletionSource.TrySetResult( null );
             }
 
-#if REVIEW_NET
+#if NET
             return base.JobWasExecuted( context, jobException, cancellationToken );
 #else
             base.JobWasExecuted( context, jobException );

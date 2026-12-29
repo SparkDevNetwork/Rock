@@ -1124,7 +1124,7 @@ namespace Rock
             }
 
             // Add executing assembly's directory
-#if REVIEW_NET
+#if NET
             // Location is a file path, not a URL like CodeBase, so it must not be parsed as one.
             string binDirectory = Path.GetDirectoryName( System.Reflection.Assembly.GetExecutingAssembly().Location );
 #else

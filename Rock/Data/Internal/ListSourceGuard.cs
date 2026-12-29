@@ -100,7 +100,7 @@ namespace Rock.Data.Internal
         /// </summary>
         private bool IsAutoDetectChangesEnabled
         {
-#if REVIEW_NET
+#if NET
             get => _context.ChangeTracker.AutoDetectChangesEnabled;
             set => _context.ChangeTracker.AutoDetectChangesEnabled = value;
 #else

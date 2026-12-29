@@ -500,7 +500,7 @@ namespace Rock.Model
                 Reason: Improve query performance by ensuring index usage and avoiding full table scans. (Fixes #6743)
             */
             var matrixGuidChecksumQuery = matrixGuidQuery
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                 .Select( g => SqlFunctions.Checksum( g ) );
 #else
                 .Select( g => EFSqlFunctions.Checksum( g ) );
@@ -513,7 +513,7 @@ namespace Rock.Model
 
             var attributeValue = attributeValueService.Queryable().AsNoTracking().FirstOrDefault( av =>
                  attributeIdQuery.Contains( av.AttributeId )
-#if REVIEW_NETFRAMEWORK
+#if NETFRAMEWORK
                  && matrixGuidChecksumQuery.Contains( ( int? ) av.ValueChecksum )
 #else
                  && matrixGuidChecksumQuery.Contains( av.ValueChecksum  )
