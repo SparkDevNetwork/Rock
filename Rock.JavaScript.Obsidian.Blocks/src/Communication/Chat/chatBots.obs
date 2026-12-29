@@ -369,7 +369,11 @@
 
     /** Whether motion is reduced here, which the chat's styles read from every root. */
     const motion = useMotionAttribute();
-    const data = createBotData(useInvokeBlockAction(), uploadBinaryFile, config.photoFileTypeGuid ?? "");
+    const invoke = useInvokeBlockAction();
+
+    // Rock acts as whoever is signed in now, which another window may have changed, so every request
+    // names the person this page opened for and Rock refuses it for anyone else.
+    const data = createBotData((action, payload) => invoke(action, { ...payload as Record<string, unknown>, callerPersonAliasGuid: config.personAliasGuid }), uploadBinaryFile, config.photoFileTypeGuid ?? "");
 
     /*
         The chat's own parts read the signed-in person and the layout from the session the chat

@@ -662,17 +662,67 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 const string changed = "This message was changed since you opened it.";
                 scene.Doors.Platform.BotRefusal = ("rpc.message_changed", changed);
 
-                AssertRefused( HttpStatusCode.Conflict, changed, scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words" ) ) );
-                AssertRefused( HttpStatusCode.Conflict, changed, scene.OnPage( poster, page => page.CancelScheduledPost( bot.IdKey, ScheduledId, 4 ) ) );
+                AssertRefused( HttpStatusCode.Conflict, changed, scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", callerPersonAliasGuid: scene.Doors.Alias( poster ) ) ) );
+                AssertRefused( HttpStatusCode.Conflict, changed, scene.OnPage( poster, page => page.CancelScheduledPost( bot.IdKey, ScheduledId, 4, scene.Doors.Alias( poster ) ) ) );
 
                 const string tooSoon = "Pick a time at least two minutes from now.";
                 scene.Doors.Platform.BotRefusal = ("rpc.bad_request", tooSoon);
 
-                AssertRefused( HttpStatusCode.BadRequest, tooSoon, scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", "2027-01-13T09:00" ) ) );
+                AssertRefused( HttpStatusCode.BadRequest, tooSoon, scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", "2027-01-13T09:00", scene.Doors.Alias( poster ) ) ) );
 
                 var asked = scene.Doors.Platform.BotCalls.Count;
-                AssertRefused( HttpStatusCode.BadRequest, "Pick a date and a time.", scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", "soon" ) ) );
+                AssertRefused( HttpStatusCode.BadRequest, "Pick a date and a time.", scene.OnPage( poster, page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "new words", "soon", scene.Doors.Alias( poster ) ) ) );
                 Assert.AreEqual( asked, scene.Doors.Platform.BotCalls.Count, "a time that cannot be read asks nothing of the platform" );
+            }
+        }
+
+        /// <summary>
+        /// A page left open while somebody else signed in acts for nobody. One whose sign-in only
+        /// ran out is refused as it always was.
+        /// </summary>
+        [TestMethod]
+        public void AStaleBotsPageDoesNothingAsTheNewPerson()
+        {
+            using ( var scene = new BotScene() )
+            {
+                var bot = scene.AddBot( "Chip" );
+                var channel = scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "General" );
+                var ann = scene.Doors.Alias( scene.Doors.AddChatPerson( "Ann" ) );
+                var administrator = scene.RockAdministratorId;
+
+                Func<ChatBots, BlockActionResult>[] Actions( Guid? owner ) => new Func<ChatBots, BlockActionResult>[]
+                {
+                    page => page.OpenBot( bot.IdKey, callerPersonAliasGuid: owner ),
+                    page => page.GetChannels( bot.IdKey, owner ),
+                    page => page.GetMentionable( bot.IdKey, channel, "an", owner ),
+                    page => page.GetEmojis( bot.IdKey, owner ),
+                    page => page.PostNow( bot.IdKey, channel, "hello", owner ),
+                    page => page.EditPost( bot.IdKey, 5, "hello", owner ),
+                    page => page.RemovePost( bot.IdKey, 5, owner ),
+                    page => page.SchedulePost( bot.IdKey, ScheduledId, channel, "hello", "2027-01-13T09:00", owner ),
+                    page => page.EditScheduledPost( bot.IdKey, ScheduledId, 4, "hello", callerPersonAliasGuid: owner ),
+                    page => page.CancelScheduledPost( bot.IdKey, ScheduledId, 4, owner ),
+                    page => page.SaveBot( bot.IdKey, "Renamed", null, false, null, owner ),
+                    page => page.SaveBot( null, null, null, false, null, owner ),
+                    page => page.SetActive( bot.IdKey, false, owner )
+                };
+
+                foreach ( var owner in new Guid?[] { ann, Guid.Empty, null } )
+                {
+                    foreach ( var action in Actions( owner ) )
+                    {
+                        AssertRefused( HttpStatusCode.Forbidden, "Your chat session has ended. Refresh the page to continue.", scene.OnPage( administrator, action ) );
+                    }
+                }
+
+                foreach ( var action in Actions( ann ) )
+                {
+                    AssertRefused( HttpStatusCode.Forbidden, ChatDoorHelper.BotNotAllowedMessage, scene.OnPage( null, action ) );
+                }
+
+                Assert.AreEqual( 0, scene.Doors.Platform.BotCalls.Count, "chat was asked nothing" );
+                Assert.IsTrue( scene.Load( bot.Id ).IsActive );
+                Assert.AreEqual( HttpStatusCode.OK, scene.OnPage( administrator, page => page.SetActive( bot.IdKey, false, scene.Doors.Alias( administrator ) ) ).StatusCode );
             }
         }
 
@@ -901,20 +951,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
 
             /// <summary>
-            /// An action of the Chat Bots page's own block for the signed-in person, as its request
-            /// makes it.
+            /// An action of the Chat Bots page's own block for the signed-in person, or for nobody,
+            /// as its request makes it.
             /// </summary>
-            public BlockActionResult OnPage( int personId, Func<ChatBots, BlockActionResult> action )
+            public BlockActionResult OnPage( int? personId, Func<ChatBots, BlockActionResult> action )
             {
                 using ( ChatSyncProjectionFixture.InsideRequest() )
                 using ( var rockContext = new RockContext() )
                 {
-                    var person = new PersonService( rockContext ).Get( personId );
+                    var person = personId.HasValue ? new PersonService( rockContext ).Get( personId.Value ) : null;
 
                     return action( new ChatBots
                     {
                         RockContext = rockContext,
-                        RequestContext = ChatSyncProjectionFixture.RequestFor( person )
+                        RequestContext = person == null ? new RockRequestContext() : ChatSyncProjectionFixture.RequestFor( person )
                     } );
                 }
             }

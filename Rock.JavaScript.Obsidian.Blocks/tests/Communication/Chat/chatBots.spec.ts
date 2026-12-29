@@ -141,7 +141,7 @@ describe("the Chat Bots page", () => {
         answer({ OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])), GetChannels: () => ok([prayer]) });
         const wrapper = await draw({ bots: [chip, bot("b2", "GitHub")] });
 
-        expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { botIdKey: "b1" }]);
+        expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { callerPersonAliasGuid: "me", botIdKey: "b1" }]);
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("Chip");
         expect(wrapper.get("[data-testid='header-subtitle']").text()).toBe("What Chip has posted and what is coming up, in every channel you can read");
         expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Serve Day is this Saturday!");
@@ -155,7 +155,7 @@ describe("the Chat Bots page", () => {
         answer({ OpenBot: payload => ok(detail(payload.botIdKey === "b2" ? github : bot("b1", "Chip"))), GetChannels: () => ok([prayer]) });
         const wrapper = await draw({ bots: [bot("b1", "Chip"), github], selectedBotIdKey: "b2" });
 
-        expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { botIdKey: "b2" }]);
+        expect(mockInvoke.mock.calls[0]).toEqual(["OpenBot", { callerPersonAliasGuid: "me", botIdKey: "b2" }]);
         expect(actions().filter(action => action === "OpenBot")).toHaveLength(1);
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
         expect(wrapper.findAll("[data-testid='bot-row']")[1].attributes("aria-current")).toBe("true");
@@ -263,7 +263,7 @@ describe("the Chat Bots page", () => {
         await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { botIdKey: "b2" });
+        expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { callerPersonAliasGuid: "me", botIdKey: "b2" });
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("GitHub");
     });
 
@@ -284,7 +284,7 @@ describe("the Chat Bots page", () => {
         composer.vm.$emit("send", "Prayer meeting tonight");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("PostNow", { botIdKey: "b1", channelId: "ch-prayer", body: "Prayer meeting tonight" });
+        expect(mockInvoke).toHaveBeenCalledWith("PostNow", { callerPersonAliasGuid: "me", botIdKey: "b1", channelId: "ch-prayer", body: "Prayer meeting tonight" });
         expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Prayer meeting tonight");
         expect(wrapper.findComponent(Composer).props("text")).toBe("");
         expect(wrapper.get("[data-testid='row-preview']").text()).toBe("Prayer meeting tonight");
@@ -306,7 +306,7 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='edit-save']").trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("EditPost", { botIdKey: "b1", messageId: 1, body: "Serve Day is next Saturday!" });
+        expect(mockInvoke).toHaveBeenCalledWith("EditPost", { callerPersonAliasGuid: "me", botIdKey: "b1", messageId: 1, body: "Serve Day is next Saturday!" });
         expect(wrapper.get("[data-testid='edit-save']").attributes("disabled")).toBeDefined();
 
         release();
@@ -357,7 +357,7 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("RemovePost", { botIdKey: "b1", messageId: 1 });
+        expect(mockInvoke).toHaveBeenCalledWith("RemovePost", { callerPersonAliasGuid: "me", botIdKey: "b1", messageId: 1 });
         expect(wrapper.find("[data-testid='dialog']").exists()).toBe(false);
         expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-row']").attributes("data-state")).toBe("deleted");
         expect(wrapper.find("[aria-label='Delete post']").exists()).toBe(false);
@@ -417,7 +417,7 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='bot-feed-older-more']").trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { botIdKey: "b1", cursor: 41 });
+        expect(mockInvoke).toHaveBeenCalledWith("OpenBot", { callerPersonAliasGuid: "me", botIdKey: "b1", cursor: 41 });
         expect(wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-body']").map(body => body.text())).toEqual(["Older news", "Newer news"]);
         expect(wrapper.find("[data-testid='bot-feed-older-more']").exists()).toBe(false);
     });
@@ -485,7 +485,7 @@ describe("the Chat Bots page", () => {
         wrapper.findComponent(Composer).vm.$emit("mentionQuery", "an");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("GetMentionable", { botIdKey: "b1", channelId: "ch-prayer", query: "an" });
+        expect(mockInvoke).toHaveBeenCalledWith("GetMentionable", { callerPersonAliasGuid: "me", botIdKey: "b1", channelId: "ch-prayer", query: "an" });
         expect(wrapper.findComponent(Composer).props("mentionSource")).toEqual({ canMention: true, people: [anna], isAllOffered: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false });
     });
 
@@ -504,7 +504,7 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='composer-emoji']").trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("GetEmojis", { botIdKey: "b1" });
+        expect(mockInvoke).toHaveBeenCalledWith("GetEmojis", { callerPersonAliasGuid: "me", botIdKey: "b1" });
         expect(composer.props("emojiSource")).toEqual({ favorites: [], catalog: [heart, rock], recents: [], churchName: "" });
         expect(wrapper.findComponent(EmojiPicker).exists()).toBe(true);
 
@@ -593,7 +593,7 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='switch-bot-on'] [role='switch']").trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("SetActive", { botIdKey: "b1", isActive: false });
+        expect(mockInvoke).toHaveBeenCalledWith("SetActive", { callerPersonAliasGuid: "me", botIdKey: "b1", isActive: false });
         const headings = wrapper.findAll("[data-testid='bot-section-heading']").map(heading => heading.text());
         expect(headings).toEqual(["Bots", "Turned off"]);
         expect(wrapper.get("[data-testid='composer-locked']").text()).toBe("Chip is turned off. Turn on to post.");
@@ -627,7 +627,7 @@ describe("the Chat Bots page", () => {
         await wrapper.get("[data-testid='dialog-confirm']").trigger("click");
         await flushPromises();
 
-        expect(mockInvoke).toHaveBeenCalledWith("SaveBot", { botIdKey: null, name: "Missions", description: "", isPhotoChanged: false, photoFileGuid: null });
+        expect(mockInvoke).toHaveBeenCalledWith("SaveBot", { callerPersonAliasGuid: "me", botIdKey: null, name: "Missions", description: "", isPhotoChanged: false, photoFileGuid: null });
         expect(wrapper.findAll("[data-testid='row-name']").map(name => name.text())).toEqual(["Chip", "Missions"]);
         expect(wrapper.get("[data-testid='header-title']").text()).toBe("Missions");
         expect(wrapper.find(".chat-dialog").exists()).toBe(false);

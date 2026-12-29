@@ -169,12 +169,18 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// Runs a call on a bot the person may see, answering a missing key as a missing bot.
+        /// Runs a call on a bot the person may see, once they are known to be the person the page
+        /// opened for, answering a missing key as a missing bot.
         /// </summary>
-        private BlockActionResult OnBot<T>( string botIdKey, Func<ChatBot, Person, ChatSessionContext, BotAnswer<T>> call )
+        private BlockActionResult OnBot<T>( string botIdKey, Guid? callerPersonAliasGuid, Func<ChatBot, Person, ChatSessionContext, BotAnswer<T>> call )
         {
             var person = GetChatPerson();
             var context = SessionContext();
+
+            if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
+            {
+                return ActionForbidden( ChatDoorHelper.PersonChangedMessage );
+            }
 
             if ( person == null || !context.Configuration.IsOpenToPeople )
             {
@@ -200,22 +206,24 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="botIdKey">The bot.</param>
         /// <param name="cursor">The cursor of the older page wanted, from the last page; null for the newest.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The bot's detail.</returns>
         [BlockAction]
-        public BlockActionResult OpenBot( string botIdKey, long? cursor = null )
+        public BlockActionResult OpenBot( string botIdKey, long? cursor = null, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.OpenBot( bot, person, cursor, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.OpenBot( bot, person, cursor, context, RockContext ) );
         }
 
         /// <summary>
         /// The channels the person could post in themselves, the only ones they may post in as the bot.
         /// </summary>
         /// <param name="botIdKey">The bot.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The channels.</returns>
         [BlockAction]
-        public BlockActionResult GetChannels( string botIdKey )
+        public BlockActionResult GetChannels( string botIdKey, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.GetBotChannels( bot, person, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.GetBotChannels( bot, person, context, RockContext ) );
         }
 
         /// <summary>
@@ -225,22 +233,24 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="botIdKey">The bot.</param>
         /// <param name="channelId">The channel, which is the chat group's Guid.</param>
         /// <param name="query">What was typed after the at sign.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The people.</returns>
         [BlockAction]
-        public BlockActionResult GetMentionable( string botIdKey, Guid channelId, string query )
+        public BlockActionResult GetMentionable( string botIdKey, Guid channelId, string query, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.GetBotMentionable( bot, person, channelId, query, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.GetBotMentionable( bot, person, channelId, query, context, RockContext ) );
         }
 
         /// <summary>
         /// The church's emoji for the box's picker, the list chat gives its people.
         /// </summary>
         /// <param name="botIdKey">The bot, whose posting right the picker is under.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The emoji in the picker's order.</returns>
         [BlockAction]
-        public BlockActionResult GetEmojis( string botIdKey )
+        public BlockActionResult GetEmojis( string botIdKey, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.GetBotEmojis( bot, person, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.GetBotEmojis( bot, person, context, RockContext ) );
         }
 
         /// <summary>
@@ -249,11 +259,12 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="botIdKey">The bot.</param>
         /// <param name="channelId">The channel, which is the chat group's Guid.</param>
         /// <param name="body">The message.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The post.</returns>
         [BlockAction]
-        public BlockActionResult PostNow( string botIdKey, Guid channelId, string body )
+        public BlockActionResult PostNow( string botIdKey, Guid channelId, string body, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.PostAsBot( bot, person, channelId, body, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.PostAsBot( bot, person, channelId, body, context, RockContext ) );
         }
 
         /// <summary>
@@ -262,11 +273,12 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="botIdKey">The bot.</param>
         /// <param name="messageId">The message.</param>
         /// <param name="body">Its new words.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The post as edited.</returns>
         [BlockAction]
-        public BlockActionResult EditPost( string botIdKey, long messageId, string body )
+        public BlockActionResult EditPost( string botIdKey, long messageId, string body, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.EditBotPost( bot, person, messageId, body, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.EditBotPost( bot, person, messageId, body, context, RockContext ) );
         }
 
         /// <summary>
@@ -274,11 +286,12 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="botIdKey">The bot.</param>
         /// <param name="messageId">The message.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>Nothing.</returns>
         [BlockAction]
-        public BlockActionResult RemovePost( string botIdKey, long messageId )
+        public BlockActionResult RemovePost( string botIdKey, long messageId, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.RemoveBotPost( bot, person, messageId, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.RemoveBotPost( bot, person, messageId, context, RockContext ) );
         }
 
         /// <summary>
@@ -289,11 +302,12 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="channelId">The channel, which is the chat group's Guid.</param>
         /// <param name="body">The message.</param>
         /// <param name="at">When it posts, on the church's wall clock, as "2026-12-16T09:00".</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The scheduled post's id.</returns>
         [BlockAction]
-        public BlockActionResult SchedulePost( string botIdKey, Guid scheduledId, Guid channelId, string body, string at )
+        public BlockActionResult SchedulePost( string botIdKey, Guid scheduledId, Guid channelId, string body, string at, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.ScheduleBotPost( bot, person, scheduledId, channelId, body, at, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.ScheduleBotPost( bot, person, scheduledId, channelId, body, at, context, RockContext ) );
         }
 
         /// <summary>
@@ -304,11 +318,12 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="revision">The revision of it the person saw; one changed since is refused.</param>
         /// <param name="body">Its new words.</param>
         /// <param name="at">When it posts, on the church's wall clock, as "2026-12-16T09:00"; null to keep the time it has.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The scheduled post's id.</returns>
         [BlockAction]
-        public BlockActionResult EditScheduledPost( string botIdKey, Guid scheduledId, int revision, string body, string at = null )
+        public BlockActionResult EditScheduledPost( string botIdKey, Guid scheduledId, int revision, string body, string at = null, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.EditScheduledBotPost( bot, person, scheduledId, revision, body, at, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.EditScheduledBotPost( bot, person, scheduledId, revision, body, at, context, RockContext ) );
         }
 
         /// <summary>
@@ -317,11 +332,12 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="botIdKey">The bot.</param>
         /// <param name="scheduledId">The scheduled post.</param>
         /// <param name="revision">The revision of it the person saw; one changed since is refused.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The scheduled post's id.</returns>
         [BlockAction]
-        public BlockActionResult CancelScheduledPost( string botIdKey, Guid scheduledId, int revision )
+        public BlockActionResult CancelScheduledPost( string botIdKey, Guid scheduledId, int revision, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.CancelScheduledBotPost( bot, person, scheduledId, revision, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.CancelScheduledBotPost( bot, person, scheduledId, revision, context, RockContext ) );
         }
 
         /// <summary>
@@ -332,17 +348,24 @@ namespace Rock.Blocks.Communication.Chat
         /// <param name="description">The description; null keeps the one an existing bot has.</param>
         /// <param name="isPhotoChanged">Whether the photo changed.</param>
         /// <param name="photoFileGuid">The new photo's binary file, or null for none.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The bot as listed.</returns>
         [BlockAction]
-        public BlockActionResult SaveBot( string botIdKey, string name, string description, bool isPhotoChanged, Guid? photoFileGuid )
+        public BlockActionResult SaveBot( string botIdKey, string name, string description, bool isPhotoChanged, Guid? photoFileGuid, Guid? callerPersonAliasGuid = null )
         {
             if ( botIdKey.IsNotNullOrWhiteSpace() )
             {
-                return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.SaveBot( bot, person, name, description, isPhotoChanged, photoFileGuid, context, RockContext ) );
+                return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.SaveBot( bot, person, name, description, isPhotoChanged, photoFileGuid, context, RockContext ) );
             }
 
             var me = GetChatPerson();
             var settings = SessionContext();
+
+            if ( ChatDoorHelper.IsSomeoneElse( me, callerPersonAliasGuid, RockContext ) )
+            {
+                return ActionForbidden( ChatDoorHelper.PersonChangedMessage );
+            }
+
             if ( me == null || !settings.Configuration.IsOpenToPeople )
             {
                 return ActionForbidden( ChatDoorHelper.BotNotAllowedMessage );
@@ -356,11 +379,12 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="botIdKey">The bot.</param>
         /// <param name="isActive">Whether it is on.</param>
+        /// <param name="callerPersonAliasGuid">The person this page opened for.</param>
         /// <returns>The bot as listed.</returns>
         [BlockAction]
-        public BlockActionResult SetActive( string botIdKey, bool isActive )
+        public BlockActionResult SetActive( string botIdKey, bool isActive, Guid? callerPersonAliasGuid = null )
         {
-            return OnBot( botIdKey, ( bot, person, context ) => ChatDoorHelper.SetBotActive( bot, person, isActive, context, RockContext ) );
+            return OnBot( botIdKey, callerPersonAliasGuid, ( bot, person, context ) => ChatDoorHelper.SetBotActive( bot, person, isActive, context, RockContext ) );
         }
 
         #endregion Block Actions

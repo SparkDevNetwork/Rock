@@ -153,7 +153,7 @@ describe("the Chat Bots page, posting later", () => {
 
             const id = idsAsked()[0];
             expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-            expect(callsOf("SchedulePost")).toEqual([{ botIdKey: "b1", scheduledId: id, channelId: "ch-prayer", body: "Good morning", at }]);
+            expect(callsOf("SchedulePost")).toEqual([{ callerPersonAliasGuid: "me", botIdKey: "b1", scheduledId: id, channelId: "ch-prayer", body: "Good morning", at }]);
             expect(callsOf("PostNow")).toHaveLength(0);
             expect(box().props()).toMatchObject({ text: "", at: null, channel: prayer, refusal: null });
             expect(rowIds()).toEqual([id]);
@@ -419,7 +419,7 @@ describe("the Chat Bots page, posting later", () => {
             await edit("7");
             await save("7", "New words", "2026-12-18T09:00");
 
-            expect(callsOf("EditScheduledPost")).toEqual([{ botIdKey: "b1", scheduledId: "7", revision: 1, body: "New words", at: "2026-12-18T09:00" }]);
+            expect(callsOf("EditScheduledPost")).toEqual([{ callerPersonAliasGuid: "me", botIdKey: "b1", scheduledId: "7", revision: 1, body: "New words", at: "2026-12-18T09:00" }]);
             expect(rowIds()).toEqual(["8", "7"]);
             expect(isEditing("7")).toBe(false);
             expect(row("7").text()).toContain("New words");
@@ -479,7 +479,7 @@ describe("the Chat Bots page, posting later", () => {
             await edit("7");
             await save("7", "New words");
 
-            expect(callsOf("EditScheduledPost")).toEqual([{ botIdKey: "b1", scheduledId: "7", revision: 1, body: "New words" }]);
+            expect(callsOf("EditScheduledPost")).toEqual([{ callerPersonAliasGuid: "me", botIdKey: "b1", scheduledId: "7", revision: 1, body: "New words" }]);
             expect(Object.keys(callsOf("EditScheduledPost")[0])).not.toContain("at");
             expect(isEditing("7")).toBe(false);
         });
@@ -708,7 +708,7 @@ describe("the Chat Bots page, posting later", () => {
             await draw();
             await cancel("7");
 
-            expect(callsOf("CancelScheduledPost")).toEqual([{ botIdKey: "b1", scheduledId: "7", revision: 1 }]);
+            expect(callsOf("CancelScheduledPost")).toEqual([{ callerPersonAliasGuid: "me", botIdKey: "b1", scheduledId: "7", revision: 1 }]);
             expect(rowIds()).toEqual(["8"]);
             expect(wrapper.find("[data-testid='bots-error']").exists()).toBe(false);
         });
