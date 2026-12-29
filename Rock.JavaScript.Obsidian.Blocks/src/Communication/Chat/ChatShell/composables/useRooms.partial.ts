@@ -219,6 +219,9 @@ export type RoomsDependencies = {
 
     /** Says a sentence to a screen reader in the chat's one voice; a refusal assertively. */
     announce: (text: string, politeness?: Politeness) => void;
+
+    /** The platform says the person is no longer in a room this client had them in. */
+    onTakenOut: (channelId: string) => void;
 };
 
 /** The rooms a shell holds. */
@@ -582,6 +585,8 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             return;
         }
 
+        // noted before asking: a sidebar read that no longer lists the room takes its row away meanwhile
+        const wasMember = isMember(channelId);
         let read = dependencies.getChannel(channelId);
         newestFacts.set(channelId, read);
         let result = await read;
@@ -594,6 +599,9 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         }
         if (!result.ok) {
             return result.error;
+        }
+        if (wasMember && !result.facts.is_member) {
+            dependencies.onTakenOut(channelId);
         }
 
         const savedName = savedNames.get(channelId);

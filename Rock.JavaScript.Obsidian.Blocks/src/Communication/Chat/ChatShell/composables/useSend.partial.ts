@@ -613,8 +613,9 @@ export type Sender = {
     failedRows: (isAsked: (row: PendingMessage) => boolean) => PendingMessage[];
 
     /**
-     * The person leaves a room, or joins it again by choice. What was written there before a leave
-     * never joins them again to be sent; it stands as failed until they are back.
+     * The person leaves a room or is taken out of it, or joins it again by choice. What was written
+     * there before they were out never joins them again to be sent; it stands as failed until they
+     * are back.
      */
     setLeft: (channelId: string, isLeft: boolean) => void;
 
@@ -924,7 +925,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         // The row already owns the words while the conversation opens. A failed open
         // leaves the same failed row as a request that never reached the platform.
         let result = opening && !await opening ? notSent : await sendOnce(row);
-        // Joining is for a message still to be sent, by a person who has not left since writing it.
+        // Joining is for a message still to be sent, by a person not out of the room since writing it.
         if (!result.ok && result.error.code === joinRequiredCode && dependencies.join && !isStopped && !row.isLeft && !landedKeys.has(row.localId)) {
             result = await joinAndResend(row, dependencies.join);
         }

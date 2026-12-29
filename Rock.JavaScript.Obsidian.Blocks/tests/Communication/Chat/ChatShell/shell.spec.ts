@@ -8762,6 +8762,51 @@ describe("the live sidebar", () => {
             expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ body: "one", status: "failed", isLeft: true }]);
             await fresh.shell.stop();
         });
+
+        test("those waiting as a leader takes the person out never join them again, until they join by choice", async () => {
+            const joins: string[] = [];
+            const h = await startedLive({
+                signInMark: mark,
+                joinChannel: async id => {
+                    joins.push(id);
+                    return { code: "ok", message: null, isPending: false } as never;
+                }
+            });
+            h.channelFacts[channelA] = memberFacts(channelA, { is_public: true });
+            await h.shell.rooms.roomChanged(channelA);
+            h.heldSends.value = [];
+            const sends = [h.shell.send("one"), h.shell.send("two")];
+            await settle();
+            const [held] = h.heldSends.value;
+            h.heldSends.value = null;
+
+            h.bootstrap.value = without();
+            h.channelFacts[channelA] = leftFacts();
+            personal(h, "membership.changed", { channel_id: channelA });
+            await settle();
+            h.sendRefusals.value = [joinRequired];
+            held.resolve();
+            await Promise.all(sends);
+            await settle();
+
+            expect(joins).toEqual([]);
+            expect(h.sent.map(sent => sent.body)).toEqual(["one", "two"]);
+            const rows = h.shell.sender.pending(channelA);
+            expect(rows).toMatchObject([{ body: "two", status: "failed" }]);
+            // the room is still on screen, where the message itself says it was not sent
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            expect(h.shell.wordsBack.sentence).toBeNull();
+            void h.shell.selectChannel(channelB);
+            await settle();
+            expect(h.shell.wordsBack.sentence).toBe("Your message “two” wasn't sent.");
+
+            h.bootstrap.value = snapshot();
+            h.channelFacts[channelA] = memberFacts(channelA, { is_public: true });
+            await h.shell.rooms.join(channelA);
+            h.sendRefusals.value = [joinRequired];
+            expect(await h.shell.sender.retryAll(rows.map(row => row.localId))).toBe(true);
+            await h.shell.stop();
+        });
     });
 
     // Somebody else signs in on this browser, so Rock answers this page with their church token.

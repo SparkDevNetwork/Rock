@@ -1225,6 +1225,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         activeChannelId: () => state.activeChannelId,
         isReadInDoubt: channelId => live.isReadInDoubt(channelId),
         isCampusLimited: options.areSharedChannelsFilteredByCampus ?? false,
+        onTakenOut: channelId => sender.setLeft(channelId, true),
         notify: notice => options.notify?.(notice),
         announce: (text, politeness) => options.announce?.(text, politeness)
     });
@@ -1464,9 +1465,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // Worked out from what the sender and the actions hold, so a room given back takes its words back.
     // Nothing of them is drawn once chat has ended for the person.
     const unplaced = computed(() => {
-        // asked first, so an ordinary send reads nothing of the sign-in here
-        // A public channel the person left can still be read, but nothing leads them back to it.
-        const isLeftBehind = (row: PendingMessage): boolean => !!row.isLeft && !rooms.isMember(row.channelId);
+        // A public channel the person is out of can still be read, but nothing leads them back to
+        // it. While it is on screen, the message itself says there that it was not sent.
+        const isLeftBehind = (row: PendingMessage): boolean => !!row.isLeft && row.channelId !== state.activeChannelId && !rooms.isMember(row.channelId);
+        // the rows asked first, so an ordinary send reads nothing of the sign-in here
         const isShown = (state.lostRooms.length > 0 || sender.failedRows(isLeftBehind).length > 0) && state.phase === "ready" && !isLoginOver();
         const lost = new Set(isShown ? state.lostRooms : []);
         const rows = isShown ? sender.failedRows(row => lost.has(row.channelId) || isLeftBehind(row)) : [];

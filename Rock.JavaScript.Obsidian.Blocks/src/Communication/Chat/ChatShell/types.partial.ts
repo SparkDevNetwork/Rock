@@ -1479,7 +1479,7 @@ export type PendingMessage = {
     /** Set until its first try begins: it only waited so far, so it cannot have been posted. */
     isUntried?: boolean;
 
-    /** Set as the person leaves the room after writing it, until they join again by choice: sending it never joins them. */
+    /** Set as the person leaves the room, or is taken out of it, after writing it, until they join again by choice: sending it never joins them. */
     isLeft?: boolean;
 
     /** Set on a message the person's own AI prepared, whose words are never kept on the device. */

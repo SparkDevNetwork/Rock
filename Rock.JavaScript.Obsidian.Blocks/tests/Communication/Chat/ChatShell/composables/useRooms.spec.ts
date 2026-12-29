@@ -172,6 +172,9 @@ type Setup = {
     rightsCalls: Array<{ channelId: string, answer: Deferred<MemberRights> }>;
     reloads: { value: number };
     opened: string[];
+
+    /** The rooms the platform said the person is no longer in. */
+    takenOut: string[];
     toasts: Array<{ code: string, text: string, icon: string }>;
     active: { value: string | null };
 
@@ -191,6 +194,7 @@ function setup(options: { isCampusLimited?: boolean } = {}): Setup {
     const rightsCalls: Setup["rightsCalls"] = [];
     const reloads = { value: 0 };
     const opened: string[] = [];
+    const takenOut: string[] = [];
     const toasts: Setup["toasts"] = [];
     const active = { value: null as string | null };
     const said: Array<{ text: string, isAssertive: boolean }> = [];
@@ -238,13 +242,14 @@ function setup(options: { isCampusLimited?: boolean } = {}): Setup {
         activeChannelId: () => active.value,
         isReadInDoubt: () => false,
         isCampusLimited: options.isCampusLimited ?? false,
+        onTakenOut: channelId => takenOut.push(channelId),
         notify: notice => toasts.push(notice),
         announce: (text, politeness) => said.push({ text, isAssertive: politeness === "assertive" })
     });
 
     const lastSaid = (): { text: string, isAssertive: boolean } | null => said[said.length - 1] ?? null;
 
-    return { rooms, channels, directoryCalls, channelCalls, joinCalls, leaveCalls, renameCalls, rightsCalls, reloads, opened, toasts, active, said, lastSaid };
+    return { rooms, channels, directoryCalls, channelCalls, joinCalls, leaveCalls, renameCalls, rightsCalls, reloads, opened, takenOut, toasts, active, said, lastSaid };
 }
 
 /** Opens Browse channels and answers its first page. */
@@ -615,6 +620,22 @@ describe("a room's facts", () => {
         await settle();
 
         expect(s.rooms.factsOf(volunteers)?.name).toBe("Volunteers");
+    });
+
+    test("tell of a person taken out of a room, though its row left the sidebar before they answered", async () => {
+        const s = setup();
+        s.channels.setSidebar([sidebarRow(team, { name: "Tech Team" })]);
+
+        // the sidebar read that no longer lists the room asks, then takes its row away
+        void s.rooms.channelOpened(team);
+        s.channels.setSidebar([]);
+        void s.rooms.channelOpened(volunteers);
+        s.channelCalls[0].answer.resolve({ ok: true, facts: facts(team, "Tech Team") });
+        s.channelCalls[1].answer.resolve({ ok: true, facts: facts(volunteers, "Volunteers") });
+        await settle();
+
+        // a room they were never in is not one they were taken out of
+        expect(s.takenOut).toEqual([team]);
     });
 });
 
