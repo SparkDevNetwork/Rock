@@ -636,7 +636,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         const isUnknown = (channelId: string): boolean => !listed.has(channelId) && channelId !== state.activeChannelId && !channels.rowOf(channelId)
             && !rooms.factsOf(channelId) && !state.lostRooms.includes(channelId);
         // a conversation just started may not be on the platform yet
-        new Set(sender.failedIn(isUnknown).filter(row => !row.isFirstMessage).map(row => row.channelId)).forEach(channelId => void askIfLost(channelId));
+        new Set(sender.failedRows(row => !row.isFirstMessage && isUnknown(row.channelId)).map(row => row.channelId)).forEach(channelId => void askIfLost(channelId));
         // The number of each room's mark, before the row that carries it. The list asked for as the
         // page loads belongs to the opening of its room, so what is read there was read after the
         // marks it names, and that reading is replayed under the number just learned.

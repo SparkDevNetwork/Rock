@@ -32,7 +32,8 @@
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
 // reaches the screen. Each conversation, its threads included, sends one message at a time in the
 // order written, so two quick messages on a slow line reach everybody in that order. The rows show
-// at once; only the next one's way out waits for the answer to the one before.
+// at once; only the next one's way out waits for the answer to the one before. A forward goes at
+// once: its dialog can still be cancelled, and no device keeps its note while it would wait.
 import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
@@ -222,7 +223,7 @@ export function sendFailure(rows: PendingMessage[]): SendFailure | null {
     return {
         count: retryable.length,
         // one that only waited behind a failure was never asked, so it has no answer to give a reason
-        reason: retryable.filter(row => row.errorCode !== null).pop()?.reason ?? null,
+        reason: retryable.filter(row => !row.isUntried).pop()?.reason ?? null,
         canRetry: retryable.length > 0,
         localIds: failed.map(row => row.localId)
     };
@@ -300,7 +301,7 @@ function capitalized(sentence: string): string {
  */
 export function wordsBack(rows: PendingMessage[], edits: KeptEdit[]): WordsBack | null {
     // A row read back from the device never heard its answer, whatever it is refused for since.
-    const isAnswered = (row: PendingMessage): boolean => row.startedAt !== undefined && row.errorCode !== null && !isConnectionCause({ code: row.errorCode, severity: "failed" });
+    const isAnswered = (row: PendingMessage): boolean => !!row.isUntried || row.startedAt !== undefined && row.errorCode !== null && !isConnectionCause({ code: row.errorCode, severity: "failed" });
     const sent = rows.map(row => ({ words: draftWords(row.body, row.mentions ?? []), isKnown: isAnswered(row) }));
     const changed = edits.map(edit => ({ words: draftWords(edit.text, edit.pieces ?? []), isKnown: !edit.isUnsure }));
     const wordsOf = (some: typeof sent, isKnown: boolean): string[] => some.filter(one => one.isKnown === isKnown).map(one => one.words);
@@ -608,8 +609,14 @@ export type Sender = {
     /** The person's pending and failed rows in a channel, oldest first. */
     pending: (channelId: string) => PendingMessage[];
 
-    /** The failed rows of the rooms asked for, oldest first. A forward's note stays the forward dialog's. */
-    failedIn: (isAsked: (channelId: string) => boolean) => PendingMessage[];
+    /** The failed rows asked for, oldest first. A forward's note stays the forward dialog's. */
+    failedRows: (isAsked: (row: PendingMessage) => boolean) => PendingMessage[];
+
+    /**
+     * The person leaves a room, or joins it again by choice. What was written there before a leave
+     * never joins them again to be sent; it stands as failed until they are back.
+     */
+    setLeft: (channelId: string, isLeft: boolean) => void;
 
     /**
      * Sends a message. Resolves true as soon as any copy of it reaches the page, or the platform
@@ -670,10 +677,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
     for (const saved of dependencies.drafts?.unsent() ?? []) {
-        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people } = saved;
+        const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isLeft } = saved;
         const row: PendingMessage = {
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people,
-            status: "failed", errorCode: null
+            status: "failed", errorCode: null,
+            ...(isLeft ? { isLeft } : {})
         };
         if (saved.hadMedia) {
             // A caption must never travel alone in place of the message the person submitted.
@@ -707,6 +715,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
     // The last send in each conversation's line, while any is out: the next one waits for it.
     const lines = new Map<string, Promise<unknown>>();
+
+    // The turn each row in a line has now, waiting or out. One whose message landed, whose line
+    // stopped or that was tried again since has lost the turn it waited for, and does not go in it.
+    const turns = new Map<PendingMessage, { isOut: boolean }>();
     const waitBeforeResend = dependencies.waitBeforeResend
         ?? ((attempt: number): Promise<void> => new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt)));
 
@@ -809,27 +821,40 @@ export function createSender(dependencies: SenderDependencies): Sender {
         row.status = "sending";
     }
 
-    /** Runs a send once those ahead of it in its conversation are done; with none ahead, at once. */
-    async function inTurn<T>(row: PendingMessage, run: () => Promise<T>): Promise<T> {
+    /** Runs a send once those ahead of it in its conversation are done, with none ahead at once; null when it lost its turn meanwhile. */
+    async function inTurn<T>(row: PendingMessage, run: () => Promise<T>): Promise<T | null> {
+        const turn = { isOut: false };
+        turns.set(row, turn);
+        const start = async (): Promise<T | null> => {
+            if (turns.get(row) !== turn) {
+                return null;
+            }
+            turn.isOut = true;
+            return run();
+        };
         const ahead = lines.get(row.channelId);
-        const turn = ahead ? ahead.then(run, run) : run();
-        lines.set(row.channelId, turn);
+        const done = ahead ? ahead.then(start, start) : start();
+        lines.set(row.channelId, done);
         try {
-            return await turn;
+            return await done;
         }
         finally {
-            if (lines.get(row.channelId) === turn) {
+            if (turns.get(row) === turn) {
+                turns.delete(row);
+            }
+            if (lines.get(row.channelId) === done) {
                 lines.delete(row.channelId);
             }
         }
     }
 
     /**
-     * Sends a row's text in its turn and settles the row at whichever comes first: the answer, or a
-     * copy of its message landing, which also lets the next one go. The answer still goes on after
-     * a copy settled the row, so what only it carries, the server's notice, reaches the message.
+     * Sends a row's text, in its turn unless it is in no line, and settles the row at whichever
+     * comes first: the answer, or a copy of its message landing, which also lets the next one go.
+     * The answer still goes on after a copy settled the row, so what only it carries, the server's
+     * notice, reaches the message.
      */
-    async function deliver(row: PendingMessage, isLast = true, opening?: Promise<boolean>): Promise<boolean> {
+    async function deliver(row: PendingMessage, isLast = true, opening?: Promise<boolean>, isInLine = true): Promise<boolean> {
         if (isStopped) {
             return false;
         }
@@ -839,8 +864,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
         const copyLanded = new Promise<boolean>(resolve => endTry = () => resolve(true));
         inFlight.set(row.localId, endTry);
 
+        const go = (): Promise<boolean> => Promise.race([tryRow(row, isLast, opening), copyLanded]);
+
         try {
-            return await Promise.race([inTurn(row, () => Promise.race([tryRow(row, isLast, opening), copyLanded])), copyLanded]);
+            return await Promise.race([isInLine ? inTurn(row, go) : go(), copyLanded]) === true;
         }
         finally {
             // a later try under the same key has its own
@@ -850,13 +877,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
         }
     }
 
-    /** One try of a row whose turn it is, unless a copy of it landed or its line stopped while it waited. */
+    /** One try of a row whose turn it is. */
     async function tryRow(row: PendingMessage, isLast: boolean, opening?: Promise<boolean>): Promise<boolean> {
-        if (isStopped || row.status !== "sending" || !rows.includes(row)) {
-            return false;
-        }
-
         row.errorCode = null;
+        delete row.isUntried;
         delete row.refusal;
         delete row.anchorAt;
         delete row.reason;
@@ -884,8 +908,13 @@ export function createSender(dependencies: SenderDependencies): Sender {
      * waiting behind it stand as failed with it: sent now, they would land ahead of it.
      */
     function tellFailure(row: PendingMessage): void {
-        if (!row.refusal) {
-            rows.filter(r => r !== row && r.channelId === row.channelId && r.status === "sending").forEach(r => r.status = "failed");
+        if (!row.refusal && turns.get(row)?.isOut) {
+            for (const [waiting, turn] of turns) {
+                if (waiting.channelId === row.channelId && !turn.isOut) {
+                    turns.delete(waiting);
+                    waiting.status = "failed";
+                }
+            }
         }
         failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: !!row.refusal };
     }
@@ -895,7 +924,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
         // The row already owns the words while the conversation opens. A failed open
         // leaves the same failed row as a request that never reached the platform.
         let result = opening && !await opening ? notSent : await sendOnce(row);
-        if (!result.ok && result.error.code === joinRequiredCode && dependencies.join) {
+        // Joining is for a message still to be sent, by a person who has not left since writing it.
+        if (!result.ok && result.error.code === joinRequiredCode && dependencies.join && !isStopped && !row.isLeft && !landedKeys.has(row.localId)) {
             result = await joinAndResend(row, dependencies.join);
         }
 
@@ -1049,6 +1079,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
         const row = rows.find(r => r.localId === key);
         if (row) {
             settle(row, message.id);
+            // a prepared message still asks, since the copy may be other words under its key
+            if (!row.isPrepared && !turns.get(row)?.isOut) {
+                turns.delete(row);
+            }
         }
         inFlight.get(key)?.();
     }
@@ -1061,7 +1095,14 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
 
-        failedIn: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row.channelId)),
+        failedRows: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row)),
+
+        setLeft: (channelId, isLeft) => {
+            for (const row of rows.filter(one => one.channelId === channelId && !!one.isLeft !== isLeft)) {
+                row.isLeft = isLeft;
+                dependencies.drafts?.updateSend(row, "change");
+            }
+        },
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
             // files alone are a message, and so is a message carried from another room; blank text alone is nothing
@@ -1083,7 +1124,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             // keeps a repeat from posting twice.
             const earlier = attemptKey ? rows.find(r => r.localId === attemptKey) : undefined;
             if (earlier) {
-                return deliver(earlier, attempt?.isLast);
+                return deliver(earlier, attempt?.isLast, undefined, earlier.quoteKind !== "forward");
             }
 
             // Nothing is sent without a key no one else could guess.
@@ -1112,6 +1153,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 status: "sending",
                 errorCode: null,
                 startedAt: Date.now(),
+                isUntried: true,
                 ...(quoted ? { quoted } : {}),
                 ...(taken ? { quotedMessage: taken } : {}),
                 // A forward supplies its own key even on the first try.
@@ -1141,7 +1183,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             catch (error) {
                 console.error("Chat error clearing the message box", error);
             }
-            return deliver(row, attempt?.isLast, attempt?.opening);
+            return deliver(row, attempt?.isLast, attempt?.opening, crossing?.kind !== "forward");
         },
 
         sendForward: async (channelId, note, originalId, crossing, key) => {
@@ -1183,13 +1225,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
             sentKeys.add(localId);
 
             const result = await inTurn(row, async () => {
-                if (row.status !== "sending") {
-                    return notSent;
-                }
                 const answered = await sendOnce(row, by?.send);
                 // Posted, with its answer lost: asked again, the platform says whether these were the words.
                 return !answered.ok && isConnectionCause(answered.error) && landedKeys.has(localId) ? sendOnce(row, by?.send) : answered;
-            });
+            }) ?? notSent;
             if (isStopped) {
                 return notSent;
             }
@@ -1236,6 +1275,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         stop: (): void => {
             isStopped = true;
+            turns.clear();
         }
     };
     return sender;

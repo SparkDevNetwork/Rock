@@ -60,7 +60,7 @@ import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
-import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PendingMessage, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
 import { aiSendArgs, aiSendCall } from "./aiCalls.partial";
 import { revOf } from "./revisions.partial";
 import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
@@ -1199,8 +1199,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
     const rooms = createRooms({
         getChannel,
         listDirectory,
-        joinChannel,
-        leaveChannel: leaveChannel && (async channelId => inRoomWords(channelId, await leaveChannel(channelId))),
+        joinChannel: joinChannel && (async channelId => {
+            const answer = await joinChannel(channelId);
+            if (answer.code === "ok") {
+                sender.setLeft(channelId, false);
+            }
+            return answer;
+        }),
+        leaveChannel: leaveChannel && (async channelId => {
+            // before Rock is asked, for what is on its way, and once left, for what was written meanwhile
+            sender.setLeft(channelId, true);
+            const answer = await leaveChannel(channelId);
+            if (answer.code === "ok") {
+                sender.setLeft(channelId, true);
+            }
+            return inRoomWords(channelId, answer);
+        }),
         renameConversation,
         getMemberRights: options.getMemberRights,
         // Open the neighbour in the background so a preview can stay in front.
@@ -1451,9 +1465,11 @@ export function createChatShell(options: ShellOptions): ChatShell {
     // Nothing of them is drawn once chat has ended for the person.
     const unplaced = computed(() => {
         // asked first, so an ordinary send reads nothing of the sign-in here
-        const isShown = state.lostRooms.length > 0 && state.phase === "ready" && !isLoginOver();
+        // A public channel the person left can still be read, but nothing leads them back to it.
+        const isLeftBehind = (row: PendingMessage): boolean => !!row.isLeft && !rooms.isMember(row.channelId);
+        const isShown = (state.lostRooms.length > 0 || sender.failedRows(isLeftBehind).length > 0) && state.phase === "ready" && !isLoginOver();
         const lost = new Set(isShown ? state.lostRooms : []);
-        const rows = sender.failedIn(channelId => lost.has(channelId));
+        const rows = isShown ? sender.failedRows(row => lost.has(row.channelId) || isLeftBehind(row)) : [];
         const edits = messageActions.editsIn(lost);
         return { rows, edits, back: wordsBack(rows, edits) };
     });

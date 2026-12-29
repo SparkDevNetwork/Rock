@@ -5046,18 +5046,44 @@ describe("a send that carries a message across rooms", () => {
         forwards.state.note = "Forward";
         const forwarding = forwards.confirm();
         await settle();
-        const key = sender.pending(channelB)[1].localId;
+        h.heldSends.value[1].resolve();
         h.heldSends.value[0].resolve();
         await Promise.all([ordinary, forwarding]);
         h.heldSends.value = null;
-        // it waited behind the ordinary one and was never asked, so that one's answer is not its own
-        expect(h.sent.map(sent => sent.args.p_body)).toEqual(["Ordinary"]);
-        expect(forwards.state.stopped?.error.code).toBe("rpc.transport");
-        await forwards.confirm();
         expect(forwards.state.stopped?.error.code).toBe("rpc.unavailable");
         await forwards.confirm();
-        expect(h.sent.slice(1).map(sent => sent.args)).toEqual(Array(2).fill(expect.objectContaining({ p_body: "Forward", p_quoted_message_id: 10, p_client_key: key })));
+        expect(h.sent[2].args).toMatchObject({ p_body: "Forward", p_quoted_message_id: 10, p_client_key: h.sent[1].args.p_client_key });
         expect(sender.pending(channelB).map(row => row.body)).toEqual(["Ordinary"]);
+        await h.shell.stop();
+    });
+
+    // It can still be cancelled, and nothing keeps its note, so it never waits behind a message.
+    test("a forward goes at once beside a message on its way, so Cancel and a reload find it already out", async () => {
+        const h = await started();
+        const { forwards, sender } = h.shell;
+        h.heldSends.value = [];
+        const ordinary = sender.send(channelB, "Ordinary");
+        const next = sender.send(channelB, "Next");
+        await settle();
+        forwards.ask(channelA, page(10).messages[0]);
+        forwards.chooseRoom({ channel_id: channelB, name: "Facilities", is_public: true, icon_url: null });
+        forwards.state.note = "Keep this note";
+        const forwarding = forwards.confirm();
+        await settle();
+        expect(h.sent.map(sent => sent.body)).toEqual(["Ordinary", "Keep this note"]);
+
+        forwards.close();
+        await settle();
+        const [first, forward] = h.heldSends.value;
+        h.heldSends.value = null;
+        // nor does it hold back or stop what waits in the conversation's line
+        forward.reject(new TypeError("Failed to fetch"));
+        await forwarding;
+        expect(sender.pending(channelB).map(row => [row.body, row.status])).toEqual([["Ordinary", "sending"], ["Next", "sending"], ["Keep this note", "failed"]]);
+        first.resolve();
+        await Promise.all([ordinary, next]);
+
+        expect(h.sent.map(sent => sent.body)).toEqual(["Ordinary", "Keep this note", "Next"]);
         await h.shell.stop();
     });
 
@@ -6196,8 +6222,24 @@ describe("the live sidebar", () => {
                 expect(h.toasts.map(toast => toast.text).join()).not.toContain("New plan");
             });
 
-            test("two stored late at the same moment are both told", async () => {
-                const h = await lostWith(["Apple", "Banana"], "stored");
+            test("two stored late at the same moment, in two rooms lost, are both told", async () => {
+                const h = await startedLive();
+                h.heldSends.value = [];
+                const sends = [h.shell.sender.send(channelA, "Apple"), h.shell.sender.send(channelB, "Banana")];
+                await settle();
+                expect(h.heldSends.value).toHaveLength(2);
+                for (const room of [channelA, channelB]) {
+                    h.heldFacts[room] = deferred<Response>();
+                    h.heldFacts[room].resolve(denied());
+                }
+                h.bootstrap.value = { ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelA && row.channel_id !== channelB) };
+                topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "membership.changed", payload: { channel_id: channelA } });
+                await settle();
+                expect(h.shell.state.lostRooms).toEqual(expect.arrayContaining([channelA, channelB]));
+
+                h.heldSends.value.forEach(send => send.resolve());
+                await Promise.all(sends);
+                await settle();
                 const told = h.toasts.filter(toast => /was sent/.test(toast.text));
 
                 expect(told.map(toast => toast.text)).toEqual(["Your message “Apple” was sent.", "Your message “Banana” was sent."]);
@@ -8632,6 +8674,89 @@ describe("the live sidebar", () => {
             expect(h.sent.map(s => s.channelId)).toEqual([channelA, channelA]);
             expect(h.sent[1].args.p_client_key).toBe(h.sent[0].args.p_client_key);
             expect(h.shell.sender.pending(channelA)).toEqual([]);
+        });
+    });
+
+    // A person who leaves a public channel is out of it, whatever they wrote there before: sending
+    // that would join them again. The words stand as Not sent, told of wherever they went.
+    describe("a public channel left with messages not yet sent", () => {
+        const joinRequired = { status: 403, body: { code: "42501", message: "authz.join_required", hint: "Join this channel to post." } };
+        const mark = (): { owner: string, kept: boolean } => ({ owner: person, kept: true });
+        const without = (): unknown => ({ ...snapshot(), channels: snapshot().channels.filter(row => row.channel_id !== channelA) });
+        const leftFacts = (): Record<string, unknown> => memberFacts(channelA, { is_public: true, is_member: false, can_post: false, can_post_code: "authz.join_required" });
+
+        /** Writes each in channel A, leaves with the first on its way, and gives its answer. */
+        async function leftWith(bodies: string[], refusals: Array<typeof joinRequired>): Promise<{ h: ReturnType<typeof build>, doors: string[] }> {
+            const doors: string[] = [];
+            const door = (name: string) => async (id: string): Promise<never> => {
+                doors.push(`${name} ${id}`);
+                return { code: "ok", message: null, isPending: false } as never;
+            };
+            const h = await startedLive({ leaveChannel: door("leave"), joinChannel: door("join"), signInMark: mark });
+            h.channelFacts[channelA] = memberFacts(channelA, { is_public: true });
+            await h.shell.rooms.roomChanged(channelA);
+            h.heldSends.value = [];
+            h.sendRefusals.value = refusals.length === bodies.length ? [refusals[0]] : [];
+            const sends = bodies.map(body => h.shell.send(body));
+            await settle();
+            expect(h.sent.map(sent => sent.body)).toEqual(bodies.slice(0, 1));
+            const [held] = h.heldSends.value;
+            h.heldSends.value = null;
+
+            h.bootstrap.value = without();
+            h.channelFacts[channelA] = leftFacts();
+            await h.shell.rooms.leave(channelA);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(channelB);
+            h.sendRefusals.value = refusals.length === bodies.length ? [] : [...refusals];
+            held.resolve();
+            await Promise.all(sends);
+            await settle();
+            return { h, doors };
+        }
+
+        test("those waiting never join the person again, and go once they join by choice and try again", async () => {
+            const { h, doors } = await leftWith(["one", "two", "three"], [joinRequired]);
+
+            expect(doors).toEqual([`leave ${channelA}`]);
+            expect(h.sent.map(sent => sent.body)).toEqual(["one", "two"]);
+            expect(h.shell.sender.pending(channelA).map(row => [row.body, row.status])).toEqual([["two", "failed"], ["three", "failed"]]);
+            expect(h.shell.wordsBack.sentence).toBe("2 messages weren't sent.");
+
+            // Try again alone is no choice to join
+            const keys = h.shell.sender.pending(channelA).map(row => row.localId);
+            h.sendRefusals.value = [joinRequired];
+            expect(await h.shell.sender.retryAll(keys)).toBe(false);
+            expect(doors).toEqual([`leave ${channelA}`]);
+
+            h.bootstrap.value = snapshot();
+            h.channelFacts[channelA] = memberFacts(channelA, { is_public: true });
+            await h.shell.rooms.join(channelA);
+            await settle();
+            expect(h.shell.wordsBack.sentence).toBeNull();
+            // the platform may not have the join yet, which Try again waits for as any first message does
+            h.sendRefusals.value = [joinRequired];
+            expect(await h.shell.sender.retryAll(keys)).toBe(true);
+
+            expect(h.sent.slice(-2).map(sent => [sent.body, sent.args.p_client_key])).toEqual([["two", keys[0]], ["three", keys[1]]]);
+            expect(h.shell.sender.pending(channelA)).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test("one on its way never joins the person again, also after a reload", async () => {
+            const { h, doors } = await leftWith(["one"], [joinRequired]);
+            expect(doors).toEqual([`leave ${channelA}`]);
+            expect(h.shell.wordsBack.sentence).toBe("Your message “one” wasn't sent.");
+            await h.shell.stop();
+
+            const joinChannel = jest.fn(async () => ({ code: "ok", message: null, isPending: false }) as never);
+            const fresh = await started({ stored: h.stored, signInMark: mark, joinChannel });
+            fresh.channelFacts[channelA] = leftFacts();
+            fresh.sendRefusals.value = [joinRequired];
+            expect(await fresh.shell.sender.retryAll(fresh.shell.sender.pending(channelA).map(row => row.localId))).toBe(false);
+            expect(joinChannel).not.toHaveBeenCalled();
+            expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ body: "one", status: "failed", isLeft: true }]);
+            await fresh.shell.stop();
         });
     });
 

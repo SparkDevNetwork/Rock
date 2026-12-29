@@ -1889,6 +1889,37 @@ describe("one message at a time in each conversation", () => {
         expect(standing(sender)).toEqual([["one", "failed"]]);
     });
 
+    test("a row tried again before its old turn came goes once, in the new one", async () => {
+        const { sender, sent } = await setup([offline, ...Array.from({ length: 7 }, (_, index) => stored(51 + index))]);
+        const sending = Array.from({ length: 6 }, (_, index) => sender.send(channel, String(index)));
+        await sending[0];
+
+        const retrying = sender.retryAll(sender.pending(channel).map(row => row.localId));
+        const last = sender.send(channel, "new");
+        await Promise.all([...sending, retrying, last]);
+
+        expect(sent).toEqual(["0", "0", "1", "2", "3", "4", "5", "new"]);
+    });
+
+    test.each<[string, (sender: ReturnType<typeof createSender>) => void]>([
+        ["the sender stopped", sender => sender.stop()],
+        ["its message landed", sender => sender.landed({ id: 51, client_key: "local-1" })],
+        ["the person left the room", sender => sender.setLeft(channel, true)]
+    ])("a refusal that asks to join first joins nobody once %s", async (_what, happen) => {
+        const first = deferred<SendResult>();
+        const join = jest.fn(async (): Promise<JoinResult> => ({ code: "ok", isPending: false }));
+        const { sender, sent } = await setup([first], { join });
+        const sending = sender.send(channel, "one");
+
+        happen(sender);
+        first.resolve({ ok: false, error: { code: "authz.join_required", severity: "permission" } });
+        await sending;
+        await turn();
+
+        expect(join).not.toHaveBeenCalled();
+        expect(sent).toEqual(["one"]);
+    });
+
     test("nothing waiting leaves once the sender stopped, and the next page holds it as Not sent, in order", async () => {
         const held = new Map<string, string>();
         const storage: DraftStorage = {
