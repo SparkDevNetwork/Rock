@@ -1345,6 +1345,8 @@ describe("a send settles on the first copy of its message", () => {
         h.timelines.applyEvent(channel, "message.created", live(52, "local-1", { body: "amen" }));
 
         expect(h.sender.pending(channel).map(r => r.localId)).toEqual(["local-2"]);
+        // the second leaves once the first is on the page
+        await new Promise(resolve => setTimeout(resolve, 0));
         expect(h.sent.map(s => s.key)).toEqual(["local-1", "local-2"]);
     });
 
@@ -1671,15 +1673,19 @@ describe("retryAll", () => {
         expect(timelines.state(channel).messages.map(m => m.body)).toEqual(["one", "two", "new"]);
     });
 
-    test("a new message still goes once the ones it waited behind stop at a failure", async () => {
-        const { sender, sent } = await threeFailed([offline, { ok: true, id: 54, createdAt: "2026-10-27T10:00:03Z" }]);
+    test("a new message waiting behind them stands with them once they stop, and all go again in order", async () => {
+        const { sender, sent } = await threeFailed([offline, ...[51, 52, 53, 54].map(id => ({ ok: true as const, id, createdAt: "2026-10-27T10:00:03Z" }))]);
 
         const retrying = sender.retryAll(["local-1", "local-2", "local-3"]);
         const sending = sender.send(channel, "new");
 
         expect(await retrying).toBe(false);
-        expect(await sending).toBe(true);
-        expect(sent.slice(3)).toEqual(["one", "new"]);
+        expect(await sending).toBe(false);
+        expect(sent.slice(3)).toEqual(["one"]);
+        expect(sender.pending(channel).map(r => [r.body, r.status])).toEqual(["one", "two", "three", "new"].map(body => [body, "failed"]));
+
+        expect(await sender.retryAll(sender.pending(channel).map(r => r.localId))).toBe(true);
+        expect(sent.slice(4)).toEqual(["one", "two", "three", "new"]);
     });
 
     test("a new message to another room does not wait", async () => {
@@ -1705,6 +1711,206 @@ describe("retryAll", () => {
 
         expect(await retrying).toBe(true);
         expect(sent.slice(3)).toEqual(["one", "three"]);
+    });
+});
+
+// Two quick messages on a slow line reach everybody in the order they were written: each leaves
+// once the one before it in its conversation is answered, while every row shows at once.
+describe("one message at a time in each conversation", () => {
+    const offline: SendResult = { ok: false, error: { code: "rpc.transport", severity: "failed" } };
+    const stored = (id: number): SendResult => ({ ok: true, id, createdAt: `2026-10-27T10:00:${String(id - 50).padStart(2, "0")}Z` });
+    const elsewhere = "c0000002-0000-4000-8000-000000000000";
+    const turn = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0));
+    const standing = (sender: ReturnType<typeof createSender>): string[][] => sender.pending(channel).map(row => [row.body, row.status]);
+
+    test("the second leaves once the first is answered, while both rows show at once", async () => {
+        const first = deferred<SendResult>();
+        const { sender, timelines, sent } = await setup([first, stored(52)]);
+
+        const sending = [sender.send(channel, "one"), sender.send(channel, "two")];
+        expect(standing(sender)).toEqual([["one", "sending"], ["two", "sending"]]);
+        await turn();
+        expect(sent).toEqual(["one"]);
+
+        first.resolve(stored(51));
+        expect(await Promise.all(sending)).toEqual([true, true]);
+        expect(sent).toEqual(["one", "two"]);
+        expect(timelines.state(channel).messages.map(m => m.body)).toEqual(["one", "two"]);
+    });
+
+    test("a message with none before it leaves in the same step as it is written", async () => {
+        const { sender, sent } = await setup([stored(51), stored(52)]);
+
+        const first = sender.send(channel, "one");
+        expect(sent).toEqual(["one"]);
+        await first;
+
+        void sender.send(channel, "two");
+        expect(sent).toEqual(["one", "two"]);
+    });
+
+    test("ten typed quickly are never out together and go in the order written", async () => {
+        const bodies = Array.from({ length: 10 }, (_, index) => `message ${index}`);
+        const sent: string[] = [];
+        let out = 0;
+        let mostOut = 0;
+        const { sender } = await setup([], {
+            send: async (_channel, body) => {
+                sent.push(body);
+                mostOut = Math.max(mostOut, ++out);
+                await turn();
+                out--;
+                return stored(50 + sent.length);
+            }
+        });
+
+        await Promise.all(bodies.map(body => sender.send(channel, body)));
+
+        expect(sent).toEqual(bodies);
+        expect(mostOut).toBe(1);
+    });
+
+    test("the live copy of the one before lets the next go, with its answer still out", async () => {
+        const { sender, sent } = await setup([deferred<SendResult>(), stored(52)]);
+        void sender.send(channel, "one");
+        const second = sender.send(channel, "two");
+
+        sender.landed({ id: 51, client_key: "local-1" });
+
+        expect(await second).toBe(true);
+        expect(sent).toEqual(["one", "two"]);
+    });
+
+    test("a refusal for good lets the next go", async () => {
+        const { sender, sent } = await setup([{ ok: false, error: { code: "rpc.word_not_allowed", severity: "failed", text: "Not allowed." } }, stored(52)]);
+
+        expect(await Promise.all([sender.send(channel, "one"), sender.send(channel, "two")])).toEqual([false, true]);
+
+        expect(sent).toEqual(["one", "two"]);
+        expect(standing(sender)).toEqual([["one", "failed"]]);
+    });
+
+    test.each<[string, SendResult]>([
+        ["times out", { ok: false, error: { code: "rpc.timeout", severity: "failed" } }],
+        ["loses the network", offline],
+        ["is refused for now", { ok: false, error: { code: "rpc.rate_limited", severity: "failed", text: "Slow down." } }]
+    ])("when one %s, those waiting behind it stand as Not sent, and Try again posts each once in order", async (_how, failure) => {
+        const { sender, timelines, sent } = await setup([failure, stored(51), stored(52), stored(53)]);
+
+        expect(await Promise.all(["one", "two", "three"].map(body => sender.send(channel, body)))).toEqual([false, false, false]);
+        expect(sent).toEqual(["one"]);
+        expect(standing(sender)).toEqual([["one", "failed"], ["two", "failed"], ["three", "failed"]]);
+        // told as one failure, in the words of the one that was asked
+        expect(sender.lastFailure()).toMatchObject({ localId: "local-1", count: 1 });
+        expect(sendFailure(sender.pending(channel))).toMatchObject({ count: 3, reason: sender.pending(channel)[0].reason ?? null });
+
+        expect(await sender.retryAll(["local-3", "local-2", "local-1"])).toBe(true);
+        expect(sent).toEqual(["one", "one", "two", "three"]);
+        expect(timelines.state(channel).messages.map(m => m.body)).toEqual(["one", "two", "three"]);
+    });
+
+    test("one posted with its answer lost settles by its copy, and those that waited go once each", async () => {
+        const { sender, sent } = await setup([offline, stored(52), stored(53)]);
+        await Promise.all(["one", "two", "three"].map(body => sender.send(channel, body)));
+
+        sender.landed({ id: 51, client_key: "local-1" });
+        await sender.retryAll(sender.pending(channel).map(row => row.localId));
+
+        expect(sent).toEqual(["one", "two", "three"]);
+        expect(sender.pending(channel)).toEqual([]);
+    });
+
+    test("one written after another stood as Not sent still goes", async () => {
+        const { sender, sent } = await setup([offline, stored(52)]);
+        await sender.send(channel, "one");
+
+        expect(await sender.send(channel, "two")).toBe(true);
+        expect(sent).toEqual(["one", "two"]);
+    });
+
+    test("Try again waits behind a message on its way", async () => {
+        const second = deferred<SendResult>();
+        const { sender, sent } = await setup([offline, second, stored(53)]);
+        await sender.send(channel, "one");
+        void sender.send(channel, "two");
+
+        const retrying = sender.retryAll(["local-1"]);
+        await turn();
+        expect(sent).toEqual(["one", "two"]);
+
+        second.resolve(stored(52));
+        expect(await retrying).toBe(true);
+        expect(sent).toEqual(["one", "two", "one"]);
+    });
+
+    test("a thread shares its conversation's line, and another conversation does not wait", async () => {
+        const first = deferred<SendResult>();
+        const { sender, sent } = await setup([first, stored(60), stored(52)]);
+        void sender.send(channel, "one");
+        const reply = sender.send(channel, "reply", undefined, { parentId: 7, isShownInChannel: true });
+
+        expect(await sender.send(elsewhere, "elsewhere")).toBe(true);
+        expect(sent).toEqual(["one", "elsewhere"]);
+
+        first.resolve(stored(51));
+        await reply;
+        expect(sent).toEqual(["one", "elsewhere", "reply"]);
+    });
+
+    test("words another box holds take their turn, and those written after them wait for their answer", async () => {
+        const [first, prepared] = [deferred<SendResult>(), deferred<SendResult>()];
+        const { sender, sent } = await setup([first, prepared, stored(53)]);
+        void sender.send(channel, "one");
+        const posting = sender.sendPrepared(channel, "prepared", "b0000001-0000-4000-8000-000000000000");
+        const last = sender.send(channel, "three");
+        await turn();
+        expect(sent).toEqual(["one"]);
+
+        first.resolve(stored(51));
+        await turn();
+        expect(sent).toEqual(["one", "prepared"]);
+
+        prepared.resolve(stored(52));
+        expect(await posting).toEqual({ ok: true });
+        expect(await last).toBe(true);
+        expect(sent).toEqual(["one", "prepared", "three"]);
+    });
+
+    test("words another box holds go back to it unsent when the one before them is not sent", async () => {
+        const first = deferred<SendResult>();
+        const { sender, sent } = await setup([first]);
+        void sender.send(channel, "one");
+        const posting = sender.sendPrepared(channel, "prepared", "b0000001-0000-4000-8000-000000000000");
+
+        first.resolve(offline);
+
+        expect(await posting).toMatchObject({ ok: false, error: { code: "rpc.transport" } });
+        expect(sent).toEqual(["one"]);
+        expect(standing(sender)).toEqual([["one", "failed"]]);
+    });
+
+    test("nothing waiting leaves once the sender stopped, and the next page holds it as Not sent, in order", async () => {
+        const held = new Map<string, string>();
+        const storage: DraftStorage = {
+            get length() { return held.size; },
+            key: index => Array.from(held.keys())[index] ?? null,
+            getItem: key => held.get(key) ?? null,
+            setItem: (key, value) => void held.set(key, value),
+            removeItem: key => void held.delete(key)
+        };
+        const page = (): Drafts => createDrafts({ storage, tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true }) });
+        const first = deferred<SendResult>();
+        const { sender, sent } = await setup([first], { drafts: page(), newLocalId });
+        const sending = ["one", "two", "three"].map(body => sender.send(channel, body));
+
+        sender.stop();
+        first.resolve(stored(51));
+        await Promise.all(sending);
+        expect(sent).toEqual(["one"]);
+
+        const next = await setup([], { drafts: page() });
+        expect(standing(next.sender)).toEqual([["one", "failed"], ["two", "failed"], ["three", "failed"]]);
+        expect(next.sent).toEqual([]);
     });
 });
 

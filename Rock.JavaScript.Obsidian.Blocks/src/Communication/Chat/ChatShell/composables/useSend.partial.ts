@@ -30,7 +30,9 @@
 // the answer is lost. A key stands for one text from its first try, since that try may have been
 // stored with its answer lost; changed words are a new message under a new key. Once stopped,
 // nothing more is sent, a wait to send again sends nothing, and no answer still on its way
-// reaches the screen.
+// reaches the screen. Each conversation, its threads included, sends one message at a time in the
+// order written, so two quick messages on a slow line reach everybody in that order. The rows show
+// at once; only the next one's way out waits for the answer to the one before.
 import { onBeforeUnmount, reactive, Ref, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
@@ -219,7 +221,8 @@ export function sendFailure(rows: PendingMessage[]): SendFailure | null {
 
     return {
         count: retryable.length,
-        reason: retryable.length > 0 ? retryable[retryable.length - 1].reason ?? null : null,
+        // one that only waited behind a failure was never asked, so it has no answer to give a reason
+        reason: retryable.filter(row => row.errorCode !== null).pop()?.reason ?? null,
         canRetry: retryable.length > 0,
         localIds: failed.map(row => row.localId)
     };
@@ -629,12 +632,10 @@ export type Sender = {
     sendPrepared: (channelId: string, body: string, key: string, by?: PreparedSend) => Promise<PreparedSendResult>;
 
     /**
-     * Sends failed rows again, one at a time and oldest first, each once the one before it is
-     * posted, so they land in the order they were written. Every one shows as sending at once; a
-     * failure stops there, and the rows after it stay failed as they were, since sending them
-     * would land them ahead of it. A message written in the same room meanwhile waits until they
-     * are done. A row refused for good, or not failed, is left out. Resolves true when every one
-     * went, false when one failed or none could go.
+     * Sends failed rows again, oldest first, each in its turn in its conversation, so they land in
+     * the order they were written. Every one shows as sending at once. A row refused for good, or
+     * not failed, is left out. Resolves true when every one went, false when one failed or none
+     * could go.
      */
     retryAll: (localIds: string[]) => Promise<boolean>;
 
@@ -704,9 +705,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
     // The try in flight under each key, ended the moment a copy of its message lands.
     const inFlight = new Map<string, () => void>();
 
-    // Each room's failed messages going again, in order, while they go: a message written then
-    // waits behind them, so it lands after them as it was written after them.
-    const retrying = new Map<string, Promise<unknown>>();
+    // The last send in each conversation's line, while any is out: the next one waits for it.
+    const lines = new Map<string, Promise<unknown>>();
     const waitBeforeResend = dependencies.waitBeforeResend
         ?? ((attempt: number): Promise<void> => new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt)));
 
@@ -809,10 +809,25 @@ export function createSender(dependencies: SenderDependencies): Sender {
         row.status = "sending";
     }
 
+    /** Runs a send once those ahead of it in its conversation are done; with none ahead, at once. */
+    async function inTurn<T>(row: PendingMessage, run: () => Promise<T>): Promise<T> {
+        const ahead = lines.get(row.channelId);
+        const turn = ahead ? ahead.then(run, run) : run();
+        lines.set(row.channelId, turn);
+        try {
+            return await turn;
+        }
+        finally {
+            if (lines.get(row.channelId) === turn) {
+                lines.delete(row.channelId);
+            }
+        }
+    }
+
     /**
-     * Sends a row's text and settles the row at whichever comes first: the answer, or a copy of
-     * its message landing. The answer still goes on after a copy settled the row, so what only
-     * it carries, the server's notice, reaches the message.
+     * Sends a row's text in its turn and settles the row at whichever comes first: the answer, or a
+     * copy of its message landing, which also lets the next one go. The answer still goes on after
+     * a copy settled the row, so what only it carries, the server's notice, reaches the message.
      */
     async function deliver(row: PendingMessage, isLast = true, opening?: Promise<boolean>): Promise<boolean> {
         if (isStopped) {
@@ -820,17 +835,34 @@ export function createSender(dependencies: SenderDependencies): Sender {
         }
 
         markSending(row);
-        row.errorCode = null;
-        delete row.refusal;
-        delete row.anchorAt;
-        delete row.reason;
-
         let endTry!: () => void;
         const copyLanded = new Promise<boolean>(resolve => endTry = () => resolve(true));
         inFlight.set(row.localId, endTry);
 
         try {
-            return await Promise.race([answer(row, isLast, opening), copyLanded]);
+            return await Promise.race([inTurn(row, () => Promise.race([tryRow(row, isLast, opening), copyLanded])), copyLanded]);
+        }
+        finally {
+            // a later try under the same key has its own
+            if (inFlight.get(row.localId) === endTry) {
+                inFlight.delete(row.localId);
+            }
+        }
+    }
+
+    /** One try of a row whose turn it is, unless a copy of it landed or its line stopped while it waited. */
+    async function tryRow(row: PendingMessage, isLast: boolean, opening?: Promise<boolean>): Promise<boolean> {
+        if (isStopped || row.status !== "sending" || !rows.includes(row)) {
+            return false;
+        }
+
+        row.errorCode = null;
+        delete row.refusal;
+        delete row.anchorAt;
+        delete row.reason;
+
+        try {
+            return await answer(row, isLast, opening);
         }
         catch (error) {
             console.error("Chat error completing a send", error);
@@ -845,28 +877,16 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
             return false;
         }
-        finally {
-            // a later try under the same key has its own
-            if (inFlight.get(row.localId) === endTry) {
-                inFlight.delete(row.localId);
-            }
-        }
     }
 
-    /** Has what is sent next in these conversations wait for a delivery under way. */
-    async function holdTurn(channelIds: Iterable<string>, turn: Promise<boolean>): Promise<boolean> {
-        const held = Array.from(channelIds);
-        held.forEach(channelId => retrying.set(channelId, turn));
-        try {
-            return await turn;
-        }
-        finally {
-            held.filter(channelId => retrying.get(channelId) === turn).forEach(channelId => retrying.delete(channelId));
-        }
-    }
-
-    /** Tell the strip once the row has its failure words. */
+    /**
+     * Tell the strip once the row has its failure words. Unless it was refused for good, the rows
+     * waiting behind it stand as failed with it: sent now, they would land ahead of it.
+     */
     function tellFailure(row: PendingMessage): void {
+        if (!row.refusal) {
+            rows.filter(r => r !== row && r.channelId === row.channelId && r.status === "sending").forEach(r => r.status = "failed");
+        }
         failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: !!row.refusal };
     }
 
@@ -1121,15 +1141,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             catch (error) {
                 console.error("Chat error clearing the message box", error);
             }
-            const ahead = retrying.get(channelId);
-            const turn = (async (): Promise<boolean> => {
-                if (ahead) {
-                    await ahead;
-                }
-                return deliver(row, attempt?.isLast, attempt?.opening);
-            })();
-            // Rows naming their people go one at a time, so words refused come back in order.
-            return people ? holdTurn([channelId], turn) : turn;
+            return deliver(row, attempt?.isLast, attempt?.opening);
         },
 
         sendForward: async (channelId, note, originalId, crossing, key) => {
@@ -1169,13 +1181,15 @@ export function createSender(dependencies: SenderDependencies): Sender {
             dependencies.motion.sent(localId, quoteKey(channelId, by?.rootId ?? undefined));
             rows.push(row);
             sentKeys.add(localId);
-            await retrying.get(channelId);
 
-            let result = await sendOnce(row, by?.send);
-            // Posted, with its answer lost: asked again, the platform says whether these were the words.
-            if (!result.ok && isConnectionCause(result.error) && landedKeys.has(localId)) {
-                result = await sendOnce(row, by?.send);
-            }
+            const result = await inTurn(row, async () => {
+                if (row.status !== "sending") {
+                    return notSent;
+                }
+                const answered = await sendOnce(row, by?.send);
+                // Posted, with its answer lost: asked again, the platform says whether these were the words.
+                return !answered.ok && isConnectionCause(answered.error) && landedKeys.has(localId) ? sendOnce(row, by?.send) : answered;
+            });
             if (isStopped) {
                 return notSent;
             }
@@ -1204,35 +1218,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
 
             // Each waiting row keeps its last reason until its own try clears it.
-            queue.forEach(markSending);
-            const drain = (async (): Promise<boolean> => {
-                let isAllSent = true;
-                for (let index = 0; index < queue.length; index++) {
-                    const row = queue[index];
-
-                    // a copy of its first try landed while it waited, so it is posted already
-                    if (!rows.includes(row)) {
-                        continue;
-                    }
-
-                    if (!await deliver(row)) {
-                        if (isStopped) {
-                            return false;
-                        }
-                        // the people changed for each row on its own, so the rest are still to be asked
-                        if (row.errorCode === peopleChangedCode) {
-                            isAllSent = false;
-                            continue;
-                        }
-                        queue.slice(index + 1).filter(r => rows.includes(r)).forEach(r => r.status = "failed");
-                        return false;
-                    }
-                }
-
-                return isAllSent;
-            })();
-
-            return holdTurn(new Set(queue.map(row => row.channelId)), drain);
+            const sent = await Promise.all(queue.map(row => deliver(row)));
+            return sent.every(isSent => isSent);
         },
 
         lastFailure: (): SendFailureNews | null => failures.last,

@@ -5046,13 +5046,17 @@ describe("a send that carries a message across rooms", () => {
         forwards.state.note = "Forward";
         const forwarding = forwards.confirm();
         await settle();
-        h.heldSends.value[1].resolve();
+        const key = sender.pending(channelB)[1].localId;
         h.heldSends.value[0].resolve();
         await Promise.all([ordinary, forwarding]);
         h.heldSends.value = null;
+        // it waited behind the ordinary one and was never asked, so that one's answer is not its own
+        expect(h.sent.map(sent => sent.args.p_body)).toEqual(["Ordinary"]);
+        expect(forwards.state.stopped?.error.code).toBe("rpc.transport");
+        await forwards.confirm();
         expect(forwards.state.stopped?.error.code).toBe("rpc.unavailable");
         await forwards.confirm();
-        expect(h.sent[2].args).toMatchObject({ p_body: "Forward", p_quoted_message_id: 10, p_client_key: h.sent[1].args.p_client_key });
+        expect(h.sent.slice(1).map(sent => sent.args)).toEqual(Array(2).fill(expect.objectContaining({ p_body: "Forward", p_quoted_message_id: 10, p_client_key: key })));
         expect(sender.pending(channelB).map(row => row.body)).toEqual(["Ordinary"]);
         await h.shell.stop();
     });
@@ -6021,7 +6025,7 @@ describe("the live sidebar", () => {
                 Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
             });
 
-            /** Sends each message, loses the room with all still on their way, and answers them. */
+            /** Sends each message, loses the room with all still on their way, and answers each as it goes. */
             async function lostWith(bodies: string[], answer: "refused" | "cut" | "stored", options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
                 const h = await startedLive(options);
                 h.heldSends.value = [];
@@ -6032,7 +6036,11 @@ describe("the live sidebar", () => {
                 await settle();
                 expect(h.shell.state.activeChannelId).toBeNull();
                 expect(h.shell.wordsBack.sentence).toBeNull();
-                h.heldSends.value.forEach(send => answer === "cut" ? send.reject(new TypeError("Failed to fetch")) : send.resolve());
+                for (let index = 0; index < bodies.length; index++) {
+                    const send = h.heldSends.value[index];
+                    answer === "cut" ? send.reject(new TypeError("Failed to fetch")) : send.resolve();
+                    await settle();
+                }
                 await Promise.all(sends);
                 await settle();
                 h.heldSends.value = null;
@@ -9815,13 +9823,13 @@ describe("a send whose GIF expired", () => {
         if (nextQuote !== null) {
             quote(nextQuote);
         }
-        await h.shell.send("and hello");
+        const second = h.shell.send("and hello");
         await settle();
         if (expected === 12) {
             quote(12);
         }
         held.resolve();
-        await first;
+        await Promise.all([first, second]);
         await settle();
 
         expect(h.sent.map(sent => sent.args.p_quoted_message_id)).toEqual([10, nextQuote ?? undefined]);
@@ -9839,14 +9847,14 @@ describe("a send whose GIF expired", () => {
         await settle();
         const held = h.heldSends.value[0];
         h.heldSends.value = null;
-        await h.shell.send("and hello");
+        const second = h.shell.send("and hello");
         await settle();
         expect(h.shell.messageActions.state.quotes[quoteKey(channelA)]).toBeUndefined();
 
         topicOf(h, channelTopic(tenant, channelA)).listeners.broadcast({ event: "message.deleted", payload: { id: 10, channel_id: channelA, rev: 6, deleted_at: "2026-09-23T10:02:00Z" } });
         await settle();
         held.resolve();
-        await first;
+        await Promise.all([first, second]);
         await settle();
 
         const back = h.shell.messageActions.state.quotes[quoteKey(channelA)];
