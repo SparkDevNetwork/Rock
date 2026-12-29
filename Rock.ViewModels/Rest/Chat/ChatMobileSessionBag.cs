@@ -44,6 +44,12 @@ namespace Rock.ViewModels.Rest.Chat
         public List<ChatCampusBag> Campuses { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether the app narrows the directory, the people
+        /// search and the rooms pinned for everyone to the person's campus.
+        /// </summary>
+        public bool AreSharedChannelsFilteredByCampus { get; set; }
+
+        /// <summary>
         /// Gets or sets the first church token, or null when the session gates refused the person.
         /// </summary>
         public ChatChurchTokenBag Token { get; set; }

@@ -31,6 +31,7 @@ using Rock.AI.Agent;
 using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Events;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Enums.Security;
@@ -103,6 +104,13 @@ namespace Rock.Communication.Chat.Platform.Session
         /// How long a page that asks whether chat holds its person is kept waiting.
         /// </summary>
         private static readonly TimeSpan EnsurePersonWait = TimeSpan.FromSeconds( 10 );
+
+        /// <summary>
+        /// The chat block's setting that narrows the directory, the people search and the rooms
+        /// pinned for everyone to the person's campus. The mobile app, which shows no block, is
+        /// given the same setting.
+        /// </summary>
+        internal const string CampusFilterAttributeKey = "FilterSharedChannelsByCampus";
 
         #endregion Constants
 
@@ -649,13 +657,18 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>The session, the church's name and campuses, and the first token.</returns>
         public static ChatMobileSessionBag OpenMobileSession( Person person, RockContext rockContext )
         {
-            return OpenMobileSession(
+            var configuration = ChatPlatformConfigurationService.ReadForSession( rockContext );
+            var bag = OpenMobileSession(
                 person,
-                BuildSessionContext( person, ChatPlatformConfigurationService.ReadForSession( rockContext ), rockContext ),
+                BuildSessionContext( person, configuration, rockContext ),
                 GlobalAttributesCache.Value( Rock.SystemKey.GlobalAttributeKey.ORGANIZATION_NAME ),
                 ListActiveCampuses( CampusCache.All( rockContext ) ),
                 GlobalAttributesCache.Value( "PublicApplicationRoot" ),
                 rockContext );
+
+            bag.AreSharedChannelsFilteredByCampus = AreSharedChannelsFilteredByCampus( configuration, rockContext );
+
+            return bag;
         }
 
         /// <summary>
@@ -686,6 +699,21 @@ namespace Rock.Communication.Chat.Platform.Session
                 // The token runs the gates again; that costs two lookups and keeps one signing path.
                 Token = session.Gate == ToGateCode( ChatMintGate.Ok ) ? MintToken( person, context, rockContext ) : null
             };
+        }
+
+        /// <summary>
+        /// Whether the chat block on the page that holds chat filters shared channels by campus. That
+        /// page already decides who may use chat in the app, and its block decides this.
+        /// </summary>
+        /// <param name="configuration">The church's settings, which may name the page.</param>
+        /// <param name="rockContext">The context the page is read in.</param>
+        /// <returns><c>true</c> when it does; <c>false</c> where chat has no page, or the page no chat block.</returns>
+        private static bool AreSharedChannelsFilteredByCampus( ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var blockTypeGuid = ChatDesktopSignInHelper.ChatBlockTypeGuid.AsGuid();
+            var block = ChatAddress.Page( configuration, rockContext, out _ )?.Blocks.FirstOrDefault( b => b.BlockType.Guid == blockTypeGuid );
+
+            return block?.GetAttributeValue( CampusFilterAttributeKey ).AsBoolean() ?? false;
         }
 
         /// <summary>

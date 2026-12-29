@@ -28,6 +28,7 @@ using Rock.Model;
 using Rock.Net;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Tests.Shared.Utility;
+using Rock.ViewModels.Rest.Chat;
 
 namespace Rock.Tests.Communication.Chat.Platform
 {
@@ -235,6 +236,35 @@ namespace Rock.Tests.Communication.Chat.Platform
 
                 controller.Request = BrowserRequest( System.Net.Http.HttpMethod.Get );
                 Assert.AreEqual( HttpStatusCode.MethodNotAllowed, ( ( System.Web.Http.Results.StatusCodeResult ) route() ).StatusCode, route.Method.Name );
+            }
+        }
+
+        [TestMethod]
+        public void TheRoutesThatChangeWhoIsInARoom_RunTheGuardBeforeAnythingElse()
+        {
+            var controller = new Rock.Rest.v2.ChatController();
+            var routes = new System.Collections.Generic.Dictionary<string, System.Func<System.Threading.Tasks.Task<System.Web.Http.IHttpActionResult>>>
+            {
+                ["direct-message"] = () => controller.MobileDirectMessage( new ChatMobileDirectMessageOptionsBag() ),
+                ["join"] = () => controller.MobileJoin( new ChatMobileChannelOptionsBag() ),
+                ["leave"] = () => controller.MobileLeave( new ChatMobileChannelOptionsBag() )
+            };
+
+            foreach ( var route in routes )
+            {
+                HttpStatusCode Answer( System.Net.Http.HttpRequestMessage request )
+                {
+                    controller.Request = request;
+                    return ( ( System.Web.Http.Results.StatusCodeResult ) route.Value().GetAwaiter().GetResult() ).StatusCode;
+                }
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, Answer( BrowserRequest( System.Net.Http.HttpMethod.Post ) ), route.Key + " from a browser" );
+                Assert.AreEqual( HttpStatusCode.MethodNotAllowed, Answer( BrowserRequest( System.Net.Http.HttpMethod.Get ) ), route.Key + " by a link" );
+
+                // Nothing names a mobile application here, so only the site is missing.
+                var elsewhere = BrowserRequest( System.Net.Http.HttpMethod.Post );
+                elsewhere.Headers.Remove( "Origin" );
+                Assert.AreEqual( HttpStatusCode.Forbidden, Answer( elsewhere ), route.Key + " from no mobile application" );
             }
         }
 

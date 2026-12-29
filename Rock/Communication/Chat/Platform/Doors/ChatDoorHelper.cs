@@ -138,6 +138,19 @@ namespace Rock.Communication.Chat.Platform.Doors
         #region The door
 
         /// <summary>
+        /// Starts a direct message as the web's chat block and the mobile app ask, reading the
+        /// church's settings and whether the caller may start one.
+        /// </summary>
+        /// <param name="caller">The person starting it, or null when nobody is signed in.</param>
+        /// <param name="personAliasGuids">The other people, one to eight, by any of their aliases.</param>
+        /// <param name="rockContext">The context the conversation is created in.</param>
+        /// <returns>The conversation, or why there is none.</returns>
+        internal static Task<ChatDirectMessageResultBag> StartDirectMessageAsync( Person caller, IEnumerable<Guid> personAliasGuids, RockContext rockContext )
+        {
+            return StartDirectMessageAsync( caller, personAliasGuids, ReadSessionContext( caller, rockContext ), rockContext );
+        }
+
+        /// <summary>
         /// Starts a direct message with the people chosen, or reopens the one those exact people
         /// already have, as the first message sent to a draft asks.
         /// </summary>
@@ -374,6 +387,19 @@ namespace Rock.Communication.Chat.Platform.Doors
         #region The membership doors
 
         /// <summary>
+        /// Joins the caller to a channel as the web's chat block and the mobile app ask, reading the
+        /// church's settings.
+        /// </summary>
+        /// <param name="caller">The person joining, or null when nobody is signed in.</param>
+        /// <param name="channelGuid">The channel, as the browser or the app names it.</param>
+        /// <param name="rockContext">The context the membership is saved in.</param>
+        /// <returns>Whether the caller is in the channel now, and whether the platform had taken it yet.</returns>
+        internal static Task<ChatMembershipResultBag> JoinChannelAsync( Person caller, Guid channelGuid, RockContext rockContext )
+        {
+            return JoinChannelAsync( caller, channelGuid, ReadSessionContext( caller, rockContext ), rockContext );
+        }
+
+        /// <summary>
         /// Joins the caller to a public or pinned channel, as the Join button or a first send into
         /// it asks.
         /// </summary>
@@ -422,6 +448,19 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             return await FinishAsync( context.Configuration, rockContext, channelGuid, caller.FullName + " joined the channel.", SystemKind.Joined ).ConfigureAwait( false );
+        }
+
+        /// <summary>
+        /// Takes the caller out of a channel or a group conversation as the web's chat block and the
+        /// mobile app ask, reading the church's settings.
+        /// </summary>
+        /// <param name="caller">The person leaving, or null when nobody is signed in.</param>
+        /// <param name="channelGuid">The channel, as the browser or the app names it.</param>
+        /// <param name="rockContext">The context the membership is removed in.</param>
+        /// <returns>Whether the caller has left, and whether the platform had taken it yet.</returns>
+        internal static Task<ChatMembershipResultBag> LeaveChannelAsync( Person caller, Guid channelGuid, RockContext rockContext )
+        {
+            return LeaveChannelAsync( caller, channelGuid, ReadSessionContext( caller, rockContext ), rockContext );
         }
 
         /// <summary>
@@ -1256,6 +1295,18 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             return read;
+        }
+
+        /// <summary>
+        /// What the session gates need for one call: the church's settings as cached, and whether
+        /// the caller may start a direct message.
+        /// </summary>
+        /// <param name="caller">The person asking, or null when nobody is signed in.</param>
+        /// <param name="rockContext">The context the Direct Message Access data view is read in.</param>
+        /// <returns>The session context the gates read.</returns>
+        private static ChatSessionContext ReadSessionContext( Person caller, RockContext rockContext )
+        {
+            return ChatSessionHelper.BuildSessionContext( caller, ChatPlatformConfigurationService.Read(), rockContext );
         }
 
         /// <summary>

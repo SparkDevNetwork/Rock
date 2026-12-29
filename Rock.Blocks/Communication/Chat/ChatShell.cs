@@ -73,7 +73,7 @@ namespace Rock.Blocks.Communication.Chat
             /// Whether the directory, the people search and the rooms pinned for everyone are
             /// narrowed to the person's campus. A room the person is in always shows.
             /// </summary>
-            public const string FilterSharedChannelsByCampus = "FilterSharedChannelsByCampus";
+            public const string FilterSharedChannelsByCampus = ChatSessionHelper.CampusFilterAttributeKey;
 
             /// <summary>
             /// The page a profile's View profile opens, with the person's key as PersonId.
@@ -255,10 +255,7 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public async Task<BlockActionResult> StartDirectMessage( List<Guid> personAliasGuids )
         {
-            var person = GetChatPerson();
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( await ChatDoorHelper.StartDirectMessageAsync( person, personAliasGuids, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.StartDirectMessageAsync( GetChatPerson(), personAliasGuids, RockContext ) );
         }
 
         /// <summary>
@@ -290,10 +287,7 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public async Task<BlockActionResult> JoinChannel( Guid channelGuid )
         {
-            var person = GetChatPerson();
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( await ChatDoorHelper.JoinChannelAsync( person, channelGuid, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.JoinChannelAsync( GetChatPerson(), channelGuid, RockContext ) );
         }
 
         /// <summary>
@@ -304,10 +298,7 @@ namespace Rock.Blocks.Communication.Chat
         [BlockAction]
         public async Task<BlockActionResult> LeaveChannel( Guid channelGuid )
         {
-            var person = GetChatPerson();
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( await ChatDoorHelper.LeaveChannelAsync( person, channelGuid, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.LeaveChannelAsync( GetChatPerson(), channelGuid, RockContext ) );
         }
 
         /// <summary>

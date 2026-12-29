@@ -18,7 +18,9 @@
 using System;
 using System.Linq;
 using System.Net;
+using System.Threading.Tasks;
 
+using Rock.Communication.Chat.Platform.Doors;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Mobile;
@@ -28,6 +30,7 @@ using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Rest.Chat;
 
 #if NETFRAMEWORK
+using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
 using HttpPostAttribute = System.Web.Http.HttpPostAttribute;
 using IActionResult = System.Web.Http.IHttpActionResult;
 using RouteAttribute = System.Web.Http.RouteAttribute;
@@ -92,6 +95,88 @@ namespace Rock.Rest.v2
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
                 return Ok( ChatSessionHelper.MintToken( RockRequestContext.CurrentPerson, rockContext ) );
+            }
+        }
+
+        /// <summary>
+        /// Starts a direct message with the people chosen, or reopens the one they already have.
+        /// Only people cross: the conversation is worked out by Rock, never named by the app.
+        /// </summary>
+        /// <param name="options">The people chosen.</param>
+        /// <returns>The conversation, or why there is none.</returns>
+        [HttpPost]
+        [Route( "mobile/direct-message" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatDirectMessageResultBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "42AEC5A7-AFAC-42CF-B247-692AFA56F38D" )]
+        public async Task<IActionResult> MobileDirectMessage( [FromBody] ChatMobileDirectMessageOptionsBag options )
+        {
+            var refusal = CheckMobileRequest();
+            if ( refusal != HttpStatusCode.OK )
+            {
+                return StatusCode( refusal );
+            }
+
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                return Ok( await ChatDoorHelper.StartDirectMessageAsync( RockRequestContext.CurrentPerson, options?.PersonAliasGuids, rockContext ) );
+            }
+        }
+
+        /// <summary>
+        /// Joins the person to a public or pinned channel, and waits for chat to take it.
+        /// </summary>
+        /// <param name="options">The channel.</param>
+        /// <returns>Whether the person is in it now, or why not.</returns>
+        [HttpPost]
+        [Route( "mobile/join" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMembershipResultBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "8695B05C-8B8E-4EA2-849A-55D2AA3E7017" )]
+        public async Task<IActionResult> MobileJoin( [FromBody] ChatMobileChannelOptionsBag options )
+        {
+            var refusal = CheckMobileRequest();
+            if ( refusal != HttpStatusCode.OK )
+            {
+                return StatusCode( refusal );
+            }
+
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                return Ok( await ChatDoorHelper.JoinChannelAsync( RockRequestContext.CurrentPerson, options?.ChannelGuid ?? Guid.Empty, rockContext ) );
+            }
+        }
+
+        /// <summary>
+        /// Takes the person out of a channel that lets them leave, or a group conversation.
+        /// </summary>
+        /// <param name="options">The channel.</param>
+        /// <returns>Whether the person has left, or why not.</returns>
+        [HttpPost]
+        [Route( "mobile/leave" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMembershipResultBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "D0636C71-2160-4A03-A25D-BBAEFEE3671F" )]
+        public async Task<IActionResult> MobileLeave( [FromBody] ChatMobileChannelOptionsBag options )
+        {
+            var refusal = CheckMobileRequest();
+            if ( refusal != HttpStatusCode.OK )
+            {
+                return StatusCode( refusal );
+            }
+
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                return Ok( await ChatDoorHelper.LeaveChannelAsync( RockRequestContext.CurrentPerson, options?.ChannelGuid ?? Guid.Empty, rockContext ) );
             }
         }
 
