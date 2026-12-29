@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Copies the assemblies that Rock needs at runtime to the output folder of the test
+    project. They are not added as references, because plugins should not use them directly.
+  -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)..\..\runtimeonly\$([System.IO.Path]::GetFileName($(MSBuildThisFileDirectory.TrimEnd('\'))))\*.dll"
+          Link="%(Filename)%(Extension)"
+          Visible="False"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
