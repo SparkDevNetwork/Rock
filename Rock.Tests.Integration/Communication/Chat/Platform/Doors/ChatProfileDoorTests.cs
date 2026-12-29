@@ -722,7 +722,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         /// <summary>
         /// A chat person with an email and a listed mobile phone.
         /// </summary>
-        private static int AddReachablePerson( ChatDoorScene scene, string lastName )
+        internal static int AddReachablePerson( ChatDoorScene scene, string lastName )
         {
             var personId = scene.AddChatPerson( lastName );
             GiveContactDetails( personId );

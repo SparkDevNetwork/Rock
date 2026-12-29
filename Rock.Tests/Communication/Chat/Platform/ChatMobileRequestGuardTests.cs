@@ -240,14 +240,19 @@ namespace Rock.Tests.Communication.Chat.Platform
         }
 
         [TestMethod]
-        public void TheRoutesThatChangeWhoIsInARoom_RunTheGuardBeforeAnythingElse()
+        public void TheRoutesThatRequireACaller_RunTheGuardBeforeAnythingElse()
         {
             var controller = new Rock.Rest.v2.ChatController();
             var routes = new System.Collections.Generic.Dictionary<string, System.Func<System.Threading.Tasks.Task<System.Web.Http.IHttpActionResult>>>
             {
                 ["direct-message"] = () => controller.MobileDirectMessage( new ChatMobileDirectMessageOptionsBag() ),
                 ["join"] = () => controller.MobileJoin( new ChatMobileChannelOptionsBag() ),
-                ["leave"] = () => controller.MobileLeave( new ChatMobileChannelOptionsBag() )
+                ["leave"] = () => controller.MobileLeave( new ChatMobileChannelOptionsBag() ),
+                ["profile-details"] = () => controller.MobileProfileDetails( new ChatMobileProfileOptionsBag() ),
+                ["member-rights"] = () => controller.MobileMemberRights( new ChatMobileChannelOptionsBag() ),
+                ["add-members"] = () => controller.MobileAddMembers( new ChatMobileAddMembersOptionsBag() ),
+                ["remove-member"] = () => controller.MobileRemoveMember( new ChatMobileRemoveMemberOptionsBag() ),
+                ["rename-conversation"] = () => controller.MobileRenameConversation( new ChatMobileRenameConversationOptionsBag() )
             };
 
             foreach ( var route in routes )

@@ -20,7 +20,7 @@ using System;
 namespace Rock.ViewModels.Rest.Chat
 {
     /// <summary>
-    /// The channel the mobile app joins or leaves.
+    /// The channel or conversation the mobile app is asking about or changing.
     /// </summary>
     public class ChatMobileChannelOptionsBag
     {

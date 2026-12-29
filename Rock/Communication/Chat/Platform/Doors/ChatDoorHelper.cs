@@ -551,6 +551,14 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// Adds the chosen people under the current chat settings.
+        /// </summary>
+        internal static Task<ChatMembershipResultBag> AddMembersAsync( Person caller, Guid channelGuid, IEnumerable<Guid> personAliasGuids, RockContext rockContext )
+        {
+            return AddMembersAsync( caller, channelGuid, personAliasGuids, ReadSessionContext( caller, rockContext ), rockContext );
+        }
+
+        /// <summary>
         /// Adds people to a shared channel the caller manages, or to a group conversation the caller
         /// is in.
         /// </summary>
@@ -680,6 +688,14 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// Reads the rights the current chat settings give the caller.
+        /// </summary>
+        internal static ChatMemberRightsBag GetMemberRights( Person caller, Guid channelGuid, RockContext rockContext )
+        {
+            return GetMemberRights( caller, channelGuid, ReadSessionContext( caller, rockContext ), rockContext );
+        }
+
+        /// <summary>
         /// What the caller may change about a room, by the rules the add, remove and rename doors
         /// apply, and for a Chat Administrator which leader the remove door would ask a successor
         /// for, so the screen offers only what those doors would allow.
@@ -725,6 +741,14 @@ namespace Rock.Communication.Chat.Platform.Doors
                 CanRename = RefuseRenaming( room, caller ) == null,
                 LastLeaderPersonAliasGuid = lastLeaderId.HasValue ? new PersonAliasService( rockContext ).GetPrimaryAliasGuid( lastLeaderId.Value ) : null
             };
+        }
+
+        /// <summary>
+        /// Renames a conversation under the current chat settings.
+        /// </summary>
+        internal static Task<ChatMembershipResultBag> RenameConversationAsync( Person caller, Guid channelGuid, string name, RockContext rockContext )
+        {
+            return RenameConversationAsync( caller, channelGuid, name, ReadSessionContext( caller, rockContext ), rockContext );
         }
 
         /// <summary>

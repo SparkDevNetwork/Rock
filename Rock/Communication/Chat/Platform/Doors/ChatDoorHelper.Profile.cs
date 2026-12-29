@@ -85,6 +85,14 @@ namespace Rock.Communication.Chat.Platform.Doors
         private static readonly object ProfileReadsLock = new object();
 
         /// <summary>
+        /// Reads the plain facts for the app without opening a page or running the church's template.
+        /// </summary>
+        internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, RockContext rockContext )
+        {
+            return ReadProfileDetails( viewer, personAliasGuid, ChatPlatformConfigurationService.Read(), null, null, rockContext, includeWebContent: false );
+        }
+
+        /// <summary>
         /// The contact details and template output a person shows on their profile card, for the
         /// person looking. Everything is decided here from Rock: the browser names only whose card
         /// it is, and nothing it or the chat platform says about that person is trusted.
@@ -97,6 +105,14 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="rockContext">The context read in.</param>
         /// <returns>The details, or an empty answer wherever chat would not show this person to this viewer.</returns>
         internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, string personProfilePage, Func<IDictionary<string, object>> mergeFields, RockContext rockContext )
+        {
+            return ReadProfileDetails( viewer, personAliasGuid, configuration, personProfilePage, mergeFields, rockContext, includeWebContent: true );
+        }
+
+        /// <summary>
+        /// Reads the same facts for both clients. Only the web card needs page links or HTML.
+        /// </summary>
+        private static ChatProfileDetailsBag ReadProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, string personProfilePage, Func<IDictionary<string, object>> mergeFields, RockContext rockContext, bool includeWebContent )
         {
             // The session gates and nothing more: the Direct Message Access data view is not read,
             // since nothing here starts a conversation.
@@ -128,7 +144,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 var bot = new ChatBotService( rockContext ).Queryable().AsNoTracking().FirstOrDefault( b => b.PersonId == target.Id );
                 if ( bot != null )
                 {
-                    return BotCard( bot, viewer );
+                    return BotCard( bot, includeWebContent ? viewer : null );
                 }
             }
 
@@ -144,7 +160,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // Given whether or not the person shows their details: the page asks its own security,
             // so their chat setting cannot hide their record from staff who may open it anyway.
-            var personProfileUrl = PersonProfileUrlOf( personProfilePage, viewer, target );
+            var personProfileUrl = includeWebContent ? PersonProfileUrlOf( personProfilePage, viewer, target ) : null;
 
             if ( !IsShowingProfileDetails( target.IsChatProfilePublic, configuration.AreChatProfilesVisible ) )
             {
@@ -163,7 +179,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 Email = !string.IsNullOrWhiteSpace( target.Email ) && target.IsEmailActive ? target.Email.Trim() : null,
                 MobilePhone = mobile?.NumberFormatted,
                 MobilePhoneUri = mobile != null ? ToTelUri( mobile.CountryCode, mobile.Number ) : null,
-                LavaHtml = RenderProfileTemplate( configuration, mergeFields, viewer, target )
+                LavaHtml = includeWebContent ? RenderProfileTemplate( configuration, mergeFields, viewer, target ) : null
             };
         }
 

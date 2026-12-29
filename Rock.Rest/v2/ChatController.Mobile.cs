@@ -157,9 +157,136 @@ namespace Rock.Rest.v2
         }
 
         /// <summary>
+        /// Reads the plain facts on a profile card without rendering the web page.
+        /// </summary>
+        /// <param name="options">The intended viewer and the person on the card.</param>
+        /// <returns>The contact details or bot description the viewer may see.</returns>
+        [HttpPost]
+        [Route( "mobile/profile-details" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMobileProfileDetailsBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "2CD7BFAD-930C-4497-986A-CA4989A19EC0" )]
+        public Task<IActionResult> MobileProfileDetails( [FromBody] ChatMobileProfileOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) =>
+                {
+                    var answer = ChatDoorHelper.GetProfileDetails( caller, options.PersonAliasGuid, rockContext );
+                    return Task.FromResult( new ChatMobileProfileDetailsBag
+                    {
+                        Code = ChatDoorHelper.OkCode,
+                        IsShown = answer.IsShown,
+                        Email = answer.Email,
+                        MobilePhone = answer.MobilePhone,
+                        MobilePhoneUri = answer.MobilePhoneUri,
+                        IsBot = answer.IsBot,
+                        BotDescription = answer.BotDescription
+                    } );
+                },
+                ( code, message ) => new ChatMobileProfileDetailsBag { Code = code, Message = message } );
+        }
+
+        /// <summary>
+        /// Reads the changes the caller may make and any last leader they must replace.
+        /// </summary>
+        /// <param name="options">The intended caller and the room.</param>
+        /// <returns>The caller's rights and any leader who needs a successor.</returns>
+        [HttpPost]
+        [Route( "mobile/member-rights" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMobileMemberRightsBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "FD55845C-75C7-4D36-9676-B33002CBD9ED" )]
+        public Task<IActionResult> MobileMemberRights( [FromBody] ChatMobileChannelOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) =>
+                {
+                    var answer = ChatDoorHelper.GetMemberRights( caller, options.ChannelGuid, rockContext );
+                    return Task.FromResult( new ChatMobileMemberRightsBag
+                    {
+                        Code = ChatDoorHelper.OkCode,
+                        CanManageMembers = answer.CanManageMembers,
+                        CanRename = answer.CanRename,
+                        LastLeaderPersonAliasGuid = answer.LastLeaderPersonAliasGuid
+                    } );
+                },
+                ( code, message ) => new ChatMobileMemberRightsBag { Code = code, Message = message } );
+        }
+
+        /// <summary>
+        /// Adds the people chosen to a channel or group conversation.
+        /// </summary>
+        /// <param name="options">The intended caller, room and people chosen.</param>
+        /// <returns>Whether they were added, or who could not be.</returns>
+        [HttpPost]
+        [Route( "mobile/add-members" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMembershipResultBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "179C6D0B-49E1-4088-BF14-0282D1A045EC" )]
+        public Task<IActionResult> MobileAddMembers( [FromBody] ChatMobileAddMembersOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.AddMembersAsync( caller, options.ChannelGuid, options.PersonAliasGuids, rockContext ),
+                ChatDoorHelper.Membership );
+        }
+
+        /// <summary>
+        /// Removes one member and, when needed, gives the next leader their role.
+        /// </summary>
+        /// <param name="options">The intended caller, room, member and any successor.</param>
+        /// <returns>Whether the member was removed, or why not.</returns>
+        [HttpPost]
+        [Route( "mobile/remove-member" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMembershipResultBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "F3FF7513-9AC6-4189-9C65-19E220618A30" )]
+        public Task<IActionResult> MobileRemoveMember( [FromBody] ChatMobileRemoveMemberOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.RemoveMemberAsync( caller, options.ChannelGuid, options.PersonAliasGuid, options.ReplacementPersonAliasGuid, rockContext ),
+                ChatDoorHelper.Membership );
+        }
+
+        /// <summary>
+        /// Names a group conversation or clears its name.
+        /// </summary>
+        /// <param name="options">The intended caller, group conversation and new name.</param>
+        /// <returns>Whether the name was changed, or why not.</returns>
+        [HttpPost]
+        [Route( "mobile/rename-conversation" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMembershipResultBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "41FB59AA-3C4D-4FCB-B9C4-411B47E5F11B" )]
+        public Task<IActionResult> MobileRenameConversation( [FromBody] ChatMobileRenameConversationOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.RenameConversationAsync( caller, options.ChannelGuid, options.Name, rockContext ),
+                ChatDoorHelper.Membership );
+        }
+
+        /// <summary>
         /// Runs a door for the person signed in to the app, once they are known to be the person the
-        /// app means. Starting a conversation, joining and leaving require an alias. Earlier apps
-        /// open a session and refresh a token without one.
+        /// app means. Only opening a session and refreshing a token allow earlier apps to omit the alias.
         /// </summary>
         /// <typeparam name="TResult">The door's answer.</typeparam>
         /// <param name="callerPersonAliasGuid">The person the app means to act as, or null when it named nobody.</param>

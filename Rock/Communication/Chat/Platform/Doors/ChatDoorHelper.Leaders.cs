@@ -44,6 +44,14 @@ namespace Rock.Communication.Chat.Platform.Doors
         internal const int MaxOtherLeadersConfirmed = 10;
 
         /// <summary>
+        /// Removes a member under the current chat settings.
+        /// </summary>
+        internal static Task<ChatMembershipResultBag> RemoveMemberAsync( Person caller, Guid channelGuid, Guid personAliasGuid, Guid? replacementPersonAliasGuid, RockContext rockContext )
+        {
+            return RemoveMemberAsync( caller, channelGuid, personAliasGuid, replacementPersonAliasGuid, ReadSessionContext( caller, rockContext ), rockContext );
+        }
+
+        /// <summary>
         /// Removes a person from a shared channel the caller manages, or from a group conversation
         /// the caller is in.
         /// </summary>

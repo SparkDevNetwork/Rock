@@ -119,6 +119,102 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void TheAppReadsOnlyTheContactDetailsThePersonShows()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = ChatProfileDoorTests.AddReachablePerson( scene, "Bo" );
+                scene.Configuration.ProfileCardLavaTemplate = "<p>Web only</p>";
+                scene.Fixture.StoreConfiguration( scene.Configuration );
+                var body = new { CallerPersonAliasGuid = scene.Alias( ada ), PersonAliasGuid = scene.Alias( bo ) };
+
+                var shown = app.Post( ada, "profile-details", body );
+                Assert.AreEqual( "ok", ( string ) shown["code"] );
+                Assert.AreEqual( true, ( bool? ) shown["isShown"] );
+                Assert.AreEqual( "bo@example.org", ( string ) shown["email"] );
+                StringAssert.Contains( ( string ) shown["mobilePhone"], "555-0142" );
+                Assert.AreEqual( "tel:+16025550142", ( string ) shown["mobilePhoneUri"] );
+                Assert.IsNull( shown["lavaHtml"] );
+                Assert.IsNull( shown["personProfileUrl"] );
+
+                Assert.AreEqual( "ok", scene.SaveSetting( bo, "profile_details", false ).Code );
+                var hidden = app.Post( ada, "profile-details", body );
+                Assert.AreEqual( false, ( bool? ) hidden["isShown"] );
+                Assert.IsNull( ( string ) hidden["email"] );
+                Assert.IsNull( ( string ) hidden["mobilePhone"] );
+                Assert.IsNull( ( string ) hidden["mobilePhoneUri"] );
+                var unknown = app.Post( ada, "profile-details", new { body.CallerPersonAliasGuid, PersonAliasGuid = Guid.NewGuid() } );
+                Assert.IsTrue( JToken.DeepEquals( hidden, unknown ) );
+            }
+        }
+
+        [TestMethod]
+        public void TheAppReadsRightsAddsPeopleAndNamesAGroupConversation()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var di = scene.AddChatPerson( "Di", isOpenDmAllowed: true );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+                var body = new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = group };
+
+                var rights = app.Post( ada, "member-rights", body );
+                Assert.AreEqual( "ok", ( string ) rights["code"] );
+                Assert.AreEqual( true, ( bool? ) rights["canManageMembers"] );
+                Assert.AreEqual( true, ( bool? ) rights["canRename"] );
+
+                var added = app.Post( ada, "add-members", new { body.CallerPersonAliasGuid, body.ChannelGuid, PersonAliasGuids = new[] { scene.Alias( di ) } } );
+                Assert.AreEqual( "ok", ( string ) added["code"], ( string ) added["message"] );
+                Assert.AreEqual( false, ( bool? ) added["isPending"] );
+                CollectionAssert.Contains( scene.ActiveMembers( group ), di );
+
+                var renamed = app.Post( ada, "rename-conversation", new { body.CallerPersonAliasGuid, body.ChannelGuid, Name = "  Trip  " } );
+                Assert.AreEqual( "ok", ( string ) renamed["code"], ( string ) renamed["message"] );
+                Assert.AreEqual( "Trip", scene.Group( group ).Name );
+            }
+        }
+
+        [TestMethod]
+        public void TheAppAsksWhoLeadsNextBeforeRemovingTheLastLeader()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                var admin = scene.AddChatPerson( "Admin" );
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo" );
+                scene.MakeChatAdministrator( admin );
+                var leader = scene.Fixture.AddRole( scene.Fixture.SharedGroupTypeId, "Pastor", isLeader: true );
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team" );
+                scene.Fixture.AddMember( room, ada, m => m.GroupRoleId = leader );
+                scene.Fixture.AddMember( room, bo );
+                var body = new { CallerPersonAliasGuid = scene.Alias( admin ), ChannelGuid = room };
+
+                var member = app.Post( bo, "member-rights", new { CallerPersonAliasGuid = scene.Alias( bo ), ChannelGuid = room } );
+                Assert.IsNull( ( Guid? ) member["lastLeaderPersonAliasGuid"] );
+                var rights = app.Post( admin, "member-rights", body );
+                Assert.AreEqual( scene.Alias( ada ), ( Guid? ) rights["lastLeaderPersonAliasGuid"] );
+                Assert.AreEqual( false, ( bool? ) rights["canRename"] );
+                Assert.AreEqual( "door.not_allowed", ( string ) app.Post( admin, "rename-conversation", new { body.CallerPersonAliasGuid, body.ChannelGuid, Name = "Mine" } )["code"] );
+
+                var refused = app.Post( admin, "remove-member", new { body.CallerPersonAliasGuid, body.ChannelGuid, PersonAliasGuid = scene.Alias( ada ) } );
+                Assert.AreEqual( "door.bad_request", ( string ) refused["code"] );
+                StringAssert.Contains( ( string ) refused["message"], "Choose who leads" );
+                CollectionAssert.Contains( scene.ActiveMembers( room ), ada );
+
+                var removed = app.Post( admin, "remove-member", new { body.CallerPersonAliasGuid, body.ChannelGuid, PersonAliasGuid = scene.Alias( ada ), ReplacementPersonAliasGuid = scene.Alias( bo ) } );
+                Assert.AreEqual( "ok", ( string ) removed["code"], ( string ) removed["message"] );
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( room ), ada );
+                Assert.AreEqual( leader, scene.Memberships( room, bo ).Single().GroupRoleId );
+            }
+        }
+
+        [TestMethod]
         public void SomebodyWhoseAccessWasWithdrawnIsRefusedOnEveryRoute()
         {
             using ( var scene = new ChatDoorScene() )
@@ -140,6 +236,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     Assert.AreEqual( gate, ( string ) app.Post( person, "direct-message", new { CallerPersonAliasGuid = scene.Alias( person ), PersonAliasGuids = new[] { scene.Alias( bo ) } } )["code"], "starting a direct message" );
                     Assert.AreEqual( gate, ( string ) app.Post( person, "join", new { CallerPersonAliasGuid = scene.Alias( person ), ChannelGuid = open } )["code"], "joining" );
                     Assert.AreEqual( gate, ( string ) app.Post( person, "leave", new { CallerPersonAliasGuid = scene.Alias( person ), ChannelGuid = theirs } )["code"], "leaving" );
+
+                    var body = new { CallerPersonAliasGuid = scene.Alias( person ), ChannelGuid = theirs };
+                    Assert.AreEqual( gate, ( string ) app.Post( person, "add-members", new { body.CallerPersonAliasGuid, body.ChannelGuid, PersonAliasGuids = new[] { scene.Alias( bo ) } } )["code"] );
+                    Assert.AreEqual( gate, ( string ) app.Post( person, "remove-member", new { body.CallerPersonAliasGuid, body.ChannelGuid, PersonAliasGuid = scene.Alias( bo ) } )["code"] );
+                    Assert.AreEqual( gate, ( string ) app.Post( person, "rename-conversation", new { body.CallerPersonAliasGuid, body.ChannelGuid, Name = "Mine" } )["code"] );
+                    Assert.AreEqual( false, ( bool? ) app.Post( person, "member-rights", body )["canManageMembers"] );
+                    Assert.AreEqual( false, ( bool? ) app.Post( person, "profile-details", new { body.CallerPersonAliasGuid, PersonAliasGuid = scene.Alias( bo ) } )["isShown"] );
 
                     Assert.AreEqual( 0, scene.DirectMessagesWithExactly( person, bo ).Count );
                     CollectionAssert.DoesNotContain( scene.ActiveMembers( open ), person );
@@ -164,6 +267,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 {
                     ("direct-message", new { CallerPersonAliasGuid = scene.Alias( ada ), PersonAliasGuids = new[] { scene.Alias( bo ) } }),
                     ("join", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = open }),
+                    ("profile-details", new { CallerPersonAliasGuid = scene.Alias( ada ), PersonAliasGuid = scene.Alias( bo ) }),
+                    ("member-rights", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers }),
+                    ("add-members", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, PersonAliasGuids = new[] { scene.Alias( bo ) } }),
+                    ("remove-member", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, PersonAliasGuid = scene.Alias( bo ) }),
+                    ("rename-conversation", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, Name = "Mine" }),
                     ("leave", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers })
                 };
 
@@ -210,6 +318,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     ("join", new Dictionary<string, object> { ["ChannelGuid"] = open }),
                     ("direct-message", new Dictionary<string, object> { ["PersonAliasGuids"] = new[] { scene.Alias( cy ) } }),
                     ("direct-message", new Dictionary<string, object> { ["PersonAliasGuids"] = new[] { scene.Alias( di ) } }),
+                    ("profile-details", new Dictionary<string, object> { ["PersonAliasGuid"] = scene.Alias( cy ) }),
+                    ("member-rights", new Dictionary<string, object> { ["ChannelGuid"] = theirs }),
+                    ("add-members", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["PersonAliasGuids"] = new[] { scene.Alias( cy ) } }),
+                    ("remove-member", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["PersonAliasGuid"] = scene.Alias( banned ) }),
+                    ("rename-conversation", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["Name"] = "Mine" }),
                     ("leave", new Dictionary<string, object> { ["ChannelGuid"] = theirs })
                 };
 
@@ -223,6 +336,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                             var answer = app.Post( signedIn, route, body );
                             Assert.AreEqual( "person_changed", ( string ) answer["code"], route + " naming " + because + ", signed in as " + scene.Name( signedIn ) );
                             answers.Add( ( string ) answer["message"] );
+                            var facts = answer.Properties().Where( p => p.Name != "code" && p.Name != "message" );
+                            Assert.IsTrue( facts.All( p => p.Value.Type == JTokenType.Null || ( p.Value.Type == JTokenType.Boolean && !( bool ) p.Value ) ), "no facts or rights: " + answer );
                             Assert.IsFalse( answer.Properties().Any( p => p.Name.EndsWith( "Guid" ) && p.Value.Type != JTokenType.Null ), "no person or conversation is named: " + answer );
                         }
                     }

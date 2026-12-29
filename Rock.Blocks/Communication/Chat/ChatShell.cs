@@ -373,9 +373,7 @@ namespace Rock.Blocks.Communication.Chat
                 return PersonChanged();
             }
 
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( await ChatDoorHelper.AddMembersAsync( person, channelGuid, personAliasGuids, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.AddMembersAsync( person, channelGuid, personAliasGuids, RockContext ) );
         }
 
         /// <summary>
@@ -396,9 +394,7 @@ namespace Rock.Blocks.Communication.Chat
                 return PersonChanged();
             }
 
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( await ChatDoorHelper.RemoveMemberAsync( person, channelGuid, personAliasGuid, replacementPersonAliasGuid, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.RemoveMemberAsync( person, channelGuid, personAliasGuid, replacementPersonAliasGuid, RockContext ) );
         }
 
         /// <summary>
@@ -417,9 +413,7 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionOk( new ChatMemberRightsBag() );
             }
 
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( ChatDoorHelper.GetMemberRights( person, channelGuid, context, RockContext ) );
+            return ActionOk( ChatDoorHelper.GetMemberRights( person, channelGuid, RockContext ) );
         }
 
         /// <summary>
@@ -461,9 +455,7 @@ namespace Rock.Blocks.Communication.Chat
                 return PersonChanged();
             }
 
-            var context = ChatSessionHelper.BuildSessionContext( person, ChatPlatformConfigurationService.Read(), RockContext );
-
-            return ActionOk( await ChatDoorHelper.RenameConversationAsync( person, channelGuid, name, context, RockContext ) );
+            return ActionOk( await ChatDoorHelper.RenameConversationAsync( person, channelGuid, name, RockContext ) );
         }
 
         #endregion Block Actions
