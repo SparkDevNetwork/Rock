@@ -281,16 +281,6 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         pushTokenToConnection: async (): Promise<void> => {
             showSettings();
 
-            // A token for someone other than the person the page loaded for means a merge made
-            // them part of another person. The page listens on a personal topic that is no longer
-            // theirs, so it loads again rather than move every topic under a live connection.
-            const person = tokenPerson(session.currentToken());
-            if (person !== null && personAliasGuid !== "" && person !== personAliasGuid.toLowerCase()) {
-                state.alertOwner = undefined;
-                (options.reloadPage ?? (() => globalThis.location?.reload()))();
-                return;
-            }
-
             await setAuth();
         },
         random: Math.random,
@@ -382,6 +372,18 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
             return answer;
         }
         options.mark("chat:exchange");
+
+        // A token for someone other than the person the page loaded for: another sign-in on this
+        // browser, or a merge that made them part of another person. The page listens on their
+        // topics and holds their messages still to be sent, so it loads again. The stop comes
+        // first: a stopped session keeps no answer, so nothing written here leaves under this one.
+        const person = answer.ok ? tokenPerson(answer.accessToken) : null;
+        if (person !== null && personAliasGuid !== "" && person !== personAliasGuid.toLowerCase()) {
+            session.stop();
+            state.alertOwner = undefined;
+            (options.reloadPage ?? (() => globalThis.location?.reload()))();
+            return answer;
+        }
 
         // the server's clock from the token this answer minted, before its status is drawn by it
         const issuedAt = answer.ok ? tokenClaims(answer.accessToken)?.iat : undefined;

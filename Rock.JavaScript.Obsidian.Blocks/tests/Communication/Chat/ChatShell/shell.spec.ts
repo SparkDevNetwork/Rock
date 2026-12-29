@@ -21,7 +21,7 @@
 import { peoplePlace } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createChatShell, PlatformClientLike, ShellOptions } from "../../../../src/Communication/Chat/ChatShell/shell.partial";
 import { arrivalTries } from "../../../../src/Communication/Chat/ChatShell/shellLive.partial";
-import { churchTokenFromAction, refusalMessage } from "../../../../src/Communication/Chat/ChatShell/shellSession.partial";
+import { churchTokenFromAction, refusalMessage, tokenPerson } from "../../../../src/Communication/Chat/ChatShell/shellSession.partial";
 import { bellTopic, channelTopic, personalTopic } from "../../../../src/Communication/Chat/ChatShell/composables/useRealtimeHub.partial";
 import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
 import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
@@ -182,6 +182,7 @@ function build(options: {
     bootstrap: { value: unknown },
     pageDocument: { visibilityState: string, title: string },
     sent: Array<{ channelId: string, body: string, args: Record<string, unknown> }>,
+    sendTokens: string[],
     tokenPerson: { value: string | null },
     reloads: { count: number },
     heldSends: { value: Deferred<void>[] | null },
@@ -266,6 +267,8 @@ function build(options: {
     /** Set to true, the device's storage takes nothing more. */
     const isFull = { value: false };
     const sent: Array<{ channelId: string, body: string, args: Record<string, unknown> }> = [];
+    /** The token each of those went under, in the same order. */
+    const sendTokens: string[] = [];
     // The person the platform token names; null hands out a token that is not a JWT.
     const tokenPerson: { value: string | null } = { value: null };
     const reloads = { count: 0 };
@@ -545,6 +548,7 @@ function build(options: {
             // the platform's send of a message an AI prepared is the ordinary one behind its check
             if (url.endsWith("/rest/v1/rpc/chat_send_message") || url.endsWith("/rest/v1/rpc/chat_ai_send_message")) {
                 sent.push({ channelId: body.p_channel_id, body: body.p_body, args: body });
+                sendTokens.push((init.headers as Record<string, string>)["Authorization"]);
                 const refusal = sendRefusals.value.shift();
                 const id = 900 + sent.length;
                 if (heldSends.value) {
@@ -631,7 +635,7 @@ function build(options: {
     });
 
     return {
-        shell, history, saves, joined, removed, stored, isFull, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
+        shell, history, saves, joined, removed, stored, isFull, topics, counts, realtimeOptions, mintGate, bootstrap, pageDocument, sent, sendTokens, tokenPerson, reloads, heldSends, heldBootstraps, heldFacts,
         channelReads, channelFacts, directoryCalls, sendRefusals, personCalls, personAnswer, foundDm, historyCalls, prefsCalls, prefsAnswer, deviceCalls, emojiCalls, deviceAnswer, exchangeSettings, heldExchange, exchangeAnswers, exchangeTimes, exchangeSignals, exchangeBodies, exchangeHeaders, exchangePresence, exchangeRead, statusCalls, statusAnswer, statusAnswers, toasts, notices, bootstrapCalls, marks, heldMint, serverAheadSeconds, exchangeDelayMs, memberCalls, begins, uploads, blockCalls, blocksAnswer, listCalls, listAnswers, reports, typingCalls, probes, isRockReached, bootstrapRefusal,
         fireBlur: () => (windowListeners["blur"] ?? []).forEach(l => l()),
         fireStorage: (key: string) => (windowListeners["storage"] ?? []).forEach(l => l({ key, newValue: stored[key] ?? null })),
@@ -8757,6 +8761,70 @@ describe("the live sidebar", () => {
             expect(joinChannel).not.toHaveBeenCalled();
             expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ body: "one", status: "failed", isLeft: true }]);
             await fresh.shell.stop();
+        });
+    });
+
+    // Somebody else signs in on this browser, so Rock answers this page with their church token.
+    describe("a token that comes back for somebody else", () => {
+        const other = "a0000099-0000-4000-8000-000000000000";
+        const writers = (h: ReturnType<typeof build>): string[] => h.sent.map((sent, index) => `${sent.body} by ${tokenPerson(h.sendTokens[index]) === person ? "the writer" : "somebody else"}`);
+
+        /** Channel A open under the writer's own token. */
+        async function startedAsWriter(): Promise<ReturnType<typeof build>> {
+            const h = build();
+            h.bootstrap.value = snapshot();
+            h.tokenPerson.value = person;
+            const starting = h.shell.start();
+            await settle();
+            answerHistory(h, channelA, 10);
+            await starting;
+            topicOf(h, personalTopic(tenant, person)).status?.("SUBSCRIBED");
+            await settle();
+            return h;
+        }
+
+        test("is never kept: what waits goes as its writer, and the page loads again", async () => {
+            const h = await startedAsWriter();
+            h.heldSends.value = [];
+            const sends = ["one", "two", "three"].map(body => h.shell.send(body));
+            await settle();
+            const [held] = h.heldSends.value;
+            h.heldSends.value = null;
+
+            h.tokenPerson.value = other;
+            personal(h, "session.recheck", {});
+            await settle();
+            expect(h.reloads.count).toBe(1);
+            held.resolve();
+            await Promise.all(sends);
+
+            expect(writers(h)).toEqual(["one by the writer", "two by the writer", "three by the writer"]);
+            await h.shell.stop();
+        });
+
+        test("does not send again a message refused as expired", async () => {
+            const h = await startedAsWriter();
+            h.sendRefusals.value = [{ status: 401, body: { code: "PGRST303", message: "JWT expired" } }];
+            h.tokenPerson.value = other;
+
+            expect(await h.shell.send("one")).toBeFalsy();
+
+            expect(writers(h)).toEqual(["one by the writer"]);
+            expect(h.reloads.count).toBe(1);
+            expect(h.shell.sender.pending(channelA)).toMatchObject([{ body: "one", status: "failed" }]);
+            await h.shell.stop();
+        });
+
+        test("as the page opens reads and joins nothing", async () => {
+            const h = build();
+            h.tokenPerson.value = other;
+
+            await h.shell.start();
+
+            expect(h.reloads.count).toBe(1);
+            expect(h.topics).toEqual([]);
+            expect(h.history[channelA] ?? []).toEqual([]);
+            await h.shell.stop();
         });
     });
 
