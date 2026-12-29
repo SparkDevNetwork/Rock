@@ -59,17 +59,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         #region Only people cross the door
 
         [TestMethod]
-        public void TheBlockActionTakesOnlyPeople()
+        public void TheBlockActionTakesOnlyPeopleAndTheIntendedCaller()
         {
             var action = typeof( Rock.Blocks.Communication.Chat.ChatShell ).GetMethod( "StartDirectMessage" );
 
             Assert.IsNotNull( action, "the Chat block has a StartDirectMessage action" );
 
             var parameters = action.GetParameters();
-            Assert.AreEqual( 1, parameters.Length, "the action takes one argument" );
+            Assert.AreEqual( 2, parameters.Length, "only the people chosen and the intended caller" );
             Assert.AreEqual( "personAliasGuids", parameters[0].Name );
-            Assert.IsTrue( typeof( IEnumerable<Guid> ).IsAssignableFrom( parameters[0].ParameterType ),
+            Assert.AreEqual( typeof( List<Guid> ), parameters[0].ParameterType,
                 "a list of the people chosen, and no channel or group of any kind" );
+            Assert.AreEqual( "callerPersonAliasGuid", parameters[1].Name );
+            Assert.AreEqual( typeof( Guid? ), parameters[1].ParameterType );
         }
 
         [TestMethod]
