@@ -302,6 +302,12 @@ namespace Rock.Blocks.Core
                     return ActionBadRequest( $"The {entity.Name} job cannot be run manually." );
                 }
 
+                // A job never runs twice at the same time, so this request would do nothing.
+                if ( entity != null && ServiceJobService.IsJobRunning( entity.Id ) )
+                {
+                    return ActionConflict( $"The '{entity.Name}' job is already running." );
+                }
+
                 if ( entity != null )
                 {
                     new ProcessRunJobNow.Message { JobId = entity.Id }.Send();

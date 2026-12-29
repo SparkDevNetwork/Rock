@@ -44,6 +44,11 @@ namespace Rock.Model
     public partial class ServiceJobService
     {
         /// <summary>
+        /// The identifiers of the jobs that <see cref="RunNowAsync(ServiceJob)"/> is starting or running in this process.
+        /// </summary>
+        private static readonly ConcurrentDictionary<int, bool> _runNowJobIds = new ConcurrentDictionary<int, bool>();
+
+        /// <summary>
         /// Returns a queryable collection of active <see cref="Rock.Model.ServiceJob">Jobs</see>
         /// </summary>
         /// <returns>A queryable collection that contains all active <see cref="Rock.Model.ServiceJob">Jobs</see></returns>
@@ -74,6 +79,34 @@ namespace Rock.Model
         }
 
         /// <summary>
+        /// Determines whether the job is running now, either on its schedule or from a Run Now request,
+        /// on any server. This never affects a job that is running or about to start.
+        /// </summary>
+        /// <param name="jobId">The job identifier.</param>
+        /// <returns><c>true</c> if the job is running; otherwise <c>false</c>.</returns>
+        internal static bool IsJobRunning( int jobId )
+        {
+            if ( _runNowJobIds.ContainsKey( jobId ) )
+            {
+                return true;
+            }
+
+            /*
+                12/29/2026 - MSE
+
+                RockTriggerListener holds this lock for as long as a job runs. Look at the lock without taking it.
+                Taking it, even for a moment, could make RockTriggerListener veto a job that is starting at that time.
+                When distributed locking is turned off there is no lock to look at, so only the jobs started by
+                Run Now in this process are known.
+
+                Reason: Checking if a job is running must never stop a job from running.
+            */
+            var lockProvider = RockApp.Current.GetRequiredService<IDistributedLockProvider>() as SqlServerDistributedLockProvider;
+
+            return lockProvider?.IsLockHeld( typeof( RockTriggerListener ), jobId.ToString() ) == true;
+        }
+
+        /// <summary>
         /// Schedules the Job to run immediately using the Quartz Scheduler
         /// and waits for the job to finish.
         /// Returns <c>false</c> with an <c>out</c> if the job is already running as a RunNow job or if an exception occurs.
@@ -91,6 +124,20 @@ namespace Rock.Model
 
             // use a new RockContext instead of using this.Context so we can SaveChanges without affecting other RockContext's with pending changes.
             var rockContext = new RockContext();
+
+            /*
+                12/29/2026 - MSE
+
+                Two requests for the same job can get here at the same time. The checks below only see a scheduler
+                that has already started, so both requests would try to create it and the second one would fail with
+                an exception and a false "Error Loading Job" history record. Only let the first request continue.
+
+                Reason: A repeated Run Now request must not be recorded as a job failure.
+            */
+            if ( !_runNowJobIds.TryAdd( job.Id, true ) )
+            {
+                return false;
+            }
 
             try
             {
@@ -189,7 +236,10 @@ namespace Rock.Model
 
                 return false;
             }
-
+            finally
+            {
+                _runNowJobIds.TryRemove( job.Id, out _ );
+            }
         }
 
         private static ConcurrentDictionary<string, bool> _verifiedJobTypeAttributes = new ConcurrentDictionary<string, bool>();

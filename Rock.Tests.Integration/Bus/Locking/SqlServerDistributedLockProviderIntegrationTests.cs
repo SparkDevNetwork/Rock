@@ -129,6 +129,43 @@ public class SqlServerDistributedLockProviderIntegrationTests
 
     #endregion
 
+    #region IsLockHeld
+
+    [TestMethod]
+    public void IsLockHeld_FollowsTheLockHeldByAnotherProvider()
+    {
+        var holder = CreateProvider();
+        var observer = CreateProvider();
+        var resourceId = UniqueResourceId();
+
+        Assert.IsFalse( observer.IsLockHeld( typeof( TestMarker ), resourceId ), "The lock should be free before it is acquired." );
+
+        using ( holder.TryAcquire( typeof( TestMarker ), resourceId, TimeSpan.Zero ) )
+        {
+            Assert.IsTrue( observer.IsLockHeld( typeof( TestMarker ), resourceId ), "The lock should be held." );
+            Assert.IsTrue( holder.IsLockHeld( typeof( TestMarker ), resourceId ), "Checking a lock held by the same flow should not throw." );
+            Assert.IsFalse( observer.IsLockHeld( typeof( OtherMarker ), resourceId ), "A different lock should not be reported as held." );
+        }
+
+        Assert.IsFalse( observer.IsLockHeld( typeof( TestMarker ), resourceId ), "The lock should be free after it is released." );
+    }
+
+    [TestMethod]
+    public void IsLockHeld_DoesNotTakeTheLock()
+    {
+        var observer = CreateProvider();
+        var other = CreateProvider();
+        var resourceId = UniqueResourceId();
+
+        observer.IsLockHeld( typeof( TestMarker ), resourceId );
+
+        using var handle = other.TryAcquire( typeof( TestMarker ), resourceId, TimeSpan.Zero );
+
+        Assert.IsTrue( handle.IsAcquired );
+    }
+
+    #endregion
+
     #region Acquisition and Release
 
     [TestMethod]
