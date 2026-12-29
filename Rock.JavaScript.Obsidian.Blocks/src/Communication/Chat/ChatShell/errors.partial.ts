@@ -230,6 +230,7 @@ export const finalRefusals = {
         "rpc.people_changed",
         "rpc.attachment_type",
         "rpc.attachment_size",
+        "rpc.attachment_empty",
         "rpc.attachment_count",
         "rpc.bad_attachments",
         "rpc.bad_gif",

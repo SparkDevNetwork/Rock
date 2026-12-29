@@ -325,6 +325,22 @@ describe("a tray's files", () => {
         expect(tray.files.map(f => [f.status, f.failure?.alone, f.failure?.canRetry])).toEqual([["failed", "This file is empty.", false]]);
     });
 
+    test("a file the platform says is empty cannot be tried again", async () => {
+        const h = harness();
+        h.beginAnswers.push({ ok: false, status: 400, error: { code: "rpc.attachment_empty", severity: "failed", text: "This file is empty." }, retryAfterSeconds: null });
+        const attachments = createAttachments(h.dependencies);
+        const tray = attachments.trayFor(channel, channel);
+
+        tray.add([picked("a.pdf", "application/pdf")]);
+        await settle();
+
+        expect(tray.files[0].failure).toMatchObject({ alone: "This file is empty.", canRetry: false });
+        tray.retry(tray.files[0].localId);
+        await settle();
+        expect(h.begins).toHaveLength(1);
+        expect(h.requests).toEqual([]);
+    });
+
     test("Try again after an upload whose answer was lost takes Storage's already-stored answer for its own key as uploaded", async () => {
         const h = harness();
         const attachments = createAttachments(h.dependencies);
