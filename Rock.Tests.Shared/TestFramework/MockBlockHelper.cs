@@ -17,7 +17,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 
+using Rock.Attribute;
 using Rock.Blocks;
 using Rock.Data;
 using Rock.Model;
@@ -155,6 +157,50 @@ namespace Rock.Tests.Shared.TestFramework
             };
             rockContext.Set<Block>().Add( block );
 
+            var blockCache = BlockCache.Get( block.Id, rockContext );
+            SetDefaultAttributeValues( blockCache, typeof( TBlock ) );
+
+            return new TBlock
+            {
+                BlockCache = blockCache,
+                PageCache = PageCache.Get( page.Id, rockContext ),
+                RequestContext = CreateRequestContext( pageParameters, currentPerson ),
+                RockContext = rockContext
+            };
+        }
+
+        /// <summary>
+        /// Creates an instance of the block type <typeparamref name="TBlock"/>
+        /// on a new page. Use this when the test does not need to change the
+        /// page, or when it needs to change the block settings.
+        /// </summary>
+        /// <typeparam name="TBlock">The block type to instantiate.</typeparam>
+        /// <param name="rockContext">The mocked context the block will use for data access.</param>
+        /// <param name="options">The options that describe the request and block settings, or <c>null</c> for an anonymous request with default settings.</param>
+        /// <returns>The block instance, ready to have its initialization or actions called.</returns>
+        public static TBlock CreateBlock<TBlock>( RockContext rockContext, MockBlockOptions options = null )
+            where TBlock : RockBlockType, new()
+        {
+            options = options ?? new MockBlockOptions();
+
+            var block = CreateBlock<TBlock>( rockContext, SeedPage( rockContext ), options.PageParameters, options.CurrentPerson );
+
+            foreach ( var attributeValue in options.AttributeValues ?? new Dictionary<string, string>() )
+            {
+                block.BlockCache.AttributeValues[attributeValue.Key] = new AttributeValueCache { Value = attributeValue.Value };
+            }
+
+            return block;
+        }
+
+        /// <summary>
+        /// Creates the request context for a block or REST controller.
+        /// </summary>
+        /// <param name="pageParameters">The page parameters (query string and route values) for the request.</param>
+        /// <param name="currentPerson">The person making the request, or <c>null</c> for an anonymous request.</param>
+        /// <returns>A new instance of <see cref="RockRequestContext"/>.</returns>
+        internal static RockRequestContext CreateRequestContext( IDictionary<string, string> pageParameters, Person currentPerson )
+        {
             var requestContext = new RockRequestContext();
 
             if ( pageParameters != null )
@@ -173,13 +219,45 @@ namespace Rock.Tests.Shared.TestFramework
                 } );
             }
 
-            return new TBlock
+            return requestContext;
+        }
+
+        /// <summary>
+        /// Gets the default settings of a component, such as a block or workflow
+        /// action, from the field attributes on its class.
+        /// </summary>
+        /// <param name="componentType">The type of component.</param>
+        /// <returns>The default attribute values, by attribute key.</returns>
+        internal static Dictionary<string, AttributeValueCache> GetDefaultAttributeValues( Type componentType )
+        {
+            var values = new Dictionary<string, AttributeValueCache>();
+
+            foreach ( var field in componentType.GetCustomAttributes<FieldAttribute>( true ) )
             {
-                BlockCache = BlockCache.Get( block.Id, rockContext ),
-                PageCache = PageCache.Get( page.Id, rockContext ),
-                RequestContext = requestContext,
-                RockContext = rockContext
-            };
+                values[field.Key] = new AttributeValueCache { Value = field.DefaultValue };
+            }
+
+            return values;
+        }
+
+        /// <summary>
+        /// Gives the block the default settings from its class. Rock creates an
+        /// attribute in the database for each setting when it starts, but the
+        /// mocked database does not have them.
+        /// </summary>
+        /// <param name="blockCache">The block to update.</param>
+        /// <param name="blockType">The class of the block.</param>
+        private static void SetDefaultAttributeValues( BlockCache blockCache, Type blockType )
+        {
+            var values = GetDefaultAttributeValues( blockType );
+
+            // Settings that the test added to the mocked database replace the defaults.
+            foreach ( var attributeValue in blockCache.AttributeValues ?? new Dictionary<string, AttributeValueCache>() )
+            {
+                values[attributeValue.Key] = attributeValue.Value;
+            }
+
+            blockCache.AttributeValues = values;
         }
 
         /// <summary>

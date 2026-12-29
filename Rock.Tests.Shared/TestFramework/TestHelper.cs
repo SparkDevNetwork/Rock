@@ -31,6 +31,7 @@ using Rock.Data;
 using Rock.Net;
 using Rock.Tests.Shared.TestFramework;
 using Rock.Utility.HtmlSanitization;
+using Rock.Web;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Shared.TestFramework
@@ -104,6 +105,8 @@ namespace Rock.Tests.Shared.TestFramework
         /// <returns>An instance of <see cref="RockAppScope"/>.</returns>
         public static RockAppScope CreateScopedRockApp( Action<ServiceCollection> configureApp )
         {
+            EnsureDataEncryptionKey();
+
             var rockContextMock = MockDatabaseHelper.CreateRockContextMock();
             var rockContextFactory = MockDatabaseHelper.CreateRockContextFactory( rockContextMock );
 
@@ -157,6 +160,21 @@ namespace Rock.Tests.Shared.TestFramework
         }
 
         /// <summary>
+        /// Provides an encryption key if the test project does not have one in
+        /// its app.config file. Common features, such as the security grant of
+        /// a detail block, do not work without a key.
+        /// </summary>
+        private static void EnsureDataEncryptionKey()
+        {
+            // Rock reads the key directly from the app settings. This only
+            // changes the settings in memory.
+            if ( ConfigurationManager.AppSettings["DataEncryptionKey"].IsNullOrWhiteSpace() )
+            {
+                ConfigurationManager.AppSettings["DataEncryptionKey"] = "This key is only used by unit tests.";
+            }
+        }
+
+        /// <summary>
         /// Creates a new RockApp object with the provided connection string.
         /// </summary>
         /// <param name="connectionString">The connection string to be used for the RockApp object.</param>
@@ -185,6 +203,9 @@ namespace Rock.Tests.Shared.TestFramework
             sc.AddSingleton<IUserAgentParser, UserAgentParser>();
             sc.AddSingleton( hostingMock.Object );
             sc.AddSingleton<IHtmlAllowListSanitizer, HtmlAllowListSanitizer>();
+
+            // Blocks need this to add a link to a CSS file.
+            sc.AddSingleton<CssProcessor>();
 
             sc.AddSingleton<IRockContextFactory, RockContextFactory>();
 
