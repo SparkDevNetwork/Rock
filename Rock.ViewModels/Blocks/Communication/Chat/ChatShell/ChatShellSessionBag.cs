@@ -119,5 +119,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// they may open, when the gates passed.
         /// </summary>
         public List<ChatMenuLinkBag> MenuLinks { get; set; }
+
+        /// <summary>
+        /// Gets or sets the address of the picture shown beside each point, a small square PNG, when
+        /// the gates passed and the church has one.
+        /// </summary>
+        public string PointIconUrl { get; set; }
     }
 }

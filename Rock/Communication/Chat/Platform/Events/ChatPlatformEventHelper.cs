@@ -1102,12 +1102,13 @@ namespace Rock.Communication.Chat.Platform.Events
             {
                 if ( options.PointsAttributeGuid.HasValue )
                 {
-                    report.AddProblem( "The Chat Points Person attribute registered by the plugin is missing or no longer a whole number." );
+                    report.AddProblem( "The Chat Points Person attribute chosen under Where Totals Are Kept is missing, inactive or no longer a whole number." );
                 }
 
-                // The same Guid can return after a deletion. Its old confirmation
-                // no longer covers the totals we drain while it is unavailable.
-                if ( destination == options.LastResentPointsAttributeGuid )
+                // The totals drained from here on are written nowhere, so no confirmation of an
+                // earlier resend holds: not for this attribute, which can return with the same
+                // Guid, nor for the one used before it, which can be chosen again.
+                if ( options.LastResentPointsAttributeGuid.HasValue )
                 {
                     UpdatePointsResend( client, options, report, null );
                 }
@@ -1237,10 +1238,7 @@ namespace Rock.Communication.Chat.Platform.Events
         private static Action<int, int> PointsWriter( Guid attributeGuid )
         {
             var attribute = AttributeCache.Get( attributeGuid );
-            if ( attribute == null || !attribute.IsActive
-                || attribute.EntityTypeId != EntityTypeCache.GetId<Person>()
-                || !attribute.EntityTypeQualifierColumn.IsNullOrWhiteSpace()
-                || attribute.FieldTypeId != FieldTypeCache.GetId( Rock.SystemGuid.FieldType.INTEGER.AsGuid() ) )
+            if ( !ChatPointsAttribute.CanHoldTotals( attribute ) )
             {
                 return null;
             }

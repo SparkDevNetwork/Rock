@@ -128,6 +128,45 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         #endregion Links
 
         [TestMethod]
+        public void Points_ABadIconOrAttributeIsRefusedBeforeAnythingChanges()
+        {
+            var bag = new ChatConfigurationBag
+            {
+                ArePointsEnabled = true,
+                PointsIcon = new ListItemBag { Value = Guid.NewGuid().ToString() },
+                PointsAttribute = new ListItemBag { Value = Guid.NewGuid().ToString() }
+            };
+            var asked = 0;
+            ChatConfigurationSaveResult Save( params string[] names )
+            {
+                return ChatPlatformConfigurationService.SaveConfiguration( Changed( bag, names.Append( "arePointsEnabled" ).ToArray() ), true, EveryDataViewIsOfPeople, enabled =>
+                {
+                    asked++;
+                    return enabled;
+                }, ensurePointsAttribute: () => true, whyNotPointsIcon: _ => "Not this picture.", whyNotPointsAttribute: _ => "Not this attribute." );
+            }
+
+            Assert.AreEqual( "Not this picture.", Save( "pointsIcon", "pointsAttribute" ).RefusalMessage );
+            Assert.AreEqual( "Not this attribute.", Save( "pointsAttribute" ).RefusalMessage );
+            Assert.AreEqual( 0, asked, "Chat Points was changed though the save was refused" );
+
+            // Ones not changed are not asked about, so an attribute deleted since stops no other setting.
+            Assert.IsTrue( Save().IsSaved );
+        }
+
+        [TestMethod]
+        public void Points_RocksOwnAttributeIsStoredAsNoneChosen()
+        {
+            var bag = ChatPlatformConfigurationService.ToConfigurationBag( new ChatPlatformConfiguration { MinimumAge = 13 } );
+            Assert.AreEqual( Rock.SystemGuid.Attribute.PERSON_CHAT_POINTS.AsGuid(), bag.PointsAttribute.Value.AsGuid() );
+            Assert.IsNull( bag.PointsIcon );
+
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, whyNotPointsAttribute: _ => "Not this attribute." );
+            Assert.IsNull( result.RefusalMessage );
+            Assert.IsNull( result.Configuration.PointsAttributeGuid );
+        }
+
+        [TestMethod]
         public void Points_OnlyAnEditorMayChangeTheSwitch()
         {
             var calls = 0;

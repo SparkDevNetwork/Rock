@@ -108,12 +108,29 @@
                 <div class="margin-b-md">
                     <Switch :modelValue="form.arePointsEnabled === true"
                             text="Chat Points"
-                            help="People can give each other points in channels. Each person's total is also kept in the Person attribute &quot;Chat Points&quot; for reports."
+                            help="People can give each other points in channels. Each person's total is also kept in a Person attribute, for reports."
                             :disabled="isLocked || form.arePointsEnabled === null"
                             @update:modelValue="onPointsChanged" />
                     <p v-if="form.arePointsEnabled === null" class="text-muted">
                         {{ configuration.pointsUnavailableReason ?? "Rock could not reach the chat platform, so this cannot be changed now." }}
                     </p>
+                </div>
+                <div v-if="form.arePointsEnabled" class="chat-configuration-points">
+                    <ImageUploader v-model="form.pointsIcon"
+                                   label="Chat Points Icon"
+                                   help="Shown beside each point. Use a simple picture that reads on light and on dark. Leave blank and a point is a plain +1."
+                                   :thumbnailWidth="72"
+                                   :thumbnailHeight="72"
+                                   :fileProcessor="toPointsIcon"
+                                   @update:isUploading="isIconUploading = $event"
+                                   :disabled="isLocked" />
+                    <DropDownList :modelValue="form.pointsAttribute?.value ?? ''"
+                                  label="Where Totals Are Kept"
+                                  help="A whole number Person attribute. Chat writes over it for people who have points and leaves everyone else's value, so choose one without old numbers. The attribute used before keeps its last totals."
+                                  :items="configuration.pointsAttributes ?? []"
+                                  :showBlankItem="false"
+                                  :disabled="isLocked"
+                                  @update:modelValue="onAttributeChanged" />
                 </div>
                 <div class="margin-b-md">
                     <Switch v-model="form.isAiConnectionAllowed"
@@ -152,7 +169,7 @@
         </NotificationBox>
 
         <div class="actions">
-            <RockButton v-if="isEditable" :btnType="BtnType.Primary" type="submit" :disabled="isSaving">Save</RockButton>
+            <RockButton v-if="isEditable" :btnType="BtnType.Primary" type="submit" :disabled="isSaving || isIconUploading">Save</RockButton>
             <RockButton :btnType="BtnType.Link" :disabled="isSaving" @click="emit('cancel')">Cancel</RockButton>
         </div>
     </RockForm>
@@ -161,6 +178,8 @@
 <script setup lang="ts">
     import CodeEditor from "@Obsidian/Controls/codeEditor.obs";
     import DataViewPicker from "@Obsidian/Controls/dataViewPicker.obs";
+    import DropDownList from "@Obsidian/Controls/dropDownList.obs";
+    import ImageUploader from "@Obsidian/Controls/imageUploader.obs";
     import LavaCommandPicker from "@Obsidian/Controls/lavaCommandPicker.obs";
     import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
     import NumberBox from "@Obsidian/Controls/numberBox.obs";
@@ -177,6 +196,7 @@
     import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
     import { computed, PropType, ref } from "vue";
     import MenuLinks from "./menuLinks.partial.obs";
+    import { toPointsIcon } from "./pointsIcon.partial";
     import { changedSettings, firstChatAddress, isChangedElsewhere, lowestMinimumAge, teenSentence, toFormModel, toSaveBox } from "./viewModel.partial";
 
     /** Said when a save was sent and nothing told what became of it. */
@@ -215,6 +235,9 @@
 
     const isTemplateShown = ref(false);
     const isSaving = ref(false);
+
+    /** A picture still on its way to Rock would not be in the save. */
+    const isIconUploading = ref(false);
     const message = ref("");
     const messageAlertType = ref<AlertType>(AlertType.Success);
 
@@ -244,7 +267,7 @@
      * else may have changed others while this page was open.
      */
     async function onSave(): Promise<void> {
-        if (isLocked.value) {
+        if (isLocked.value || isIconUploading.value) {
             return;
         }
 
@@ -303,7 +326,19 @@
     function onPointsChanged(isEnabled: boolean): void {
         if (form.value.arePointsEnabled !== null) {
             form.value.arePointsEnabled = isEnabled;
+
+            // Turning points off takes the picture away with its upload.
+            isIconUploading.value = isIconUploading.value && isEnabled;
         }
+    }
+
+    /**
+     * Takes the attribute totals are to be kept in.
+     *
+     * @param value The guid of the attribute.
+     */
+    function onAttributeChanged(value: string | string[]): void {
+        form.value.pointsAttribute = props.configuration.pointsAttributes?.find(one => one.value === value) ?? form.value.pointsAttribute;
     }
 
     // #endregion Event Handlers

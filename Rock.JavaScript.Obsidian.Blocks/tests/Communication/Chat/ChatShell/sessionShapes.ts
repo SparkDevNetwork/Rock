@@ -38,6 +38,9 @@ export type SessionShape = {
 
     /** The links the church adds to the reader's own menu; none by default. */
     menuLinks?: ChatMenuLinkBag[];
+
+    /** The church's picture for a point; none by default. */
+    pointIconUrl?: string;
     churchName?: string;
     backStack?: BackStack;
 
@@ -79,6 +82,7 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
             isCompact: ref(shape.isCompact ?? shape.isPhone ?? false),
             me: computed(() => me),
             menuLinks: ref(shape.menuLinks ?? []),
+            pointIconUrl: ref(shape.pointIconUrl ?? null),
             church: { name: shape.churchName ?? "" },
             emojiSource: shape.emoji
                 ? ref({ favorites: [], catalog: shape.emoji.map(glyph => ({ ...glyph, category: "people", keywords: [] })), recents: [], churchName: "" }) as SessionContext["emojiSource"]

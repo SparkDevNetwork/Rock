@@ -80,6 +80,7 @@ namespace Rock.Jobs
                     ChatPlatformSyncHelper.TransportFor( configuration ),
                     new ChatPlatformEventHelper.DeliveryOptions
                     {
+                        PointsAttributeGuid = configuration.PointsAttributeGuid,
                         LastResentPointsAttributeGuid = configuration.LastResentPointsAttributeGuid,
                         MinimumAge = configuration.MinimumAge,
                         MayOpenChatPage = ( person, context ) => ChatKeptOut.MayOpenChatPage( person, configuration, context ),

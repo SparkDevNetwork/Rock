@@ -1,16 +1,28 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
+    <img v-if="iconUrl && failed !== iconUrl" class="chat-point-image" :class="{ 'is-popping': rolling }" :src="iconUrl" alt="" @error="failed = iconUrl" />
     <span v-if="point || label" :class="{ 'chat-rx-n': !!point, 'is-rolling': rolling }" @animationend="rolling = false">{{ label || (point === 1 ? '+1' : '−1') }}</span>
 </template>
 
 <style scoped>
+.chat-point-image {
+    flex: none;
+    height: var(--chat-point-height, 14px);
+    aspect-ratio: 1;
+    object-fit: contain;
+}
+
+.chat-point-image.is-popping {
+    animation: chat-spring var(--chat-t-base) var(--chat-ease-spring);
+}
+
 .is-rolling {
     animation: chat-roll var(--chat-d-roll) var(--chat-ease-in);
 }
 </style>
 
 <script setup lang="ts">
-    import { PropType, ref } from "vue";
+    import { computed, PropType, ref } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { claimHelp, claimPoint } from "../messageMotion.partial";
     import { isOwnMessage } from "../feedLayout.partial";
@@ -26,4 +38,9 @@
     const rolling = ref(!!props.message && (props.label
         ? claimHelp(props.message)
         : props.point === 1 && !!props.recipient && claimPoint(props.message, props.recipient, isOwnMessage(props.message, session.me.value.personAliasGuid))));
+
+    const iconUrl = computed((): string | null => (session.pointsEnabled?.value && session.pointIconUrl?.value) || null);
+
+    /** One that could not be loaded, left out so that nothing stands broken beside the point. */
+    const failed = ref<string | null>(null);
 </script>

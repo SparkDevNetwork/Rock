@@ -58,6 +58,9 @@ export type SessionContext = {
     /** The links the church adds to the person's own menu; absent, as for a part drawn alone, there are none. */
     menuLinks?: Readonly<Ref<readonly ChatMenuLinkBag[]>>;
 
+    /** The picture the church shows beside each point, or null for a plain "+1". */
+    pointIconUrl?: Readonly<Ref<string | null>>;
+
     church: Readonly<{ name: string }>;
 
     /** Null for a part drawn alone, with no shell running. */

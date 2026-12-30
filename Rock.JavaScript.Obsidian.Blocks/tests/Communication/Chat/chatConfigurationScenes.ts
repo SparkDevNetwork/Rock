@@ -70,6 +70,9 @@ export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): Ch
     };
 }
 
+/** The attributes totals may be kept in, Rock's own first. */
+export const totals = [{ value: "c0a1d2e3-0000-4000-8000-000000000001", text: "Chat Points" }, { value: "c0a1d2e3-0000-4000-8000-000000000002", text: "Kudos" }];
+
 export function settings(more: Partial<ChatConfigurationBag> = {}): ChatConfigurationBag {
     return {
         areChatProfilesVisible: true,
@@ -88,6 +91,9 @@ export function settings(more: Partial<ChatConfigurationBag> = {}): ChatConfigur
         isChatAddressFree: false,
         viewProfileAddress: null,
         menuLinks: [],
+        pointsIcon: null,
+        pointsAttribute: totals[0],
+        pointsAttributes: totals,
         attention: attention(),
         ...more
     };
@@ -186,6 +192,7 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
     }),
     scene("config-20-kept-out-by-page", causes.keptOutByPage),
     scene("config-21-ended", { state: "Ended" }),
+    scene("config-22-points-on", { configuration: settings({ arePointsEnabled: true }) }),
     scene("config-22-points-unread", { configuration: settings({ arePointsEnabled: null }) }),
     scene("config-23-view-only", {
         isEditable: false,

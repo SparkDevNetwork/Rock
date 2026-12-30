@@ -76,6 +76,16 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool AreGifsEnabled { get; set; }
 
         /// <summary>
+        /// The binary file of the picture shown beside each point, or null for a plain "+1".
+        /// </summary>
+        public Guid? PointsIconGuid { get; set; }
+
+        /// <summary>
+        /// The Person attribute each person's total is written to, or null for Rock's own Chat Points.
+        /// </summary>
+        public Guid? PointsAttributeGuid { get; set; }
+
+        /// <summary>
         /// The destination for which the platform last confirmed a resend of current totals.
         /// </summary>
         public Guid? LastResentPointsAttributeGuid { get; set; }

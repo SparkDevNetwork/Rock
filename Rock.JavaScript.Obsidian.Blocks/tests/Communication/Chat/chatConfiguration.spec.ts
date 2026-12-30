@@ -20,6 +20,12 @@ import Switch from "@Obsidian/Controls/switch.obs";
 import { credentialUnreadableSentence as cardSentence } from "../../../src/Administration/SparkConnectedServices/chatViewModel.partial";
 import { anotherDatabaseSentences, changedSettings, credentialUnreadableSentence, restoredQuestion, restoredSentences, rockMovedQuestion, toEmptyState, toFormModel, toSaveBox } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 
+// Rock's own upload box, whose crop window brings a style sheet Jest cannot read.
+jest.mock("@Obsidian/Controls/imageUploader.obs", () => ({
+    __esModule: true,
+    default: { name: "ImageUploader", props: ["modelValue", "label", "fileProcessor"], emits: ["update:modelValue", "update:isUploading"], template: "<i class='image-uploader'></i>" }
+}));
+
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
 jest.mock("@Obsidian/Utility/block", () => ({
@@ -98,7 +104,7 @@ async function openTemplate(wrapper: ReturnType<typeof draw>): Promise<void> {
 
 function pointsCheckBox(wrapper: ReturnType<typeof draw>): ReturnType<typeof wrapper.get> {
     const control = switchOf(wrapper, "Chat Points");
-    expect(control.props("help")).toContain('Each person\'s total is also kept in the Person attribute "Chat Points" for reports.');
+    expect(control.props("help")).toContain("Each person's total is also kept in a Person attribute, for reports.");
     expect(control.props("help")).toContain("People can give each other points in channels.");
 
     return control.get("input");
@@ -195,11 +201,12 @@ describe("Chat Points", () => {
         wrapper.unmount();
     });
 
-    it("offers only the checkbox and never reports an unconfirmed save", async () => {
+    it("offers where totals are kept and the icon only once it is on, and never reports an unconfirmed save", async () => {
         const wrapper = draw(false);
         const labels = wrapper.findAll(".control-label").map(label => label.text());
         await pointsCheckBox(wrapper).setValue(true);
-        expect(wrapper.findAll(".control-label").map(label => label.text())).toEqual(labels);
+        expect(wrapper.findAll(".control-label").map(label => label.text()).filter(label => !labels.includes(label))).toEqual(["Where Totals Are Kept"]);
+        expect(wrapper.findAll(".image-uploader")).toHaveLength(1);
         mockInvoke.mockResolvedValueOnce({ isSuccess: false, errorMessage: "The chat platform did not confirm Chat Points." });
         await wrapper.get(".chat-configuration-settings").trigger("submit");
         await flushPromises();
@@ -214,6 +221,31 @@ describe("Chat Points", () => {
         await flushPromises();
         expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { box: { bag: { arePointsEnabled: false }, validProperties: ["arePointsEnabled"] } });
         expect(wrapper.text()).toContain("Settings saved.");
+        wrapper.unmount();
+    });
+});
+
+describe("Chat Points Icon", () => {
+    it("holds the save until the picture is there, or points are turned off", async () => {
+        const wrapper = draw(true);
+        const save = wrapper.get("rock-button-stub[type=submit]");
+        const uploader = wrapper.findComponent({ name: "ImageUploader" });
+        mockInvoke.mockClear();
+
+        uploader.vm.$emit("update:isUploading", true);
+        await wrapper.vm.$nextTick();
+        expect(save.attributes("disabled")).toBe("true");
+        await wrapper.get(".chat-configuration-settings").trigger("submit");
+        await flushPromises();
+        expect(mockInvoke).not.toHaveBeenCalledWith("SaveConfiguration", expect.anything());
+
+        uploader.vm.$emit("update:isUploading", false);
+        await wrapper.vm.$nextTick();
+        expect(save.attributes("disabled")).toBe("false");
+
+        uploader.vm.$emit("update:isUploading", true);
+        await pointsCheckBox(wrapper).setValue(false);
+        expect(save.attributes("disabled")).toBe("false");
         wrapper.unmount();
     });
 });
@@ -545,6 +577,8 @@ describe("chatConfiguration view model", () => {
             "isOpenDirectMessagingAllowed",
             "menuLinks",
             "minimumAge",
+            "pointsAttribute",
+            "pointsIcon",
             "profileCardEnabledLavaCommands",
             "profileCardLavaTemplate",
             "viewProfileAddress"

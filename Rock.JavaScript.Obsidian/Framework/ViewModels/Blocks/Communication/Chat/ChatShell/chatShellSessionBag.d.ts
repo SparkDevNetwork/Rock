@@ -117,4 +117,10 @@ export type ChatShellSessionBag = {
      * they may open, when the gates passed.
      */
     menuLinks?: ChatMenuLinkBag[] | null;
+
+    /**
+     * Gets or sets the address of the picture shown beside each point, a small square PNG, when
+     * the gates passed and the church has one.
+     */
+    pointIconUrl?: string | null;
 };

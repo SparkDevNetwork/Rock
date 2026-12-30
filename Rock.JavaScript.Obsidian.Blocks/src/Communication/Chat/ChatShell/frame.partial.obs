@@ -1332,6 +1332,9 @@
     /** The links the church adds to the reader's own menu. */
     const menuLinks = ref(config.session?.menuLinks ?? []);
 
+    /** The picture the church shows beside each point. */
+    const pointIconUrl = ref(config.session?.pointIconUrl ?? null);
+
     const organizationName = config.organizationName ?? "";
 
     /** The church's campuses, which name every campus a room or a person carries. */
@@ -1912,6 +1915,7 @@
         isCompact,
         me: computed(() => ({ personAliasGuid: personAliasGuid.value, name: personName.value, photoUrl: personPhotoUrl.value })),
         menuLinks,
+        pointIconUrl,
         church: { name: organizationName },
         emojiSource,
         mentionSource: mentionSourceFor,
@@ -2173,6 +2177,7 @@
         personNickName.value = outcome.session.personNickName ?? "";
         personPhotoUrl.value = outcome.session.personPhotoUrl ?? null;
         menuLinks.value = outcome.session.menuLinks ?? [];
+        pointIconUrl.value = outcome.session.pointIconUrl ?? null;
         personCampusGuid.value = outcome.session.personCampusGuid ?? null;
         isProfileLavaConfigured.value = outcome.session.isProfileLavaConfigured === true;
         shell.value = buildShell(outcome.session);

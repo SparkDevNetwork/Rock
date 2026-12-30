@@ -81,6 +81,15 @@ export type ChatConfigurationBag = {
     /** Gets or sets the links added to the menu a person opens on their own name, as stored. */
     menuLinks?: ChatMenuLinkBag[] | null;
 
+    /** Gets or sets the binary file of the picture shown beside each point, or null for a plain "+1". */
+    pointsIcon?: ListItemBag | null;
+
+    /** Gets or sets the Person attribute each person's total is written to. */
+    pointsAttribute?: ListItemBag | null;
+
+    /** Gets or sets the Person attributes to choose from. Read only. */
+    pointsAttributes?: ListItemBag[] | null;
+
     /**
      * Gets or sets the address of the page that holds chat, as a route such as "chat", or
      * null where the page has none.

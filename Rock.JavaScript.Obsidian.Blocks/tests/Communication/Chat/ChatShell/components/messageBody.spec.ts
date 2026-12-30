@@ -1283,13 +1283,19 @@ describe("points on admitted names", () => {
     ];
     const text = "@Ted  ++. Thanks @Jo--!";
 
-    test.each([true, false])("only the drawing consumes signs, compact %s", isCompact => {
-        const body = mount(MessageBody, { props: { pieces, text, isCompact }, global: { provide: providedSession({ points: true }) } });
+    test.each([true, false])("only the drawing consumes signs, compact %s", async isCompact => {
+        const body = mount(MessageBody, { props: { pieces, text, isCompact }, global: { provide: providedSession({ points: true, pointIconUrl: "/icon.png" }) } });
         expect(body.get(".chat-mn").attributes("aria-label")).toBe("@Ted plus one point");
         expect(body.findAll(".chat-mn")[1].attributes("aria-label")).toBe("@Jo minus one point");
         expect(body.text()).toBe("@Ted+1. Thanks @Jo−1!");
+        expect(body.get(".chat-point img").attributes()).toMatchObject({ src: "/icon.png", alt: "" });
         expect(body.find(".is-rolling").exists()).toBe(false);
         expect(pieces.map(piece => piece.text).join("")).toBe(text);
+
+        // One that cannot be loaded leaves the plain point.
+        await body.get(".chat-point img").trigger("error");
+        expect(body.findAll(".chat-point")[0].find("img").exists()).toBe(false);
+        expect(body.text()).toBe("@Ted+1. Thanks @Jo−1!");
     });
 
     test("off, missing or malformed data leaves the words alone", () => {
@@ -1300,6 +1306,7 @@ describe("points on admitted names", () => {
         }
         const body = mount(MessageBody, { props: { pieces, text }, global });
         expect(body.text()).toContain("@Ted+1.");
+        expect(body.find("img").exists()).toBe(false);
     });
 });
 

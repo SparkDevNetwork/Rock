@@ -370,6 +370,31 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
         }
 
         [TestMethod]
+        public void Points_WithAnotherAttributeChosenRocksOwnIsNotMade()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                PrimeSettingKey();
+                var context = RockApp.Current.CreateRockContext();
+                ChatConfigurationSaveResult Save( Guid? chosen, params string[] changed )
+                {
+                    return ChatPlatformConfigurationService.SaveConfiguration( new ValidPropertiesBox<ChatConfigurationBag>
+                    {
+                        Bag = new ChatConfigurationBag { ArePointsEnabled = true, PointsAttribute = new ListItemBag { Value = chosen.ToString() } },
+                        ValidProperties = changed.ToList()
+                    }, true, _ => true, enabled => true );
+                }
+
+                Assert.IsTrue( Save( Guid.NewGuid(), "arePointsEnabled", "pointsAttribute" ).IsSaved );
+
+                // One chosen earlier counts as well, on a save that does not name it.
+                SaveChurchSettings( new ChatPlatformConfiguration { PointsAttributeGuid = Guid.NewGuid() } );
+                Assert.IsTrue( Save( null, "arePointsEnabled" ).IsSaved );
+                Assert.IsFalse( context.Set<Rock.Model.Attribute>().Any( a => a.Key == "ChatPoints" ) );
+            }
+        }
+
+        [TestMethod]
         public void Points_JobRemembersTheConfirmedDestinationAcrossSettingsSaves()
         {
             using ( TestHelper.CreateScopedRockApp() )
@@ -754,7 +779,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                     AreLinkPreviewsEnabled = true,
                     IsAiConnectionAllowed = true,
                     ViewProfileAddress = "https://example.org/p/{PersonGuid}",
-                    MenuLinks = new List<ChatMenuLink> { new ChatMenuLink { Title = "Kudos", Url = "/leaderboard", IconCssClass = "ti ti-trophy" } }
+                    MenuLinks = new List<ChatMenuLink> { new ChatMenuLink { Title = "Kudos", Url = "/leaderboard", IconCssClass = "ti ti-trophy" } },
+                    PointsIconGuid = Guid.NewGuid(),
+                    PointsAttributeGuid = Guid.NewGuid()
                 };
                 var before = new ChatPlatformConfiguration();
 

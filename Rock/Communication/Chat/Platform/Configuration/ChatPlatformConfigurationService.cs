@@ -92,7 +92,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 [nameof( ChatConfigurationBag.IsMissedEmailEnabled )] = ( stored, sent ) => stored.IsMissedEmailEnabled = sent.IsMissedEmailEnabled,
                 [nameof( ChatConfigurationBag.IsAiConnectionAllowed )] = ( stored, sent ) => stored.IsAiConnectionAllowed = sent.IsAiConnectionAllowed,
                 [nameof( ChatConfigurationBag.ViewProfileAddress )] = ( stored, sent ) => stored.ViewProfileAddress = sent.ViewProfileAddress,
-                [nameof( ChatConfigurationBag.MenuLinks )] = ( stored, sent ) => stored.MenuLinks = sent.MenuLinks
+                [nameof( ChatConfigurationBag.MenuLinks )] = ( stored, sent ) => stored.MenuLinks = sent.MenuLinks,
+                [nameof( ChatConfigurationBag.PointsIcon )] = ( stored, sent ) => stored.PointsIconGuid = sent.PointsIconGuid,
+                [nameof( ChatConfigurationBag.PointsAttribute )] = ( stored, sent ) => stored.PointsAttributeGuid = sent.PointsAttributeGuid
             };
 
         /// <summary>
@@ -405,6 +407,7 @@ SELECT COALESCE(
                     }
 
                     var before = SettingsInFullCopy( stored );
+                    var pointsIconGuid = stored.PointsIconGuid;
 
                     foreach ( var name in changed )
                     {
@@ -413,6 +416,8 @@ SELECT COALESCE(
                             store( stored, configuration );
                         }
                     }
+
+                    ChatPointsIcon.Keep( pointsIconGuid, stored.PointsIconGuid, context );
 
                     if ( SettingsInFullCopy( stored ) != before )
                     {
@@ -724,7 +729,9 @@ SELECT COALESCE(
                 ViewProfileAddress = configuration.ViewProfileAddress,
                 MenuLinks = ( configuration.MenuLinks ?? new List<ChatMenuLink>() )
                     .Select( link => new ChatMenuLinkBag { Title = link.Title, Url = link.Url, IconCssClass = link.IconCssClass } )
-                    .ToList()
+                    .ToList(),
+                PointsIcon = ToListItem( configuration.PointsIconGuid ),
+                PointsAttribute = ToListItem( configuration.PointsAttributeGuid ?? ChatPointsAttribute.Own )
             };
         }
 
@@ -740,10 +747,13 @@ SELECT COALESCE(
         /// <param name="isPersonDataView">Whether a Data View exists and is a Data View of people.</param>
         /// <param name="pointsSetting">Sets the platform's switch, or only reads it when given null, and returns its confirmed state.</param>
         /// <param name="whyNotAddress">Why chat's page cannot have an address, or null where it can.</param>
-        /// <param name="ensurePointsAttribute">Makes the attribute totals are written to where it is missing. Chat's own unless a test replaces it.</param>
+        /// <param name="ensurePointsAttribute">Makes Rock's own attribute for totals where it is missing. Chat's own way unless a test replaces it.</param>
+        /// <param name="whyNotPointsIcon">Why a file cannot be the picture of a point, or null where it can.</param>
+        /// <param name="whyNotPointsAttribute">Why totals cannot be written to an attribute, or null where they can.</param>
         /// <returns>The outcome, carrying the settings to store when the save is allowed.</returns>
         public static ChatConfigurationSaveResult SaveConfiguration( ValidPropertiesBox<ChatConfigurationBag> box, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
-            Func<bool?, bool?> pointsSetting = null, Func<string, string> whyNotAddress = null, Func<bool> ensurePointsAttribute = null )
+            Func<bool?, bool?> pointsSetting = null, Func<string, string> whyNotAddress = null, Func<bool> ensurePointsAttribute = null,
+            Func<Guid, string> whyNotPointsIcon = null, Func<Guid, string> whyNotPointsAttribute = null )
         {
             if ( !isAuthorizedToEdit )
             {
@@ -784,6 +794,21 @@ SELECT COALESCE(
                 refusal = ChatMenuLink.WhyNot( links );
             }
 
+            // Rock's own attribute is stored as none chosen, so that it is made again where it is missing.
+            var pointsIconGuid = sent.PointsIcon?.Value.AsGuidOrNull();
+            var pointsAttributeGuid = sent.PointsAttribute?.Value.AsGuidOrNull();
+            pointsAttributeGuid = pointsAttributeGuid == ChatPointsAttribute.Own ? null : pointsAttributeGuid;
+
+            if ( refusal == null && pointsIconGuid.HasValue && IsChanged( nameof( sent.PointsIcon ) ) )
+            {
+                refusal = whyNotPointsIcon?.Invoke( pointsIconGuid.Value );
+            }
+
+            if ( refusal == null && pointsAttributeGuid.HasValue && IsChanged( nameof( sent.PointsAttribute ) ) )
+            {
+                refusal = whyNotPointsAttribute?.Invoke( pointsAttributeGuid.Value );
+            }
+
             if ( refusal != null )
             {
                 return new ChatConfigurationSaveResult { RefusalMessage = refusal };
@@ -819,7 +844,9 @@ SELECT COALESCE(
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? false,
                     IsAiConnectionAllowed = sent.IsAiConnectionAllowed,
                     ViewProfileAddress = viewProfileAddress,
-                    MenuLinks = links.Select( link => new ChatMenuLink { Title = link.Title, Url = link.Url, IconCssClass = ChatMenuLink.ReadIcon( link.IconCssClass ) } ).ToList()
+                    MenuLinks = links.Select( link => new ChatMenuLink { Title = link.Title, Url = link.Url, IconCssClass = ChatMenuLink.ReadIcon( link.IconCssClass ) } ).ToList(),
+                    PointsIconGuid = pointsIconGuid,
+                    PointsAttributeGuid = pointsAttributeGuid
                 }
             };
 
@@ -836,8 +863,9 @@ SELECT COALESCE(
             }
 
             // From the platform's answer, not the screen's, so any save restores a missing attribute
-            // while points are on and none turns them back on.
-            if ( result.ArePointsEnabled == true && !( ensurePointsAttribute ?? EnsurePointsAttribute )() )
+            // while points are on and none turns them back on. One the church chose is its own to keep.
+            bool EnsureOwn() => ( IsChanged( nameof( sent.PointsAttribute ) ) ? pointsAttributeGuid : Read().PointsAttributeGuid ).HasValue || EnsurePointsAttribute();
+            if ( result.ArePointsEnabled == true && !( ensurePointsAttribute ?? EnsureOwn )() )
             {
                 return new ChatConfigurationSaveResult
                 {

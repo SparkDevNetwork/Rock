@@ -1604,7 +1604,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void Points_WithoutAPluginTheCoreAttributeReceivesTheResendAndCurrentTotal()
+        public void Points_WithNoneChosenTheCoreAttributeReceivesTheResendAndCurrentTotal()
         {
             var writes = new List<Guid>();
             var world = new World { ResolvePointsWriter = guid => ( personId, total ) => writes.Add( guid ) };
@@ -1619,7 +1619,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void Points_TheJobAsksOncePerRegisteredDestinationAndRetriesAfterALostAnswer()
+        public void Points_TheJobAsksOncePerDestinationAndRetriesAfterALostAnswer()
         {
             var destination = Guid.NewGuid();
             var world = new World();
@@ -1648,6 +1648,32 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 3, world.Platform.Resends );
         }
 
+        /// <summary>
+        /// Totals that arrive while the chosen attribute is gone are kept nowhere, so the one used
+        /// before it is owed them all when it is chosen again.
+        /// </summary>
+        [TestMethod]
+        public void Points_TheAttributeUsedBeforeIsSentEverythingAgainAfterTotalsWereLost()
+        {
+            var first = Guid.NewGuid();
+            var deleted = Guid.NewGuid();
+            var world = new World
+            {
+                PointsAttributeGuid = first,
+                ResolvePointsWriter = guid => guid == deleted ? ( Action<int, int> ) null : ( personId, total ) => { }
+            };
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( 1, world.Platform.Resends );
+
+            world.PointsAttributeGuid = deleted;
+            world.Platform.ClaimsInTurn( Claim( Points( Guid.NewGuid(), Cindy, 7 ) ) );
+            Assert.AreEqual( 1, world.Run().PointsHandled );
+
+            world.PointsAttributeGuid = first;
+            Assert.IsFalse( world.Run().IsFailure );
+            Assert.AreEqual( 2, world.Platform.Resends );
+        }
+
         [TestMethod]
         public void Points_NoAttributeDrainsAndADeletedAttributeWarnsWithoutBlockingTheQueue()
         {
@@ -1661,7 +1687,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             world.PointsAttributeGuid = Guid.NewGuid();
             var report = world.Run();
             StringAssert.Contains( report.Describe(), "Chat Points Person attribute" );
-            StringAssert.Contains( report.Describe(), "plugin" );
+            StringAssert.Contains( report.Describe(), "Where Totals Are Kept" );
             Assert.IsFalse( report.IsFailure );
             Assert.AreEqual( 0, world.Platform.Resends );
             Assert.AreEqual( 1, report.PointsHandled );
@@ -1670,7 +1696,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void Points_RestoringTheSamePluginAttributeRecoversTotalsDrainedWhileItWasMissing()
+        public void Points_RestoringTheSameAttributeRecoversTotalsDrainedWhileItWasMissing()
         {
             var destination = Guid.NewGuid();
             var world = new World { PointsAttributeGuid = destination, LastResentPointsAttributeGuid = destination };

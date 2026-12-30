@@ -593,6 +593,22 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void PointIconUrl_IsThePictureTheChurchChose_AndWholeInTheApp()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var context = SigningConfig();
+                Assert.IsNull( ChatSessionHelper.OpenSession( Adult(), context, _rockContext ).PointIconUrl );
+
+                var icon = Guid.NewGuid();
+                context.Configuration.PointsIconGuid = icon;
+                Assert.AreEqual( $"/GetImage.ashx?guid={icon}", ChatSessionHelper.OpenSession( Adult(), context, _rockContext ).PointIconUrl );
+                Assert.AreEqual( $"https://church.example/GetImage.ashx?guid={icon}",
+                    ChatSessionHelper.OpenMobileSession( Adult(), context, "Cedar Hill Church", null, "https://church.example/", _rockContext ).Session.PointIconUrl );
+            }
+        }
+
+        [TestMethod]
         public void OpenMobileSession_Ok_EnrolsThePersonAsTheWebDoes()
         {
             var person = Adult();

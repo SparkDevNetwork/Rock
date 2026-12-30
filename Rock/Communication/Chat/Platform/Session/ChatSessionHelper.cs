@@ -415,7 +415,8 @@ namespace Rock.Communication.Chat.Platform.Session
                 // Offered only where it would answer: without Rock's AI service its page can only say
                 // that there is none.
                 AiAssistantUrl = isAiHidden || !AgentProviderContainer.IsReady() ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext ),
-                MenuLinks = ChatMenuLink.Read( configuration.MenuLinks, person )
+                MenuLinks = ChatMenuLink.Read( configuration.MenuLinks, person ),
+                PointIconUrl = ChatPointsIcon.UrlOf( configuration.PointsIconGuid )
             };
         }
 
@@ -756,6 +757,7 @@ namespace Rock.Communication.Chat.Platform.Session
             // so it is given the whole ones.
             session.PersonPhotoUrl = ToPublicUrl( publicApplicationRoot, session.PersonPhotoUrl );
             session.AiAssistantUrl = ToPublicUrl( publicApplicationRoot, session.AiAssistantUrl );
+            session.PointIconUrl = ToPublicUrl( publicApplicationRoot, session.PointIconUrl );
             foreach ( var link in session.MenuLinks ?? new List<ChatMenuLinkBag>() )
             {
                 link.Url = ToPublicUrl( publicApplicationRoot, link.Url );

@@ -103,6 +103,21 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public List<ChatMenuLinkBag> MenuLinks { get; set; }
 
         /// <summary>
+        /// Gets or sets the binary file of the picture shown beside each point, or null for a plain "+1".
+        /// </summary>
+        public ListItemBag PointsIcon { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Person attribute each person's total is written to.
+        /// </summary>
+        public ListItemBag PointsAttribute { get; set; }
+
+        /// <summary>
+        /// Gets or sets the Person attributes to choose from. Read only.
+        /// </summary>
+        public List<ListItemBag> PointsAttributes { get; set; }
+
+        /// <summary>
         /// Gets or sets the address of the page that holds chat, as a route such as "chat", or
         /// null where the page has none.
         /// </summary>

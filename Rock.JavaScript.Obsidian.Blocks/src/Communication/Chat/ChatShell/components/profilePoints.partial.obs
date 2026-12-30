@@ -4,7 +4,7 @@
         <!-- The line under a person's name, given by the slot, with their points at its end. -->
         <slot />
         <div v-if="isShown" class="chat-pc-points" data-testid="profile-points">
-            <span class="chat-pc-points-words"><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
+            <PointMark /><span class="chat-pc-points-words"><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
         </div>
     </div>
 </template>
@@ -68,6 +68,7 @@
     import { computed, PropType } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { PersonProfile } from "../types.partial";
+    import PointMark from "./pointMark.partial.obs";
 
     const props = defineProps({
         person: { type: Object as PropType<PersonProfile>, required: true }

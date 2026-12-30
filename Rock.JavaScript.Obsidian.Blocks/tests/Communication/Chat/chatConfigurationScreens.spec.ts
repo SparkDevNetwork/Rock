@@ -20,9 +20,10 @@
 import { enableAutoUnmount, flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration.obs";
 import { closingSentence, credentialUnreadableSentence, notEnabledSentence, teenSentence, turnedOffSentence } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
+import { placeOnSquare } from "../../../src/Communication/Chat/ChatConfiguration/pointsIcon.partial";
 import NumberBox from "@Obsidian/Controls/numberBox.obs";
 import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
-import { administrators, attention, bannedPeople, box, causes, erasedPeople, people, scenes, settings, stream } from "./chatConfigurationScenes";
+import { administrators, attention, bannedPeople, box, causes, erasedPeople, people, scenes, settings, stream, totals } from "./chatConfigurationScenes";
 
 let mockConfig: ChatConfigurationInitializationBox;
 const mockInvoke = jest.fn();
@@ -36,6 +37,12 @@ jest.mock("@Obsidian/Utility/block", () => ({
 
 const mockConfirm = jest.fn();
 jest.mock("@Obsidian/Utility/dialogs", () => ({ confirm: (message: string) => mockConfirm(message) }));
+
+// Rock's own upload box, whose crop window brings a style sheet Jest cannot read.
+jest.mock("@Obsidian/Controls/imageUploader.obs", () => ({
+    __esModule: true,
+    default: { name: "ImageUploader", props: ["modelValue", "label", "fileProcessor"], emits: ["update:modelValue"], template: "<i class='image-uploader'></i>" }
+}));
 
 // Rock's own grid, as the rows it was given and the ways to change them.
 jest.mock("@Obsidian/Controls/grid", () => ({
@@ -82,6 +89,7 @@ async function draw(more: Partial<ChatConfigurationInitializationBox> = {}): Pro
                 DataViewPicker: true,
                 CodeEditor: true,
                 IconPicker: { name: "IconPicker", props: ["modelValue"], emits: ["update:modelValue"], template: "<i class='icon-picker'></i>" },
+                DropDownList: { name: "DropDownList", props: ["modelValue", "label", "items"], emits: ["update:modelValue"], template: "<i class='drop-down'></i>" },
                 LavaCommandPicker: true
             }
         }
@@ -641,4 +649,44 @@ it.each(scenes)("$name says organization, and never church", async ({ config, pr
     }
 
     expect(wrapper.html().toLowerCase()).not.toContain("church");
+});
+
+describe("the points icon and where totals are kept", () => {
+    it.each([
+        ["a wide picture", 200, 100, { left: 0, top: 24, width: 96, height: 48 }],
+        ["a small one", 24, 48, { left: 24, top: 0, width: 48, height: 96 }],
+        ["a drawing with no size of its own", 0, 0, { left: 0, top: 0, width: 96, height: 96 }]
+    ])("puts %s whole in the middle of the square", (_kind, width, height, place) => {
+        expect(placeOnSquare(width, height)).toEqual(place);
+    });
+
+    const icon = { value: "c0a1d2e3-0000-4000-8000-000000000009", text: "point.png" };
+
+    it("shows both only while points are on", async () => {
+        const wrapper = await draw();
+        expect(wrapper.find(".image-uploader, .drop-down").exists()).toBe(false);
+
+        const on = await draw({ configuration: settings({ arePointsEnabled: true, pointsIcon: icon }) });
+        expect(stubOf(on, "ImageUploader").props("modelValue")).toEqual(icon);
+        expect(stubOf(on, "DropDownList").props("items")).toEqual(totals);
+        expect(stubOf(on, "DropDownList").props("modelValue")).toBe(totals[0].value);
+    });
+
+    it("saves only the one that changed", async () => {
+        const wrapper = await draw({ configuration: settings({ arePointsEnabled: true, pointsIcon: icon }) });
+
+        stubOf(wrapper, "DropDownList").vm.$emit("update:modelValue", totals[1].value);
+        await wrapper.get("form").trigger("submit");
+        await flushPromises();
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { box: { bag: { pointsAttribute: totals[1] }, validProperties: ["pointsAttribute"] } });
+    });
+
+    it("takes the icon away", async () => {
+        const wrapper = await draw({ configuration: settings({ arePointsEnabled: true, pointsIcon: icon }) });
+
+        stubOf(wrapper, "ImageUploader").vm.$emit("update:modelValue", null);
+        await wrapper.get("form").trigger("submit");
+        await flushPromises();
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { box: { bag: { pointsIcon: null }, validProperties: ["pointsIcon"] } });
+    });
 });

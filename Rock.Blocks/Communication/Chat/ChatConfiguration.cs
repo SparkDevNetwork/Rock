@@ -206,7 +206,9 @@ namespace Rock.Blocks.Communication.Chat
             var isAuthorizedToEdit = BlockCache.IsAuthorized( Authorization.EDIT, person );
             var result = ChatPlatformConfigurationService.SaveConfiguration( box, isAuthorizedToEdit, IsPersonDataView,
                 enabled => PointsSetting( ChatPlatformConfigurationService.Read(), enabled ),
-                address => ChatAddress.WhyNot( address, ChatPlatformConfigurationService.Read(), RockContext ) );
+                address => ChatAddress.WhyNot( address, ChatPlatformConfigurationService.Read(), RockContext ),
+                whyNotPointsIcon: fileGuid => ChatPointsIcon.WhyNot( fileGuid, RockContext ),
+                whyNotPointsAttribute: attributeGuid => ChatPointsAttribute.WhyNot( attributeGuid, person ) );
 
             if ( result.RefusalMessage != null )
             {
@@ -675,6 +677,7 @@ namespace Rock.Blocks.Communication.Chat
             bag.ChatAddress = ChatAddress.Read( configuration, RockContext );
             bag.ChatAddressRoot = ( ChatAddress.PublicRoot() ?? RequestContext.RootUrlPath ?? string.Empty ).TrimEnd( '/' ) + "/";
             bag.IsChatAddressFree = ChatAddress.IsFirstChoiceFree( configuration, RockContext );
+            bag.PointsAttributes = ChatPointsAttribute.List( configuration.PointsAttributeGuid, RequestContext.CurrentPerson );
             bag.Attention = ChatAttention.Read( configuration, RequestContext.CurrentPerson, RockContext );
 
             return bag;

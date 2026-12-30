@@ -940,7 +940,8 @@ test("the still point total includes zero only while enabled", () => {
     const person = profile({ chat_points: 0 });
     expect(mountCard(person).find(".chat-pc-points").exists()).toBe(false);
     wrapper?.unmount();
-    wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
+    wrapper = mount(ProfileCard, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true, pointIconUrl: "/icon.png" }) } });
+    expect(wrapper.get(".chat-pc-points img").attributes("src")).toBe("/icon.png");
     expect(wrapper.get(".chat-pc-points").text()).toBe("0 points");
     expect(wrapper.find(".is-rolling").exists()).toBe(false);
 });

@@ -223,6 +223,8 @@ export type ChatConfigurationFormModel = {
     isAiConnectionAllowed: boolean;
     viewProfileAddress: string;
     menuLinks: ChatMenuLinkBag[];
+    pointsIcon: ListItemBag | null;
+    pointsAttribute: ListItemBag | null;
 };
 
 /** Reads the settings the form may edit out of what the block sent. */
@@ -241,7 +243,9 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         chatAddress: bag?.chatAddress ?? "",
         isAiConnectionAllowed: bag?.isAiConnectionAllowed ?? false,
         viewProfileAddress: bag?.viewProfileAddress ?? "",
-        menuLinks: bag?.menuLinks ?? []
+        menuLinks: bag?.menuLinks ?? [],
+        pointsIcon: bag?.pointsIcon ?? null,
+        pointsAttribute: bag?.pointsAttribute ?? null
     };
 }
 
@@ -260,7 +264,9 @@ const storedValues: { [K in keyof ChatConfigurationFormModel]: (form: ChatConfig
     chatAddress: form => form.chatAddress.trim(),
     isAiConnectionAllowed: form => form.isAiConnectionAllowed,
     viewProfileAddress: form => form.viewProfileAddress.trim(),
-    menuLinks: form => form.menuLinks.map(link => [link.title?.trim() || null, link.url?.trim() || null, link.iconCssClass?.trim() || null])
+    menuLinks: form => form.menuLinks.map(link => [link.title?.trim() || null, link.url?.trim() || null, link.iconCssClass?.trim() || null]),
+    pointsIcon: form => form.pointsIcon?.value ?? null,
+    pointsAttribute: form => form.pointsAttribute?.value ?? null
 };
 
 /**
