@@ -453,11 +453,6 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             var result = ChatSessionHelper.SaveBirthdate( caller, date.Year, date.Month, date.Day, rockContext );
 
-            if ( result.Code == ChatBirthdateCode.NotSaved )
-            {
-                return new ChatMobileBirthdateBag { Code = "door.not_allowed", Message = "Your birthdate can't be saved. Ask your organization to add it to your profile." };
-            }
-
             // As on the web, the session decides once chat no longer asks: staff or another device may
             // have given the birthdate first, and a repeat of a lost answer finds it there.
             var gate = result.Session.Gate;
@@ -473,6 +468,11 @@ namespace Rock.Communication.Chat.Platform.Doors
                     Code = gate,
                     Message = gate == ChatSessionHelper.ToGateCode( ChatMintGate.AgeRestricted ) ? "Chat is not available at your age." : "Chat is not available to you right now."
                 };
+            }
+
+            if ( result.Code == ChatBirthdateCode.NotSaved )
+            {
+                return new ChatMobileBirthdateBag { Code = "door.not_allowed", Message = "Your birthdate can't be saved. Ask your organization to add it to your profile." };
             }
 
             return new ChatMobileBirthdateBag
@@ -1544,17 +1544,9 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="rockContext">The context, in the transaction the lock is to end with.</param>
         /// <param name="change">The change, named alike by every request that would make it.</param>
         /// <returns>True when it is held.</returns>
-        /// <remarks>
-        /// It is SQL Server's own and the transaction's, rather than Rock's distributed lock, which a
-        /// church can switch off: then every request would be granted it, and two would each make the change.
-        /// </remarks>
         private static bool TryLock( RockContext rockContext, string change )
         {
-            // 0 and 1 mean granted; a negative value means it was not in time, or an error.
-            return rockContext.Database.SqlQuery<int>(
-                "DECLARE @Result int; EXEC @Result = sys.sp_getapplock @Resource = @p0, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @p1; SELECT @Result;",
-                typeof( ChatDoorHelper ).FullName + ":" + change,
-                ( int ) LockWait.TotalMilliseconds ).Single() >= 0;
+            return rockContext.TryLock( typeof( ChatDoorHelper ).FullName + ":" + change, LockWait );
         }
 
         /// <summary>

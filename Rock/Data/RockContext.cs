@@ -18,6 +18,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations.Schema;
 #if NET
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 
@@ -26,6 +27,7 @@ using DbModelBuilder = Microsoft.EntityFrameworkCore.ModelBuilder;
 using System.Data.Entity;
 using System.Data.Entity.Core.Objects;
 using System.Data.Entity.ModelConfiguration.Conventions;
+using System.Data.SqlClient;
 #endif
 using System.Linq;
 using System.Linq.Expressions;
@@ -142,6 +144,26 @@ namespace Rock.Data
         }
 
         /// <summary>
+        /// Takes a lock on a name until the transaction this context is in ends, waiting for another
+        /// caller, on any server, that holds it.
+        /// </summary>
+        /// <param name="name">What is locked, named alike by every caller that must take its turn.</param>
+        /// <param name="wait">How long to wait for it.</param>
+        /// <returns><c>true</c> when it is held.</returns>
+        /// <remarks>
+        /// It is SQL Server's own and the transaction's, rather than Rock's distributed lock, which an
+        /// organization can switch off: then every caller would be granted it.
+        /// </remarks>
+        internal bool TryLock( string name, TimeSpan wait )
+        {
+            // 0 and 1 mean granted; a negative value means it was not in time, or an error.
+            return Database.SqlQuery<int>(
+                "DECLARE @Result int; EXEC @Result = sys.sp_getapplock @Resource = @p0, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @p1; SELECT @Result;",
+                name,
+                ( int ) wait.TotalMilliseconds ).Single() >= 0;
+        }
+
+        /// <summary>
         /// Runs an action while no other caller, on any server, runs one under the same name.
         /// </summary>
         /// <param name="name">What is locked, named alike by every caller that must take its turn.</param>
@@ -151,22 +173,22 @@ namespace Rock.Data
         /// <remarks>
         /// The lock ends with a transaction on a connection of its own. In this context's transaction it
         /// would hold back every save of the action until the end, and a workflow that saves the same
-        /// record from its own connection would wait for ever. It is SQL Server's own lock, not Rock's
-        /// distributed one, which an organization can switch off.
+        /// record from its own connection would wait for ever. That connection comes from a pool of its
+        /// own, as its application name differs: from Rock's ordinary pool, a crowd of holders would
+        /// leave none for the saves they hold the lock for.
         /// </remarks>
         internal virtual void RunLocked( string name, TimeSpan wait, Action action )
         {
-            using ( var holder = RockApp.Current.CreateRockContext() )
+            var connection = new SqlConnectionStringBuilder( RockApp.Current.InitializationSettings.ConnectionString )
+            {
+                ApplicationName = "Rock Locks"
+            };
+
+            using ( var holder = new RockContext( connection.ConnectionString ) )
             {
                 holder.WrapTransaction( () =>
                 {
-                    // 0 and 1 mean granted; a negative value means it was not in time, or an error.
-                    var result = holder.Database.SqlQuery<int>(
-                        "DECLARE @Result int; EXEC @Result = [sp_getapplock] @Resource = @p0, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @p1; SELECT @Result;",
-                        name,
-                        ( int ) wait.TotalMilliseconds ).Single();
-
-                    if ( result < 0 )
+                    if ( !holder.TryLock( name, wait ) )
                     {
                         throw new TimeoutException( "Another change of the same kind did not finish in time." );
                     }

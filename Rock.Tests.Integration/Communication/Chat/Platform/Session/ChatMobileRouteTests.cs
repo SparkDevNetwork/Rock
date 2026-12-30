@@ -368,6 +368,34 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
             }
         }
 
+        /// <summary>
+        /// Something of the church's own may correct the date as it is saved. Another date than the
+        /// given one is then stored, and it lets the person in as any other does.
+        /// </summary>
+        [TestMethod]
+        public void ABirthdateTheChurchCorrectsAsItIsSavedOpensChat()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var app = new MobileApp() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.Fixture.AddPerson( "Ada" );
+                rockContext.Database.ExecuteSqlCommand( "CREATE TRIGGER [ChatTestCorrectsBirthdate] ON [Person] AFTER UPDATE AS BEGIN SET NOCOUNT ON; "
+                    + "UPDATE [Person] SET [BirthDay] = 2, [BirthDate] = DATEFROMPARTS( [BirthYear], [BirthMonth], 2 ) WHERE [Id] = " + ada + " AND [BirthDay] = 1; END" );
+
+                try
+                {
+                    var answer = GiveBirthdate( app, scene, ada, new DateTime( 1980, 1, 1 ) );
+                    Assert.AreEqual( new DateTime( 1980, 1, 2 ), scene.Person( ada ).BirthDate );
+                    Assert.AreEqual( "ok", ( string ) answer["code"], ( string ) answer["message"] );
+                }
+                finally
+                {
+                    rockContext.Database.ExecuteSqlCommand( "DROP TRIGGER [ChatTestCorrectsBirthdate]" );
+                }
+            }
+        }
+
         [TestMethod]
         public void AChurchWithNoMinimumAgeTakesNoBirthdateFromTheApp()
         {
