@@ -36,7 +36,7 @@ import { ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatError, HistoryPage
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
- * before reading the sidebar after a rejoin or a connection back, an estimate, and the first wait after words from
+ * before reading the sidebar after a rejoin, a connection back or a channel changed, an estimate, and the first wait after words from
  * Realtime this client does not know. Everyone watching is told at once, and the wait spreads
  * their requests at Rock and Realtime.
  */
@@ -1104,9 +1104,20 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // The new token below does not, as the words stop with it. A room not listed is one gained.
             const isLostWithMany = (payload as { many?: unknown } | null)?.many === true
                 && (isRecheck || (typeof changed === "string" && !!channels.rowOf(changed)));
+            // A channel's name, description or kind changed, told to up to a thousand members at once.
+            // The few people of a conversation read at once, whoever changed it here among them.
+            const isChannelChange = event === "channel.updated"
+                && !(typeof changed === "string" && channels.rowOf(changed)?.channel_type === "dm");
             const receivedAt = event === "channel.unread" || event === "room.rang" ? new Date(presence.status.now()).toISOString() : undefined;
             if (isLostWithMany) {
                 reloadAfterWait();
+            }
+            else if (isChannelChange) {
+                // the list's read brings the facts with it, of the room on screen alone
+                sidebarWait.begin(channelChangedWaitMs);
+                if (changed === state.activeChannelId) {
+                    factsOwed = state.activeChannelId;
+                }
             }
             else {
                 channels.applyPersonalEvent(event, payload, receivedAt);
@@ -1145,7 +1156,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                     rereadFacts(changed);
                 }
             }
-            if (event === "channel.updated") {
+            if (event === "channel.updated" && !isChannelChange) {
                 rooms.channelUpdated(typeof changed === "string" ? changed : null);
             }
             if (event === "membership.changed" || event === "channel.updated" || isRecheck) {

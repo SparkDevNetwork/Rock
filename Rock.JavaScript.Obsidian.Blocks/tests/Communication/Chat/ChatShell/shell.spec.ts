@@ -1074,7 +1074,7 @@ describe("createChatShell", () => {
 
             // the platform has not been told: its answer still holds 11 unread, with the mention
             h.bootstrap.value = { channels: [{ ...sidebarRow(channelA), last_message_id: 11, is_unread: true, mention_count: 1 }, sidebarRow(channelB)] };
-            personal(h, "channel.updated", { channel_id: channelB });
+            personal(h, "channel.read_all", {});
             await settle();
             expect(h.counts.bootstraps).toBeGreaterThan(1);
             expect(h.shell.channels.rowOf(channelA)).toEqual(expect.objectContaining({ read_cursor: 11, is_unread: false, mention_count: 0 }));
@@ -8914,20 +8914,60 @@ describe("the live sidebar", () => {
             expect(h.channelReads).toEqual([channelA, channelA]);
         });
 
-        test("a room renamed elsewhere reads its row and its facts again, and asks no new token", async () => {
+        // Up to a thousand members are told in the same moment.
+        test("a channel renamed elsewhere reads its row and its facts again after a wait, once, and asks no new token", async () => {
             const h = await startedLive();
             const before = { ...h.counts };
             const renamed = snapshot();
             renamed.channels = renamed.channels.map(row => row.channel_id === channelA ? { ...row, name: "Trail crew" } : row);
             h.bootstrap.value = renamed;
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            jest.spyOn(Math, "random").mockReturnValue(0.5);
 
             personal(h, "channel.updated", { channel_id: channelA, id: "5e0000f2-0000-4000-8000-000000000000" });
+            jest.advanceTimersByTime(2_400);
+            personal(h, "channel.updated", { channel_id: channelA, id: "5e0000f3-0000-4000-8000-000000000000" });
+            await settle();
+            expect(h.counts.bootstraps).toBe(before.bootstraps);
+            expect(h.channelReads).toEqual([channelA]);
+
+            jest.advanceTimersByTime(200);
             await settle();
 
             expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
             expect(h.counts.mints).toBe(before.mints);
             expect(h.channelReads).toEqual([channelA, channelA]);
             expect(h.shell.channels.rows.find(r => r.channel_id === channelA)?.name).toBe("Trail crew");
+            jest.advanceTimersByTime(10_000);
+            await settle();
+            expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
+        });
+
+        test("a channel renamed that is not on screen reads the list alone, and its facts as it opens", async () => {
+            const h = await startedLive();
+            const before = h.counts.bootstraps;
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+
+            personal(h, "channel.updated", { channel_id: channelB, id: "5e0000f8-0000-4000-8000-000000000000" });
+            jest.advanceTimersByTime(5_000);
+            await settle();
+            expect(h.counts.bootstraps).toBe(before + 1);
+            expect(h.channelReads).toEqual([channelA]);
+
+            void h.shell.selectChannel(channelB);
+            await settle();
+            expect(h.channelReads).toEqual([channelA, channelB]);
+        });
+
+        // Its few people are no crowd, and whoever changed it in chat waits to see it.
+        test("a conversation renamed is read again at once", async () => {
+            const h = await startedLive();
+            const before = h.counts.bootstraps;
+
+            personal(h, "channel.updated", { channel_id: dmD, id: "5e0000fa-0000-4000-8000-000000000000" });
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(before + 1);
         });
 
         test("a group that loses a person elsewhere becomes a two-person conversation in place, its row, facts and open roster read again", async () => {
@@ -9585,7 +9625,7 @@ describe("the live sidebar", () => {
         test("a sidebar read asked before the leave does not bring the room back", async () => {
             const h = await startedLive({ leaveChannel: async () => ({ code: "ok", isPending: false }) });
             h.heldBootstraps.value = [];
-            personal(h, "channel.updated", { channel_id: channelE });
+            askReload(h);
             await settle();
             const older = h.heldBootstraps.value[0];
             h.heldBootstraps.value = null;
@@ -9608,7 +9648,7 @@ describe("the live sidebar", () => {
             expect(rowOf(h, channelB)).toBeDefined();
 
             // another room's change reads the list while the removal is on its way
-            personal(h, "channel.updated", { channel_id: channelE });
+            askReload(h);
             await settle();
             expect(h.counts.bootstraps).toBe(before + 1);
             expect(rowOf(h, channelB)).toBeDefined();
@@ -14823,7 +14863,7 @@ describe("Mark unread in the open conversation", () => {
             h.heldBootstraps.value = [];
             const starting = h.shell.start();
             await settle();
-            personal(h, "channel.updated", { channel_id: channelA });
+            personal(h, "membership.changed", { channel_id: channelA });
             await settle();
             for (let n = 0; n < h.heldBootstraps.value.length; n++) {
                 h.heldBootstraps.value[n].resolve(fakeResponse(200, listMarked(3)));
@@ -15848,7 +15888,8 @@ describe("an answer that arrives after the person has gone on", () => {
         h.heldFacts[channelA].resolve(denied());
         h.listAnswers.chat_ai_get_message = { is_on: true, opened: null, waiting: null };
         topicOf(h, personalTopic(tenant, person)).listeners.broadcast({ event: "channel.updated", payload: { channel_id: channelA } });
-        await flush(3000);
+        // the longest a page waits to read a channel that changed
+        await flush(5000);
         await wrapper.get(target("your-ai-waiting")).trigger("click");
         await flush(100);
         h.history[channelA]?.splice(0).forEach(read => read.resolve(denied()));
