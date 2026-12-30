@@ -420,6 +420,66 @@ describe("the reader's own reaction and its echo", () => {
         }
     );
 
+    const lost: CallResult = { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
+
+    test("an answer lost after the echo keeps the reaction, and nothing is said to have failed", async () => {
+        const answer = deferred<CallResult>();
+        const { reactions, timelines, notices } = await setup([message(42, [rx("heart", 4)])], [answer]);
+
+        const toggling = reactions.toggle(channel, 42, glyph("heart"));
+        reactions.applyEvent(channel, "reaction.added", added("heart", me, 5), true);
+        answer.resolve(lost);
+        await toggling;
+
+        expect(chipsOf(timelines)).toEqual([{ code: "heart", count: 5, mine: true }]);
+        expect(notices).not.toHaveBeenCalled();
+    });
+
+    test("an answer lost after the echo still sends the press made since", async () => {
+        const answer = deferred<CallResult>();
+        const { reactions, timelines, calls } = await setup([message(42, [rx("heart", 4)])], [answer, ok({ message_id: 42, reactions: [rx("heart", 4)] })]);
+
+        const toggling = reactions.toggle(channel, 42, glyph("heart"));
+        reactions.applyEvent(channel, "reaction.added", added("heart", me, 5), true);
+        void reactions.toggle(channel, 42, glyph("heart"));
+        answer.resolve(lost);
+        await toggling;
+
+        expect(calls.map(call => call.name)).toEqual(["chat_add_reaction", "chat_remove_reaction"]);
+        expect(chipsOf(timelines)).toEqual([{ code: "heart", count: 4, mine: false }]);
+    });
+
+    test.each<[string, CallResult]>([
+        ["late", ok({ message_id: 42, reactions: [rx("heart", 5, true)] })],
+        ["lost", lost]
+    ])("one taken off on another device after the echo stays off when the answer is %s, and is not sent again", async (_how, result) => {
+        const answer = deferred<CallResult>();
+        const { reactions, timelines, calls } = await setup([message(42, [rx("heart", 4)])], [answer]);
+
+        const toggling = reactions.toggle(channel, 42, glyph("heart"));
+        reactions.applyEvent(channel, "reaction.added", added("heart", me, 5), true);
+        reactions.applyEvent(channel, "reaction.removed", added("heart", me, 4), true);
+        answer.resolve(result);
+        await toggling;
+
+        expect(chipsOf(timelines)).toEqual([{ code: "heart", count: 4, mine: false }]);
+        expect(calls).toHaveLength(1);
+    });
+
+    // Pressed off and on again quickly, the event of the first press can come while the second is out.
+    test("an earlier press's own event does not undo the press after it", async () => {
+        const answer = deferred<CallResult>();
+        const { reactions, timelines } = await setup([message(42, [rx("heart", 5, true)])], [ok({ message_id: 42, reactions: [rx("heart", 4)] }), answer]);
+        await reactions.toggle(channel, 42, glyph("heart"));
+
+        const adding = reactions.toggle(channel, 42, glyph("heart"));
+        reactions.applyEvent(channel, "reaction.removed", added("heart", me, 4), true);
+        answer.resolve(ok({ message_id: 42, reactions: [rx("heart", 5, true)] }));
+        await adding;
+
+        expect(chipsOf(timelines)).toMatchObject([{ code: "heart", mine: true }]);
+    });
+
     test("a reaction from the reader's other device marks the chip theirs and counts it", async () => {
         const { reactions, timelines } = await setup([message(42, [rx("heart", 4)])]);
 

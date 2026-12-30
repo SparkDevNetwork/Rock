@@ -198,8 +198,14 @@ type Press = {
     /** Whether the person last asked for their reaction to be there. */
     wanted: boolean;
 
-    /** Whether the server last answered that it is. */
+    /** Whether the server last said that it is, in an answer or in an event after the call's own. */
     confirmed: boolean;
+
+    /** What the call out asks for. */
+    asked: boolean;
+
+    /** Whether the event of what the call asked for was heard, so the server has done it whatever its answer says. */
+    isHeard: boolean;
 };
 
 /** One message's presses still out, and what has happened to it since the first was made. */
@@ -529,6 +535,9 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
         if (pending) {
             pending.isMoved = true;
         }
+        if (isReaders) {
+            hearOwn(presses.get(`${reaction.message_id}/${reaction.code}`), isAdded);
+        }
 
         return {
             messageId: reaction.message_id,
@@ -545,6 +554,21 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
                 }
             }
         };
+    }
+
+    /**
+     * Tells a press of the reader's own reaction heard while its call is out. The call's own event
+     * comes first; one before it is an earlier press's. Any after it is a change made on another
+     * device, newer than the press. The conversation and the thread each tell of the one event.
+     */
+    function hearOwn(press: Press | undefined, isAdded: boolean): void {
+        if (press?.isHeard && press.confirmed !== isAdded) {
+            press.confirmed = press.wanted = isAdded;
+        }
+        else if (press && press.asked === isAdded) {
+            press.isHeard = true;
+            press.confirmed = isAdded;
+        }
     }
 
     /**
@@ -683,7 +707,7 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
             return;
         }
 
-        const press: Press = { wanted: !isMine, confirmed: isMine };
+        const press: Press = { wanted: !isMine, confirmed: isMine, asked: !isMine, isHeard: false };
         presses.set(key, press);
         try {
             // each answer that leaves the newest wish unsaved sends it
@@ -699,10 +723,14 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
 
     /**
      * Sends a press's newest wish and lays the answer when it is still what the person wants.
-     * Answers false when nothing more should be sent: the call was refused, or the reactions stopped.
+     * Once the call's own event was heard, the events have drawn all the answer could say, and a lost
+     * answer is no failure. Answers false when nothing more should be sent: the call was refused, or
+     * the reactions stopped.
      */
     async function sendNewest(channelId: string, messageId: number, emoji: EmojiGlyph, press: Press): Promise<boolean> {
         const isAdding = press.wanted;
+        press.asked = isAdding;
+        press.isHeard = false;
         const pending = outstanding.get(messageId) ?? { count: 0, isCrossed: false, isMoved: false };
         pending.isCrossed ||= pending.count > 0;
         pending.count++;
@@ -717,6 +745,10 @@ export function createReactions(dependencies: ReactionsDependencies): Reactions 
         pending.count -= 1;
         if (pending.count === 0) {
             outstanding.delete(messageId);
+        }
+
+        if (press.isHeard) {
+            return true;
         }
 
         if (!result.ok) {
