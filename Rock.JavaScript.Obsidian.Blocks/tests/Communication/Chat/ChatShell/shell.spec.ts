@@ -8890,6 +8890,29 @@ describe("the live sidebar", () => {
             await settle();
         }
 
+        // The list names no loss of a room it never held as theirs, so the room's own facts say it.
+        test.each([false, true])("a public room somebody may no longer read closes at once, with another channel's change waiting: %s", async isChangeWaiting => {
+            const h = await startedLive();
+            await openVolunteers(h);
+            const open = topicOf(h, channelTopic(tenant, volunteers));
+            open.status?.("SUBSCRIBED");
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(volunteers);
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            jest.spyOn(Math, "random").mockReturnValue(0.5);
+            if (isChangeWaiting) {
+                personal(h, "channel.updated", { channel_id: channelB, id: "5e0000fb-0000-4000-8000-000000000000" });
+            }
+            h.heldFacts[volunteers] = deferred<Response>();
+            h.heldFacts[volunteers].resolve(fakeResponse(403, { code: "42501", message: "authz.not_readable" }));
+
+            open.status?.("CHANNEL_ERROR", new Error("Unauthorized: You do not have permissions to read from this Channel topic: x"));
+            await settle();
+
+            expect(h.shell.state.activeChannelId).toBeNull();
+            expect(h.shell.timelines.state(volunteers).messages).toEqual([]);
+        });
+
         test("a conversation's facts are read beside its history on every open", async () => {
             const h = await startedLive();
             expect(h.channelReads).toEqual([channelA]);

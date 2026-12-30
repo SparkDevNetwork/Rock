@@ -781,10 +781,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /**
      * Reads the sidebar again after a loss, whose row may stay a moment, and asks whether the room on
-     * screen may still be read, which the list may not say. A wait pending is their read too.
+     * screen may still be read, which the list may not say. A wait that owes the screen a read is
+     * their read too; one begun for a changed channel reads the list alone.
      */
     function reloadAfterLoss(): void {
-        if (!sidebarWait.isPending) {
+        if (!isScreenOwed) {
             reloadSidebar();
             rereadFacts(state.activeChannelId);
         }
