@@ -339,13 +339,17 @@ namespace RockWeb.Blocks.Reminders
 
             if ( showFilters )
             {
+                // The pickers show the name of the selected entity, and its Id comes from a page parameter.
+                var isSelectedEntityAllowed = selectedEntityId.HasValue
+                    && IsReminderEntityAllowed( selectedEntityTypeId.Value, selectedEntityId.Value );
+
                 // Show Person Picker if EntityType is PersonAlias.
                 var personAliasEntityTypeId = EntityTypeCache.GetId<PersonAlias>();
                 if ( selectedEntityTypeId == personAliasEntityTypeId )
                 {
                     lSelectedEntityType.Text = "People";
                     ppSelectedPerson.Visible = true;
-                    if ( selectedEntityId.HasValue )
+                    if ( isSelectedEntityAllowed )
                     {
                         var person = new PersonAliasService( new RockContext() ).GetPerson( selectedEntityId.Value );
                         ppSelectedPerson.SetValue( person );
@@ -359,7 +363,7 @@ namespace RockWeb.Blocks.Reminders
                 {
                     lSelectedEntityType.Text = "Groups";
                     gpSelectedGroup.Visible = true;
-                    gpSelectedGroup.SetValue( selectedEntityId );
+                    gpSelectedGroup.SetValue( isSelectedEntityAllowed ? selectedEntityId : null );
                     return;
                 }
             }
@@ -368,6 +372,24 @@ namespace RockWeb.Blocks.Reminders
             if ( selectedEntityType != null )
             {
                 lSelectedEntityType.Text = selectedEntityType.FriendlyName.Pluralize();
+            }
+        }
+
+        /// <summary>
+        /// Determines whether the current person can use reminders for the entity.
+        /// </summary>
+        /// <param name="entityTypeId">The entity type identifier.</param>
+        /// <param name="entityId">The entity identifier.</param>
+        /// <returns><c>true</c> if the current person can use reminders for the entity; otherwise, <c>false</c>.</returns>
+        private bool IsReminderEntityAllowed( int entityTypeId, int entityId )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId, entityId );
+
+                return new ReminderTypeService( rockContext )
+                    .GetReminderTypesForEntity( entity, CurrentPerson )
+                    .Any();
             }
         }
 

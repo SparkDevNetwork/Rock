@@ -441,17 +441,23 @@ namespace RockWeb.Blocks.Reminders
         /// Resets the add reminder form to prepare it for a new use.
         /// </summary>
         /// <param name="contextEntity">The context entity.</param>
-        private void ResetAddReminderForm( IEntity contextEntity )
+        /// <returns><c>true</c> if the current person can add a reminder for the entity; otherwise, <c>false</c>.</returns>
+        private bool ResetAddReminderForm( IEntity contextEntity )
         {
             using ( var rockContext = new RockContext() )
             {
                 // Load context entity from the database to get the name.
                 IEntity entity = new EntityTypeService( rockContext ).GetEntity( contextEntity.TypeId, contextEntity.Id );
-                lEntity.Text = entity.ToString();
 
                 // Load reminder types for this context entity.
                 var reminderTypeService = new ReminderTypeService( rockContext );
-                var reminderTypes = reminderTypeService.GetReminderTypesForEntityType( contextEntity.TypeId, CurrentPerson );
+                var reminderTypes = reminderTypeService.GetReminderTypesForEntity( entity, CurrentPerson );
+                if ( !reminderTypes.Any() )
+                {
+                    return false;
+                }
+
+                lEntity.Text = entity.ToString();
                 ddlReminderType.DataSource = reminderTypes;
                 ddlReminderType.DataTextField = "Name";
                 ddlReminderType.DataValueField = "Id";
@@ -465,6 +471,8 @@ namespace RockWeb.Blocks.Reminders
             ppPerson.SetValue( CurrentPerson );
             numbRepeatDays.Text = string.Empty;
             numbRepeatTimes.Text = string.Empty;
+
+            return true;
         }
 
         /// <summary>
@@ -510,7 +518,12 @@ namespace RockWeb.Blocks.Reminders
                 return;
             }
 
-            ResetAddReminderForm( contextEntity );
+            if ( !ResetAddReminderForm( contextEntity ) )
+            {
+                // The current person cannot view the entity or has no reminder types for it.
+                return;
+            }
+
             ShowExistingReminders( contextEntity );
             mdAddReminder.Title = $"Reminder For {contextEntity}";
             ShowDialog( "AddReminder" );
@@ -551,6 +564,10 @@ namespace RockWeb.Blocks.Reminders
         protected void mdAddReminder_SaveClick( object sender, EventArgs e )
         {
             var contextEntity = GetFirstContextEntity();
+            if ( contextEntity == null )
+            {
+                return;
+            }
 
             var reminder = new Reminder
             {
@@ -566,6 +583,16 @@ namespace RockWeb.Blocks.Reminders
 
             using ( var rockContext = new RockContext() )
             {
+                // The reminder type must be one of the types that were offered.
+                var isReminderTypeAllowed = new ReminderTypeService( rockContext )
+                    .GetReminderTypesForEntity( contextEntity, CurrentPerson )
+                    .Any( t => t.Id == reminder.ReminderTypeId );
+
+                if ( !isReminderTypeAllowed )
+                {
+                    return;
+                }
+
                 var person = CurrentPerson;
                 if ( ppPerson.SelectedValue.HasValue )
                 {

@@ -415,6 +415,7 @@
     <Compile Include="TestFramework\PersonLookup.cs" />
     <Compile Include="Web\Cache\RateLimiterCacheTests.cs" />
     <Compile Include="Web\Utilities\RockUpdateHelperTests.cs" />
+    <Compile Include="Core\Reminders\ReminderAuthorizationTests.cs" />
     <Compile Include="Core\Workflow\Action\WorkflowActionReminderAddTests.cs" />
     <Compile Include="Workflow\WorkflowPersonEntryProcessorTests.cs" />
   </ItemGroup>
