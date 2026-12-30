@@ -62,6 +62,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
 
+        internal const string ErasePersonPath = "/rest/v1/rpc/chat_erase_person";
+
+        internal const string ErasedPeoplePath = "/rest/v1/rpc/chat_erased_people";
+
         internal static readonly TimeSpan PushWait = TimeSpan.FromSeconds( 30 );
 
         private readonly Guid _lobby;
@@ -670,6 +674,21 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public (string Code, string Sentence)? BotRefusal { get; set; }
 
         /// <summary>
+        /// The erasures the platform lists, newest first, or null where chat cannot be reached.
+        /// </summary>
+        public Newtonsoft.Json.Linq.JArray Erasures { get; set; } = new Newtonsoft.Json.Linq.JArray();
+
+        /// <summary>
+        /// Each request to erase a person that arrived, in order.
+        /// </summary>
+        public ConcurrentQueue<Newtonsoft.Json.Linq.JObject> EraseCalls { get; } = new ConcurrentQueue<Newtonsoft.Json.Linq.JObject>();
+
+        /// <summary>
+        /// The status and message a request to erase is turned away with, or null where it is taken.
+        /// </summary>
+        public (HttpStatusCode Status, string Message)? EraseRefusal { get; set; }
+
+        /// <summary>
         /// The conversation the platform names when asked which one some people have, or null for
         /// none. Until a test sets it, the one that holds exactly those people is named.
         /// </summary>
@@ -898,6 +917,33 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                         ["can_post_reason"] = PostingRefusal?.Sentence,
                         ["people"] = new Newtonsoft.Json.Linq.JArray( HeldIn( room ).Where( g => g != reader ).Select( g => new Newtonsoft.Json.Linq.JObject { ["person_alias_guid"] = g } ) )
                     }.ToString( Newtonsoft.Json.Formatting.None ) );
+            }
+
+            if ( path == ChatDoorScene.ErasedPeoplePath )
+            {
+                return Erasures == null
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable )
+                    : Answer( Erasures.ToString( Newtonsoft.Json.Formatting.None ) );
+            }
+
+            if ( path == ChatDoorScene.ErasePersonPath )
+            {
+                var press = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                EraseCalls.Enqueue( press );
+
+                if ( EraseRefusal.HasValue )
+                {
+                    var refusal = new Newtonsoft.Json.Linq.JObject { ["message"] = EraseRefusal.Value.Message };
+
+                    return new HttpResponseMessage( EraseRefusal.Value.Status ) { Content = new StringContent( refusal.ToString( Newtonsoft.Json.Formatting.None ), Encoding.UTF8, "application/json" ) };
+                }
+
+                return Answer( new Newtonsoft.Json.Linq.JObject
+                {
+                    ["person_alias_guid"] = press["p_person"],
+                    ["requested_at"] = "2026-12-30T10:00:00.000000+00:00",
+                    ["finished_at"] = null
+                }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path.StartsWith( ChatDoorScene.BotCallPrefix ) )

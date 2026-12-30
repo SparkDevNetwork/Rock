@@ -19,6 +19,7 @@
 import type { Scene } from "../../Administration/chatCardScenes";
 import type { ChatConfigurationAttentionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationAttentionBag";
 import type { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
+import type { ChatConfigurationErasureBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationErasureBag";
 import type { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
 import type { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
 import type { ChatConfigurationPersonBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPersonBag";
@@ -41,6 +42,11 @@ export const bannedPeople = people([
     person("a", "Chris", "Walton", "2026-12-14T00:00:00", "Kept posting ads in the Small Groups rooms"),
     person("b", "Dana", "Pruitt", "2026-11-30T00:00:00", "Asked to be kept out of chat")
 ]);
+
+export const erasedPeople: ChatConfigurationErasureBag[] = [
+    { person: person("f", "Alisha", "Marble", "").person, finishedDateTime: null },
+    { person: person("g", "Ben", "Jones", "").person, finishedDateTime: "2026-12-29T14:20:00" }
+];
 
 /** What the block sends when nothing needs attention: every address is there and no cause is. */
 export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): ChatConfigurationAttentionBag {
@@ -97,6 +103,7 @@ export function box(more: Partial<ChatConfigurationInitializationBox> = {}): Cha
         isOnAnotherDatabase: false,
         isRestoredFromBackup: false,
         mayConfirmRock: true,
+        mayEraseChatData: true,
         navigationUrls: { ParentPage: "/admin/communications" },
         reportsUrl: "/admin/chat-reports",
         state: "On",
@@ -187,6 +194,9 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
     scene("config-25-ban-window", {}, ["Banned People (2)", "+"]),
     scene("config-26-saved", {}, ["Save"], { SaveConfiguration: settings() }),
     scene("config-27-save-refused", {}, ["Save"], { SaveConfiguration: { refusal: "/chat is used by your page Chat. Choose another address." } }),
+    scene("config-28-erased", {}, ["Erased Chat Data"], { GetErasedPeople: erasedPeople }),
+    scene("config-28-erase-window", {}, ["Erased Chat Data", "Erase a Person's Chat Data"], { GetErasedPeople: erasedPeople }),
+    scene("config-28-erased-unread", {}, ["Erased Chat Data"], { GetErasedPeople: { refusal: "Chat could not be reached." } }),
     scene("config-30-stream", stream),
     scene("config-31-another-database", { isOnAnotherDatabase: true, isChatConfigured: false, configuration: null, state: "Paused" }),
     scene("config-32-restored", { isRestoredFromBackup: true, isChatConfigured: false, configuration: null, state: "Paused" }),

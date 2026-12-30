@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Net;
@@ -69,6 +70,11 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private const string ApiSecretMask = "********";
 
+        /// <summary>
+        /// What the history of a person calls the erasing of their chat data.
+        /// </summary>
+        private const string ErasedHistoryName = "Chat Data";
+
         #endregion Keys
 
         #region RockBlockType Implementation
@@ -87,9 +93,10 @@ namespace Rock.Blocks.Communication.Chat
                 IsOnAnotherDatabase = configuration.IsOnAnotherDatabase || configuration.IsHeldByAnotherRock,
                 IsRestoredFromBackup = configuration.IsPausedAfterRestore,
                 MayConfirmRock = IsRockAdministrator(),
+                MayEraseChatData = IsRockAdministrator(),
                 ConnectedServicesUrl = RequestContext.ResolveRockUrl( ConnectedServicesRoute ),
                 ReportsUrl = GetReportsUrl(),
-                NavigationUrls = new System.Collections.Generic.Dictionary<string, string>
+                NavigationUrls = new Dictionary<string, string>
                 {
                     [NavigationUrlKey.ParentPage] = this.GetParentPageUrl()
                 }
@@ -313,6 +320,74 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
+        /// Lists the people whose chat data is being erased, or was in the last 90 days.
+        /// </summary>
+        /// <returns>The people, newest first, or a refusal.</returns>
+        [BlockAction]
+        public async Task<BlockActionResult> GetErasedPeople()
+        {
+            if ( !IsRockAdministrator() )
+            {
+                return ActionForbidden( "Only a Rock administrator can see whose chat data was erased." );
+            }
+
+            var erasures = await ReadErasuresAsync( ChatPlatformConfigurationService.Read() );
+
+            return erasures == null ? ActionBadRequest( "Chat could not be reached." ) : ActionOk( ToErasureBags( erasures ) );
+        }
+
+        /// <summary>
+        /// Erases one person's chat data for good. Their Rock record stays as it is.
+        /// </summary>
+        /// <param name="personAliasGuid">The person.</param>
+        /// <returns>
+        /// The people erased, this one first; a refusal, which says that nothing was erased; or a
+        /// gateway timeout where chat did not answer and the erasing may have begun.
+        /// </returns>
+        [BlockAction]
+        public async Task<BlockActionResult> ErasePerson( Guid personAliasGuid )
+        {
+            if ( !IsRockAdministrator() )
+            {
+                return ActionForbidden( "Only a Rock administrator can erase a person's chat data." );
+            }
+
+            var person = new PersonAliasService( RockContext ).GetPerson( personAliasGuid );
+            if ( person?.PrimaryAliasGuid == null )
+            {
+                return ActionBadRequest( "Rock could not find that person. Nothing was erased." );
+            }
+
+            // Read first, because a chat that cannot be reached is then known before anything is asked of it.
+            var configuration = ChatPlatformConfigurationService.Read();
+            var erasures = await ReadErasuresAsync( configuration );
+            if ( erasures == null )
+            {
+                return ActionBadRequest( $"Chat could not be reached. {NothingWasErased( person.Id )}" );
+            }
+
+            using ( var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) ) )
+            {
+                var (erasure, refusalCode) = await ChatPlatformSyncHelper.TransportFor( configuration )
+                    .ErasePersonAsync( person.PrimaryAliasGuid.Value, ChatReports.AliasesOf( person, RockContext ), timeout.Token );
+
+                if ( refusalCode != null )
+                {
+                    return ActionBadRequest( $"{WhyNotErased( refusalCode )} {NothingWasErased( person.Id )}" );
+                }
+
+                RecordErasing( person.Id, erasure != null );
+
+                if ( erasure == null )
+                {
+                    return new BlockActionResult( HttpStatusCode.GatewayTimeout );
+                }
+
+                return ActionOk( ToErasureBags( erasures.Where( e => e.PersonAlias != erasure.PersonAlias ).Prepend( erasure ) ) );
+            }
+        }
+
+        /// <summary>
         /// Whether a Rock administrator is signed in, and not somebody who came by one's emailed link
         /// or impersonates one.
         /// </summary>
@@ -395,6 +470,85 @@ namespace Rock.Blocks.Communication.Chat
             await ChatPlatformSyncHelper.FlushAsync( RockContext );
 
             return ActionOk( list.Read() );
+        }
+
+        /// <summary>
+        /// Reads the erasures from the platform.
+        /// </summary>
+        /// <returns>The erasures, newest first, or null where chat cannot be reached.</returns>
+        private static async Task<List<ChatPlatformSyncHelper.ChatErasure>> ReadErasuresAsync( ChatPlatformConfiguration configuration )
+        {
+            if ( !configuration.MaySync )
+            {
+                return null;
+            }
+
+            using ( var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 15 ) ) )
+            {
+                return await ChatPlatformSyncHelper.TransportFor( configuration ).ReadErasuresAsync( timeout.Token );
+            }
+        }
+
+        /// <summary>
+        /// The erasures with the people as Rock knows them now.
+        /// </summary>
+        private List<ChatConfigurationErasureBag> ToErasureBags( IEnumerable<ChatPlatformSyncHelper.ChatErasure> erasures )
+        {
+            var rows = erasures.ToList();
+            var people = ChatReports.PeopleByAlias( rows.Select( e => e.PersonAlias ), RockContext );
+
+            return rows
+                .Select( e => new ChatConfigurationErasureBag
+                {
+                    Person = people.TryGetValue( e.PersonAlias, out var person ) ? person : ChatReports.UnknownPerson(),
+                    FinishedDateTime = e.FinishedAt?.ToOrganizationDateTime()
+                } )
+                .ToList();
+        }
+
+        /// <summary>
+        /// Why chat refused to erase somebody, as the screen words it.
+        /// </summary>
+        private static string WhyNotErased( string refusalCode )
+        {
+            switch ( refusalCode )
+            {
+                case "rpc.aliases_missing":
+                    return "Chat knows this person by another record that Rock does not count as theirs. Try again after the next chat sync.";
+
+                case "rpc.person_not_found":
+                    return "Chat does not know this person.";
+
+                default:
+                    return "Chat refused.";
+            }
+        }
+
+        /// <summary>
+        /// What to say of an attempt that erased nothing. An earlier one may have begun without its
+        /// answer arriving, and then it would be wrong to say that nothing was erased.
+        /// </summary>
+        private string NothingWasErased( int personId )
+        {
+            var personEntityTypeId = EntityTypeCache.GetId<Rock.Model.Person>();
+            var isAskedBefore = new HistoryService( RockContext ).Queryable()
+                .Any( h => h.EntityTypeId == personEntityTypeId && h.EntityId == personId && h.ValueName.StartsWith( ErasedHistoryName ) );
+
+            return isAskedBefore ? "This try erased nothing, but an earlier one may have." : "Nothing was erased.";
+        }
+
+        /// <summary>
+        /// Keeps who had whose chat data erased, and when, in the person's history. A church that
+        /// restores a backup finds there whom to erase again.
+        /// </summary>
+        /// <param name="personId">The person erased.</param>
+        /// <param name="isConfirmed">Whether chat answered that it began.</param>
+        private void RecordErasing( int personId, bool isConfirmed )
+        {
+            var changes = new History.HistoryChangeList();
+            changes.AddChange( History.HistoryVerb.Delete, History.HistoryChangeType.Record, isConfirmed ? ErasedHistoryName : $"{ErasedHistoryName} (chat did not confirm it)" );
+
+            HistoryService.SaveChanges( RockContext, typeof( Rock.Model.Person ), Rock.SystemGuid.Category.HISTORY_PERSON_ACTIVITY.AsGuid(), personId, changes, true, RequestContext.CurrentPerson.PrimaryAliasId );
         }
 
         /// <summary>

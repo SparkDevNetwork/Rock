@@ -16,6 +16,7 @@
 //
 using System;
 using System.Collections.Generic;
+using System.Data.Entity;
 using System.Linq;
 using System.Net;
 
@@ -168,6 +169,162 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         #endregion People
+
+        #region Erasing a person's chat data
+
+        [TestMethod]
+        public void OnlyARockAdministratorMayEraseOrSeeWhoWasErased()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var editor = new PersonService( rockContext ).Get( scene.AddChatPerson( "Editor" ) );
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext, editor );
+                Authorization.AllowPerson( block.BlockCache, Authorization.EDIT, editor, rockContext );
+                Authorization.AllowPerson( block.BlockCache, Authorization.ADMINISTRATE, editor, rockContext );
+                Authorization.Clear();
+
+                try
+                {
+                    Assert.IsTrue( Open( scene ).MayEraseChatData );
+                    Assert.IsFalse( ( ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization() ).MayEraseChatData );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.ErasePerson( scene.Alias( ada ) ).Result.StatusCode );
+                    Assert.AreEqual( HttpStatusCode.Forbidden, block.GetErasedPeople().Result.StatusCode );
+                    Assert.AreEqual( 0, scene.Platform.EraseCalls.Count );
+                    Assert.AreEqual( 0, EraseHistory( ada ).Count );
+                }
+                finally
+                {
+                    ForgetRulesOf( rockContext, editor );
+                }
+            }
+        }
+
+        [TestMethod]
+        public void ErasingSendsEveryAliasAndRecordsWhoAskedForWhom()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var merged = scene.Fixture.AddExtraAlias( ada );
+                scene.Platform.Erasures = new Newtonsoft.Json.Linq.JArray
+                {
+                    Erasure( scene.Alias( ben ), "2026-12-29T12:00:00.000000+00:00" ),
+                    Erasure( scene.Alias( ada ), "2026-12-01T12:00:00.000000+00:00" ),
+                    Erasure( Guid.NewGuid(), "2026-11-30T12:00:00.000000+00:00" )
+                };
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext );
+
+                // Named by an alias of theirs that is not the primary one.
+                var result = block.ErasePerson( merged ).Result;
+
+                Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+                var call = scene.Platform.EraseCalls.Single();
+                Assert.AreEqual( scene.Alias( ada ), ( Guid ) call["p_person"] );
+                CollectionAssert.AreEquivalent( new[] { scene.Alias( ada ), merged }, call["p_aliases"].Select( a => ( Guid ) a ).ToArray() );
+
+                var list = ( List<ChatConfigurationErasureBag> ) result.Content;
+                CollectionAssert.AreEqual( new[] { "Ada", "Ben", string.Empty }, list.Select( e => e.Person.LastName ).ToArray(), "one row a person, the newest first" );
+                Assert.IsNull( list[0].FinishedDateTime );
+                Assert.AreEqual( DateTimeOffset.Parse( "2026-12-29T12:00:00Z" ).ToOrganizationDateTime(), list[1].FinishedDateTime );
+
+                var entry = EraseHistory( ada ).Single();
+                Assert.AreEqual( block.RequestContext.CurrentPerson.PrimaryAliasId, entry.CreatedByPersonAliasId );
+                Assert.AreEqual( RockDateTime.Today, entry.CreatedDateTime?.Date );
+            }
+        }
+
+        [TestMethod]
+        public void AnAliasOnlyChatKnowsErasesNothingAndSaysSo()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                scene.Platform.EraseRefusal = (HttpStatusCode.Conflict, "rpc.aliases_missing");
+
+                var result = ChatConfigurationSaveTests.CreateBlock( rockContext ).ErasePerson( scene.Alias( ada ) ).Result;
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                StringAssert.Contains( result.Error, "another record" );
+                StringAssert.Contains( result.Error, "Nothing was erased." );
+                Assert.AreEqual( 0, EraseHistory( ada ).Count );
+            }
+        }
+
+        [TestMethod]
+        public void WhereChatCannotBeReachedNothingIsSentAndNothingWasErased()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                scene.Platform.Erasures = null;
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext );
+
+                var result = block.ErasePerson( scene.Alias( ada ) ).Result;
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                Assert.AreEqual( "Chat could not be reached. Nothing was erased.", result.Error );
+                Assert.AreEqual( 0, scene.Platform.EraseCalls.Count );
+                Assert.AreEqual( 0, EraseHistory( ada ).Count );
+                Assert.AreEqual( HttpStatusCode.BadRequest, block.GetErasedPeople().Result.StatusCode );
+            }
+        }
+
+        /// <summary>
+        /// A gateway's own words are no refusal by chat, so they prove nothing about what was erased.
+        /// </summary>
+        [TestMethod]
+        public void ALostAnswerIsNeverSaidToHaveErasedNothing()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                scene.Platform.EraseRefusal = (HttpStatusCode.GatewayTimeout, "The upstream server did not answer");
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext );
+
+                var lost = block.ErasePerson( scene.Alias( ada ) ).Result;
+
+                Assert.AreEqual( HttpStatusCode.GatewayTimeout, lost.StatusCode );
+                Assert.IsNull( lost.Error );
+                Assert.AreEqual( 1, EraseHistory( ada ).Count, "it may have begun, so who asked is kept" );
+
+                // Nor may the next try say it, since the first one may be under way.
+                scene.Platform.Erasures = null;
+                var unreached = block.ErasePerson( scene.Alias( ada ) ).Result;
+                StringAssert.StartsWith( unreached.Error, "Chat could not be reached." );
+                Assert.IsFalse( unreached.Error.Contains( "Nothing was erased" ), unreached.Error );
+            }
+        }
+
+        private static Newtonsoft.Json.Linq.JObject Erasure( Guid personAlias, string finishedAt )
+        {
+            return new Newtonsoft.Json.Linq.JObject
+            {
+                ["person_alias_guid"] = personAlias,
+                ["requested_at"] = "2026-11-30T10:00:00.000000+00:00",
+                ["finished_at"] = finishedAt
+            };
+        }
+
+        private static List<History> EraseHistory( int personId )
+        {
+            var personEntityTypeId = EntityTypeCache.GetId<Person>();
+
+            using ( var rockContext = new RockContext() )
+            {
+                return new HistoryService( rockContext ).Queryable().AsNoTracking()
+                    .Where( h => h.EntityTypeId == personEntityTypeId && h.EntityId == personId && h.ValueName.StartsWith( "Chat Data" ) )
+                    .ToList();
+            }
+        }
+
+        #endregion Erasing a person's chat data
 
         #region Chat's address and the lowest age
 

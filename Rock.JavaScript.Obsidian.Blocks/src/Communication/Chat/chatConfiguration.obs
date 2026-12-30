@@ -46,6 +46,8 @@
                         v-model="bannedPeople"
                         v-model:isAddOpen="isAddOpen"
                         isBans />
+
+            <ErasedPeople v-if="selectedTab === Tab.ErasedPeople" />
         </template>
     </Panel>
 </template>
@@ -53,6 +55,7 @@
 <script setup lang="ts">
     import { computed, nextTick, ref, watch } from "vue";
     import Attention from "./ChatConfiguration/attention.partial.obs";
+    import ErasedPeople from "./ChatConfiguration/erasedPeople.partial.obs";
     import PeopleList from "./ChatConfiguration/peopleList.partial.obs";
     import Settings from "./ChatConfiguration/settings.partial.obs";
     import StreamSettings from "./ChatConfiguration/streamSettings.partial.obs";
@@ -76,7 +79,8 @@
     enum Tab {
         Settings = "settings",
         Administrators = "administrators",
-        BannedPeople = "bannedPeople"
+        BannedPeople = "bannedPeople",
+        ErasedPeople = "erasedPeople"
     }
 
     // #endregion Types
@@ -120,7 +124,8 @@
     const tabs = computed((): ListItemBag[] => [
         { value: Tab.Settings, text: "Settings" },
         { value: Tab.Administrators, text: `Chat Administrators (${administrators.value.people?.length ?? 0})` },
-        { value: Tab.BannedPeople, text: `Banned People (${bannedPeople.value.people?.length ?? 0})` }
+        { value: Tab.BannedPeople, text: `Banned People (${bannedPeople.value.people?.length ?? 0})` },
+        ...(config.mayEraseChatData ? [{ value: Tab.ErasedPeople, text: "Erased Chat Data" }] : [])
     ]);
 
     const attentionItems = computed((): AttentionItem[] => toAttentionItems(settings.value.attention, {

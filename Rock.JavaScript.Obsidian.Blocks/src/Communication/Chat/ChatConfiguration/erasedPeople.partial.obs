@@ -1,0 +1,162 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-configuration-erased-people">
+        <div class="d-flex flex-wrap align-items-center justify-content-between margin-b-md" style="gap: var(--spacing-small);">
+            <h4 class="margin-t-none margin-b-none">Erased Chat Data</h4>
+            <RockButton :btnType="BtnType.Default" @click="isErasing = true">Erase a Person's Chat Data</RockButton>
+        </div>
+
+        <NotificationBox v-if="problem && !isErasing" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+        <NotificationBox v-if="listProblem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ listProblem }}</NotificationBox>
+
+        <Grid v-if="isListRead"
+              :data="gridData"
+              :definition="gridDefinition"
+              keyField="key"
+              itemTerm="Erased Person"
+              light
+              liveUpdates>
+            <PersonColumn name="person" title="Person" field="person" width="34%" visiblePriority="xs" showAsLink />
+            <TextColumn name="state" title="State" field="state" visiblePriority="xs" />
+        </Grid>
+
+        <Modal v-model="isErasing" title="Erase a Person's Chat Data" @save="onErase">
+            <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+            <PersonPicker v-model="picked" label="Person" rules="required" />
+            <NotificationBox class="text-interface-stronger" :alertType="AlertType.Warning">
+                <p>This removes everything this person wrote and sent in chat: messages, files, reactions, drafts and scheduled messages, with the places where others quoted or forwarded their words. Their chat settings and devices go too.</p>
+                <p>Reports about them stay, with the words and files that were reported. Their Rock record does not change.</p>
+                <p>They can keep using chat, and start empty. To keep someone out, use Banned People.</p>
+                <p class="margin-b-none"><strong>This cannot be undone.</strong></p>
+            </NotificationBox>
+
+            <template #customButtons>
+                <RockButton type="submit" :btnType="BtnType.Danger" :disabled="isSending">Erase Chat Data</RockButton>
+            </template>
+        </Modal>
+    </div>
+</template>
+
+<script setup lang="ts">
+    import Grid, { PersonColumn, TextColumn } from "@Obsidian/Controls/grid";
+    import Modal from "@Obsidian/Controls/modal.obs";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import PersonPicker from "@Obsidian/Controls/personPicker.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import { AlertType } from "@Obsidian/Enums/Controls/alertType";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
+    import { ChatConfigurationErasureBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationErasureBag";
+    import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
+    import { GridDefinitionBag } from "@Obsidian/ViewModels/Core/Grid/gridDefinitionBag";
+    import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
+    import { reactive, ref, watch } from "vue";
+
+    /** Said whenever no answer proves that nothing was erased. */
+    const unansweredSentence = "Rock did not hear back from chat, so the erasing may have begun. Look at the list, or press Erase Chat Data again, which does no harm.";
+
+    const invokeBlockAction = useInvokeBlockAction();
+
+    // #region Values
+
+    const isErasing = ref(false);
+    const picked = ref<ListItemBag | undefined>();
+    const isSending = ref(false);
+    const isListRead = ref(false);
+
+    /** What became of the last attempt, where it did not work. It stays above the list once the dialog closes. */
+    const problem = ref("");
+    const listProblem = ref("");
+
+    const gridDefinition: GridDefinitionBag = { fields: [], attributeFields: [], actionUrls: {}, customColumns: [], enableLaunchWorkflow: false, enableStickyHeader: false };
+
+    // The grid watches the rows of the object it was first given.
+    const gridData = reactive<GridDataBag>({ rows: [] });
+
+    // #endregion Values
+
+    // #region Functions
+
+    function showList(erasures: ChatConfigurationErasureBag[]): void {
+        gridData.rows = erasures.map((erasure, index) => ({ key: `${index}`, person: erasure.person, state: toState(erasure) }));
+        isListRead.value = true;
+        listProblem.value = "";
+    }
+
+    function toState(erasure: ChatConfigurationErasureBag): string {
+        const finished = RockDateTime.parseISO(erasure.finishedDateTime ?? "");
+
+        return finished ? `Erased on ${finished.toASPString("MMMM d, yyyy")}` : "Erasing";
+    }
+
+    /** Reads the list. One that cannot be read is not shown empty, since that would say nobody was erased. */
+    async function readList(): Promise<void> {
+        const result = await invokeBlockAction<ChatConfigurationErasureBag[]>("GetErasedPeople").catch(() => null);
+
+        if (result?.isSuccess && Array.isArray(result.data)) {
+            showList(result.data);
+            return;
+        }
+
+        isListRead.value = false;
+        listProblem.value = result?.errorMessage || "Chat could not be reached.";
+    }
+
+    /**
+     * Asks for the picked person to be erased.
+     *
+     * @returns Nothing when it began, or else what is known of it.
+     */
+    async function erase(personAliasGuid: string): Promise<string> {
+        const result = await invokeBlockAction<ChatConfigurationErasureBag[]>("ErasePerson", { personAliasGuid }).catch(() => null);
+
+        if (result?.isSuccess && Array.isArray(result.data)) {
+            showList(result.data);
+            return "";
+        }
+
+        // Rock's own refusals alone are certain. Any other answer may hide one that began.
+        const isRefused = result?.statusCode === 400 || result?.statusCode === 403;
+        if (isRefused && result?.errorMessage) {
+            return result.errorMessage;
+        }
+
+        void readList();
+        return unansweredSentence;
+    }
+
+    // #endregion Functions
+
+    // #region Event Handlers
+
+    async function onErase(): Promise<void> {
+        if (isSending.value || !picked.value?.value) {
+            return;
+        }
+
+        isSending.value = true;
+        problem.value = await erase(picked.value.value);
+        isSending.value = false;
+
+        if (!problem.value) {
+            isErasing.value = false;
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Watchers
+
+    // However the dialog was opened, it starts empty.
+    watch(isErasing, isOpen => {
+        if (isOpen) {
+            picked.value = undefined;
+            problem.value = "";
+        }
+    });
+
+    // #endregion Watchers
+
+    void readList();
+</script>

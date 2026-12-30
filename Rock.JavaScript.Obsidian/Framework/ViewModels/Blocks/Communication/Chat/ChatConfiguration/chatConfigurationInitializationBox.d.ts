@@ -78,6 +78,9 @@ export type ChatConfigurationInitializationBox = {
      */
     mayConfirmRock: boolean;
 
+    /** Gets or sets whether the current person may erase a person's chat data and see whose was. */
+    mayEraseChatData: boolean;
+
     /** Gets or sets the navigation urls. */
     navigationUrls?: Record<string, string> | null;
 

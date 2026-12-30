@@ -22,7 +22,7 @@ import ChatConfiguration from "../../../src/Communication/Chat/chatConfiguration
 import { closingSentence, credentialUnreadableSentence, notEnabledSentence, teenSentence, turnedOffSentence } from "../../../src/Communication/Chat/ChatConfiguration/viewModel.partial";
 import NumberBox from "@Obsidian/Controls/numberBox.obs";
 import { ChatConfigurationInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationInitializationBox";
-import { administrators, attention, bannedPeople, box, causes, people, scenes, settings, stream } from "./chatConfigurationScenes";
+import { administrators, attention, bannedPeople, box, causes, erasedPeople, people, scenes, settings, stream } from "./chatConfigurationScenes";
 
 let mockConfig: ChatConfigurationInitializationBox;
 const mockInvoke = jest.fn();
@@ -40,7 +40,7 @@ jest.mock("@Obsidian/Controls/grid", () => ({
     __esModule: true,
     default: {
         props: ["data", "onAddItem"],
-        template: `<div class="grid"><div v-for="row in data.rows" class="row-of">{{ row.person.nickName }} {{ row.person.lastName }} {{ row.note }}</div>
+        template: `<div class="grid"><div v-for="row in data.rows" class="row-of">{{ row.person.nickName }} {{ row.person.lastName }} {{ row.note }}{{ row.state }}</div>
             <button v-if="onAddItem" @click="onAddItem">+</button><slot /></div>`
     },
     PersonColumn: { name: "PersonColumn", props: { field: String, showAsLink: Boolean }, template: "<i></i>" },
@@ -76,7 +76,7 @@ async function draw(more: Partial<ChatConfigurationInitializationBox> = {}): Pro
             stubs: {
                 Panel: { template: "<div><slot name=\"headerActions\" /><slot /></div>" },
                 PersonPicker: { name: "PersonPicker", props: ["modelValue", "isSearchModeOpen", "isInputHidden"], emits: ["update:modelValue", "update:isSearchModeOpen"], template: "<i class='person-picker'></i>" },
-                Modal: { name: "Modal", props: ["modelValue", "title", "saveText", "isSaveButtonDisabled"], emits: ["update:modelValue", "save"], template: "<div class='ban-window' v-if='modelValue'><slot /></div>" },
+                Modal: { name: "Modal", props: ["modelValue", "title", "saveText", "isSaveButtonDisabled"], emits: ["update:modelValue", "save"], template: "<div class='ban-window' v-if='modelValue'><slot /><slot name='customButtons' /></div>" },
                 DataViewPicker: true,
                 CodeEditor: true,
                 LavaCommandPicker: true
@@ -203,7 +203,7 @@ describe("what needs attention", () => {
 
 describe("the tabs", () => {
     it("count the people on them", async () => {
-        expect(tabNames(await draw())).toEqual(["Settings", "Chat Administrators (3)", "Banned People (2)"]);
+        expect(tabNames(await draw())).toEqual(["Settings", "Chat Administrators (3)", "Banned People (2)", "Erased Chat Data"]);
     });
 
     it("keep a setting that is not saved yet while somebody looks at the people", async () => {
@@ -312,6 +312,78 @@ describe("the lists of people", () => {
         expect(wrapper.text()).not.toContain("counts at once");
         expect(wrapper.find(".delete-column").exists()).toBe(false);
         expect(wrapper.get(".grid").find("button").exists()).toBe(false);
+    });
+});
+
+describe("erasing a person's chat data", () => {
+    const erased = ["Alisha Marble Erasing", "Ben Jones Erased on December 29, 2026"];
+    const unanswered = "the erasing may have begun";
+
+    /** Opens the tab and its dialog, and picks somebody. */
+    async function pickPerson(): Promise<VueWrapper> {
+        const wrapper = await draw();
+        mockInvoke.mockResolvedValueOnce(ok(erasedPeople));
+        await press(wrapper, "Erased Chat Data");
+        await press(wrapper, "Erase a Person's Chat Data");
+        stubOf(wrapper, "PersonPicker").vm.$emit("update:modelValue", { value: "55555555-5555-4555-8555-555555555555", text: "Alisha Marble" });
+        await flushPromises();
+
+        return wrapper;
+    }
+
+    async function erase(wrapper: VueWrapper): Promise<void> {
+        stubOf(wrapper, "Modal").vm.$emit("save");
+        await flushPromises();
+    }
+
+    it("is offered to a Rock administrator alone", async () => {
+        expect(tabNames(await draw({ mayEraseChatData: false }))).toEqual(["Settings", "Chat Administrators (3)", "Banned People (2)"]);
+        expect(mockInvoke).not.toHaveBeenCalled();
+    });
+
+    it("says what goes and what stays, erases the one picked, and lists them", async () => {
+        const wrapper = await pickPerson();
+        expect(rows(wrapper)).toEqual(erased);
+        expect(wrapper.get(".ban-window").text()).toContain("Reports about them stay, with the words and files that were reported.");
+        expect(wrapper.get(".ban-window").text()).toContain("This cannot be undone.");
+
+        mockInvoke.mockResolvedValueOnce(ok(erasedPeople.slice(0, 1)));
+        await erase(wrapper);
+
+        expect(mockInvoke).toHaveBeenLastCalledWith("ErasePerson", { personAliasGuid: "55555555-5555-4555-8555-555555555555" });
+        expect(wrapper.find(".ban-window").exists()).toBe(false);
+        expect(rows(wrapper)).toEqual(erased.slice(0, 1));
+    });
+
+    it("keeps the dialog open with Rock's own words when nothing was erased", async () => {
+        const wrapper = await pickPerson();
+        mockInvoke.mockResolvedValueOnce(refused("Chat could not be reached. Nothing was erased."));
+        await erase(wrapper);
+
+        expect(wrapper.get(".ban-window").text()).toContain("Chat could not be reached. Nothing was erased.");
+    });
+
+    it.each([
+        ["chat gave none", (): Promise<unknown> => Promise.resolve({ isSuccess: false, statusCode: 504, errorMessage: null })],
+        ["Rock failed", (): Promise<unknown> => Promise.resolve({ isSuccess: false, statusCode: 500, errorMessage: "Nothing was erased." })],
+        ["Rock gave none", (): Promise<unknown> => Promise.reject(new Error("offline"))]
+    ])("never says that nothing was erased when the answer was lost: %s", async (_name, answer) => {
+        const wrapper = await pickPerson();
+        mockInvoke.mockImplementationOnce(answer);
+        await erase(wrapper);
+
+        expect(wrapper.get(".ban-window").text()).toContain(unanswered);
+        expect(wrapper.text()).not.toContain("Nothing was erased");
+        expect(mockInvoke).toHaveBeenLastCalledWith("GetErasedPeople");
+    });
+
+    it("shows no empty list when chat cannot be reached", async () => {
+        const wrapper = await draw();
+        mockInvoke.mockResolvedValueOnce(refused("Chat could not be reached."));
+        await press(wrapper, "Erased Chat Data");
+
+        expect(wrapper.text()).toContain("Chat could not be reached.");
+        expect(wrapper.find(".grid").exists()).toBe(false);
     });
 });
 

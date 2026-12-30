@@ -62,6 +62,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool MayConfirmRock { get; set; }
 
         /// <summary>
+        /// Gets or sets whether the current person may erase a person's chat data and see whose was.
+        /// </summary>
+        public bool MayEraseChatData { get; set; }
+
+        /// <summary>
         /// Gets or sets where chat stands: the name of a member of Rock's ChatState.
         /// </summary>
         public string State { get; set; }
