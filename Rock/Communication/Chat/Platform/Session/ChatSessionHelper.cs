@@ -652,7 +652,10 @@ namespace Rock.Communication.Chat.Platform.Session
             }
 
             new PersonService( rockContext ).Get( personId ).SetBirthDate( birthDate.Value );
-            rockContext.SaveChanges();
+
+            // The date is all that changes, and it is checked above. Another value of theirs that Rock
+            // would refuse today, such as an old email address, must not keep them out of chat.
+            rockContext.SaveChangesWithoutValidation();
 
             // Rock does not say when a workflow stopped a save; the person is then as they were.
             return ReadStoredPerson( personId, rockContext ).BirthDate == birthDate ? ChatBirthdateCode.Saved : ChatBirthdateCode.NotSaved;

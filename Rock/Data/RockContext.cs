@@ -135,6 +135,39 @@ namespace Rock.Data
         }
 
         /// <summary>
+        /// Saves as usual, with history, workflows and save hooks, but without checking that every
+        /// value of each changed record is one Rock would take today. An old value the change does not
+        /// touch, such as an imported email address that is not valid, would otherwise refuse it.
+        /// </summary>
+        /// <returns>The number of records written.</returns>
+        /// <remarks>
+        /// Nothing in this context is checked, so the caller has checked what it changed itself.
+        /// </remarks>
+        internal int SaveChangesWithoutValidation()
+        {
+#if NETFRAMEWORK
+            var wasValidated = this.Configuration.ValidateOnSaveEnabled;
+            this.Configuration.ValidateOnSaveEnabled = false;
+#else
+            var wasValidated = this.IsValidateOnSaveEnabled;
+            this.IsValidateOnSaveEnabled = false;
+#endif
+
+            try
+            {
+                return this.SaveChanges();
+            }
+            finally
+            {
+#if NETFRAMEWORK
+                this.Configuration.ValidateOnSaveEnabled = wasValidated;
+#else
+                this.IsValidateOnSaveEnabled = wasValidated;
+#endif
+            }
+        }
+
+        /// <summary>
         /// What time it is on the database's clock, the one clock every server of a farm shares.
         /// </summary>
         /// <returns>The time, in UTC.</returns>

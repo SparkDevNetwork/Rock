@@ -93,6 +93,20 @@ describe("birthdateOutcome", () => {
         expect(invalidMessage).not.toBe(recordedMessage);
     });
 
+    it("says every reason a date is not taken, one before the first year offered included", () => {
+        expect(birthdateOutcome(saved("age_verification_required", "invalid_date"))).toEqual({
+            kind: "retry",
+            message: "That date is incomplete, does not exist, is after today, or is too long ago. Check it and try again."
+        });
+    });
+
+    it("sends the person to their organization, not to another try, when its own workflow stopped the save", () => {
+        expect(birthdateOutcome(saved("age_verification_required", "not_saved"))).toEqual({
+            kind: "retry",
+            message: "Your birthdate can't be saved. Ask your organization to add it to your profile."
+        });
+    });
+
     it("asks the person to sign in when Rock's sign-in has ended", () => {
         expect(birthdateOutcome({ isSuccess: false, statusCode: 401 })).toEqual({ kind: "refused", gate: "sign_in_required" });
     });

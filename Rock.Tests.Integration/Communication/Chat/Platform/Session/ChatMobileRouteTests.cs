@@ -50,6 +50,7 @@ using Rock.Tests.Integration.TestFramework;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Tests.Shared.Utility;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
+using Rock.ViewModels.Controls;
 using Rock.Web.Cache;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
@@ -290,6 +291,60 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 {
                     Assert.AreEqual( "ok", ( string ) GiveBirthdate( app, scene, ada, again )["code"], "chat is open, whatever they give now" );
                     Assert.AreEqual( birthdate, scene.Person( ada ).BirthDate, "Rock had one, and it stands" );
+                }
+            }
+        }
+
+        /// <summary>
+        /// An old import may have left an email Rock would not take today. It has nothing to do with
+        /// the date, so it neither stops the save nor is changed by it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true, DisplayName = "On the web" )]
+        [DataRow( false, DisplayName = "In the app" )]
+        public void SomebodyWithAnInvalidEmailGivesTheirBirthdateAndChatOpens( bool isWeb )
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var app = new MobileApp() )
+            {
+                const string email = "ada at example";
+                var ada = scene.Fixture.AddPerson( "Ada" );
+                var birthdate = RockDateTime.Today.AddYears( -40 );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [Email] = @p0 WHERE [Id] = @p1", email, ada );
+                }
+
+                if ( isWeb )
+                {
+                    using ( ChatSyncProjectionFixture.InsideRequest() )
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var block = new ChatShell
+                        {
+                            RockContext = rockContext,
+                            RequestContext = ChatSyncProjectionFixture.RequestFor( new PersonService( rockContext ).Get( ada ), new TrackingResponseContext() )
+                        };
+                        var date = new DatePartsPickerValueBag { Year = birthdate.Year, Month = birthdate.Month, Day = birthdate.Day };
+                        var saved = ( ChatBirthdateResultBag ) block.SaveBirthdate( date, scene.Alias( ada ) ).Content;
+
+                        Assert.AreEqual( "saved", saved.Code );
+                        Assert.AreEqual( "ok", saved.Session.Gate );
+                    }
+                }
+                else
+                {
+                    var saved = GiveBirthdate( app, scene, ada, birthdate );
+                    Assert.AreEqual( "ok", ( string ) saved["code"], ( string ) saved["message"] );
+                }
+
+                Assert.AreEqual( birthdate, scene.Person( ada ).BirthDate );
+                Assert.AreEqual( email, scene.Person( ada ).Email );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    Assert.AreEqual( 1, new HistoryService( rockContext ).Queryable().Count( h => h.EntityId == ada && h.ValueName == "Birth Date" ), "it is an ordinary save, so the profile's history has it" );
                 }
             }
         }
