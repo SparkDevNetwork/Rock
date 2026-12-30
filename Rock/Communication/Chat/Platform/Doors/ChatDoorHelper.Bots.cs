@@ -783,22 +783,41 @@ WHERE av.[AttributeId] = @AttributeId
                         return Outcome( "authz.sender_not_allowed", string.Format( "{0} is turned off.", bot.Person.LastName ) );
                     }
 
-                    using ( var timeout = new CancellationTokenSource( Remaining( stopwatch ) ) )
+                    var outcome = await PostAsync().ConfigureAwait( false );
+                    if ( outcome.Code != "authz.sender_not_allowed" )
                     {
-                        var answer = await ChatPlatformSyncHelper.BotTransportFor( configuration )
-                            .PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, groupGuid, body, null, workflowTypeId ?? 0, workflowId, postKey, timeout.Token )
-                            .ConfigureAwait( false );
+                        return outcome;
+                    }
 
-                        if ( !answer.IsOk )
+                    // On in Rock and refused, chat may not have taken in the push that says so. A post
+                    // that goes well costs no push.
+                    ChatPlatformSyncHelper.RecordPersonChange( rockContext, bot.PersonId );
+                    rockContext.SaveChanges();
+                    var introduced = await ChatPlatformSyncHelper.FlushAsync( rockContext, Remaining( stopwatch ) ).ConfigureAwait( false );
+
+                    return introduced == ChatPlatformSyncHelper.PushOutcome.Applied
+                        ? await PostAsync().ConfigureAwait( false )
+                        : Outcome( UnavailableCode, "Chat has not taken in the bot yet. Nothing was sent; try again later." );
+
+                    async Task<ChatDoorOutcome> PostAsync()
+                    {
+                        using ( var timeout = new CancellationTokenSource( Remaining( stopwatch ) ) )
                         {
-                            // A refusal in the page's words; a call that found no answer keeps its
-                            // failure, which is for whoever reads the workflow's log.
-                            var message = answer.Code != null ? BotRefusalSentence( answer.Code, answer.Sentence ) ?? "The post could not be made." : answer.Failure;
+                            var answer = await ChatPlatformSyncHelper.BotTransportFor( configuration )
+                                .PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, groupGuid, body, null, workflowTypeId ?? 0, workflowId, postKey, timeout.Token )
+                                .ConfigureAwait( false );
 
-                            return new ChatDoorOutcome { Code = answer.Code ?? ( answer.IsTurnedAway ? "rpc.bad_request" : UnavailableCode ), Message = message, ChannelGuid = groupGuid };
+                            if ( !answer.IsOk )
+                            {
+                                // A refusal in the page's words; a call that found no answer keeps its
+                                // failure, which is for whoever reads the workflow's log.
+                                var message = answer.Code != null ? BotRefusalSentence( answer.Code, answer.Sentence ) ?? "The post could not be made." : answer.Failure;
+
+                                return new ChatDoorOutcome { Code = answer.Code ?? ( answer.IsTurnedAway ? "rpc.bad_request" : UnavailableCode ), Message = message, ChannelGuid = groupGuid };
+                            }
+
+                            return new ChatDoorOutcome { Code = OkCode, ChannelGuid = groupGuid, MessageId = answer.Value };
                         }
-
-                        return new ChatDoorOutcome { Code = OkCode, ChannelGuid = groupGuid, MessageId = answer.Value };
                     }
                 }
             } );
