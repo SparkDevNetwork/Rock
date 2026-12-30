@@ -202,6 +202,7 @@
                                  :typingPlace="conversationQuoteKey"
                                  :loadOlder="shell.loadOlder"
                                  @seen="shell.seen"
+                                 @jumped="shell.jumped"
                                  @markRead="shell.markRead"
                                  @firstShown="shell.firstMessageShown"
                                  @openThread="onOpenThread"

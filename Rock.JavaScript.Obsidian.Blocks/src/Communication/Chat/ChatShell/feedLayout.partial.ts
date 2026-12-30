@@ -168,7 +168,12 @@ export function isOwnMessage(message: Pick<TimelineMessage, "is_own" | "person_a
  * @returns The news, in the order held.
  */
 export function newsPast(messages: readonly TimelineMessage[], cursor: number, personAliasGuid: string): TimelineMessage[] {
-    return messages.filter(m => m.id > cursor && messageDisplay(m).kind === "message" && !isOwnMessage(m, personAliasGuid));
+    return messages.filter(m => m.id > cursor && isNews(m, personAliasGuid));
+}
+
+/** Whether a message is news to the reader: a message, and not their own. */
+export function isNews(message: TimelineMessage, personAliasGuid: string): boolean {
+    return messageDisplay(message).kind === "message" && !isOwnMessage(message, personAliasGuid);
 }
 
 /**

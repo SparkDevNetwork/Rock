@@ -45,6 +45,7 @@ import { computeBackoff } from "../platformCall.partial";
 import { ChatError, HistoryPage, MessageCreatedEvent, Reaction, ThreadUpdatedEvent, TimelineMessage } from "../types.partial";
 import { countsOf, holdMessage, isMessageChange, isTimelineMessage, MessageMask, maskHeld } from "../heldMessage.partial";
 import { defaultLimits, PlatformLimits } from "./useSession.partial";
+import { isNews } from "../feedLayout.partial";
 import { FieldGroup, heldRevision, layNewer, MessageRevisions, revOf, takeChange } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
@@ -380,7 +381,7 @@ function hasId(payload: unknown): payload is { id: number } {
  *
  * @returns The index of the id, or of the first message with a greater id.
  */
-function positionOf(messages: TimelineMessage[], id: number): number {
+function positionOf(messages: readonly TimelineMessage[], id: number): number {
     let low = 0;
     let high = messages.length;
 
@@ -395,6 +396,17 @@ function positionOf(messages: TimelineMessage[], id: number): number {
     }
 
     return low;
+}
+
+/** The first message past an id that is news to the reader, in a list ordered by id, or null. */
+export function nextNewsIn(messages: readonly TimelineMessage[], id: number, personAliasGuid: string): number | null {
+    for (let index = positionOf(messages, id + 1); index < messages.length; index++) {
+        if (isNews(messages[index], personAliasGuid)) {
+            return messages[index].id;
+        }
+    }
+
+    return null;
 }
 
 /**

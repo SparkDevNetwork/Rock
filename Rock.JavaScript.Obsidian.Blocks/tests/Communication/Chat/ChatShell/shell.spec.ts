@@ -836,6 +836,67 @@ describe("createChatShell", () => {
         expect(h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`)).toEqual([`${channelA}:10`]);
     });
 
+    // The rows between the read position and where a jump puts the person were never on screen.
+    test("a jump reads nothing it went over, in the newest page and in a window that reaches the position; the newest seen reads all", async () => {
+        const held = (ids: number[], fields: Record<string, unknown>): Record<string, unknown> => ({ ...page(ids[0]), messages: ids.flatMap(id => page(id).messages), ...fields });
+        const h = build();
+        const starting = h.shell.start();
+        await settle();
+        h.history[channelA].shift()?.resolve(fakeResponse(200, held([20, 21, 22, 23, 24], { read_cursor: 5, unread_count: 15, has_more: true })));
+        await starting;
+        await settle();
+        const before = h.saves.length;
+        const saved = async (): Promise<string[]> => {
+            h.fireBlur();
+            await settle();
+            return h.saves.slice(before).map(s => `${s.channelId}:${s.messageId}`);
+        };
+
+        h.shell.jumped();
+        h.shell.seen(22);
+        expect(await saved()).toEqual([]);
+
+        const opening = h.shell.timelines.openWindow(channelA, 8);
+        await settle();
+        h.history[channelA].shift()?.resolve(fakeResponse(200, held([4, 5, 6, 7, 8], { has_more: true })));
+        h.history[channelA].shift()?.resolve(fakeResponse(200, held([9, 10], { has_more: true })));
+        expect(await opening).toBe("held");
+        h.shell.jumped();
+        h.shell.seen(8);
+        expect(await saved()).toEqual([]);
+
+        // on from the first unread, then to the end of the window, which is not the newest
+        h.shell.seen(6);
+        h.shell.seen(10);
+        expect(await saved()).toEqual([`${channelA}:6`]);
+
+        h.shell.timelines.closeWindow(channelA);
+        h.shell.seen(24);
+        expect(await saved()).toEqual([`${channelA}:6`, `${channelA}:24`]);
+    });
+
+    test("after a jump, a message marked unread and the room chosen again count only what is seen anew", async () => {
+        const h = build();
+        const starting = h.shell.start();
+        await settle();
+        h.history[channelA].shift()?.resolve(fakeResponse(200, { ...page(6), messages: [6, 7, 8, 9, 10, 11, 12].flatMap(id => page(id).messages), read_cursor: 5, unread_count: 7 }));
+        await starting;
+        await settle();
+        const before = h.saves.length;
+        h.shell.jumped();
+        [6, 7, 8, 9, 10, 11].forEach(id => h.shell.seen(id));
+        h.listAnswers.chat_mark_unread = { read_cursor: 6, last_message_id: 12, first_unread_id: 7, unread_count: 6, is_marked_unread: true, mark_no: 1 };
+        await h.shell.messageActions.markUnread(channelA, h.shell.timelines.state(channelA).messages[1]);
+        await settle();
+        void h.shell.selectChannel(channelA);
+        await settle();
+        [7, 8].forEach(id => h.shell.seen(id));
+        h.fireBlur();
+        await settle();
+
+        expect(h.saves.slice(before).map(s => s.messageId)).toEqual([8]);
+    });
+
     // What arrives while a window far back shows is neither drawn nor saved, so the sidebar must
     // not read it as read: the row is bold with its mention once the person leaves.
     describe("what arrives while a window far back shows", () => {

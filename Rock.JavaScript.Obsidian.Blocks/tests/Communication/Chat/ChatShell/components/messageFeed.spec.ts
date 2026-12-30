@@ -2311,6 +2311,27 @@ describe("a feed holding its reader at the newest message", () => {
             }
         });
 
+        // Told before any row there is seen, so what the jump went over is not taken as read.
+        test("tells of the jump, opened at the message or brought to it later, and not of opening at the newest", async () => {
+            const spy = placeLanding();
+            try {
+                const rows = (): TimelineState => timeline([1, 2, 3].map(id => message(id, anna, at(14, id))));
+                const opened = draw({ timeline: rows(), landOnId: 1 });
+                await ticks();
+                expect(opened.emitted("jumped")).toHaveLength(1);
+
+                const later = draw({ timeline: rows() });
+                await ticks();
+                expect(later.emitted("jumped")).toBeUndefined();
+                await later.setProps({ landOnId: 1 });
+                await ticks();
+                expect(later.emitted("jumped")).toHaveLength(1);
+            }
+            finally {
+                spy.mockRestore();
+            }
+        });
+
         // Another row's flash or greeting ending, a live mention's among them, says nothing about
         // the landed message's: only its own flash ending lets it go.
         test("keeps the landed message's flash until that message's own flash ends", async () => {

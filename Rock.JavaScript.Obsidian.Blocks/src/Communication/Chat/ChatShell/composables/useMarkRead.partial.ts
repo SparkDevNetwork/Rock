@@ -89,6 +89,21 @@ export type PageEventTargets = {
     };
 };
 
+/** What the list on screen holds, by which a row seen after a jump is judged. */
+export type HeldRows = {
+    /** The oldest message the list holds every message after, 0 from the conversation's first. */
+    from: number;
+
+    /** The newest message, null where the list stops short of it, as a window far back does. */
+    newest: number | null;
+
+    /** How far it was read anywhere, on another device too, as far as is known here. */
+    readTo: number;
+
+    /** The first message held after this one that is news to the person, or null. */
+    nextNews: (messageId: number) => number | null;
+};
+
 /** A read tracker, for a conversation or a thread. */
 export type ReadTracker<K = string> = {
     /** It was put on screen, before the position the platform holds for it is known. */
@@ -103,6 +118,16 @@ export type ReadTracker<K = string> = {
      * only when that reaches the position: rows seen above an unseen gap never mark the gap read.
      */
     seen: (messageId: number, heldFrom?: number) => void;
+
+    /**
+     * The list was brought to a message, over others that were not on screen. From now a row counts
+     * only once every message of news from the position up to it was on screen too, until the newest
+     * is seen or the person says it is read.
+     */
+    jumped: (held: () => HeldRows) => void;
+
+    /** The person says it is read up to this message, whatever was on screen. */
+    readTo: (messageId: number) => void;
 
     /** Saves the open position if something newer was seen. */
     flush: () => Promise<void>;
@@ -170,6 +195,10 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
     const held = shallowRef<{ key: K, turn: number } | null>(null);
     let holdTurn = 0;
 
+    // What was on screen since a jump, until the newest is: with a gap above it a row seen reads
+    // nothing yet, and counts once what is between was seen too.
+    let jump: { held: () => HeldRows, onScreen: Set<number> } | null = null;
+
     // The turn that let a hold go for a call still out, whose reading waits for the answer.
     let waitingTurn: number | null = null;
     const isWaiting = (): boolean => waitingTurn === holdTurn;
@@ -184,12 +213,13 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
 
     /** Keeps the visit as it stands, for what may have to put it back. A save it had out is not counted on. */
     function keep(): () => void {
-        const before = { held: held.value, newestSeen, stored, told };
+        const before = { held: held.value, newestSeen, stored, told, jump };
         return () => {
             held.value = before.held;
             newestSeen = before.newestSeen;
             lastSaved = stored = before.stored;
             told = before.told;
+            jump = before.jump;
         };
     }
 
@@ -211,6 +241,29 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
                 dependencies.tell?.(activeKey, newestSeen);
             }
         });
+    }
+
+    /** After a jump, moves the position over the news that was on screen, up to the first that was not. */
+    function readOn(): void {
+        if (!jump) {
+            return;
+        }
+
+        const { onScreen } = jump;
+        const rows = jump.held();
+        const position = Math.max(newestSeen ?? 0, rows.readTo);
+        if (rows.from > position) {
+            return;
+        }
+
+        let reached = position;
+        for (let next = rows.nextNews(position); next !== null && onScreen.has(next); next = rows.nextNews(next)) {
+            reached = next;
+        }
+        if (reached > position) {
+            newestSeen = reached;
+            queueTell();
+        }
     }
 
     /** Saves the open position if something newer than the last save was seen. */
@@ -248,6 +301,39 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
     /** The larger of two positions, either of which may be unknown. */
     const newer = (a: number | null, b: number | null): number | null => a === null ? b : b === null ? a : Math.max(a, b);
 
+    function seen(messageId: number, heldFrom?: number): void {
+        // A feed can keep drawing in the tray. Only a visible window can advance a cursor.
+        if (desktop && desktop.visibilityState !== "visible") {
+            return;
+        }
+
+        // a held visit has moved its place back on purpose: what is scrolled past stays unread
+        if (held.value !== null) {
+            return;
+        }
+
+        if (jump && activeKey !== null) {
+            const { newest } = jump.held();
+            if (newest === null || messageId < newest) {
+                jump.onScreen.add(messageId);
+                readOn();
+                return;
+            }
+
+            jump = null;
+        }
+
+        // the position only moves forward, so a window that does not reach it reads nothing
+        if (heldFrom !== undefined && heldFrom > (newestSeen ?? 0)) {
+            return;
+        }
+
+        if (activeKey !== null && (newestSeen === null || messageId > newestSeen)) {
+            newestSeen = messageId;
+            queueTell();
+        }
+    }
+
     return {
         // Tracked from the moment it is on screen: held messages, or a page that lands before the
         // open has finished catching up, are seen before the stored position is known, and the
@@ -255,6 +341,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         // since the platform only ever moves a position forward.
         show: (key: K): void => {
             endHold();
+            jump = null;
             activeKey = key;
             newestSeen = null;
             lastSaved = stored = null;
@@ -269,6 +356,9 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
 
             endHold();
             const isShown = activeKey === key;
+            if (!isShown) {
+                jump = null;
+            }
             activeKey = key;
             stored = isShown ? newer(stored, storedCursor) : storedCursor;
             lastSaved = isShown ? newer(lastSaved, storedCursor) : storedCursor;
@@ -276,28 +366,20 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             // a room with no stored position is told from its first message
             told = newer(isShown ? told : null, storedCursor) ?? 0;
             queueTell();
+            // rows seen since a jump may go on from the position just learned
+            readOn();
         },
 
-        seen: (messageId: number, heldFrom?: number): void => {
-            // A feed can keep drawing in the tray. Only a visible window can advance a cursor.
-            if (desktop && desktop.visibilityState !== "visible") {
-                return;
-            }
+        seen,
 
-            // a held visit has moved its place back on purpose: what is scrolled past stays unread
-            if (held.value !== null) {
-                return;
-            }
+        // what was on screen before a second jump still was
+        jumped: (held: () => HeldRows): void => {
+            jump = { held, onScreen: jump?.onScreen ?? new Set() };
+        },
 
-            // the position only moves forward, so a window that does not reach it reads nothing
-            if (heldFrom !== undefined && heldFrom > (newestSeen ?? 0)) {
-                return;
-            }
-
-            if (activeKey !== null && (newestSeen === null || messageId > newestSeen)) {
-                newestSeen = messageId;
-                queueTell();
-            }
+        readTo: (messageId: number): void => {
+            jump = null;
+            seen(messageId);
         },
 
         flush,
@@ -311,6 +393,7 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             // Let go at once, so what is opened while this save is in flight is tracked from its
             // own position and nothing seen in it is taken for what was left.
             endHold();
+            jump = null;
             activeKey = null;
             newestSeen = null;
             lastSaved = stored = null;
@@ -342,6 +425,10 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
             newestSeen = cursor;
             lastSaved = stored = cursor;
             told = cursor;
+            // what was on screen before the mark is unread again, and counts only seen anew
+            if (jump) {
+                jump = { ...jump, onScreen: new Set() };
+            }
 
             return () => {
                 if (held.value?.turn === turn) {

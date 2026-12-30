@@ -287,6 +287,160 @@ describe("rows seen in a window far back", () => {
     });
 });
 
+// A jump puts the person over messages that were never on their screen: only what was on it, on from
+// the position with nothing left out, counts as read, until the newest is seen.
+describe("after a jump to a message", () => {
+    /** Messages 101 to 150 past a position at 100, those the person sent left out of the news, or a window of them. */
+    function jumpedIn(options: { from?: number, to?: number, isToNewest?: boolean, own?: number[], position?: number | null, readTo?: number } = {}): ReturnType<typeof tracker> {
+        const { from = 0, to = 150, isToNewest = true, own = [], position = 100, readTo = 0 } = options;
+        const made = tracker();
+        made.tracker.show(channel);
+        if (position !== null) {
+            made.tracker.open(channel, position);
+        }
+        made.tracker.jumped(() => ({
+            from,
+            newest: isToNewest ? to : null,
+            readTo,
+            nextNews: messageId => Array.from({ length: Math.max(0, to - messageId) }, (_, index) => messageId + index + 1).find(id => id > 100 && !own.includes(id)) ?? null
+        }));
+        return made;
+    }
+
+    const see = (t: ReturnType<typeof tracker>["tracker"], ...ids: number[]): void => ids.forEach(id => t.seen(id));
+
+    test("the rows round the message read nothing while the first unread was not on screen", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        see(t, 119, 120, 121);
+        await t.leave();
+        expect(saves).toEqual([]);
+    });
+
+    test("the newest seen reads everything, and rows count as they come from then", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        see(t, 120, 150);
+        await t.flush();
+        see(t, 160);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:150`, `${channel}:160`]);
+    });
+
+    test("the end of a window far back is not the newest", async () => {
+        const { tracker: t, saves } = jumpedIn({ to: 130, isToNewest: false });
+        see(t, 120, 130);
+        await t.leave();
+        expect(saves).toEqual([]);
+    });
+
+    test("reading on from the first unread counts up to the first message left out", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        see(t, 101, 102, 103, 105, 106);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:103`]);
+    });
+
+    test("scrolled up from the message to the first unread, what was on screen on the way counts", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        see(t, 106, 105, 104, 103, 102, 101);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:106`]);
+    });
+
+    test("a message of the person's own leaves no gap", async () => {
+        const { tracker: t, saves } = jumpedIn({ own: [101, 103] });
+        see(t, 102, 104);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:104`]);
+    });
+
+    test("rows that do not reach the position read nothing", async () => {
+        const { tracker: t, saves } = jumpedIn({ from: 110 });
+        see(t, 110, 111);
+        await t.leave();
+        expect(saves).toEqual([]);
+    });
+
+    test("rows seen before the position is known count from it once it is", async () => {
+        const { tracker: t, saves } = jumpedIn({ position: null, from: 90 });
+        see(t, 101, 102);
+        t.open(channel, 100);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:102`]);
+    });
+
+    test("a second jump keeps what was read and starts no other rule", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        see(t, 101, 102);
+        t.jumped(() => ({ from: 0, newest: 150, readTo: 0, nextNews: id => [101, 102, 103, 104, 120, 150].find(news => news > id) ?? null }));
+        see(t, 120);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:102`]);
+    });
+
+    test("the person saying it is read ends it", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        see(t, 120);
+        t.readTo(150);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:150`]);
+    });
+
+    test("a position marked unread holds, and once let go only rows on from it count", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        t.hold(channel, 110);
+        see(t, 111, 150);
+        await t.flush();
+        t.release();
+        see(t, 112, 113);
+        await t.flush();
+        see(t, 111);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:113`]);
+    });
+
+    test("a message marked unread after reading on: only what is seen anew counts, and a refused mark leaves all of it read", async () => {
+        const all = Array.from({ length: 30 }, (_, index) => 101 + index);
+        const { tracker: t, saves } = jumpedIn();
+        see(t, ...all);
+        t.hold(channel, 110);
+        t.release();
+        see(t, 111, 112, 113, 114, 115);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:115`]);
+
+        const refused = jumpedIn();
+        see(refused.tracker, ...all);
+        refused.tracker.hold(channel, 110)();
+        see(refused.tracker, 131);
+        await refused.tracker.leave();
+        expect(refused.saves).toEqual([`${channel}:131`]);
+    });
+
+    test("read further on another device, it goes on from there", async () => {
+        const { tracker: t, saves } = jumpedIn({ readTo: 119 });
+        see(t, 120, 121);
+        await t.leave();
+        expect(saves).toEqual([`${channel}:121`]);
+    });
+
+    test("a jump among the person's own messages at the end does not read the news above them", async () => {
+        const { tracker: t, saves } = jumpedIn({ own: Array.from({ length: 49 }, (_, index) => 102 + index) });
+        see(t, 140);
+        await t.leave();
+        expect(saves).toEqual([]);
+    });
+
+    test("another conversation begins with no jump", async () => {
+        const { tracker: t, saves } = jumpedIn();
+        await t.leave();
+        t.show(other);
+        t.open(other, 5);
+        see(t, 120);
+        await t.leave();
+        expect(saves).toEqual([`${other}:120`]);
+    });
+});
+
 describe("holding a position marked unread", () => {
     test("from the press, over a save still on its way, nothing seen is saved, nor is anything on leaving", async () => {
         const saves: string[] = [];

@@ -895,6 +895,8 @@
 
     const emit = defineEmits<{
         (e: "seen", messageId: number): void,
+        /** The reader was brought to a message, told before any row there is seen. */
+        (e: "jumped"): void,
         (e: "firstShown"): void,
         (e: "markRead", messageId: number): void,
         (e: "openThread", place: ThreadPlace): void,
@@ -1435,6 +1437,9 @@
     function paint(): void {
         isPainted = true;
         newestSeenInTimeline = liveNewestId();
+        if (props.landOnId !== null) {
+            emit("jumped");
+        }
         observeRows();
         if (props.landOnId === null) {
             reader.toNewest();
@@ -1483,6 +1488,9 @@
             return;
         }
 
+        if (isOpen) {
+            emit("jumped");
+        }
         const isRisen = holdInView(scroller, row, isUnread ? unreadOffset(scroller, row) : (scroller.clientHeight - row.offsetHeight) / 2, isOpen);
         isLandingRise.value = isOpen ? isRisen : isEnteringDrawn.value;
         row.focus({ preventScroll: true });

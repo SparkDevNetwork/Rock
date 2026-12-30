@@ -31,7 +31,7 @@ import { Connection, ConnectionState, createConnection, probeRock } from "./conn
 import type { CallKind, CallResult } from "./platformCall.partial";
 import { computeBackoff } from "./platformCall.partial";
 import { createDirectMessages, DirectMessages, DoorResult, isNewMessageShown } from "./composables/useDirectMessage.partial";
-import { createTimelines, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
+import { createTimelines, nextNewsIn, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
 import { createKeepaliveSave, createMarkAll, createReadTracker, createTabReads, createUnreadMarks, MarkAll, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
 import { createRealtimeHub, RealtimeClientLike, RealtimeHub, realtimeOptions } from "./composables/useRealtimeHub.partial";
@@ -443,6 +443,9 @@ export type ChatShell = {
 
     /** A message of the open channel was on screen, in its live timeline or a window far back. */
     seen: (messageId: number) => void;
+
+    /** The conversation on screen was brought to a message: what it was brought over is not read by it. */
+    jumped: () => void;
 
     /** The person asked to mark the open channel read up to a message: saved at once. */
     markRead: (messageId: number) => void;
@@ -1969,6 +1972,22 @@ export function createChatShell(options: ShellOptions): ChatShell {
             tracker.seen(messageId, window ? window.hasMore ? window.messages[0]?.id : 0 : undefined);
         },
 
+        jumped: (): void => {
+            const channelId = state.activeChannelId;
+            if (channelId) {
+                tracker.jumped(() => {
+                    const window = timelines.windowOf(channelId);
+                    const { messages, hasMore } = window ?? timelines.state(channelId);
+                    return {
+                        from: hasMore ? messages[0]?.id ?? 0 : 0,
+                        newest: window ? null : messages[messages.length - 1]?.id ?? null,
+                        readTo: channels.rowOf(channelId)?.read_cursor ?? 0,
+                        nextNews: messageId => nextNewsIn(messages, messageId, personAliasGuid)
+                    };
+                });
+            }
+        },
+
         markAll,
 
         // The same save as reading the message on screen, sent now rather than when the page
@@ -1977,7 +1996,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             if (state.activeChannelId) {
                 marks.came(state.activeChannelId);
             }
-            tracker.seen(messageId);
+            tracker.readTo(messageId);
             void tracker.flush();
         },
 
