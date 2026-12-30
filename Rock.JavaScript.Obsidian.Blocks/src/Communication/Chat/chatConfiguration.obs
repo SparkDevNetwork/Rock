@@ -47,7 +47,10 @@
                         v-model:isAddOpen="isAddOpen"
                         isBans />
 
-            <ErasedPeople v-if="selectedTab === Tab.ErasedPeople" />
+            <!-- Kept while another tab is open, so that an answer which comes meanwhile is not lost. -->
+            <KeepAlive>
+                <ErasedPeople v-if="selectedTab === Tab.ErasedPeople" />
+            </KeepAlive>
         </template>
     </Panel>
 </template>

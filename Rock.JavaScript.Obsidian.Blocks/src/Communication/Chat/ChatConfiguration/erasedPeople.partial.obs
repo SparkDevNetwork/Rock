@@ -3,7 +3,7 @@
     <div class="chat-configuration-erased-people">
         <div class="d-flex flex-wrap align-items-center justify-content-between margin-b-md" style="gap: var(--spacing-small);">
             <h4 class="margin-t-none margin-b-none">Erased Chat Data</h4>
-            <RockButton :btnType="BtnType.Default" @click="isErasing = true">Erase a Person's Chat Data</RockButton>
+            <RockButton :btnType="BtnType.Default" :disabled="isSending" @click="isErasing = true">Erase a Person's Chat Data</RockButton>
         </div>
 
         <NotificationBox v-if="problem && !isErasing" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem.name }}: {{ problem.words }}</NotificationBox>
@@ -21,7 +21,7 @@
         </Grid>
 
         <Modal v-model="isErasing" title="Erase a Person's Chat Data" @save="onErase">
-            <NotificationBox v-if="problem?.dialog === dialog" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem.words }}</NotificationBox>
+            <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem.name }}: {{ problem.words }}</NotificationBox>
             <PersonPicker v-model="picked" label="Person" rules="required" />
             <NotificationBox class="text-interface-stronger" :alertType="AlertType.Warning">
                 <p>This removes everything this person wrote and sent in chat: messages, files, reactions, drafts and scheduled messages, with the places where others quoted or forwarded their words. Their chat settings and devices go too.</p>
@@ -51,7 +51,7 @@
     import { GridDataBag } from "@Obsidian/ViewModels/Core/Grid/gridDataBag";
     import { GridDefinitionBag } from "@Obsidian/ViewModels/Core/Grid/gridDefinitionBag";
     import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
-    import { reactive, ref, watch } from "vue";
+    import { onActivated, reactive, ref, watch } from "vue";
 
     /** Said whenever no answer proves that nothing was erased. */
     const unansweredSentence = "Rock does not know whether the erasing began. Look at the list, or press Erase Chat Data again, which does no harm.";
@@ -65,11 +65,8 @@
     const isSending = ref(false);
     const isListRead = ref(false);
 
-    /** Counts the times the dialog was opened, since an answer may come after it was opened for somebody else. */
-    const dialog = ref(0);
-
-    /** What became of the last attempt, where it did not work, for whom and from which dialog. It stays above the list once the dialog closes. */
-    const problem = ref<{ dialog: number; name: string; words: string } | null>(null);
+    /** What became of the last attempt, where it did not work, and for whom. It stays above the list once the dialog closes. */
+    const problem = ref<{ name: string; words: string } | null>(null);
     const listProblem = ref("");
 
     const gridDefinition: GridDefinitionBag = { fields: [], attributeFields: [], actionUrls: {}, customColumns: [], enableLaunchWorkflow: false, enableStickyHeader: false };
@@ -149,7 +146,6 @@
             return;
         }
 
-        const askedFrom = dialog.value;
         const name = picked.value.text ?? "";
 
         isSending.value = true;
@@ -157,9 +153,9 @@
         isSending.value = false;
 
         if (words) {
-            problem.value = { dialog: askedFrom, name, words };
+            problem.value = { name, words };
         }
-        else if (askedFrom === dialog.value) {
+        else {
             problem.value = null;
             isErasing.value = false;
         }
@@ -172,7 +168,6 @@
     // However the dialog was opened, it starts empty.
     watch(isErasing, isOpen => {
         if (isOpen) {
-            dialog.value++;
             picked.value = undefined;
             problem.value = null;
         }
@@ -180,5 +175,6 @@
 
     // #endregion Watchers
 
-    void readList();
+    // Each time the tab is opened, the first included.
+    onActivated(() => void readList());
 </script>

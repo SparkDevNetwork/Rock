@@ -368,7 +368,7 @@ describe("erasing a person's chat data", () => {
         mockInvoke.mockResolvedValueOnce(refused("Chat could not be reached. Nothing was erased."));
         await erase(wrapper);
 
-        expect(wrapper.get(".ban-window").text()).toContain("Chat could not be reached. Nothing was erased.");
+        expect(wrapper.get(".ban-window").text()).toContain("Alisha Marble: Chat could not be reached. Nothing was erased.");
     });
 
     it.each([
@@ -385,37 +385,45 @@ describe("erasing a person's chat data", () => {
         expect(mockInvoke).toHaveBeenLastCalledWith("GetErasedPeople");
     });
 
-    it("says an answer that comes after its dialog was closed above the list, by name, and not in the next person's dialog", async () => {
+    /** Presses for Alisha and closes the dialog before the answer. */
+    async function eraseAndClose(): Promise<{ wrapper: VueWrapper; settle: (answer: unknown) => void }> {
         const wrapper = await pickPerson();
         const late = later();
         mockInvoke.mockReturnValueOnce(late.promise);
         await erase(wrapper);
         stubOf(wrapper, "Modal").vm.$emit("update:modelValue", false);
         await flushPromises();
+
+        return { wrapper, settle: late.settle };
+    }
+
+    it.each([
+        ["a refusal", refused("Chat could not be reached. Nothing was erased."), "Alisha Marble: Chat could not be reached. Nothing was erased.", erased],
+        ["an erasing", ok(erasedPeople.slice(0, 1)), "", erased.slice(0, 1)]
+    ])("opens no dialog for somebody else until %s has answered, and shows that answer", async (_name, answer, words, list) => {
+        const { wrapper, settle } = await eraseAndClose();
         await press(wrapper, "Erase a Person's Chat Data");
+        expect(wrapper.find(".ban-window").exists()).toBe(false);
 
-        late.settle(refused("Chat could not be reached. Nothing was erased."));
+        settle(answer);
         await flushPromises();
-        expect(wrapper.get(".ban-window").text()).not.toContain("Nothing was erased.");
+        expect(wrapper.text()).toContain(words);
+        expect(rows(wrapper)).toEqual(list);
 
-        stubOf(wrapper, "Modal").vm.$emit("update:modelValue", false);
-        await flushPromises();
-        expect(wrapper.text()).toContain("Alisha Marble: Chat could not be reached. Nothing was erased.");
+        await press(wrapper, "Erase a Person's Chat Data");
+        expect(wrapper.find(".ban-window").exists()).toBe(true);
     });
 
-    it("leaves the next person's dialog open when the one before is erased", async () => {
-        const wrapper = await pickPerson();
-        const late = later();
-        mockInvoke.mockReturnValueOnce(late.promise);
-        await erase(wrapper);
-        stubOf(wrapper, "Modal").vm.$emit("update:modelValue", false);
+    it("still shows an answer that came while another tab was open, and reads the list again", async () => {
+        const { wrapper, settle } = await eraseAndClose();
+        await press(wrapper, "Settings");
+        settle(refused("Chat could not be reached. Nothing was erased."));
         await flushPromises();
-        await press(wrapper, "Erase a Person's Chat Data");
 
-        late.settle(ok(erasedPeople.slice(0, 1)));
-        await flushPromises();
-        expect(wrapper.find(".ban-window").exists()).toBe(true);
-        expect(rows(wrapper)).toEqual(erased.slice(0, 1));
+        mockInvoke.mockResolvedValueOnce(ok(erasedPeople.slice(1)));
+        await press(wrapper, "Erased Chat Data");
+        expect(wrapper.text()).toContain("Alisha Marble: Chat could not be reached. Nothing was erased.");
+        expect(rows(wrapper)).toEqual(erased.slice(1));
     });
 
     it("keeps the list an erasing answered with when an older read of it comes later", async () => {
