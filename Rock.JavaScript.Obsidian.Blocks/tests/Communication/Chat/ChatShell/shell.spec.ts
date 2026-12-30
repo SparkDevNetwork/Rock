@@ -2952,6 +2952,34 @@ describe("what the platform may send a released client", () => {
         expect(h.counts.bootstraps).toBe(before.bootstraps + 1);
     });
 
+    test("a channel change does not wait out the minutes that words which keep coming back do", async () => {
+        const h = await started();
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        jest.spyOn(Math, "random").mockReturnValue(0.5);
+        // the list's own clock and a poll without a connection would fetch and read too
+        h.exchangeSettings.value = { limits: { ...platformLimits, list_mend_ms: 3_600_000 } };
+        for (const waitMs of [5_000, 10_000, 20_000, 40_000, 80_000]) {
+            unknownError(h);
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            jest.advanceTimersByTime(waitMs);
+            await settle();
+        }
+        unknownError(h);
+        topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+        await settle();
+        // the good token of this wait reads the list too, which tells it from the session's own renewals
+        const before = h.counts.bootstraps;
+
+        topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "channel.changed", payload: { channel_id: channelA } });
+        jest.advanceTimersByTime(5_000);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before + 1);
+
+        jest.advanceTimersByTime(160_000);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before + 1);
+    });
+
     test("words it knows are handled at once and fetch no token", async () => {
         const h = await started();
         jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });

@@ -219,7 +219,8 @@ type SpreadWait = {
 
     /**
      * Waits a random time, then reads. An ask while a wait is pending joins it, so a stream of asks
-     * still makes one read per wait rather than none or one each.
+     * still makes one read per wait rather than none or one each. A wait that ends later than this
+     * ask may wait is replaced, so an ask never waits longer than its own longest.
      */
     begin: (longestMs: number, shortestMs?: number) => void;
 
@@ -237,27 +238,32 @@ type SpreadWait = {
  */
 export function createSpreadWait(read: () => void, isStopped: () => boolean): SpreadWait {
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let dueAt = 0;
+    const cancel = (): void => {
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+    };
     return {
         get isPending(): boolean {
             return timer !== null;
         },
         begin: (longestMs, shortestMs = 0): void => {
-            if (timer !== null || isStopped()) {
+            if (isStopped() || (timer !== null && dueAt - Date.now() <= longestMs)) {
                 return;
             }
+            cancel();
+            const waitMs = shortestMs + Math.random() * (longestMs - shortestMs);
+            dueAt = Date.now() + waitMs;
             timer = setTimeout(() => {
                 timer = null;
                 if (!isStopped()) {
                     read();
                 }
-            }, shortestMs + Math.random() * (longestMs - shortestMs));
+            }, waitMs);
         },
-        cancel: (): void => {
-            if (timer !== null) {
-                clearTimeout(timer);
-                timer = null;
-            }
-        }
+        cancel
     };
 }
 
