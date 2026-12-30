@@ -21,6 +21,7 @@
 // </copyright>
 //
 
+import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportMessageBag";
 import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
 
 /** One thing a moderator did about a chat moderation case. */
@@ -33,4 +34,7 @@ export type ChatReportEventBag = {
 
     /** Gets or sets who did it. */
     by?: PersonFieldBag | null;
+
+    /** Gets or sets the message as a removal hid it, where the conversation does not show those words; null otherwise. */
+    removedMessage?: ChatReportMessageBag | null;
 };

@@ -40,5 +40,10 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         /// Gets or sets when, in the organization's time.
         /// </summary>
         public DateTime At { get; set; }
+
+        /// <summary>
+        /// Gets or sets the message as a removal hid it, where the conversation does not show those words; null otherwise.
+        /// </summary>
+        public ChatReportMessageBag RemovedMessage { get; set; }
     }
 }

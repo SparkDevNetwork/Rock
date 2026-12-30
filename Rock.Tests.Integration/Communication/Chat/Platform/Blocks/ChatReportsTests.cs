@@ -378,6 +378,57 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
+        /// Each removal's words are on the page: the last one's beside the kept conversation, since
+        /// restoring brings those back, and any other's in the history where neither shows them. A
+        /// message nobody edited is shown once.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true, "one, two, three", "reported", "three", "one, two, " )]
+        [DataRow( false, "one, two, three", "one", "three", ", two, " )]
+        [DataRow( true, "reported", "reported", null, "" )]
+        [DataRow( true, "reported, one", "reported", "one", ", " )]
+        public void TheCasePageShowsTheWordsOfEveryRemoval( bool isReported, string removed, string shown, string restored, string history )
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                var theCase = Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel );
+                var removals = removed.Split( new[] { ", " }, StringSplitOptions.None );
+                JArray Kept( string words ) => new JArray
+                {
+                    new JObject
+                    {
+                        ["id"] = 101,
+                        ["body"] = words,
+                        ["visibility"] = "visible",
+                        ["created_at"] = "2026-12-04T14:59:00+00:00",
+                        ["edited_at"] = words == "reported" ? null : $"edited to {words}"
+                    }
+                };
+                theCase["source"] = isReported ? "report" : "moderator";
+                theCase["reports"] = isReported
+                    ? new JArray { Report( scene.Fixture.PrimaryAliasGuid( moderator ), "2026-12-04T15:00:00+00:00", "reported" ) }
+                    : new JArray();
+                theCase["snapshot"] = Kept( removals[0] );
+                theCase["events"] = new JArray( removals.Select( ( words, index ) => new JObject
+                {
+                    ["action"] = "removed",
+                    ["by_alias"] = scene.Fixture.PrimaryAliasGuid( moderator ).ToString(),
+                    ["at"] = $"2026-12-04T15:0{index + 1}:00+00:00",
+                    ["snapshot"] = Kept( words )
+                } ) );
+                scene.Platform.Cases = new[] { theCase };
+
+                var bag = ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content;
+
+                Assert.AreEqual( shown, bag.Snapshot.Single().Text );
+                Assert.AreEqual( restored, bag.RemovedMessage?.Text );
+                Assert.AreEqual( history, string.Join( ", ", bag.Events.Select( e => e.RemovedMessage?.Text ) ) );
+            }
+        }
+
+        /// <summary>
         /// A forward's words are another message's, frozen in its card, so a forward reported with
         /// no note of its own still shows the moderator what was forwarded: the card goes to the
         /// page as the chat drew it, without where the original opens, since the case page is no

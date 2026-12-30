@@ -477,6 +477,85 @@ describe("after Remove Message", () => {
     });
 });
 
+describe("a message edited after it was reported", () => {
+    function editedCase(isRemoved: boolean): Record<string, unknown> {
+        return {
+            ...removedCase(),
+            isRemoved,
+            status: isRemoved ? "Removed" : "Restored",
+            removedMessage: message(3, "Cindy Decker", "59", "Nobody likes you, Ted.", true)
+        };
+    }
+
+    /** What the case is about, each time it is drawn: its mark and its words. */
+    function subjects(w: VueWrapper): string[][] {
+        return w.findAll(".chat-report-message.is-subject").map(m => [m.get(".label").text(), m.get(".chat-report-message-body").text()]);
+    }
+
+    test("shows the words as reported, then the words that restoring brings back", async () => {
+        const w = await draw(editedCase(true));
+
+        const [reported, removed] = subjects(w);
+        expect(subjects(w)).toHaveLength(2);
+        expect(reported[0]).toBe("Reported");
+        expect(reported[1]).toContain("Nobody asked you, Ted.");
+        expect(reported[1]).not.toContain("Members see");
+        expect(removed[0]).toBe("Removed");
+        expect(removed[1]).toContain("Nobody likes you, Ted.");
+        expect(removed[1]).toContain("Members see \"Removed by a moderator.\" in its place.");
+        expect(w.text()).toContain("The reported message and the 2 before it, as members saw them when it was reported. "
+            + "It was edited before it was removed, and restoring it brings back the words marked Removed.");
+    });
+
+    test("marks the words that came back once it is restored", async () => {
+        const w = await draw(editedCase(false));
+
+        expect(subjects(w).map(([mark]) => mark)).toEqual(["Reported", "Restored"]);
+        expect(w.text()).toContain("the words marked Restored were brought back.");
+        expect(w.text()).not.toContain("Members see");
+        expect(w.find(".grid-cell-removedText").exists()).toBe(false);
+    });
+
+    test("lists in History the words of a removal that the conversation does not show", async () => {
+        const w = await draw({
+            ...editedCase(true),
+            events: [
+                { action: "Removed", by: alisha, at: "2026-12-04T14:12:00", removedMessage: message(3, "Cindy Decker", "59", untrusted, true) },
+                { action: "Restored", by: ted, at: "2026-12-04T14:20:00" },
+                { action: "Removed", by: alisha, at: "2026-12-04T14:30:00" }
+            ]
+        });
+
+        const cells = w.findAll(".grid-stub[data-title='History'] .grid-cell-removedText");
+        expect(cells.map(c => c.text())).toEqual([untrusted, "", ""]);
+        expect(cells[0].find("img, b").exists()).toBe(false);
+        expect(w.text()).toContain("brings back the words marked Removed. History has the words of the other removals.");
+    });
+
+    test("names whom a removed message mentions in History, never the mention's code", async () => {
+        const pieces = [{ type: "text", text: "Ask " }, { type: "mention", text: "@Ted Decker", person_alias_guid: "a0000001-0000-4000-8000-000000000000" }, { type: "text", text: " why he left." }];
+        const w = await draw({
+            ...editedCase(true),
+            events: [
+                {
+                    action: "Removed", by: alisha, at: "2026-12-04T14:12:00",
+                    removedMessage: { ...message(3, "Cindy Decker", "59", "Ask <@a0000001-0000-4000-8000-000000000000> why he left.", true), piecesJson: JSON.stringify(pieces) }
+                },
+                { action: "Removed", by: alisha, at: "2026-12-04T14:30:00" }
+            ]
+        });
+
+        expect(w.findAll(".grid-cell-removedText")[0].text()).toBe("Ask @Ted Decker why he left.");
+    });
+
+    test("calls the first words removed, not reported, where nobody reported them", async () => {
+        const w = await draw({ ...editedCase(true), isFromModerator: true, reports: [] });
+
+        expect(subjects(w).map(([mark]) => mark)).toEqual(["First Removed", "Removed"]);
+        expect(w.text()).toContain("as members saw them when it was removed. It was edited and removed again, and restoring it");
+    });
+});
+
 describe("an act that chat refuses", () => {
     test("says why and shows the case as another moderator left it", async () => {
         const w = await draw(removedCase());

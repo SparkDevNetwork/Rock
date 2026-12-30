@@ -201,12 +201,42 @@ namespace Rock.Blocks.Communication.Chat
 
         /// <summary>
         /// The one conversation a case shows: what the first reporter saw, so the case is judged as
-        /// it was first brought; a moderator's removal keeps its own where nobody reported.
+        /// it was first brought; a moderator's first removal keeps its own where nobody reported.
         /// </summary>
         private static JArray ConversationOf( ChatPlatformSyncHelper.ModerationCase moderationCase )
         {
             return moderationCase.Reports.Select( r => r.Snapshot ).FirstOrDefault( s => s != null && s.Count > 0 )
                 ?? moderationCase.Snapshot;
+        }
+
+        /// <summary>
+        /// The message a case is about, as a snapshot kept it, or null where it kept none.
+        /// </summary>
+        private static JObject SubjectOf( ChatPlatformSyncHelper.ModerationCase moderationCase, JArray snapshot )
+        {
+            return ( snapshot ?? new JArray() )
+                .OfType<JObject>()
+                .FirstOrDefault( row => moderationCase.MessageId.HasValue && row["id"]?.Type == JTokenType.Integer && ( long ) row["id"] == moderationCase.MessageId.Value );
+        }
+
+        /// <summary>
+        /// The message as a moderator last removed it, where its author edited it since the
+        /// conversation was kept: restoring brings those words back. Null where they are the same.
+        /// </summary>
+        private static JObject RemovedMessageOf( ChatPlatformSyncHelper.ModerationCase moderationCase )
+        {
+            var kept = SubjectOf( moderationCase, ConversationOf( moderationCase ) );
+            var removed = SubjectOf( moderationCase, moderationCase.Events.LastOrDefault( e => e.Action == "removed" )?.Snapshot );
+
+            return kept == null || removed == null || IsSameEdit( kept, removed ) ? null : removed;
+        }
+
+        /// <summary>
+        /// Whether two kept copies of one message hold the same words: it was not edited in between.
+        /// </summary>
+        private static bool IsSameEdit( JObject one, JObject other )
+        {
+            return ( string ) one["edited_at"] == ( string ) other["edited_at"];
         }
 
         /// <summary>
@@ -223,9 +253,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private static JObject FileOf( ChatPlatformSyncHelper.ModerationCase moderationCase, Guid fileId )
         {
-            var message = ( ConversationOf( moderationCase ) ?? new JArray() )
-                .OfType<JObject>()
-                .FirstOrDefault( row => moderationCase.MessageId.HasValue && row["id"]?.Type == JTokenType.Integer && ( long ) row["id"] == moderationCase.MessageId.Value );
+            var message = SubjectOf( moderationCase, ConversationOf( moderationCase ) );
 
             if ( message == null || !IsShown( message ) )
             {
@@ -246,6 +274,7 @@ namespace Rock.Blocks.Communication.Chat
         private ChatReportCaseBag ToBag( ChatPlatformSyncHelper.ModerationCase moderationCase )
         {
             var conversation = ConversationOf( moderationCase );
+            var removedMessage = RemovedMessageOf( moderationCase );
             var bans = BansSince( moderationCase );
             var aliases = new[] { moderationCase.SubjectAlias }
                 .Concat( moderationCase.Reports.Select( r => r.Reporter ) )
@@ -267,13 +296,23 @@ namespace Rock.Blocks.Communication.Chat
             // on the person, not the case, so the case stays open until a moderator answers it.
             var lastAct = moderationCase.Events.LastOrDefault( e => EventLabel( e.Action ) != null );
 
+            // The message as a removal hid it, where the conversation does not show those words, for its line of the history.
+            var shown = new[] { SubjectOf( moderationCase, conversation ), removedMessage }.Where( m => m != null ).ToList();
+            ChatReportMessageBag HiddenBy( JArray snapshot )
+            {
+                var message = SubjectOf( moderationCase, snapshot );
+
+                return message == null || shown.Any( m => IsSameEdit( m, message ) ) ? null : ToMessages( new JArray( message ), moderationCase.MessageId, people ).Single();
+            }
+
             var events = moderationCase.Events
                 .Where( e => EventLabel( e.Action ) != null )
                 .Select( e => new ChatReportEventBag
                 {
                     Action = EventLabel( e.Action ),
                     By = e.ByAlias.HasValue ? PersonOf( e.ByAlias.Value, people ) : ChatReports.UnknownPerson(),
-                    At = e.At.ToOrganizationDateTime()
+                    At = e.At.ToOrganizationDateTime(),
+                    RemovedMessage = HiddenBy( e.Snapshot )
                 } )
                 .Concat( bans.Select( b => new ChatReportEventBag
                 {
@@ -298,6 +337,7 @@ namespace Rock.Blocks.Communication.Chat
                 OpenedAt = moderationCase.OpenedAt.ToOrganizationDateTime(),
                 IsRemoved = isRemoved,
                 Snapshot = ToMessages( conversation, moderationCase.MessageId, people ),
+                RemovedMessage = removedMessage == null ? null : ToMessages( new JArray( removedMessage ), moderationCase.MessageId, people ).Single(),
                 Reports = moderationCase.Reports
                     .Select( r => new ChatReportBag
                     {

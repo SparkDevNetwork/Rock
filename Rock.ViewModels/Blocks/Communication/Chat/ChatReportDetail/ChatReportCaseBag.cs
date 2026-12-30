@@ -90,6 +90,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatReportDetail
         public List<ChatReportMessageBag> Snapshot { get; set; }
 
         /// <summary>
+        /// Gets or sets the message as a moderator last removed it, which restoring brings back,
+        /// where its author edited it since the conversation was kept; null where that shows it so.
+        /// </summary>
+        public ChatReportMessageBag RemovedMessage { get; set; }
+
+        /// <summary>
         /// Gets or sets the reports, first first.
         /// </summary>
         public List<ChatReportBag> Reports { get; set; }

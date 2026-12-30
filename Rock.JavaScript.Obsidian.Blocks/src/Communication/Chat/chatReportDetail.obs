@@ -43,7 +43,7 @@
 
                         <div v-else-if="conversation.length > 0" class="chat-shell chat-report-conversation" :data-motion="motion" :ref="onSnapshotRoot">
                             <div v-for="message in conversation"
-                                 :key="message.id"
+                                 :key="message.key"
                                  class="chat-report-message"
                                  :class="{ 'is-subject': message.isSubject }">
                                 <PersonAvatar :photoUrl="message.photoUrl" :photoSize="32" alwaysShowAvatar />
@@ -52,7 +52,7 @@
                                         <span class="chat-report-message-name">{{ message.senderName }}</span>
                                         <Badge v-if="message.isBot" tone="tag" label="Bot" isSpoken data-testid="report-bot-tag" />
                                         <span class="chat-report-message-time">{{ formatTime(message.createdAt) }}</span>
-                                        <span v-if="message.isSubject" class="label" :class="subjectMark.cssClass">{{ subjectMark.text }}</span>
+                                        <span v-if="message.mark" class="label" :class="message.mark.cssClass">{{ message.mark.text }}</span>
                                     </div>
                                     <MessageBody :text="message.text ?? null"
                                                  :pieces="message.pieces"
@@ -64,7 +64,7 @@
                                     <div v-if="message.isSubject && theCase.botPostedBy" class="chat-report-message-poster" data-testid="report-bot-posted-by">
                                         {{ theCase.botPostedBy }}
                                     </div>
-                                    <div v-if="message.isSubject && theCase.isRemoved" class="chat-report-message-gone">
+                                    <div v-if="message.mark?.text === 'Removed'" class="chat-report-message-gone">
                                         Members see "Removed by a moderator." in its place.
                                     </div>
                                 </div>
@@ -109,6 +109,9 @@
               isFooterHidden>
             <DateTimeColumn name="at" title="Date" field="at" />
             <TextColumn name="action" title="Action" field="action" />
+            <Column v-if="hasEarlierWords" name="removedText" title="Message" field="removedText">
+                <template #format="{ row }">{{ row.removedText }}</template>
+            </Column>
             <TextColumn name="by" title="By" field="by" />
         </Grid>
     </template>
@@ -133,6 +136,7 @@
     import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
     import { ChatReportDetailInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportDetailInitializationBox";
     import { ChatReportCaseBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportCaseBag";
+    import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportMessageBag";
     import { fileOpenerKey } from "./ChatReports/fileOpener.partial";
     import { provideAnnouncer } from "./ChatShell/ui/announcer.partial";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
@@ -140,17 +144,23 @@
     import ForwardCard from "./ChatShell/components/forwardCard.partial.obs";
     import Badge from "./ChatShell/ui/badge.partial.obs";
     import { applyChatTheme } from "./ChatShell/ui/brand.partial";
-    import { AttachmentItem, QuotedMessage } from "./ChatShell/types.partial";
+    import { quoteWords } from "./ChatShell/heldMessage.partial";
+    import { AttachmentItem, DisplayPiece, QuotedMessage } from "./ChatShell/types.partial";
     import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
+
+    /** What a message the case is about is marked with. */
+    type MessageMark = { text: "Reported" | "First Removed" | "Removed" | "Restored", cssClass: string };
 
     /** A conversation's message with its structured parts read back from the wire. */
     type DrawnMessage = {
-        id: number;
+        /** The message's id, or for one drawn a second time as it was removed, a key of its own. */
+        key: string;
         senderName: string;
         photoUrl: string;
         createdAt: string | null;
         text: string | null;
         isSubject: boolean;
+        mark: MessageMark | null;
         isBot: boolean;
         pieces: unknown[] | null;
         blocks: unknown[] | null;
@@ -161,6 +171,11 @@
     };
 
     type ModeratorAction = "remove" | "restore" | "dismiss";
+
+    const reportedMark: MessageMark = { text: "Reported", cssClass: "label-default" };
+
+    /** The words a removal in chat hid first, where nobody reported them and others were removed since. */
+    const firstRemovedMark: MessageMark = { text: "First Removed", cssClass: "label-default" };
 
     const config = useConfigurationValues<ChatReportDetailInitializationBox>();
 
@@ -206,6 +221,9 @@
     /** The moderators' acts, oldest first, a ban from chat since the case opened among them. */
     const events = computed(() => theCase.value?.events ?? []);
 
+    /** Whether a removal hid words that the conversation does not show, which History then does. */
+    const hasEarlierWords = computed((): boolean => events.value.some(event => !!event.removedMessage));
+
     const facts = computed((): ValueDetailListItem[] => {
         const theCaseValue = theCase.value;
         if (!theCaseValue) {
@@ -247,19 +265,21 @@
         return builder.build();
     });
 
-    const conversation = computed((): DrawnMessage[] => (theCase.value?.snapshot ?? []).map(message => ({
-        id: message.id,
-        senderName: message.senderName || "Unknown person",
-        photoUrl: message.senderPhotoUrl ?? "",
-        createdAt: message.createdAt ?? null,
-        text: message.text ?? null,
-        isSubject: message.isSubject,
-        isBot: message.isBot === true,
-        pieces: parseList<unknown>(message.piecesJson),
-        blocks: parseList<unknown>(message.blocksJson),
-        attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? [],
-        forwarded: parseObject<QuotedMessage>(message.quotedJson)
-    })));
+    /**
+     * The conversation as first reported or removed, the message the case is about last. Where its
+     * author edited it before a moderator last removed it, it follows once more as it was removed,
+     * since those are the words that restoring brings back.
+     */
+    const conversation = computed((): DrawnMessage[] => {
+        const removedMessage = theCase.value?.removedMessage;
+        const firstMark = theCase.value?.isFromModerator ? firstRemovedMark : reportedMark;
+        const messages = (theCase.value?.snapshot ?? [])
+            .map(message => drawMessage(message, removedMessage ? firstMark : subjectMark.value));
+
+        return removedMessage
+            ? [...messages, { ...drawMessage(removedMessage, subjectMark.value), key: `${removedMessage.id} removed` }]
+            : messages;
+    });
 
     /** The files kept with the case: the reported message's own and those it forwards. */
     const keptFileIds = computed((): Set<string> => new Set(conversation.value
@@ -274,22 +294,33 @@
         }
 
         const verb = theCase.value.isFromModerator ? "removed" : "reported";
-        const before = conversation.value.length - 1;
-
-        return before > 0
+        const before = (theCase.value.snapshot ?? []).length - 1;
+        const kept = before > 0
             ? `The ${verb} message and the ${before} before it, as members saw them when it was ${verb}.`
             : `The ${verb} message, as members saw it when it was ${verb}.`;
+
+        if (!theCase.value.removedMessage) {
+            return kept;
+        }
+
+        const edited = theCase.value.isFromModerator ? "It was edited and removed again" : "It was edited before it was removed";
+        const last = theCase.value.isRemoved
+            ? "restoring it brings back the words marked Removed."
+            : "the words marked Restored were brought back.";
+        const earlier = hasEarlierWords.value ? " History has the words of the other removals." : "";
+
+        return `${kept} ${edited}, and ${last}${earlier}`;
     });
 
     /** The mark on the message the case is about, by what has become of it. */
-    const subjectMark = computed((): { text: string, cssClass: string } => {
+    const subjectMark = computed((): MessageMark => {
         if (theCase.value?.isRemoved) {
             return { text: "Removed", cssClass: "label-danger" };
         }
 
-        return theCase.value?.isFromModerator
+        return theCase.value?.isFromModerator || theCase.value?.removedMessage
             ? { text: "Restored", cssClass: "label-default" }
-            : { text: "Reported", cssClass: "label-default" };
+            : reportedMark;
     });
 
     /** Why a person case has no conversation, and where its first report came from. */
@@ -353,6 +384,7 @@
             key: index,
             at: event.at,
             action: event.action ?? "",
+            removedText: event.removedMessage ? removedWords(event.removedMessage) : "",
             by: personName(event.by)
         }))
     }));
@@ -360,6 +392,29 @@
     // #endregion Computed Values
 
     // #region Functions
+
+    /** A kept message as drawn, marked where it is the one the case is about. */
+    function drawMessage(message: ChatReportMessageBag, mark: MessageMark): DrawnMessage {
+        return {
+            key: String(message.id),
+            senderName: message.senderName || "Unknown person",
+            photoUrl: message.senderPhotoUrl ?? "",
+            createdAt: message.createdAt ?? null,
+            text: message.text ?? null,
+            isSubject: message.isSubject,
+            mark: message.isSubject ? mark : null,
+            isBot: message.isBot === true,
+            pieces: parseList<unknown>(message.piecesJson),
+            blocks: parseList<unknown>(message.blocksJson),
+            attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? [],
+            forwarded: parseObject<QuotedMessage>(message.quotedJson)
+        };
+    }
+
+    /** A removed message's words on History's one line, a mention as its name, as the conversation draws it. */
+    function removedWords(message: ChatReportMessageBag): string {
+        return quoteWords({ body: message.text, pieces: parseList<DisplayPiece>(message.piecesJson) });
+    }
 
     /**
      * Reads a structured part the server passed on as the chat wrote it, or nothing where it is

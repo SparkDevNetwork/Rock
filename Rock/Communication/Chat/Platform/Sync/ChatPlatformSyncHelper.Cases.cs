@@ -248,7 +248,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                     {
                         Action = ( string ) row["action"],
                         ByAlias = ReadGuid( row["by_alias"] ),
-                        At = ReadTime( row["at"] ) ?? DateTimeOffset.MinValue
+                        At = ReadTime( row["at"] ) ?? DateTimeOffset.MinValue,
+                        Snapshot = row["snapshot"] as JArray
                     } )
                     .Where( e => e.Action.IsNotNullOrWhiteSpace() )
                     .ToList();
@@ -499,8 +500,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             public Guid? ResolvedBy { get; set; }
 
             /// <summary>
-            /// What a removal kept of the message and those before it, in the chat's feed shape,
-            /// newest first; null where nothing was removed.
+            /// What the first removal kept of the message and those before it, in the chat's feed
+            /// shape, newest first; null where nothing was removed.
             /// </summary>
             public JArray Snapshot { get; set; }
 
@@ -662,6 +663,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// When.
             /// </summary>
             public DateTimeOffset At { get; set; }
+
+            /// <summary>
+            /// What a removal hid of the message and those before it, in the chat's feed shape,
+            /// newest first; null for any other act, and from an older platform.
+            /// </summary>
+            public JArray Snapshot { get; set; }
         }
 
         /// <summary>

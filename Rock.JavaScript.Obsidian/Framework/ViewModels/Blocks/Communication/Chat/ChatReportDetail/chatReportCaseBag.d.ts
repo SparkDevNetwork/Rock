@@ -82,6 +82,12 @@ export type ChatReportCaseBag = {
     /** Gets or sets when the case opened, in the organization's time. */
     openedAt: string;
 
+    /**
+     * Gets or sets the message as a moderator last removed it, which restoring brings back,
+     * where its author edited it since the conversation was kept; null where that shows it so.
+     */
+    removedMessage?: ChatReportMessageBag | null;
+
     /** Gets or sets the reports, first first. */
     reports?: ChatReportBag[] | null;
 
