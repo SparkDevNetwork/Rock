@@ -19,6 +19,7 @@ using Rock.Data;
 using Rock.Model;
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.ComponentModel;
 using Rock.Common.Mobile.Blocks.Reminders;
@@ -233,8 +234,8 @@ namespace Rock.Blocks.Types.Mobile.Reminders
                 return null;
             }
 
-            var entityId = Reflection.GetEntityIdForEntityType( reminderType.EntityType.Id, entityGuid, rockContext );
-            if ( entityId == null )
+            var entity = Reflection.GetIEntityForEntityType( reminderType.EntityTypeId, entityGuid, rockContext );
+            if ( !IsReminderTypeAllowed( reminderType.Guid, entity, rockContext ) )
             {
                 return null;
             }
@@ -242,7 +243,7 @@ namespace Rock.Blocks.Types.Mobile.Reminders
             // Create a new reminder.
             var reminder = new Reminder
             {
-                EntityId = entityId.Value,
+                EntityId = entity.Id,
                 ReminderTypeId = reminderType.Id,
                 ReminderDate = reminderDate,
                 Note = note,
@@ -297,6 +298,14 @@ namespace Rock.Blocks.Types.Mobile.Reminders
 
             // Only the owner of the reminder may update it.
             if ( reminder.PersonAlias == null || reminder.PersonAlias.PersonId != RequestContext.CurrentPerson?.Id )
+            {
+                return null;
+            }
+
+            // The entity comes from the existing reminder type, so this also makes
+            // sure the new type is for the same kind of entity.
+            var entity = Reflection.GetIEntityForEntityType( reminder.ReminderType.EntityTypeId, reminder.EntityId, rockContext );
+            if ( !IsReminderTypeAllowed( reminderTypeGuid, entity, rockContext ) )
             {
                 return null;
             }
@@ -364,6 +373,20 @@ namespace Rock.Blocks.Types.Mobile.Reminders
             note.NoteTypeId = noteType.Id;
 
             rockContext.SaveChanges();
+        }
+
+        /// <summary>
+        /// Determines whether the current person can use the reminder type for the entity.
+        /// </summary>
+        /// <param name="reminderTypeGuid">The reminder type unique identifier.</param>
+        /// <param name="entity">The entity the reminder is about.</param>
+        /// <param name="rockContext">The rock context.</param>
+        /// <returns><c>true</c> if the reminder type is allowed; otherwise, <c>false</c>.</returns>
+        private bool IsReminderTypeAllowed( Guid reminderTypeGuid, IEntity entity, RockContext rockContext )
+        {
+            return new ReminderTypeService( rockContext )
+                .GetReminderTypesForEntity( entity, RequestContext.CurrentPerson )
+                .Any( t => t.Guid == reminderTypeGuid );
         }
 
         /// <summary>
@@ -467,12 +490,36 @@ namespace Rock.Blocks.Types.Mobile.Reminders
                     };
                 }
 
+                // Load the applicable reminder types for this entity and person. There
+                // is no entity yet when a person reminder is started before a person
+                // has been picked, so only the entity type can be checked then.
+                List<ReminderType> authorizedReminderTypes;
+
+                if ( reminderBag != null )
+                {
+                    var reminderBagEntityTypeId = EntityTypeCache.GetId( reminderBag.EntityTypeGuid ) ?? 0;
+                    var entity = Reflection.GetIEntityForEntityType( reminderBagEntityTypeId, reminderBag.EntityGuid, rockContext );
+
+                    authorizedReminderTypes = reminderTypeService.GetReminderTypesForEntity( entity, RequestContext.CurrentPerson );
+                }
+                else
+                {
+                    authorizedReminderTypes = reminderTypeService.GetReminderTypesForEntityType( entityTypeGuid.Value, RequestContext.CurrentPerson )
+                        ?? new List<ReminderType>();
+                }
+
+                if ( !authorizedReminderTypes.Any() )
+                {
+                    // The mobile app shows its own message when there are no reminder types.
+                    return new ResponseBag
+                    {
+                        ReminderTypes = new List<ReminderTypeInfoBag>()
+                    };
+                }
+
                 PopulateAdditionalPropertiesForReminderInfoBag( reminderBag, personAliasService );
 
-                //
-                // Load the applicable reminder types for this entity type and person.
-                //
-                var reminderTypes = reminderTypeService.GetReminderTypesForEntityType( entityTypeGuid.Value, RequestContext.CurrentPerson )
+                var reminderTypes = authorizedReminderTypes
                     .Select( rt => new ReminderTypeInfoBag
                     {
                         Guid = rt.Guid,

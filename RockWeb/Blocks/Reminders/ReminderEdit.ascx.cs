@@ -100,10 +100,16 @@ namespace RockWeb.Blocks.Reminders
             using ( var rockContext = new RockContext() )
             {
                 IEntity entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId, entityId );
-                lEntity.Text = entity.ToString();
 
                 var reminderTypeService = new ReminderTypeService( rockContext );
-                var reminderTypes = reminderTypeService.GetReminderTypesForEntityType( entityTypeId, CurrentPerson );
+                var reminderTypes = reminderTypeService.GetReminderTypesForEntity( entity, CurrentPerson );
+                if ( !reminderTypes.Any() )
+                {
+                    ShowNotFound();
+                    return;
+                }
+
+                lEntity.Text = entity.ToString();
                 BindReminderTypes( reminderTypes );
             }
 
@@ -124,18 +130,22 @@ namespace RockWeb.Blocks.Reminders
                 // Only the reminder's owner may view or edit it.
                 if ( !IsReminderOwnedByCurrentPerson( reminder ) )
                 {
-                    nbNotFound.Visible = true;
-                    pnlView.Visible = false;
+                    ShowNotFound();
+                    return;
+                }
+
+                IEntity entity = new EntityTypeService( rockContext ).GetEntity( reminder.ReminderType.EntityTypeId, reminder.EntityId );
+
+                var reminderTypeService = new ReminderTypeService( rockContext );
+                var reminderTypes = reminderTypeService.GetReminderTypesForEntity( entity, CurrentPerson );
+                if ( !reminderTypes.Any() )
+                {
+                    ShowNotFound();
                     return;
                 }
 
                 hfReminderId.Value = reminderId.ToString();
-
-                IEntity entity = new EntityTypeService( rockContext ).GetEntity( reminder.ReminderType.EntityTypeId, reminder.EntityId );
                 lEntity.Text = entity.ToString();
-
-                var reminderTypeService = new ReminderTypeService( rockContext );
-                var reminderTypes = reminderTypeService.GetReminderTypesForEntityType( reminder.ReminderType.EntityTypeId, CurrentPerson );
                 BindReminderTypes( reminderTypes );
 
                 ddlReminderType.SelectedValue = reminder.ReminderTypeId.ToString();
@@ -149,6 +159,15 @@ namespace RockWeb.Blocks.Reminders
                 ppPerson.SetValue( reminder.PersonAlias.Person );
             }
 
+        }
+
+        /// <summary>
+        /// Shows the not found message in place of the reminder.
+        /// </summary>
+        private void ShowNotFound()
+        {
+            nbNotFound.Visible = true;
+            pnlView.Visible = false;
         }
 
         /// <summary>
@@ -184,7 +203,8 @@ namespace RockWeb.Blocks.Reminders
             {
                 // The reminder type must be one of the types that were offered.
                 var entityTypeId = PageParameter( PageParameterKey.EntityTypeId ).AsInteger();
-                if ( !IsReminderTypeAllowed( reminder.ReminderTypeId, entityTypeId, rockContext ) )
+                var entity = new EntityTypeService( rockContext ).GetEntity( entityTypeId, reminder.EntityId );
+                if ( !IsReminderTypeAllowed( reminder.ReminderTypeId, entity, rockContext ) )
                 {
                     return;
                 }
@@ -218,7 +238,7 @@ namespace RockWeb.Blocks.Reminders
 
                 // The reminder type must be one of the types that were offered.
                 var reminderTypeId = ddlReminderType.SelectedValue.AsInteger();
-                if ( !IsReminderTypeAllowed( reminderTypeId, reminder.ReminderType.EntityTypeId, rockContext ) )
+                if ( !IsReminderTypeAllowed( reminderTypeId, entity, rockContext ) )
                 {
                     return;
                 }
@@ -275,16 +295,16 @@ namespace RockWeb.Blocks.Reminders
 
         /// <summary>
         /// Determines whether the reminder type is one of the types offered
-        /// in the reminder type list for the entity type.
+        /// in the reminder type list for the entity.
         /// </summary>
         /// <param name="reminderTypeId">The reminder type identifier.</param>
-        /// <param name="entityTypeId">The entity type identifier.</param>
+        /// <param name="entity">The entity the reminder is about.</param>
         /// <param name="rockContext">The rock context.</param>
         /// <returns><c>true</c> if the reminder type is allowed; otherwise, <c>false</c>.</returns>
-        private bool IsReminderTypeAllowed( int reminderTypeId, int entityTypeId, RockContext rockContext )
+        private bool IsReminderTypeAllowed( int reminderTypeId, IEntity entity, RockContext rockContext )
         {
             return new ReminderTypeService( rockContext )
-                .GetReminderTypesForEntityType( entityTypeId, CurrentPerson )
+                .GetReminderTypesForEntity( entity, CurrentPerson )
                 .Any( t => t.Id == reminderTypeId );
         }
 

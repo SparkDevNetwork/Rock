@@ -11156,25 +11156,17 @@ namespace Rock.Rest.v2
                     return BadRequest();
                 }
 
-                /*
-                    11/16/2026 - MSE
+                // The response includes the entity's display name, so the caller must be
+                // able to add a reminder to it.
+                var reminderTypeService = new ReminderTypeService( rockContext );
+                var reminderTypes = reminderTypeService.GetReminderTypesForEntity( contextEntity, currentPerson ).ToListItemBagList();
 
-                    The response includes the entity's display name, so a caller must be able
-                    to view the entity. Entities without record security (such as person
-                    aliases) are not checked here, as before.
-
-                    Reason: Do not return the name of a record the caller cannot view.
-                */
-                if ( contextEntity is ISecured secured && !secured.IsAuthorized( Authorization.VIEW, currentPerson ) )
+                if ( !reminderTypes.Any() )
                 {
                     return Unauthorized();
                 }
 
                 var reminderViewModels = ReminderButtonGetReminders( options.EntityTypeGuid, options.EntityGuid, rockContext );
-
-                // Load reminder types for this context entity.
-                var reminderTypeService = new ReminderTypeService( rockContext );
-                var reminderTypes = reminderTypeService.GetReminderTypesForEntityType( contextEntity.TypeId, currentPerson ).ToListItemBagList();
 
                 var entityTypeName = EntityTypeCache.Get( contextEntity.TypeId ).FriendlyName;
                 if ( contextEntity.TypeId == EntityTypeCache.GetId<PersonAlias>() )
@@ -11288,7 +11280,11 @@ namespace Rock.Rest.v2
                     return BadRequest();
                 }
 
-                if ( contextEntity is ISecured secured && !secured.IsAuthorized( Authorization.VIEW, RockRequestContext.CurrentPerson ) )
+                var isReminderTypeAllowed = reminderTypeService
+                    .GetReminderTypesForEntity( contextEntity, RockRequestContext.CurrentPerson )
+                    .Any( t => t.Id == reminderType.Id );
+
+                if ( !isReminderTypeAllowed )
                 {
                     return Unauthorized();
                 }
