@@ -135,8 +135,7 @@ function wire() {
         call,
         onChanged: (_isInSidebarAnswer, removed) => timelines.release(removed),
         remask: added => {
-            timelines.remask(added);
-            threads.remask();
+            timelines.revisions.remask(added);
         },
         notify: () => undefined
     });

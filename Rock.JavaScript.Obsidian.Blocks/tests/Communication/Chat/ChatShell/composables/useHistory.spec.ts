@@ -1763,7 +1763,7 @@ describe("a block, as what is held is masked where it is written", () => {
         blocks = createBlocks({
             call: async () => ({ ok: true, data: { people: [], blocked_aliases: [] } }),
             onChanged: (_isInSidebarAnswer, removed) => changes.push([...(removed ?? [])]),
-            remask: added => timelines.remask(added),
+            remask: added => timelines.revisions.remask(added),
             notify: () => undefined
         });
         blocks.setAliases([]);

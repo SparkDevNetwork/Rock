@@ -77,6 +77,7 @@ import { createMentions, mentionAskShared, mentionHeldAge, mentionHeldConversati
 import { searchPause as mentionSearchPause } from "../../../../../src/Communication/Chat/ChatShell/composables/useLatestSearch.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
 import { MentionRow, TimelineMessage, UnreadMention } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { createBlocks } from "../../../../../src/Communication/Chat/ChatShell/composables/useBlocks.partial";
 
@@ -1476,7 +1477,9 @@ describe("a block, as the inbox holds no mention by the person blocked", () => {
         const answers: Record<string, Array<CallResult | Deferred<CallResult>>> = {};
         // eslint-disable-next-line prefer-const
         let blocks: ReturnType<typeof createBlocks>;
+        const revisions = new MessageRevisions();
         const mentions = createMentions({
+            revisions,
             limits: mentionLimits,
             call: name => {
                 const next = answers[name]?.shift();
@@ -1498,7 +1501,7 @@ describe("a block, as the inbox holds no mention by the person blocked", () => {
         blocks = createBlocks({
             call: async () => ({ ok: true, data: { people: [], blocked_aliases: [] } }),
             onChanged: () => undefined,
-            remask: () => mentions.remask(),
+            remask: added => revisions.remask(added),
             notify: () => undefined
         });
         blocks.setAliases([]);

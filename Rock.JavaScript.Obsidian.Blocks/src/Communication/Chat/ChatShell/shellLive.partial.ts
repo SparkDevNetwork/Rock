@@ -79,7 +79,7 @@ export type ShellLiveDependencies = {
     onScheduledArrival?: (channel: string) => void;
 
     /** The shell's modules, each made before this. */
-    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges" | "terms">;
+    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges" | "terms">;
 
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -208,7 +208,7 @@ const recentSidebarMs = 5_000;
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
     const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, marks, isStopped } = dependencies;
-    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms } = modules;
+    const { reveal, channels, timelines, threads, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -292,6 +292,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
     },
     // the sidebar holds no words, and its own read is what tells it a room went
+    () => { },
     () => { });
 
     /** The rooms closed until it is known whether the person may still read them. */
@@ -794,21 +795,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
     }
 
-    /**
-     * Every holder of messages masks again what it holds, in place. A holder added here is added to
-     * resync beside it when what it holds can be read again; the found conversation's look and a
-     * quote waiting in a composer are snapshots resync does not read, so after an unblock they stay
-     * withheld, the safe side, until the person looks again.
-     */
+    /** Every holder of messages masks again what it holds, in place, and so does who is typing. */
     function remask(added: readonly string[], asOf: number | null): void {
-        timelines.remask(added);
-        threads.remask();
-        mentions.remask();
-        search.remask();
-        directMessages.remask();
-        messageActions.remask();
-        sender.remask();
-        pins.remask();
+        timelines.revisions.remask(added);
         presence.remask();
         // a face holding someone now blocked draws nothing from the block's decision time
         presence.status.blockChanged(added, asOf);

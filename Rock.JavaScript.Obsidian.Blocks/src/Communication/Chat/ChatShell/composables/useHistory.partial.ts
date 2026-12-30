@@ -341,12 +341,6 @@ export type Timelines = {
     markUnread: (channelId: string, firstUnreadId: number, cursor: number, unreadCount?: number, through?: number | null) => () => void;
 
     /**
-     * The people blocked gained these aliases: every row of every room held is masked again, in
-     * place, and nothing of theirs is read again for an earlier unblock.
-     */
-    remask: (added: readonly string[]) => void;
-
-    /**
      * The people blocked lost these aliases, whose withheld rows only a read gives back. A row read
      * before now and withheld for one of them is read again by its room's next caught-up pass, so
      * the room on screen gets them back from the resync the unblock starts, and a room not on screen
@@ -838,7 +832,19 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             update(message, true);
         }
     },
-    (channelId, isRefused) => isRefused && forget(channelId));
+    (channelId, isRefused) => isRefused && forget(channelId),
+    added => {
+        // a person blocked again is withheld by the set from here on, so nothing is read for them
+        for (const alias of added) {
+            released.delete(alias.toLowerCase());
+        }
+        for (const timeline of states.values()) {
+            maskHeld(timeline.messages, mask);
+        }
+        for (const window of windows.values()) {
+            maskHeld(window.messages, mask);
+        }
+    });
 
     /**
      * Takes a newest page read when the live counter stood at readAt. When it joins what is held
@@ -1909,19 +1915,6 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
 
         keepThreadRead: (rootId: number | null): void => {
             openThreadRootId = rootId;
-        },
-
-        remask: (added: readonly string[]): void => {
-            // a person blocked again is withheld by the set from here on, so nothing is read for them
-            for (const alias of added) {
-                released.delete(alias.toLowerCase());
-            }
-            for (const timeline of states.values()) {
-                maskHeld(timeline.messages, mask);
-            }
-            for (const window of windows.values()) {
-                maskHeld(window.messages, mask);
-            }
         },
 
         release: (aliases: readonly string[]): void => {

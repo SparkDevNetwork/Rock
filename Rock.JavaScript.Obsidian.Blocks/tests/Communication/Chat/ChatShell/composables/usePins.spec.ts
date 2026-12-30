@@ -257,7 +257,9 @@ describe("the pinned list", () => {
 
     test("a pinner or an author the reader blocks since is no longer named", async () => {
         let blocked = false;
+        const revisions = new MessageRevisions();
         const pins = createPins({
+            revisions,
             call: async () => ok({ pins: [pin(9, "2026-11-28T10:00:00Z", { person_alias_guid: marcus })], rev: 12 }),
             mask: message => blocked && message.person_alias_guid === marcus ? { ...message, blocked: true } : message,
             isBlocked: guid => blocked && guid === marcus,
@@ -266,7 +268,7 @@ describe("the pinned list", () => {
         await pins.open(team);
 
         blocked = true;
-        pins.remask();
+        revisions.remask([marcus]);
 
         expect(pins.state.rows[0].blocked).toBe(true);
         expect(pins.state.rows[0].pinned_by).toEqual({ person_alias_guid: marcus, nick_name: null, last_name: null, avatar_url: null });

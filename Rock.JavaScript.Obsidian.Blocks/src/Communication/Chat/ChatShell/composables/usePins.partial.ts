@@ -86,9 +86,6 @@ export type Pins = {
     /** Reads the open list again, after the connection came back. */
     resync: () => void;
 
-    /** The people blocked gained someone: each row and pinner is masked again, in place. */
-    remask: () => void;
-
     /** Ends the list for good. */
     stop: () => void;
 };
@@ -122,6 +119,10 @@ export function createPins(dependencies: PinsDependencies): Pins {
             readTurn++;
             state.rows = [];
         }
+    },
+    () => {
+        maskHeld(state.rows, dependencies.mask);
+        state.rows.forEach(maskPinner);
     });
 
     let isStopped = false;
@@ -260,11 +261,6 @@ export function createPins(dependencies: PinsDependencies): Pins {
             if (!isStopped && state.channelId) {
                 void read(state.channelId, false);
             }
-        },
-
-        remask: (): void => {
-            maskHeld(state.rows, dependencies.mask);
-            state.rows.forEach(maskPinner);
         },
 
         stop: (): void => {

@@ -150,11 +150,14 @@ type Holder = (channelId: string, id: number, update: (message?: TimelineMessage
  * again unless refused: the platform answers only what they may read. Other views wait for a refusal. */
 type Loss = (channelId: string, isRefused: boolean) => unknown;
 
+/** The people blocked gained these aliases. A holder masks again, in place, every copy it shows. */
+type Remask = (added: readonly string[]) => void;
+
 /** One per shell. Holders look up their current rows only after the ledger accepts the change.
  * No row references survive a close, replacement or room switch. */
 export class MessageRevisions {
     readonly ledger: RevisionLedger = new Map();
-    private readonly keepers: { mask: MessageMask, show: Holder, lost: Loss }[] = [];
+    private readonly keepers: { mask: MessageMask, show: Holder, lost: Loss, remask: Remask }[] = [];
     private readonly quotedBy = new Map<number, Map<number, string>>();
     private readonly lostAt = new Map<string, number>();
     sequence = 0;
@@ -171,9 +174,18 @@ export class MessageRevisions {
             .map(row => land(row, this.read(row.channel_id, messageOf(row), revOf(row), asked)));
     }
 
-    /** Whatever keeps messages answers both calls, or it does not compile. */
-    register(mask: MessageMask, show: Holder, lost: Loss): void {
-        this.keepers.push({ mask, show, lost });
+    /** Whatever keeps messages answers all three calls, or it does not compile. */
+    register(mask: MessageMask, show: Holder, lost: Loss, remask: Remask): void {
+        this.keepers.push({ mask, show, lost, remask });
+    }
+
+    /**
+     * The people blocked gained these aliases. What a holder has may no longer be the timeline's own
+     * row, so each masks its own copies. Ones a read brings back after an unblock are that read's;
+     * a copy no read brings back stays withheld, the safe side, until the person looks again.
+     */
+    remask(added: readonly string[]): void {
+        this.keepers.forEach(keeper => keeper.remask(added));
     }
 
     /** A room left the reader's list, or refused them. */

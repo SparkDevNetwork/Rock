@@ -193,9 +193,6 @@ export type Search = {
     /** The panel closed: anything on its way is dropped. */
     close: () => void;
 
-    /** The people blocked gained someone: their rows go and the rest are masked again, in place. */
-    remask: () => void;
-
     /** Chat is back: a search or files list the connection failed is read again, as its waiting line promised. */
     resync: () => void;
     stop: () => void;
@@ -790,6 +787,16 @@ export function createSearch(dependencies: SearchDependencies): Search {
         if (isShown && isShort && !isRefused && state.ranQuery !== null) {
             void runQuery(state.ranQuery);
         }
+    },
+    // the rows and files of someone blocked go
+    () => {
+        maskHeld(state.rows.map(row => row.message), mask);
+        if (state.rows.some(row => row.message.blocked)) {
+            state.rows = state.rows.filter(row => !row.message.blocked);
+        }
+        if (state.files.rows.some(row => isBlockedSender(row.sender?.person_alias_guid))) {
+            state.files.rows = state.files.rows.filter(row => !isBlockedSender(row.sender?.person_alias_guid));
+        }
     });
 
     return {
@@ -963,16 +970,6 @@ export function createSearch(dependencies: SearchDependencies): Search {
             arrivals = null;
             state.files.isLoading = false;
             state.files.isLoadingMore = false;
-        },
-
-        remask: (): void => {
-            maskHeld(state.rows.map(row => row.message), mask);
-            if (state.rows.some(row => row.message.blocked)) {
-                state.rows = state.rows.filter(row => !row.message.blocked);
-            }
-            if (state.files.rows.some(row => isBlockedSender(row.sender?.person_alias_guid))) {
-                state.files.rows = state.files.rows.filter(row => !isBlockedSender(row.sender?.person_alias_guid));
-            }
         },
 
         resync: (): void => {

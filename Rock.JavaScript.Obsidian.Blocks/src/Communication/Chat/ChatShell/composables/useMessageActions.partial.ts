@@ -273,12 +273,6 @@ export type MessageActions = {
     /** Drops the quote of a conversation or thread. */
     cancelQuote: (key: string) => void;
 
-    /**
-     * The people blocked gained someone: each quote waiting is masked again, in place. A quote is
-     * the row it was started from, but a later page can have put a newer copy in that row's place.
-     */
-    remask: () => void;
-
     /** The open conversation changed: the editor and the confirm belong to the one left. */
     switchConversation: (channelId: string | null) => void;
 
@@ -752,6 +746,9 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
     const { revisions } = dependencies.timelines;
 
     revisions.register(mask, (_channelId, id, update) => {
+        if (state.confirmingDelete?.message.id === id) {
+            update(state.confirmingDelete.message);
+        }
         for (const [key, message] of Object.entries(state.quotes)) {
             if (message.id === id) {
                 update(message);
@@ -763,7 +760,12 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
         }
     },
     // a quote waits in its own conversation's box, which goes from the screen with that conversation
-    () => { });
+    () => { },
+    () => maskHeld([
+        ...Object.values(state.quotes),
+        ...Object.values(state.crossings).map(crossing => crossing.quoted),
+        ...(state.confirmingDelete ? [state.confirmingDelete.message] : [])
+    ], mask));
 
     let isStopped = false;
 
@@ -1181,10 +1183,6 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                     delete state.crossings[key];
                 }
             }
-        },
-
-        remask: (): void => {
-            maskHeld(Object.values(state.quotes), mask);
         },
 
         cancelQuote: (key: string): void => {

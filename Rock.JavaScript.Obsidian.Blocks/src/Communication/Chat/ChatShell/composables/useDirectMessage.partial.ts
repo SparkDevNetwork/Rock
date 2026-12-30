@@ -206,9 +206,6 @@ export type DirectMessages = {
     /** The last few messages of the conversation found, oldest first; null until read, or when the read failed. */
     recent: TimelineMessage[] | null;
 
-    /** The people blocked gained someone: the found conversation's look is masked again, in place. */
-    remask: () => void;
-
     /** A refusal Rock gave about one of the people chosen, for the strip that offers to take them out. */
     refused: { person: PersonRow, text: string } | null;
 
@@ -710,7 +707,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             lookupGeneration++;
             state.recent = null;
         }
-    });
+    },
+    () => maskHeld(state.recent ?? [], mask));
 
     /**
      * Reads the found conversation's last few messages for its lookup, which only lands while
@@ -849,12 +847,6 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     return Object.assign(state, {
         retryLookup: lookUp,
-
-        remask: (): void => {
-            if (state.recent) {
-                maskHeld(state.recent, mask);
-            }
-        },
 
         giveBack: (message: ReturnedMessage): void => {
             if (!sayReturned(message)) {

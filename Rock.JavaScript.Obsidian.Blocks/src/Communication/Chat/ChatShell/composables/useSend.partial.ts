@@ -668,9 +668,6 @@ export type Sender = {
     /** Drops a failed row. */
     discard: (localId: string) => void;
 
-    /** The people blocked gained someone: the quotes rows carry are masked again, in place. */
-    remask: () => void;
-
     /**
      * A copy of a message reached the page: put in a timeline, or in the open thread. One sent
      * under a key of this session settles that send.
@@ -723,7 +720,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
         }
     },
     // a row is the person's own words, which wait for them whatever becomes of the room
-    () => { });
+    () => { },
+    () => maskHeld(rows.flatMap(row => row.quoted ?? []), dependencies.mask));
 
     // The id each key's message landed under. A key in here is posted, whatever an answer still
     // on its way says: the answer may have been lost, or refused a replay of a different text.
@@ -1125,7 +1123,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
     }
 
     const sender: Sender = {
-        remask: () => maskHeld(rows.flatMap(row => row.quoted ?? []), dependencies.mask),
         get hasPending() { return rows.length > 0; },
         get hasFiles() { return rows.some(row => !!row.attachments?.length); },
         hasQueued: localId => sentKeys.has(localId),
@@ -1167,11 +1164,11 @@ export function createSender(dependencies: SenderDependencies): Sender {
             dependencies.motion.sent(localId, quoteKey(channelId, reply?.parentId));
 
             // The box's original comes back with the words. A crossing carries the preview frozen
-            // when the person chose it.
+            // when the person chose it, whose author may have been blocked since.
             const inBox = typeof quotedMessageId === "number" ? dependencies.quoteTaken?.(channelId, reply?.parentId) : undefined;
             const taken = inBox?.id === quotedMessageId ? inBox : undefined;
             const preview = crossing?.quoted ?? (taken ? quotePreview(taken) : undefined);
-            const quoted = preview && layOnQuote(revisions.ledger, preview);
+            const quoted = preview && dependencies.mask(layOnQuote(revisions.ledger, preview));
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
             // Words that stood in the box as such a send was refused are for its people, and while a

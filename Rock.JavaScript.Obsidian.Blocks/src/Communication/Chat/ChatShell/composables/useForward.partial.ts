@@ -28,7 +28,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { computed, reactive, shallowReactive, shallowRef, watch } from "vue";
 import { isConnectionCause, messageForError } from "../errors.partial";
-import { MessageMask } from "../heldMessage.partial";
+import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { MessageRevisions } from "../revisions.partial";
 import { ChatError, ChatPerson, PersonRow, QuoteKind, RoomKind, RoomPick, SidebarRow, TimelineMessage } from "../types.partial";
 import { rowPeople } from "../ui/face.partial";
@@ -468,7 +468,8 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             update(state.message);
         }
     },
-    (channelId, isRefused) => isRefused && state.sourceChannelId === channelId && clear());
+    (channelId, isRefused) => isRefused && state.sourceChannelId === channelId && clear(),
+    () => maskHeld(state.message ? [state.message] : [], dependencies.mask));
 
     /** What the dialog says of the last forward goes as its choices change or Forward is pressed again. */
     function clearFailure(): void {

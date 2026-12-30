@@ -27,6 +27,7 @@
 import { createSearch, searchDateSince } from "../../../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
 import { MessageMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { CallResult } from "../../../../../src/Communication/Chat/ChatShell/platformCall.partial";
+import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
 import { PersonRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 // #region Fixtures
@@ -108,6 +109,7 @@ function maskOver(blocked: Set<string>): MessageMask {
 
 function setup(): {
     search: ReturnType<typeof createSearch>,
+    revisions: MessageRevisions,
     calls: Array<Record<string, unknown>>,
     answers: Array<CallResult | Deferred<CallResult>>,
     blocked: Set<string>,
@@ -117,7 +119,9 @@ function setup(): {
     const answers: Array<CallResult | Deferred<CallResult>> = [];
     const blocked = new Set<string>();
     const clock = { now: Date.parse("2026-11-28T15:00:00Z") };
+    const revisions = new MessageRevisions();
     const search = createSearch({
+        revisions,
         call: async (name, args) => {
             expect(name).toBe("chat_search_messages");
             calls.push(args);
@@ -127,7 +131,7 @@ function setup(): {
         mask: maskOver(blocked),
         now: () => clock.now
     });
-    return { search, calls, answers, blocked, clock };
+    return { search, revisions, calls, answers, blocked, clock };
 }
 
 const annaRow: PersonRow = { person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes", avatar_url: null };
@@ -489,7 +493,7 @@ describe("rows", () => {
         await s.search.begin({ scope: "all", channelId: null, query: "hike" });
 
         s.blocked.add(ben);
-        s.search.remask();
+        s.revisions.remask([...s.blocked]);
 
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([5]);
         expect((s.search.state.rows[0].message.quoted as unknown as Record<string, unknown>).sender_nick_name).toBeNull();
@@ -597,6 +601,7 @@ function carried(id: string, kind: "image" | "file" | "gif", name = `${id}.jpg`)
 
 function filesSetup(): {
     search: ReturnType<typeof createSearch>,
+    revisions: MessageRevisions,
     calls: Array<{ name: string, args: Record<string, unknown> }>,
     fileCalls: () => Array<Record<string, unknown>>,
     messageCalls: () => Array<Record<string, unknown>>,
@@ -608,7 +613,9 @@ function filesSetup(): {
     const files: Array<CallResult | Deferred<CallResult>> = [];
     const messages: Array<CallResult | Deferred<CallResult>> = [];
     const blocked = new Set<string>();
+    const revisions = new MessageRevisions();
     const search = createSearch({
+        revisions,
         call: async (name, args) => {
             calls.push({ name, args });
             const queue = name === "chat_list_files" ? files : messages;
@@ -620,6 +627,7 @@ function filesSetup(): {
     });
     return {
         search,
+        revisions,
         calls,
         fileCalls: () => calls.filter(c => c.name === "chat_list_files").map(c => c.args),
         messageCalls: () => calls.filter(c => c.name === "chat_search_messages").map(c => c.args),
@@ -903,7 +911,7 @@ describe("files", () => {
         expect(s.search.state.files.rows.map(r => r.id)).toEqual(["f2"]);
 
         s.blocked.add(anna);
-        s.search.remask();
+        s.revisions.remask([...s.blocked]);
 
         expect(s.search.state.files.rows).toEqual([]);
     });

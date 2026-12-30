@@ -1251,8 +1251,7 @@ describe("a block, as what a reaction writes is masked", () => {
             call: async () => ({ ok: true, data: { people: [], blocked_aliases: [] } }),
             onChanged: () => undefined,
             remask: added => {
-                timelines.remask(added);
-                threads.remask();
+                timelines.revisions.remask(added);
             },
             notify: () => undefined
         });

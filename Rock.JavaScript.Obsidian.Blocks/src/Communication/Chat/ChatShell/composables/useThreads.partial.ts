@@ -271,9 +271,6 @@ export type Threads = {
     /** Reads the open thread again, as Try again beside a failed reread asks. */
     refreshThread: () => void;
 
-    /** The people blocked gained someone: the open thread and the list's roots are masked again, in place. */
-    remask: () => void;
-
     /** Stops for good: nothing more is fetched and no answer reaches the screen. */
     stop: () => void;
 };
@@ -1068,6 +1065,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             const thisFetch = ++listFetch;
             queueMicrotask(() => thisFetch === listFetch && void fetchList(mode));
         }
+    },
+    () => {
+        const thread = state.thread;
+        if (thread) {
+            maskHeld(thread.root ? [thread.root, ...thread.replies] : thread.replies, mask);
+        }
+        maskHeld(state.list.rows.map(row => row.root), mask);
     });
 
     /** Reads the list again, in place, while it is shown. */
@@ -1399,14 +1403,6 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         },
 
         refreshThread: () => void rereadThread(),
-
-        remask: (): void => {
-            const thread = state.thread;
-            if (thread) {
-                maskHeld(thread.root ? [thread.root, ...thread.replies] : thread.replies, mask);
-            }
-            maskHeld(state.list.rows.map(row => row.root), mask);
-        },
 
         stop: (): void => {
             isStopped = true;

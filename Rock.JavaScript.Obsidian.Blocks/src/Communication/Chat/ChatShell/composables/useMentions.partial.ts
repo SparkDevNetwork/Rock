@@ -168,8 +168,6 @@ export type Mentions = {
      */
     resync: () => void;
 
-    /** The people blocked gained someone: the inbox lets go of their mentions and masks the rest again, in place. */
-    remask: () => void;
     jump: (row: MentionRow) => Promise<void>;
     setUnread: (entries: UnreadMention[]) => void;
 
@@ -313,6 +311,13 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             inbox.isRefreshing = true;
             const generation = ++inboxGeneration;
             queueMicrotask(() => generation === inboxGeneration && void refreshInbox());
+        }
+    },
+    // the inbox lets go of the mentions by someone blocked
+    () => {
+        maskHeld(state.inbox.rows.map(row => row.message), mask);
+        if (state.inbox.rows.some(row => row.message.blocked)) {
+            state.inbox.rows = state.inbox.rows.filter(row => !row.message.blocked);
         }
     });
 
@@ -729,13 +734,6 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
         },
 
         applyMessageEvent: revisions.apply,
-
-        remask: (): void => {
-            maskHeld(state.inbox.rows.map(row => row.message), mask);
-            if (state.inbox.rows.some(row => row.message.blocked)) {
-                state.inbox.rows = state.inbox.rows.filter(row => !row.message.blocked);
-            }
-        },
 
         jump: async (row): Promise<void> => {
             if (isStopped) {

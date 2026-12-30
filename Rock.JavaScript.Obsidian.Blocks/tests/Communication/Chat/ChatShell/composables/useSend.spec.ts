@@ -16,14 +16,14 @@
 //
 // Sending: a pending row at once, a timeline message once confirmed, and a failed send that
 // keeps its text so it can be sent again.
-import { createSender, isComposerOpen, mediaArgs, useSlowSend, isInConversation, isOwnedByConversation, JoinResult, lockedReason, newLocalId, sendFailure, SendResult, SenderDependencies, textAfterSend } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
+import { createSender, isComposerOpen, mediaArgs, useSlowSend, isInConversation, isOwnedByConversation, JoinResult, lockedReason, newLocalId, quotePreview, sendFailure, SendResult, SenderDependencies, textAfterSend } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { mount } from "@vue/test-utils";
 import { computed, defineComponent, reactive, ref } from "vue";
 import { sendingQuietMs } from "../../../../../src/Communication/Chat/ChatShell/feedLayout.partial";
 import { createDrafts, Drafts, DraftStorage } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { quoteKey } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createTimelines } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
-import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
+import { blockedCopy, platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { createMessageMotion } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import { AttachmentItem, ChatErrorSeverity, GifItem, PendingMessage, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
@@ -50,6 +50,7 @@ async function setup(answers: Array<SendResult | Deferred<SendResult>>, extra: P
 
     const sender = createSender({
         motion: createMessageMotion(),
+        mask: platformMask,
         send: (_c, body) => {
             sent.push(body);
             const answer = answers.shift() as SendResult | Deferred<SendResult>;
@@ -994,6 +995,7 @@ describe("a quoted send", () => {
         await timelines.loadNewest(channel);
         const sender = createSender({
             motion: createMessageMotion(),
+            mask: platformMask,
             send: ((_c: string, body: string, key?: string, _reply?: unknown, quotedMessageId?: number) => {
                 sent.push({ body, key, quotedMessageId });
                 return Promise.resolve(answers.shift() as SendResult);
@@ -1071,6 +1073,7 @@ describe("a send that carries a message across rooms", () => {
         await timelines.loadNewest(channel);
         const sender = createSender({
             motion: createMessageMotion(),
+            mask: platformMask,
             send: ((_c: string, body: string, sentKey?: string, _reply?: unknown, quotedMessageId?: number, _files?: unknown, quoteKind?: unknown) => {
                 sent.push({ body, key: sentKey, quotedMessageId, quoteKind });
                 return Promise.resolve(answers.shift() as SendResult);
@@ -1110,7 +1113,7 @@ describe("a send that carries a message across rooms", () => {
         const answer = deferred<SendResult>();
         const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }), fetchPage: async () => ({ messages: [], read_cursor: null, unread_count: 0, has_more: false }) });
         await timelines.loadNewest(channel);
-        const sender = createSender({ motion: createMessageMotion(), send: () => answer.promise, timelines, personAliasGuid: me, newLocalId: () => key });
+        const sender = createSender({ mask: platformMask, motion: createMessageMotion(), send: () => answer.promise, timelines, personAliasGuid: me, newLocalId: () => key });
 
         const sending = sender.send(channel, "", undefined, undefined, 40, undefined, { kind: "forward", quoted: original });
 
@@ -1155,6 +1158,7 @@ describe("a send settles on the first copy of its message", () => {
         await timelines.loadNewest(channel);
         sender = createSender({
             motion: createMessageMotion(),
+            mask: platformMask,
             send: (_c, body, key) => {
                 sent.push({ body, key });
                 const answer = answers.shift() as SendResult | Deferred<SendResult>;
@@ -2704,6 +2708,15 @@ describe("a send's row carries what it was sent with", () => {
     function sendQuoting(sender: ReturnType<typeof createSender>, body: string, quotedMessageId: number): Promise<boolean> {
         return sender.send(channel, body, undefined, undefined, quotedMessageId);
     }
+
+    // Forwarding to several conversations takes a while, and each row is put up from the one frozen copy.
+    test("a quote carried from another room is withheld from a row put up after its author was blocked", async () => {
+        const { sender } = await setup([deferred<SendResult>()], { mask: m => m.person_alias_guid === anna ? blockedCopy(m) : m });
+
+        void sender.sendForward(channel, "For you", 40, { kind: "forward", quoted: quotePreview(original) });
+
+        expect(sender.pending(channel)[0].quoted).toMatchObject({ blocked: true, body: null, sender_nick_name: null });
+    });
 
     test("a quoted send's row carries the quote at once, and its confirmed copy keeps it", async () => {
         const answer = deferred<SendResult>();

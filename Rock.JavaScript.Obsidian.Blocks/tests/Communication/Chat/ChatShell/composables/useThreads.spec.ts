@@ -2001,7 +2001,7 @@ describe("a block, as what the threads hold is masked where it is written", () =
         blocks = createBlocks({
             call: async () => ({ ok: true, data: { people: [], blocked_aliases: [] } }),
             onChanged: () => undefined,
-            remask: () => threads.remask(),
+            remask: added => timelines.revisions.remask(added),
             notify: () => undefined
         });
         blocks.setAliases([]);

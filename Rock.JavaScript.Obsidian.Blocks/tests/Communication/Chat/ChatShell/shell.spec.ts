@@ -27,6 +27,7 @@ import { rememberedChannelKey, revealCeilingMs } from "../../../../src/Communica
 import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw, watch, watchEffect } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
+import { crossingOf } from "../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
 import { HistoryPage, MentionRow, PersonRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
@@ -10866,6 +10867,55 @@ describe("blocking", () => {
         }
         return h;
     }
+
+    /** Sam's words as the room's newest page brings them, each read a new copy of the row. */
+    async function readSamsWords(h: ReturnType<typeof build>): Promise<TimelineMessage> {
+        const reading = h.shell.timelines.loadNewest(channelA);
+        await settle();
+        const newest = page(10);
+        newest.messages[0] = { ...newest.messages[0], person_alias_guid: sam, sender_nick_name: "Sam", body: "Sam's words" };
+        h.history[channelA].shift()!.resolve(fakeResponse(200, newest));
+        await reading;
+        await settle();
+        return h.shell.timelines.state(channelA).messages.find(m => m.id === 10)!;
+    }
+
+    // A read puts a new copy in the timeline, so what was opened before it holds one of its own.
+    test.each<[string, (h: ReturnType<typeof build>, message: TimelineMessage) => () => unknown]>([
+        ["the forward dialog", (h, message) => {
+            h.shell.forwards.ask(channelA, message);
+            return () => h.shell.forwards.state.message;
+        }],
+        ["a leader's remove confirm", (h, message) => {
+            h.shell.messageActions.askRemove(channelA, message);
+            return () => h.shell.messageActions.state.confirmingDelete?.message;
+        }],
+        ["a quote waiting in a box", (h, message) => {
+            h.shell.messageActions.startQuote("box", message);
+            return () => h.shell.messageActions.state.quotes["box"];
+        }],
+        ["a quote taken to a direct message", (h, message) => {
+            h.shell.messageActions.startQuote("box", message, crossingOf("reply", h.shell.channels.rows, channelA, message));
+            return () => h.shell.messageActions.state.crossings["box"].quoted;
+        }]
+    ])("a block made on another device withholds the words %s already holds", async (_where, open) => {
+        const h = await startedBlocking([]);
+        try {
+            const held = open(h, await readSamsWords(h));
+            expect(held()).toMatchObject({ body: "Sam's words" });
+            await readSamsWords(h);
+
+            h.blocksAnswer.value = { people: [], blocked_aliases: [sam] };
+            h.bootstrap.value = { channels: [samRow], me: { blocked_aliases: [sam] } };
+            personal(h, "blocks.changed", { id: "e1" });
+            await settle();
+
+            expect(held()).toMatchObject({ blocked: true, body: null, sender_nick_name: null });
+        }
+        finally {
+            await h.shell.stop();
+        }
+    });
 
     test("the sidebar's set needs nothing read again, and a live message from someone in it lands collapsed", async () => {
         const h = await startedBlocking([sam]);
