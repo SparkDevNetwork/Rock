@@ -743,10 +743,10 @@ describe("a channel's @ badge with @all", () => {
 });
 
 describe("a row's accessible name", () => {
-    test("ends with a hidden suffix of mentions, unread and muted", () => {
+    test("ends with a hidden suffix of mentions, unread and notifications off", () => {
         const w = mountSidebar();
 
-        expect(rowOf(w, muted.channel_id).get("[data-testid='row-label-suffix']").text()).toBe(", private, 2 mentions, unread, muted");
+        expect(rowOf(w, muted.channel_id).get("[data-testid='row-label-suffix']").text()).toBe(", private, 2 mentions, unread, notifications off");
         expect(rowOf(w, muted.channel_id).get("[data-testid='row-label-suffix']").classes()).toContain("chat-sr-only");
     });
 

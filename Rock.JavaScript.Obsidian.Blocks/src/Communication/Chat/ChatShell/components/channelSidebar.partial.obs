@@ -910,7 +910,7 @@
             lookOf(row) === "community" && !row.is_public ? "private" : "",
             mentions > 0 ? `${mentions} mention${mentions === 1 ? "" : "s"}` : "",
             isUnread(row) ? "unread" : "",
-            isMuted(row) ? "muted" : ""
+            isMuted(row) ? "notifications off" : ""
         ].filter(part => part !== "");
 
         return parts.map(part => `, ${part}`).join("");

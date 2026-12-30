@@ -262,7 +262,7 @@ describe("a room's notify mode", () => {
         s.prefCalls[0].answer.resolve(written(team, { notify_mode: "silent" }));
         await settle();
 
-        expect(s.toasts.map(t => t.text)).toEqual(["Muted. A mention by name still reaches you."]);
+        expect(s.toasts.map(t => t.text)).toEqual(["Notifications off. A mention by name still reaches you."]);
 
         void s.prefs.setNotifyMode(team, "mentions", true);
         s.prefCalls[1].answer.resolve(written(team, { notify_mode: "mentions" }));
@@ -272,7 +272,7 @@ describe("a room's notify mode", () => {
         await settle();
 
         expect(s.toasts.map(t => t.text)).toEqual([
-            "Muted. A mention by name still reaches you.",
+            "Notifications off. A mention by name still reaches you.",
             "You'll be notified only when mentioned",
             readOnlySentence
         ]);

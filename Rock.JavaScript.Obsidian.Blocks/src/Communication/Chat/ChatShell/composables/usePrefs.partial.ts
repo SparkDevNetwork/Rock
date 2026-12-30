@@ -341,7 +341,7 @@ export type Prefs = {
 const notifyWords: Record<NotifyMode, { title: string, toast: string, icon: string }> = {
     all: { title: "All messages", toast: "You'll be notified about every message", icon: "bell" },
     mentions: { title: "Mentions only", toast: "You'll be notified only when mentioned", icon: "bell-at" },
-    silent: { title: "Off", toast: "Muted. A mention by name still reaches you.", icon: "bell-off" }
+    silent: { title: "Off", toast: "Notifications off. A mention by name still reaches you.", icon: "bell-off" }
 };
 
 /**
