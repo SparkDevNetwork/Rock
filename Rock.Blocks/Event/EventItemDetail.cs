@@ -27,6 +27,7 @@ using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
 using Rock.Security;
+using Rock.Security.SecurityGrantRules;
 using Rock.Tasks;
 using Rock.Utility;
 using Rock.ViewModels.Blocks;
@@ -270,7 +271,7 @@ namespace Rock.Blocks.Event
                 if ( isViewable )
                 {
                     box.Entity = GetEntityBagForView( entity, rockContext );
-                    box.SecurityGrantToken = GetSecurityGrantToken( entity );
+                    box.SecurityGrantToken = GetSecurityGrantToken( entity, rockContext );
                 }
                 else
                 {
@@ -283,7 +284,7 @@ namespace Rock.Blocks.Event
                 if ( box.IsEditable )
                 {
                     box.Entity = GetEntityBagForEdit( entity, rockContext );
-                    box.SecurityGrantToken = GetSecurityGrantToken( entity );
+                    box.SecurityGrantToken = GetSecurityGrantToken( entity, rockContext );
                 }
                 else
                 {
@@ -599,7 +600,7 @@ namespace Rock.Blocks.Event
                     entity.LoadAttributes( rockContext );
                 }
 
-                return GetSecurityGrantToken( entity );
+                return GetSecurityGrantToken( entity, rockContext );
             }
         }
 
@@ -607,8 +608,10 @@ namespace Rock.Blocks.Event
         /// Gets the security grant token that will be used by UI controls on
         /// this block to ensure they have the proper permissions.
         /// </summary>
+        /// <param name="entity">The event item being viewed or edited.</param>
+        /// <param name="rockContext">The rock context.</param>
         /// <returns>A string that represents the security grant token.</string>
-        private string GetSecurityGrantToken( EventItem entity )
+        private string GetSecurityGrantToken( EventItem entity, RockContext rockContext )
         {
             var securityGrant = new Rock.Security.SecurityGrant();
 
@@ -633,7 +636,58 @@ namespace Rock.Blocks.Event
                 }
             }
 
+            // The asset manager endpoints trust this token alone. The HTML
+            // editor is only shown to people who can edit the event item, so
+            // only they may browse and select existing files. Only block
+            // editors may upload, rename, move or delete files and folders.
+            var isEditable = entity != null && IsAuthorizedToEdit( entity, rockContext );
+
+            if ( isEditable && IsAssetManagerViewAuthorized() )
+            {
+                securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.VIEW ) );
+            }
+
+            if ( isEditable && IsAssetManagerEditAuthorized() )
+            {
+                securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.EDIT ) );
+                securityGrant.AddRule( new AssetAndFileManagerSecurityGrantRule( Authorization.DELETE ) );
+
+                // Uploads are checked separately from the asset manager, so
+                // allow uploads to the default folder the editor uses.
+                securityGrant.AddRule( new FileUploadSecurityGrantRule( "~/Content" ) );
+            }
+
             return securityGrant.ToToken();
+        }
+
+        /// <summary>
+        /// Determines whether the current person may browse and select
+        /// existing files with the asset manager. Requires VIEW, EDIT or
+        /// ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may browse the asset manager; otherwise <c>false</c>.</returns>
+        private bool IsAssetManagerViewAuthorized()
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return currentPerson != null
+                && ( BlockCache.IsAuthorized( Authorization.VIEW, currentPerson )
+                    || IsAssetManagerEditAuthorized() );
+        }
+
+        /// <summary>
+        /// Determines whether the current person may upload, rename, move
+        /// and delete files and folders with the asset manager. Requires EDIT
+        /// or ADMINISTRATE on the block.
+        /// </summary>
+        /// <returns><c>true</c> if the current person may manage files in the asset manager; otherwise <c>false</c>.</returns>
+        private bool IsAssetManagerEditAuthorized()
+        {
+            var currentPerson = GetCurrentPerson();
+
+            return currentPerson != null
+                && ( BlockCache.IsAuthorized( Authorization.EDIT, currentPerson )
+                    || BlockCache.IsAuthorized( Authorization.ADMINISTRATE, currentPerson ) );
         }
 
         /// <summary>
