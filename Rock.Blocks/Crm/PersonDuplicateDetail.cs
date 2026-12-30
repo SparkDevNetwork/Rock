@@ -166,6 +166,24 @@ namespace Rock.Blocks.Crm
                 return Enumerable.Empty<PersonDuplicateWrapper>().AsQueryable();
             }
 
+            /*
+                12/30/26 - CH
+
+                Look up the viewed person's status and type first. Comparing them to the duplicate's
+                inside the query makes SQL Server misjudge the row count and scan all of Person.
+
+                Reason: The grid was slow or timed out on large databases.
+            */
+            var viewedPerson = new PersonService( rockContext )
+                .Queryable( PersonService.PersonQueryOptions.AllRecords() )
+                .Where( p => p.Id == personId )
+                .Select( p => new { p.RecordStatusValueId, p.RecordTypeValueId } )
+                .FirstOrDefault();
+            if ( viewedPerson == null )
+            {
+                return Enumerable.Empty<PersonDuplicateWrapper>().AsQueryable();
+            }
+
             //// Take duplicates that aren't confirmed as NotDuplicate and aren't IgnoreUntilScoreChanges.
             //// Exclude rows where both aliases resolve to the same Person.
             var query = personDuplicateService.Queryable()
@@ -177,19 +195,21 @@ namespace Rock.Blocks.Crm
             // Don't include records where both the Person and Duplicate are inactive
             if ( this.GetAttributeValue( AttributeKey.IncludeInactive ).AsBoolean() == false )
             {
-                query = query.Where( pd => !(
-                    pd.PersonAlias.Person.RecordStatusValueId == recordStatusInactiveId
-                    && pd.DuplicatePersonAlias.Person.RecordStatusValueId == recordStatusInactiveId
-                ) );
+                if ( viewedPerson.RecordStatusValueId == recordStatusInactiveId )
+                {
+                    query = query.Where( pd => pd.DuplicatePersonAlias.Person.RecordStatusValueId != recordStatusInactiveId );
+                }
             }
 
             // Don't include records where either the Person or Duplicate is a Business
             if ( this.GetAttributeValue( AttributeKey.IncludeBusinesses ).AsBoolean() == false )
             {
-                query = query.Where( pd => !(
-                    pd.PersonAlias.Person.RecordTypeValueId == recordTypeBusinessId
-                    || pd.DuplicatePersonAlias.Person.RecordTypeValueId == recordTypeBusinessId
-                ) );
+                if ( viewedPerson.RecordTypeValueId == recordTypeBusinessId )
+                {
+                    return Enumerable.Empty<PersonDuplicateWrapper>().AsQueryable();
+                }
+
+                query = query.Where( pd => pd.DuplicatePersonAlias.Person.RecordTypeValueId != recordTypeBusinessId );
             }
 
             // Don't include records that don't meet the minimum confidence score
