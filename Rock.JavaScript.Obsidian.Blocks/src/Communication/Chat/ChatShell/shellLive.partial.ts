@@ -42,6 +42,14 @@ import { ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatError, MarkReadRes
 const channelChangedWaitMs = 5_000;
 
 /**
+ * The longest a page waits before reading everything again when told to, an estimate from the hosted
+ * measurements: twenty pages reading in the same moment held every send up for seconds, and over
+ * this wait they make about three reads a second. It ends before a room is told again, at most once
+ * in 30 seconds.
+ */
+const resyncWaitMs = 20_000;
+
+/**
  * The longest wait after words from Realtime this client does not know, an estimate. Each new
  * token answered with them again doubles the wait up to this, since a second recheck that gets the
  * same words learns nothing; a quiet twice this long starts the waits over.
@@ -79,7 +87,7 @@ export type ShellLiveDependencies = {
     onScheduledArrival?: (channel: string) => void;
 
     /** The shell's modules, each made before this. */
-    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges" | "terms">;
+    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges" | "terms">;
 
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -196,6 +204,55 @@ export type ShellLive = {
     stop: () => void;
 };
 
+/** A wait before a read every page would otherwise make in the same second. */
+type SpreadWait = {
+    /** Whether the read is still to come. */
+    readonly isPending: boolean;
+
+    /**
+     * Waits a random time, then reads. An ask while a wait is pending joins it, so a stream of asks
+     * still makes one read per wait rather than none or one each.
+     */
+    begin: (longestMs: number, shortestMs?: number) => void;
+
+    cancel: () => void;
+};
+
+/**
+ * Creates a wait that spreads one kind of read over the pages told at once. Nothing the person does
+ * goes through one.
+ *
+ * @param read The read it ends in.
+ * @param isStopped Whether the shell has stopped or its session ended, which has nobody to read for.
+ *
+ * @returns The wait.
+ */
+function createSpreadWait(read: () => void, isStopped: () => boolean): SpreadWait {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    return {
+        get isPending(): boolean {
+            return timer !== null;
+        },
+        begin: (longestMs, shortestMs = 0): void => {
+            if (timer !== null || isStopped()) {
+                return;
+            }
+            timer = setTimeout(() => {
+                timer = null;
+                if (!isStopped()) {
+                    read();
+                }
+            }, shortestMs + Math.random() * (longestMs - shortestMs));
+        },
+        cancel: (): void => {
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+        }
+    };
+}
+
 /** How recently a sidebar read must have landed for recovery to take it as its sidebar step. An estimate. */
 const recentSidebarMs = 5_000;
 
@@ -208,10 +265,18 @@ const recentSidebarMs = 5_000;
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
     const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, marks, isStopped } = dependencies;
-    const { reveal, channels, timelines, threads, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms } = modules;
+    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms } = modules;
 
-    /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
-    let recheckTimer: ReturnType<typeof setTimeout> | null = null;
+    /**
+     * The wait before a new token, so a signal every client hears at once does not bring them all to
+     * the token exchange in the same second, and one that repeats cannot loop a client at the
+     * exchange at round-trip speed.
+     */
+    const recheckWait = createSpreadWait(() => {
+        const isListRead = isWaitListAsked;
+        isWaitListAsked = false;
+        recheckThen(isListRead);
+    }, isStopped);
 
     /** Whether the recheck waiting reads the list with its good token, as words this client does not know ask. */
     let isWaitListAsked = false;
@@ -298,14 +363,17 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** The rooms closed until it is known whether the person may still read them. */
     const inDoubt = new Set<string>();
 
-    /**
-     * The wait before a read every page would otherwise make in the same second. While it is pending
-     * the list is owed a read, which it makes, or any read asked sooner.
-     */
-    let sidebarWait: ReturnType<typeof setTimeout> | null = null;
+    /** The wait before the list is read. While it is pending the list is owed a read, which it makes, or any read asked sooner. */
+    const sidebarWait = createSpreadWait(reloadSidebar, isStopped);
 
     /** Whether that read also owes what is on screen one, as a resync since the wait began has not made. */
     let isScreenOwed = false;
+
+    /** The wait before everything is read again, as the platform tells every page open on a room at once. */
+    const resyncWait = createSpreadWait(() => resync(), isStopped);
+
+    /** The resyncs whose list is still on its way, each of which reads what the panels hold once it is in. */
+    let resyncsOut = 0;
 
     // The room whose facts were asked for and never came, which the next sidebar read asks for again.
     let factsOwed: string | null = null;
@@ -323,42 +391,6 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * exchange, so a later read, as a rejoin's, asks for none.
      */
     let isStatusRead = false;
-
-    /** Cancels a recheck still waiting. */
-    function cancelRecheck(): void {
-        if (recheckTimer !== null) {
-            clearTimeout(recheckTimer);
-            recheckTimer = null;
-        }
-    }
-
-    /**
-     * Fetches a new token after a random wait, so a signal every client hears at once does not
-     * bring them all to the token exchange in the same second, and one that repeats cannot loop a
-     * client at the exchange at round-trip speed. An ask while a wait is pending joins it, so a
-     * stream of asks still makes one recheck per wait rather than none or one each.
-     *
-     * @param waitMs How long a wait this ask begins lasts.
-     * @param isListAsked Whether the good new token also reads the sidebar, however recent its last answer, which shows what the person may still see.
-     */
-    function recheckAfterWait(waitMs: number, isListAsked = false): void {
-        if (isStopped()) {
-            return;
-        }
-        isWaitListAsked ||= isListAsked;
-        if (recheckTimer !== null) {
-            return;
-        }
-        recheckTimer = setTimeout(() => {
-            recheckTimer = null;
-            const isListRead = isWaitListAsked;
-            isWaitListAsked = false;
-            // a session that ended during the wait has nobody to fetch a token for
-            if (!isStopped()) {
-                recheckThen(isListRead);
-            }
-        }, waitMs);
-    }
 
     /**
      * Fetches a new token, and when asked, reads the list once it is good, which shows what the
@@ -405,7 +437,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * again. Not while a read waits its turn, which sets the clock.
      */
     function mendIfDue(): void {
-        if (isStopped() || sidebarWait !== null) {
+        if (isStopped() || sidebarWait.isPending || resyncWait.isPending) {
             return;
         }
         const waitMs = mendAt - Date.now();
@@ -461,12 +493,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * for from now on, so it settles a read that was waiting, whose reason lies before.
      */
     function loadSidebar(): Promise<SidebarRow[]> {
-        if (sidebarWait !== null) {
-            clearTimeout(sidebarWait);
-            sidebarWait = null;
-            if (isScreenOwed) {
-                rereadMissed();
-            }
+        sidebarWait.cancel();
+        if (isScreenOwed) {
+            rereadMissed();
         }
         if (factsOwed !== null && factsOwed === state.activeChannelId) {
             rereadFacts(factsOwed);
@@ -652,6 +681,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         if (isPageLoad) {
             journal.push(...readHere());
         }
+        // a room whose revision moved since the last list may have lost a message this page never heard go
+        const moved = new Set(rows.filter(row => (channels.rowOf(row.channel_id)?.rev ?? row.rev) !== row.rev).map(row => row.channel_id));
         channels.batchRows(() => {
             // through the settings, which keep any room setting whose save is still out
             const unreadMentions = answer?.me?.unread_mentions ?? [];
@@ -696,6 +727,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
         }
 
+        if (moved.size > 0 && resyncsOut === 0) {
+            rereadHeld(moved);
+        }
+
         // The rooms past 100 members the person is in ring a bell each; the newest first, so the
         // cap leaves out the quietest, which the next list read mends.
         dependencies.reconcileRoom?.(rows.find(row => row.channel_id === state.activeChannelId && row.is_member)?.channel_id ?? null);
@@ -723,7 +758,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     function reloadAfterWait(): void {
         if (!isStopped()) {
             isScreenOwed = true;
-            sidebarWait ??= setTimeout(reloadSidebar, Math.random() * channelChangedWaitMs);
+            sidebarWait.begin(channelChangedWaitMs);
         }
     }
 
@@ -732,7 +767,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * screen may still be read, which the list may not say. A wait pending is their read too.
      */
     function reloadAfterLoss(): void {
-        if (sidebarWait === null) {
+        if (!sidebarWait.isPending) {
             reloadSidebar();
             rereadFacts(state.activeChannelId);
         }
@@ -756,7 +791,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * What this client holds may be out of date in a way no other event describes: the platform
      * says so, or the people blocked changed. Everything on screen is read again: the sidebar, the
      * open channel, its facts once the sidebar has said whether it still lists the room, the open
-     * thread, and the panel shown. Nothing is reminted: what the person may read has not changed.
+     * thread, and the panel shown. What the panels and the boxes hold of any room is read once the
+     * sidebar is in: a message that goes after that moves its room's revision past the one just
+     * listed, so the next sidebar tells of it. Nothing is reminted: what the person may read has not
+     * changed.
      *
      * @param landingSidebar The sidebar read whose answer is landing and asked for this, which
      * stands for the sidebar step; null reads the sidebar again.
@@ -764,23 +802,30 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     function resync(landingSidebar: Promise<unknown> | null = null): void {
         // everything below is read here, so a wait still pending owes the list alone
         isScreenOwed = false;
+        // a sidebar asked for before the platform told this page may predate what it told of
+        const sidebar = landingSidebar === null || resyncWait.isPending ? loadSidebar() : landingSidebar;
+        resyncWait.cancel();
+        resyncsOut++;
         const channelId = state.activeChannelId;
         // a room chosen while chat could not reach its server has never opened, so it opens now
         const isUnopened = channelId !== null && !timelines.state(channelId).isLoaded;
-        void (landingSidebar ?? loadSidebar())
+        void sidebar
             .catch(() => undefined)
             .then(() => {
+                resyncsOut--;
+                if (isStopped()) {
+                    return;
+                }
+                rereadHeld();
                 if (channelId && !isUnopened && state.activeChannelId === channelId) {
                     rereadFacts(channelId);
                 }
             });
-        mentions.resync();
         threads.resync();
         pins.resync();
         members.rejoined();
         blocks.resync();
         rooms.resync();
-        search.resync();
         profile.resync();
         nameBadges.resync();
         if (channelId && isUnopened) {
@@ -790,12 +835,29 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // The newest page redraws only the latest messages, so the channel then catches up from
             // it, but only while it is still on screen: one left meanwhile has nobody to catch up for.
             void timelines.loadNewest(channelId)
-                .then(() => state.activeChannelId === channelId ? timelines.onJoined(channelId) : undefined)
+                .then(() => state.activeChannelId === channelId ? timelines.reread(channelId) : undefined)
                 .catch(error => report(classifyPlatformError(error)));
         }
     }
 
-    /** Every holder of messages masks again what it holds, in place, and so does who is typing. */
+    /**
+     * Reads again the messages held outside a conversation's own view, whose topic this page may not
+     * hear: Search, the inbox and the quotes waiting in a box.
+     *
+     * @param rooms The rooms whose messages are read again; every room when left out.
+     */
+    function rereadHeld(rooms?: ReadonlySet<string>): void {
+        mentions.resync(rooms);
+        search.resync(rooms);
+        messageActions.resync(rooms);
+    }
+
+    /**
+     * Every holder of messages masks again what it holds, in place, and so does who is typing. The
+     * found conversation's look is a snapshot resync does not read, and of a quote waiting in a
+     * composer it learns only that the original changed, so after an unblock both stay withheld,
+     * the safe side, until the person looks again.
+     */
     function remask(added: readonly string[], asOf: number | null): void {
         timelines.revisions.remask(added);
         presence.remask();
@@ -863,12 +925,12 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             // person blocked is collapsed, and their face blanked, before anything holds it.
             const payload = blocks.maskEvent(event, rawPayload);
             if (event === "resync") {
-                resync();
+                resyncWait.begin(resyncWaitMs);
                 return;
             }
             if (event === "channel.changed") {
                 if (channelId === state.activeChannelId) {
-                    recheckAfterWait(Math.random() * channelChangedWaitMs);
+                    recheckWait.begin(channelChangedWaitMs);
                 }
                 return;
             }
@@ -932,7 +994,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
                 return;
             }
             if (event === "resync") {
-                resync();
+                resyncWait.begin(resyncWaitMs);
                 return;
             }
             // A room message carries no evidence of scheduling. Only the author's own topic
@@ -1053,11 +1115,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
             unknownErrorAt = now;
             const longestMs = Math.min(channelChangedWaitMs * 2 ** unknownErrorWaits, unknownErrorWaitMaxMs);
-            if (recheckTimer === null && !isStopped()) {
+            if (!recheckWait.isPending && !isStopped()) {
                 unknownErrorWaits++;
             }
+            // the good new token also reads the list, however recent its last answer
+            isWaitListAsked = true;
             // at least half the longest, so the floor grows with it and no wait is near nothing
-            recheckAfterWait(longestMs / 2 + Math.random() * longestMs / 2, true);
+            recheckWait.begin(longestMs, longestMs / 2);
         },
         onStatus: error => {
             // The hub has already left a channel whose read was revoked; the person is told, and the
@@ -1117,11 +1181,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
         },
         stop: () => {
-            cancelRecheck();
-            if (sidebarWait !== null) {
-                clearTimeout(sidebarWait);
-                sidebarWait = null;
-            }
+            recheckWait.cancel();
+            sidebarWait.cancel();
+            resyncWait.cancel();
             if (mendTimer !== null) {
                 clearTimeout(mendTimer);
                 mendTimer = null;

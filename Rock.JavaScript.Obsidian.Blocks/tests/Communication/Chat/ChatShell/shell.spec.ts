@@ -28,7 +28,7 @@ import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw,
 import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
 import { crossingOf } from "../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
-import { HistoryPage, MentionRow, PersonRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
+import { HistoryPage, MentionRow, PersonRow, QuotedMessage, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence, sendFailure } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
@@ -1555,6 +1555,22 @@ function personal(h: ReturnType<typeof build>, event: string, payload: unknown):
 }
 
 /**
+ * The platform tells the page to read everything again, on the person's own topic or with this
+ * payload on channel A's, and the wait that spreads the pages' reads runs out.
+ */
+function tellToReadAgain(h: ReturnType<typeof build>, inRoom?: unknown): void {
+    jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+    if (inRoom === undefined) {
+        personal(h, "resync", {});
+    }
+    else {
+        topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "resync", payload: inRoom });
+    }
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+}
+
+/**
  * A sidebar read refused with one of our codes: the list's own failure, which its own line tells,
  * where a failure the connection may have caused is the whole chat's to tell.
  */
@@ -2693,12 +2709,7 @@ describe("what the platform may send a released client", () => {
         const before = { ...h.counts };
         const pendingBefore = h.history[channelA]?.length ?? 0;
 
-        if (where === "personal") {
-            personal(h, "resync", {});
-        }
-        else {
-            topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "resync", payload: {} });
-        }
+        tellToReadAgain(h, where === "personal" ? undefined : {});
         await settle();
 
         expect(refreshBadges).toHaveBeenCalledTimes(1);
@@ -2707,11 +2718,52 @@ describe("what the platform may send a released client", () => {
         expect(h.counts.mints).toBe(before.mints);
     });
 
+    test.each(["one after the other", "both topics"])("pages told to read again read once each, within 20 seconds, a second telling joining the wait (%s)", async how => {
+        const h = await started();
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        jest.spyOn(Math, "random").mockReturnValue(0.99);
+        const before = h.counts.bootstraps;
+
+        personal(h, "resync", {});
+        jest.advanceTimersByTime(15_000);
+        if (how === "both topics") {
+            topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event: "resync", payload: {} });
+        }
+        else {
+            personal(h, "resync", {});
+        }
+        await settle();
+        expect(h.counts.bootstraps).toBe(before);
+
+        jest.advanceTimersByTime(5_000);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before + 1);
+
+        jest.advanceTimersByTime(20_000);
+        await settle();
+        expect(h.counts.bootstraps).toBe(before + 1);
+        await h.shell.stop();
+    });
+
+    test("a page closed or handed to somebody else while it waits to read again reads nothing", async () => {
+        const h = await started();
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+        personal(h, "resync", {});
+        const before = { ...h.counts };
+
+        await h.shell.stop();
+        jest.advanceTimersByTime(20_000);
+        await settle();
+
+        expect(h.counts).toEqual(before);
+    });
+
     test("a resync forgets the @ picker's held people, since who is in each room may have changed", async () => {
         const h = await started();
         const forget = jest.spyOn(h.shell.mentions, "resync");
 
-        personal(h, "resync", {});
+        tellToReadAgain(h);
+        await settle();
 
         expect(forget).toHaveBeenCalledTimes(1);
     });
@@ -2724,7 +2776,7 @@ describe("what the platform may send a released client", () => {
             await settle();
         }
 
-        personal(h, "resync", {});
+        tellToReadAgain(h);
         await settle();
         answerHistory(h, channelA, 10);
         await settle();
@@ -2739,7 +2791,7 @@ describe("what the platform may send a released client", () => {
             await settle();
         }
 
-        personal(h, "resync", {});
+        tellToReadAgain(h);
         await settle();
         // the person moves to another channel before the reload of the first one answers
         const toB = h.shell.selectChannel(channelB);
@@ -6596,7 +6648,7 @@ describe("the live sidebar", () => {
                 read.resolve(fakeResponse(200, { ...page(10), messages: [] }));
             }
             await settle();
-            personal(h, "resync", {});
+            tellToReadAgain(h);
             await settle();
             const old = h.history[channelA].shift()!;
             for (const room of [channelB, channelA]) {
@@ -6881,7 +6933,7 @@ describe("the live sidebar", () => {
             inRoomA(h, "message.visibility", { id: 10, state: "hidden", notice: "Under review", rev: 2 });
             inRoomA(h, "message.visibility", { id: 10, state: "visible", notice: null, body: "m10", rev: 3 });
             const quoted = { ...page(10).messages[0], body: null, visibility: "hidden" };
-            personal(h, "resync", {});
+            tellToReadAgain(h);
             await readRoomAgain(h, [page(40).messages[0], { ...page(41).messages[0], quoted_message_id: 10, quoted }], 6);
             inRoomA(h, "message.edited", { id: 10, body: "withheld words", pieces: null, edited_at: "2026-10-19T09:30:00Z", rev: 4 });
             const row = h.shell.timelines.state(channelA).messages.find(message => message.id === 41);
@@ -6900,7 +6952,7 @@ describe("the live sidebar", () => {
                 ...page(10).messages[0], reply_count: replies, thread_following: true, thread_unread: isRootUnread, participant_count: 1, last_reply_at: "2026-09-23T10:01:00Z", repliers: []
             });
             await readRoomAgain(h, page(10).messages, 3);
-            personal(h, "resync", {});
+            tellToReadAgain(h);
             await readRoomAgain(h, [root(heldCount, isHeldUnread)], 3);
             // the rejoin reads ahead, then the held messages again, which the event finds still out
             topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
@@ -6955,7 +7007,7 @@ describe("the live sidebar", () => {
             await h.shell.search.run();
             expect(wordsOf(h, "search")).toEqual(["m10"]);
 
-            personal(h, "resync", {});
+            tellToReadAgain(h);
             await readRoomAgain(h, [{ ...hiddenOne, body: null, visibility: "hidden", visibility_notice: "Under review" }], 13);
             if (fate === "late") {
                 inRoomA(h, "message.visibility", { id: 10, state: "visible", notice: null, body: "m10", rev: 12 });
@@ -7008,11 +7060,97 @@ describe("the live sidebar", () => {
             const quoted = await carry(h, original);
             expect(quoted()).toMatchObject({ id: 10, body: "m10" });
 
-            personal(h, "resync", {});
+            tellToReadAgain(h);
             await readRoomAgain(h, [{ ...page(10).messages[0], reply_count: 1 }], 11);
             inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 12 });
 
             expect(quoted()).toMatchObject({ id: 10, body: null, deleted_at: "2026-10-19T10:00:00Z" });
+            await h.shell.stop();
+        });
+
+        /** The sidebar read again by the mend clock, naming channel B at this revision. */
+        async function listAgain(h: ReturnType<typeof build>, rev: number): Promise<void> {
+            const list = snapshot();
+            h.bootstrap.value = { ...list, channels: list.channels.map(row => row.channel_id === channelB ? { ...row, rev } : row) };
+            await jest.advanceTimersByTimeAsync(270_000);
+            await settle();
+        }
+
+        const withdrawnTabs: Tab[] = ["mentions", "search"];
+
+        test.each(withdrawnTabs)("%s lets go of words deleted in a room that is not open once the list says the room moved, and reads nothing while none has", async tab => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const h = await startedLive();
+            await listAgain(h, 4);
+            h.listAnswers[calls[tab]] = () => across(tab, 20);
+            await openTab(h, tab);
+            await settle();
+            const reads = (): number => h.listCalls.filter(call => call.name === calls[tab]).length;
+            const before = reads();
+
+            await listAgain(h, 4);
+            expect(reads()).toBe(before);
+
+            h.listAnswers[calls[tab]] = () => ({ [tab === "search" ? "results" : tab]: [], has_more: false });
+            await listAgain(h, 6);
+            expect(reads()).toBe(before + 1);
+            expect(wordsOf(h, tab)).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test("Search lets go of words deleted since when the page is told to read again", async () => {
+            const h = await startedLive();
+            h.listAnswers.chat_search_messages = () => across("search", 20);
+            await openTab(h, "search");
+            expect(wordsOf(h, "search")).toEqual(["m20", "m21"]);
+
+            h.listAnswers.chat_search_messages = () => ({ results: [], has_more: false });
+            tellToReadAgain(h);
+            await settle();
+            expect(wordsOf(h, "search")).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test("words of one deleted message go at once while the page waits to read again", async () => {
+            const h = await startedLive();
+            h.listAnswers.chat_search_messages = () => ({ results: [{ channel_id: channelA, message: page(10).messages[0], parent_id: null, highlights: [] }], has_more: false });
+            await openTab(h, "search");
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            personal(h, "resync", {});
+
+            inRoomA(h, "message.deleted", { id: 10, deleted_at: "2026-10-19T10:00:00Z", rev: 12 });
+
+            expect(wordsOf(h, "search")).toEqual([null]);
+            expect(h.shell.timelines.state(channelA).messages.find(message => message.id === 10)?.body).toBeNull();
+            await h.shell.stop();
+        });
+
+        test.each([
+            ["a conversation", null, undefined, "chat_get_history"],
+            ["a thread", 7, undefined, "chat_get_thread_history"],
+            ["another room", null, channelB, "chat_get_history"]
+        ])("a quote waiting in the box of a message in %s empties when its original was deleted", async (_where, parentId, crossedFrom, name) => {
+            const h = await startedLive();
+            const original = { ...page(5).messages[0], parent_id: parentId } as TimelineMessage;
+            const gone = { ...original, body: null, deleted_at: "2026-10-19T10:00:00Z" };
+            const place = quoteKey(channelA, parentId);
+            const crossing = crossedFrom ? { kind: "reply" as const, quoted: { ...original } as unknown as QuotedMessage, channelId: crossedFrom } : undefined;
+            h.shell.messageActions.startQuote(place, original, crossing);
+            const { messageActions } = h.shell;
+
+            h.listAnswers.chat_get_thread_history = () => ({ messages: [gone], has_more: false, rev: 20 });
+            tellToReadAgain(h);
+            await settle();
+            if (name === "chat_get_history") {
+                // its own read, the last asked; the room's newest page is still out
+                h.history[crossedFrom ?? channelA].pop()!.resolve(fakeResponse(200, { ...page(5), messages: [gone], rev: 20 }));
+                await settle();
+            }
+
+            expect(messageActions.state.quotes[place]).toMatchObject({ id: 5, body: null, deleted_at: gone.deleted_at });
+            if (crossedFrom) {
+                expect(messageActions.state.crossings[place].quoted.body).toBeNull();
+            }
             await h.shell.stop();
         });
 
@@ -7076,7 +7214,7 @@ describe("the live sidebar", () => {
             h.listAnswers.chat_mark_thread_read = { read_cursor: 23, last_reply_id: 23, thread_unread: false };
             h.listAnswers.chat_follow_thread = (body: { p_follow: boolean }) => ({ following: body.p_follow, read_cursor: null });
 
-            personal(h, "resync", {});
+            tellToReadAgain(h);
             await settle();
             const early = h.history[channelA].shift()!;
             await h.shell.threads.openThread(channelA, 10);
@@ -7425,7 +7563,10 @@ describe("the live sidebar", () => {
             await settle();
 
             const reads = await readsOfRejoin(h, async () => {
+                // the shortest wait it can draw, which ends inside the rejoin's own
+                jest.spyOn(Math, "random").mockReturnValueOnce(0);
                 personal(h, "resync", {});
+                jest.advanceTimersByTime(0);
                 await settle();
             });
             expect(reads).toEqual({ sidebar: 1, facts: 1, mentions: 1, threads: 0 });
@@ -16556,9 +16697,9 @@ describe("a reply sent while the live connection was down, in the thread left op
     });
 
     test("a resync of everything reads the thread once", async () => {
-        const { h, read, threadReads, replies, live } = await inThread();
+        const { h, read, threadReads, replies } = await inThread();
         h.listAnswers["chat_get_thread_history"] = missed;
-        live.listeners["broadcast"]?.({ event: "resync", payload: { channel_id: channelA, rev: 7 } });
+        tellToReadAgain(h, { channel_id: channelA, rev: 7 });
         await settle();
         await read(7);
 
@@ -16607,7 +16748,7 @@ describe("chat turned off", () => {
         const h = await started();
         h.bootstrapRefusal.value = { status: 403, body: { code: "42501", message: code } };
 
-        personal(h, "resync", {});
+        tellToReadAgain(h);
         await settle();
 
         expect([h.shell.state.phase, h.shell.state.gate]).toEqual(["refused", gate]);
@@ -16692,7 +16833,7 @@ describe("a person the platform does not hold yet", () => {
         await advance(0);
         h.bootstrapRefusal.value = unknown;
         personal(h, "resync", {});
-        await advance(5000);
+        await advance(20_000);
 
         expect(h.counts.bootstraps).toBeGreaterThan(1);
         expect(ensurePerson).not.toHaveBeenCalled();

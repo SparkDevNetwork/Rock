@@ -480,6 +480,9 @@ export type ReplyTarget = {
 export type QuoteCrossing = {
     kind: QuoteKind;
     quoted: QuotedMessage;
+
+    /** The original's room, which a quote waiting in a box is read again from. */
+    channelId?: string;
 };
 
 /** What the sender reaches outside itself. */
@@ -1195,7 +1198,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 ...(attempt && !attempt.opening && crossing?.kind !== "forward" ? { isFirstMessage: true } : {}),
                 ...(reply ? { parentId: reply.parentId, isShownInChannel: reply.isShownInChannel } : {}),
                 ...(typeof quotedMessageId === "number" ? { quotedMessageId } : {}),
-                ...(crossing ? { quoteKind: crossing.kind } : {}),
+                ...(crossing ? { quoteKind: crossing.kind, quoteChannelId: crossing.channelId } : {}),
                 ...(mentions.length ? { mentions: [...mentions] } : {}),
                 ...(attachments?.length ? { attachments } : {})
             }));

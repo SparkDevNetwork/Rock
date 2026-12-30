@@ -37,10 +37,10 @@ import { InjectionKey, reactive, toRaw } from "vue";
 import { failedWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
-import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
+import { CardPlace, ChatError, DisplayPiece, HistoryPage, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
-import { layNewer, layOnQuote } from "../revisions.partial";
+import { layNewer, layOnQuote, revOf } from "../revisions.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
@@ -269,6 +269,9 @@ export type MessageActions = {
 
     /** Quotes a message into the next send of a conversation or thread, with how it crosses from another room when it does. */
     startQuote: (key: string, message: TimelineMessage, crossing?: QuoteCrossing) => void;
+
+    /** Reads the original of each quote waiting in a box again, of every room or of those named, so one deleted since goes from the box too. */
+    resync: (rooms?: ReadonlySet<string>) => void;
 
     /** Drops the quote of a conversation or thread. */
     cancelQuote: (key: string) => void;
@@ -1182,6 +1185,30 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 else {
                     delete state.crossings[key];
                 }
+            }
+        },
+
+        // A page of one, ending at the message, through the one way in for what is read: a deletion
+        // or a hide found there reaches every view that holds it. One read by the time it is sent
+        // changes nothing, and one that cannot be read is asked again by the next.
+        resync: (rooms?: ReadonlySet<string>): void => {
+            for (const [key, message] of Object.entries(state.quotes)) {
+                const crossing = state.crossings[key];
+                const channelId = crossing ? crossing.channelId : key.split("/")[0];
+                if (isStopped || message.deleted_at || !channelId || (rooms && !rooms.has(channelId))) {
+                    continue;
+                }
+                const asked = revisions.sequence;
+                const page = { p_before_id: message.id + 1, p_limit: 1 };
+                void (typeof message.parent_id === "number"
+                    ? dependencies.call("chat_get_thread_history", { p_root_id: message.parent_id, ...page })
+                    : dependencies.call("chat_get_history", { p_channel_id: channelId, p_after_id: null, ...page })
+                ).then(result => {
+                    const read = result.ok ? (result.data as Partial<HistoryPage> | null)?.messages?.find(row => row.id === message.id) : undefined;
+                    if (read && result.ok && !isStopped) {
+                        revisions.read(channelId, read, revOf(result.data), asked);
+                    }
+                });
             }
         },
 

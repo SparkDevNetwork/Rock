@@ -1464,7 +1464,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             drafts.setAlsoSent(place, row.isShownInChannel === true);
             // a quote chosen since stays, as a GIF does
             if (row.quotedMessage && !messageActions.state.quotes[place]) {
-                messageActions.startQuote(place, row.quotedMessage, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted } : undefined);
+                messageActions.startQuote(place, row.quotedMessage, row.quoteKind && row.quoted ? { kind: row.quoteKind, quoted: row.quoted, channelId: row.quoteChannelId } : undefined);
             }
             if (row.errorCode !== "authz.leaders_only") {
                 attachments.trayFor(place, row.channelId).notice = notice;
@@ -1678,7 +1678,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
         state,
-        modules: { reveal, channels, timelines, threads, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms },
+        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms },
         call,
         report,
         thrown,

@@ -193,8 +193,12 @@ export type Search = {
     /** The panel closed: anything on its way is dropped. */
     close: () => void;
 
-    /** Chat is back: a search or files list the connection failed is read again, as its waiting line promised. */
-    resync: () => void;
+    /**
+     * What is listed may be out of date in a way no event describes. While shown, it is read again in
+     * place, and so is a search or files list the connection failed, as its waiting line promised.
+     * With rooms named, only results found in them are; Files hears its own room's events.
+     */
+    resync: (rooms?: ReadonlySet<string>) => void;
     stop: () => void;
 };
 
@@ -387,12 +391,18 @@ export function createSearch(dependencies: SearchDependencies): Search {
     let generation = 0;
     let isStopped = false;
 
+    /** Each read of the rows in place moves this on, so only the newest is laid. */
+    let rowsRead = 0;
+
     /**
      * The ask whose answer is on screen. Load more continues it rather than the live words and
      * filters, which may have changed without a new answer landing (the field emptied, a new
      * search that failed), and its date window was fixed when its first page was asked.
      */
     let shownAsk: SearchAsk | null = null;
+
+    /** How many pages of it are on screen, which a read in place asks for again. */
+    let shownPages = 0;
 
     /**
      * Every read of Files' first page, a close and a change that leaves its rows behind move this
@@ -503,9 +513,40 @@ export function createSearch(dependencies: SearchDependencies): Search {
         const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
         const values = Array.isArray(page.results) ? page.results : [];
         shownAsk = searchAsk;
+        shownPages = 1;
         state.rooms = {};
         state.rows = shown(values, asked);
         takePage(page, values.length);
+    }
+
+    /**
+     * Reads the search on screen again, as many pages as are held, and lays the answer in place once
+     * it is whole, so the person keeps their place. A search asked meanwhile is the newer answer, and
+     * a read that fails leaves the rows for the next.
+     */
+    async function rereadRows(searchAsk: SearchAsk): Promise<void> {
+        const thisAsk = generation;
+        const thisRead = ++rowsRead;
+        const asked = revisions.sequence;
+        const pages: Record<string, unknown>[] = [];
+        const read: unknown[] = [];
+        let cursor: string | null = null;
+        do {
+            const result = await send(searchAsk, cursor);
+            if (isStopped || thisAsk !== generation || thisRead !== rowsRead || !result.ok) {
+                return;
+            }
+            const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
+            pages.push(page);
+            read.push(...Array.isArray(page.results) ? page.results : []);
+            cursor = page.has_more === true && typeof page.cursor === "string" ? page.cursor : null;
+        } while (cursor !== null && pages.length < shownPages);
+
+        const listed = new Set<number>();
+        state.rooms = {};
+        state.rows = shown(read, asked).filter(row => !listed.has(row.message.id) && listed.add(row.message.id));
+        pages.forEach(page => takePage(page, Array.isArray(page.results) ? page.results.length : 0));
+        shownPages = pages.length;
     }
 
     /**
@@ -556,9 +597,10 @@ export function createSearch(dependencies: SearchDependencies): Search {
      * Reads Files' first page. A read the person asked for at once, Files chosen, a room switch or
      * a chip changed, shows the skeleton; one typing asked keeps the rows on screen until its
      * answer replaces them, so the list never blinks as a name is typed. A listing continued, whole
-     * until now, is read again in place: the older rows stay where the page read meets them.
+     * until now, is read again in place: the older rows stay where the page read meets them, unless
+     * every page held is asked for, as when any row may be out of date.
      */
-    async function readFiles(isFresh: boolean, continued: FilesAsk | null = null): Promise<void> {
+    async function readFiles(isFresh: boolean, continued: FilesAsk | null = null, isWhole = false): Promise<void> {
         const filesAsk = continued ?? filesAskFor(state.files.query);
         if (isStopped || !filesAsk) {
             return;
@@ -575,30 +617,37 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         const asked = revisions.sequence;
         files.channelId = filesAsk.p_channel_id;
-        const newestHeld = continued ? files.rows[0]?.message_id ?? 0 : 0;
+        const newestHeld = continued && !isWhole ? files.rows[0]?.message_id ?? 0 : 0;
         const sent = arrivals = new Map<number, Partial<MessageCreatedEvent & TimelineMessage>>();
-        const result = await sendFiles(filesAsk, null);
-        if (isStopped || turn !== filesTurn) {
-            return;
-        }
+        const read: unknown[] = [];
+        let cursor: number | null = null;
+        do {
+            const result = await sendFiles(filesAsk, cursor);
+            if (isStopped || turn !== filesTurn) {
+                return;
+            }
+            if (!result.ok) {
+                arrivals = null;
+                files.isLoading = false;
+                files.error = result.error;
+                return;
+            }
+            const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
+            read.push(...Array.isArray(page.files) ? page.files : []);
+            cursor = typeof page.cursor === "number" ? page.cursor : null;
+        } while (continued && isWhole && cursor !== null && (files.cursor === null || cursor > files.cursor));
 
         arrivals = null;
         files.isLoading = false;
-        if (!result.ok) {
-            files.error = result.error;
-            return;
-        }
-
         // The list on screen is replaced, so a page asked of it meanwhile is its own and is dropped.
-        const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
         shownFilesAsk = { ...filesAsk };
         files.isLoadingMore = false;
         files.moreError = null;
         files.shownQuery = filesAsk.p_query ?? "";
-        const cursor = typeof page.cursor === "number" ? page.cursor : null;
-        const isMet = cursor !== null && newestHeld >= cursor;
-        const older = isMet ? files.rows.filter(row => row.message_id < cursor) : [];
-        files.rows = [...shownFiles(Array.isArray(page.files) ? page.files : [], asked), ...older];
+        const oldest = cursor ?? 0;
+        const isMet = cursor !== null && newestHeld >= oldest;
+        const older = isMet ? files.rows.filter(row => row.message_id < oldest) : [];
+        files.rows = [...shownFiles(read, asked), ...older];
         sent.forEach((message, id) => {
             if (!revisions.withdrawnSince(id, asked)) {
                 addSent(message, id);
@@ -735,6 +784,20 @@ export function createSearch(dependencies: SearchDependencies): Search {
         }
     }
 
+    /** Reads Files again in place while it is shown, every page held when any row may be out of date; its rows go when it is not. */
+    function rereadFiles(isWhole: boolean): void {
+        if (isStopped || !isShown || !state.files.channelId) {
+            return;
+        }
+        if (state.subject !== "files") {
+            leaveFilesBehind();
+            return;
+        }
+        // Rows are trusted down from the newest only when no read was out or had failed: a file
+        // heard live since would sit above a gap.
+        void readFiles(false, arrivals === null && !state.files.error ? shownFilesAsk : null, isWhole);
+    }
+
     /** The next page of the messages' search on screen. */
     async function loadMoreMessages(): Promise<void> {
         const searchAsk = shownAsk;
@@ -763,6 +826,7 @@ export function createSearch(dependencies: SearchDependencies): Search {
         const values = Array.isArray(page.results) ? page.results : [];
         const held = new Set(state.rows.map(row => row.message.id));
         state.rows = [...state.rows, ...shown(values, asked).filter(row => !held.has(row.message.id))];
+        shownPages++;
         takePage(page, values.length);
     }
 
@@ -948,16 +1012,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
         },
 
         rejoined: (channelId): void => {
-            if (isStopped || !isShown || channelId !== state.files.channelId) {
-                return;
+            if (channelId === state.files.channelId) {
+                rereadFiles(false);
             }
-            if (state.subject !== "files") {
-                leaveFilesBehind();
-                return;
-            }
-            // Rows are trusted down from the newest only when no read was out or had failed: a file
-            // heard live since would sit above a gap.
-            void readFiles(false, arrivals === null && !state.files.error ? shownFilesAsk : null);
         },
 
         close: (): void => {
@@ -972,15 +1029,22 @@ export function createSearch(dependencies: SearchDependencies): Search {
             state.files.isLoadingMore = false;
         },
 
-        resync: (): void => {
+        resync: (rooms): void => {
             if (isStopped) {
                 return;
             }
-            if (state.error && isConnectionCause(state.error) && state.ranQuery !== null) {
+            if (!rooms && state.error && isConnectionCause(state.error) && state.ranQuery !== null) {
                 void runQuery(state.ranQuery);
             }
-            if (state.files.error && isConnectionCause(state.files.error)) {
+            // a search on its way brings the newer answer
+            else if (isShown && shownAsk && !state.isLoading && (!rooms || state.rows.some(row => rooms.has(row.channel_id)))) {
+                void rereadRows(shownAsk);
+            }
+            if (!rooms && state.files.error && isConnectionCause(state.files.error)) {
                 void readFiles(true);
+            }
+            else if (!rooms) {
+                rereadFiles(true);
             }
         },
 

@@ -282,6 +282,9 @@ export type Timelines = {
      */
     onJoined: (channelId: string, isAfterDrop?: boolean) => Promise<void>;
 
+    /** Catches the channel up from its newest page, just read again, and reads again a stretch opened far back, which no newest page reaches. */
+    reread: (channelId: string) => Promise<void>;
+
     /**
      * Takes the revision a live event on the channel's topic carries, whatever its name, before any
      * holder reads the event: a hole that stays open is repaired. An event with none moves nothing.
@@ -1704,7 +1707,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
     }
 
-    return {
+    const timelines: Timelines = {
         state,
 
         loadNewest,
@@ -1746,6 +1749,14 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
                 }
             })();
             return load.done;
+        },
+
+        reread: (channelId: string): Promise<void> => {
+            // a newest page that replaced what was held says nothing of a stretch far back
+            if (windows.has(channelId)) {
+                sync(channelId).isRereadDue = true;
+            }
+            return timelines.onJoined(channelId);
         },
 
         onJoined: async (channelId: string, isAfterDrop: boolean = false): Promise<void> => {
@@ -1963,4 +1974,6 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
             }
         }
     };
+
+    return timelines;
 }

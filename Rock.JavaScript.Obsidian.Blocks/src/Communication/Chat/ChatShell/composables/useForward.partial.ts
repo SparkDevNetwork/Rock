@@ -276,7 +276,7 @@ function nameOf(person: ChatPerson): string {
 export function crossingOf(kind: QuoteKind, rows: readonly SidebarRow[], channelId: string, message: TimelineMessage): QuoteCrossing {
     const room = rows.find(row => row.channel_id === channelId);
     const roomName = room?.room_kind === "channel" && room.is_public ? room.name ?? room.title : null;
-    return { kind, quoted: { ...quotePreview(message), kind, room_name: roomName } };
+    return { kind, quoted: { ...quotePreview(message), kind, room_name: roomName }, channelId };
 }
 
 /**

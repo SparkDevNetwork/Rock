@@ -164,9 +164,9 @@ export type Mentions = {
     /**
      * What the mentions hold may be out of date in a way no event describes, as when the people
      * the person blocked change: the @ picker's held people are forgotten and the inbox, while
-     * shown, is read again.
+     * shown, is read again. With rooms named, the inbox alone is, and only if it holds a mention there.
      */
-    resync: () => void;
+    resync: (rooms?: ReadonlySet<string>) => void;
 
     jump: (row: MentionRow) => Promise<void>;
     setUnread: (entries: UnreadMention[]) => void;
@@ -726,9 +726,11 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
 
         closeInbox,
 
-        resync: (): void => {
-            forgetPeople();
-            if (isInboxShown) {
+        resync: (rooms): void => {
+            if (!rooms) {
+                forgetPeople();
+            }
+            if (isInboxShown && (!rooms || state.inbox.rows.some(row => rooms.has(row.channel_id)))) {
                 void refreshInbox();
             }
         },

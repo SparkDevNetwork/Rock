@@ -2948,6 +2948,23 @@ describe("the room's revision", () => {
         expect(timelines.state(channel).rev).toBe(1002);
     });
 
+    test("a room read again reads the stretch opened far back too, though its newest page replaced what was held", async () => {
+        const { timelines, fetches } = setup([
+            revPage([999, 1000], 1000, { has_more: true }),
+            revPage([100], 1000), revPage([101], 1000, { has_more: true }),
+            revPage([1200, 1201], 1202, { has_more: true }), revPage([1201], 1202),
+            revPage([], 1202, { messages: [{ ...message(100), deleted_at: "2026-10-19T10:00:00Z", body: null }, message(101)] })
+        ]);
+        await timelines.loadNewest(channel);
+        await timelines.openWindow(channel, 100);
+
+        await timelines.loadNewest(channel);
+        await timelines.reread(channel);
+
+        expect(fetches.at(-1)?.afterId).toBe(99);
+        expect(timelines.windowOf(channel)!.messages[0]).toMatchObject({ id: 100, body: null });
+    });
+
     test("the wait before a repair is drawn afresh each time across the whole window, not fixed within it", async () => {
         const draws = [0, 0.999];
         const { timelines, clock } = setup([revPage([1, 2, 3], 5), revPage([1, 2, 3], 7), revPage([1, 2, 3], 9)], { random: () => draws.shift() ?? 0.5 });

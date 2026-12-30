@@ -1429,6 +1429,9 @@ export type PendingMessage = {
      */
     quoteKind?: QuoteKind;
 
+    /** The room a crossing's original is in, kept so that a quote given back to the box can be read again. */
+    quoteChannelId?: string;
+
     /**
      * The mention pieces of the chips picked into this send, with the names and photos the
      * platform writes, so the row draws each chip's look before the platform admits it.
