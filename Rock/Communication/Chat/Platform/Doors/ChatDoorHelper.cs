@@ -378,7 +378,9 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             // The person's save hook records the change for the immediate sync, and this waits for it.
-            if ( !TrySave( rockContext ) )
+            // On or off is all that changes, so an old value of theirs that Rock would refuse today,
+            // such as an email address, does not stop it.
+            if ( !TrySave( rockContext, isValidated: false ) )
             {
                 return new ChatPersonSettingResultBag { Code = "door.not_allowed", Message = "That setting can't be changed." };
             }
@@ -485,7 +487,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 Code = result.Code,
                 Message = result.Code == ChatBirthdateCode.BirthdateRecorded
                     ? "Rock already has part of your birthdate, and this date does not match it. Ask your organization to correct it on your profile."
-                    : "That date does not look right. Check it and try again."
+                    : "That date is incomplete, does not exist, is after today, or is too long ago. Check it and try again."
             };
         }
 
@@ -2113,14 +2115,18 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// is made, and says so in the room, only after this has.
         /// </summary>
         /// <param name="rockContext">The context the change is staged in.</param>
+        /// <param name="isValidated">
+        /// Whether Rock checks every value of what changed. False only where the change itself needs no check.
+        /// </param>
         /// <returns>True when it was saved, or there was nothing to change.</returns>
-        private static bool TrySave( RockContext rockContext )
+        private static bool TrySave( RockContext rockContext, bool isValidated = true )
         {
             try
             {
                 // Rock reports a save a workflow stopped only by writing nothing and leaving the
                 // changes unsaved.
-                return rockContext.SaveChanges() > 0 || !rockContext.ChangeTracker.HasChanges();
+                var written = isValidated ? rockContext.SaveChanges() : rockContext.SaveChangesWithoutValidation();
+                return written > 0 || !rockContext.ChangeTracker.HasChanges();
             }
             catch ( GroupMemberValidationException )
             {

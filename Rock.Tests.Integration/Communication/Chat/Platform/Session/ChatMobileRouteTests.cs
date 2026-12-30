@@ -168,6 +168,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 var bo = scene.AddChatPerson( "Bo" );
                 var caller = scene.Alias( ada );
 
+                // It has nothing to do with the settings, so it neither stops a save nor is changed by one.
+                var email = GiveInvalidEmail( ada );
+
                 void Stand( JObject answer, bool isShowing, bool isOpen )
                 {
                     Assert.AreEqual( "ok", ( string ) answer["code"], ( string ) answer["message"] );
@@ -193,6 +196,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 var late = app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller, Setting = "open_dm", Value = false } );
                 Stand( late, false, false );
                 Assert.AreEqual( true, ( bool? ) late["isPending"], "Rock saved it, and chat had not taken it yet" );
+                Assert.AreEqual( email, scene.Person( ada ).Email );
 
                 Assert.IsNull( scene.Person( bo ).IsChatProfilePublic );
                 Assert.IsNull( scene.Person( bo ).IsChatOpenDirectMessageAllowed );
@@ -307,14 +311,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
             using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
             using ( var app = new MobileApp() )
             {
-                const string email = "ada at example";
                 var ada = scene.Fixture.AddPerson( "Ada" );
+                var email = GiveInvalidEmail( ada );
                 var birthdate = RockDateTime.Today.AddYears( -40 );
-
-                using ( var rockContext = new RockContext() )
-                {
-                    rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [Email] = @p0 WHERE [Id] = @p1", email, ada );
-                }
 
                 if ( isWeb )
                 {
@@ -384,7 +383,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     var answer = app.Post( person, "birthdate", new { CallerPersonAliasGuid = scene.Alias( person ), Birthdate = birthdate } );
                     Assert.AreEqual( code, ( string ) answer["code"], "given " + birthdate );
                     Assert.IsFalse( ( ( string ) answer["message"] ).IsNullOrWhiteSpace(), "a sentence to show" );
-                    Assert.AreEqual( code == "invalid_date", ( ( string ) answer["message"] ).Contains( "does not look right" ) );
+                    Assert.AreEqual( code == "invalid_date", ( ( string ) answer["message"] ).Contains( "is after today, or is too long ago" ) );
                     Assert.IsFalse( answer.ToString().Contains( year.ToString() ), "the answer repeats the date: " + answer );
                     Assert.IsNull( scene.Person( person ).BirthYear );
                 }
@@ -918,6 +917,22 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         #region Support
+
+        /// <summary>
+        /// Leaves a person an email Rock would not take today, as an old import may have.
+        /// </summary>
+        /// <returns>The email.</returns>
+        private static string GiveInvalidEmail( int personId )
+        {
+            const string email = "ada at example";
+
+            using ( var rockContext = new RockContext() )
+            {
+                rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [Email] = @p0 WHERE [Id] = @p1", email, personId );
+            }
+
+            return email;
+        }
 
         private static JObject GiveBirthdate( MobileApp app, ChatDoorScene scene, int personId, DateTime birthdate )
         {

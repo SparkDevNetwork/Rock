@@ -141,7 +141,8 @@ namespace Rock.Data
         /// </summary>
         /// <returns>The number of records written.</returns>
         /// <remarks>
-        /// Nothing in this context is checked, so the caller has checked what it changed itself.
+        /// The caller has checked what it changed itself. Rock's own check of every text on
+        /// a changed record still runs, and refuses the save where the security settings turn it on.
         /// </remarks>
         internal int SaveChangesWithoutValidation()
         {
