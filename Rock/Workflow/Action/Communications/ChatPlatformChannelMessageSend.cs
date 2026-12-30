@@ -139,9 +139,10 @@ ORDER BY p.[LastName]",
                 return true;
             }
 
+            var postKey = ChatDoorHelper.ReadWorkflowPostKey( action, groupGuid, botGuid, sender?.Id, message );
             var outcome = botGuid.HasValue
-                ? ChatDoorHelper.SendWorkflowBotMessage( groupGuid.Value, botGuid.Value, message, action.Activity?.Workflow?.WorkflowTypeId, action.Activity?.Workflow?.Id, ChatPlatformConfigurationService.Read() )
-                : ChatDoorHelper.SendWorkflowChannelMessage( groupGuid.Value, sender?.Id, message, ChatPlatformConfigurationService.Read() );
+                ? ChatDoorHelper.SendWorkflowBotMessage( groupGuid.Value, botGuid.Value, message, action.Activity?.Workflow?.WorkflowTypeId, action.Activity?.Workflow?.Id, ChatPlatformConfigurationService.Read(), postKey )
+                : ChatDoorHelper.SendWorkflowChannelMessage( groupGuid.Value, sender?.Id, message, ChatPlatformConfigurationService.Read(), postKey );
 
             return ChatDoorHelper.IsWorkflowStepDone( action, outcome, errorMessages );
         }

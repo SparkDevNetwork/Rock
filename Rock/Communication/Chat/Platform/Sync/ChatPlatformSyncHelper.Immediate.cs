@@ -1130,11 +1130,12 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// <param name="body">The message.</param>
         /// <param name="senderAliasGuid">The primary alias the message is under, or null for a system line.</param>
         /// <param name="systemKind">What a system line is about, as the platform names it, or null where it names nothing.</param>
+        /// <param name="postKey">The key the platform knows the post by when it is asked for again, or null for none.</param>
         /// <param name="cancellationToken">Ends the post when its time is up.</param>
         /// <returns>The message's id, or the platform's code and sentence for why there is none.</returns>
-        internal static Task<(long? Id, string Code, string Message)> SendSystemMessageAsync( ChatPlatformConfiguration configuration, Guid channelGuid, string body, Guid? senderAliasGuid, string systemKind, CancellationToken cancellationToken )
+        internal static Task<(long? Id, string Code, string Message)> SendSystemMessageAsync( ChatPlatformConfiguration configuration, Guid channelGuid, string body, Guid? senderAliasGuid, string systemKind, Guid? postKey, CancellationToken cancellationToken )
         {
-            return TransportFor( configuration ).SendSystemMessageAsync( channelGuid, body, senderAliasGuid, systemKind, cancellationToken );
+            return TransportFor( configuration ).SendSystemMessageAsync( channelGuid, body, senderAliasGuid, systemKind, postKey, cancellationToken );
         }
 
         /// <summary>
@@ -1148,7 +1149,7 @@ namespace Rock.Communication.Chat.Platform.Sync
         {
             using ( var timeout = new CancellationTokenSource( AwaitedPushBudget ) )
             {
-                var answer = await SendSystemMessageAsync( configuration, line.ChannelGuid, line.Body, null, line.Kind, timeout.Token ).ConfigureAwait( false );
+                var answer = await SendSystemMessageAsync( configuration, line.ChannelGuid, line.Body, null, line.Kind, null, timeout.Token ).ConfigureAwait( false );
                 if ( !answer.Id.HasValue )
                 {
                     RockLogger.LoggerFactory.CreateLogger( typeof( ChatPlatformSyncHelper ).FullName )

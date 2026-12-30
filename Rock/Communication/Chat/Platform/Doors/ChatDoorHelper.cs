@@ -930,8 +930,9 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="recipientPersonId">The person it is to.</param>
         /// <param name="body">The message.</param>
         /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="postKey">The key of this message of the workflow's step, from <see cref="ReadWorkflowPostKey"/>, or null for none.</param>
         /// <returns>The message posted, or the code and text of why it was not.</returns>
-        internal static ChatDoorOutcome SendWorkflowDirectMessage( int senderPersonId, int recipientPersonId, string body, ChatPlatformConfiguration configuration )
+        internal static ChatDoorOutcome SendWorkflowDirectMessage( int senderPersonId, int recipientPersonId, string body, ChatPlatformConfiguration configuration, Guid? postKey = null )
         {
             return RunWorkflowPost( configuration, async stopwatch =>
             {
@@ -1011,7 +1012,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                         channelGuid = conversation.Guid;
                     }
 
-                    return await PostAsync( configuration, channelGuid.Value, body, people[0].PrimaryAliasGuid, stopwatch ).ConfigureAwait( false );
+                    return await PostAsync( configuration, channelGuid.Value, body, people[0].PrimaryAliasGuid, postKey, stopwatch ).ConfigureAwait( false );
                 }
             } );
         }
@@ -1044,15 +1045,16 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="senderPersonId">The person the message is from, or null for a system line.</param>
         /// <param name="body">The message.</param>
         /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="postKey">The key of this message of the workflow's step, from <see cref="ReadWorkflowPostKey"/>, or null for none.</param>
         /// <returns>The message posted, or the code and text of why it was not.</returns>
-        internal static ChatDoorOutcome SendWorkflowChannelMessage( Guid groupGuid, int? senderPersonId, string body, ChatPlatformConfiguration configuration )
+        internal static ChatDoorOutcome SendWorkflowChannelMessage( Guid groupGuid, int? senderPersonId, string body, ChatPlatformConfiguration configuration, Guid? postKey = null )
         {
             return RunWorkflowPost( configuration, async stopwatch =>
             {
                 // A system line is under nobody, so there is no one to gate or enrol.
                 if ( !senderPersonId.HasValue )
                 {
-                    return await PostAsync( configuration, groupGuid, body, null, stopwatch ).ConfigureAwait( false );
+                    return await PostAsync( configuration, groupGuid, body, null, postKey, stopwatch ).ConfigureAwait( false );
                 }
 
                 using ( var rockContext = new RockContext() )
@@ -1083,7 +1085,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                     rockContext.SaveChanges();
                     var introduced = await ChatPlatformSyncHelper.FlushAsync( rockContext, Remaining( stopwatch ) ).ConfigureAwait( false );
 
-                    var outcome = await PostAsync( configuration, groupGuid, body, sender.PrimaryAliasGuid, stopwatch ).ConfigureAwait( false );
+                    var outcome = await PostAsync( configuration, groupGuid, body, sender.PrimaryAliasGuid, postKey, stopwatch ).ConfigureAwait( false );
 
                     // Refused under a name chat may not have heard of yet says nothing of the sender.
                     return outcome.Code == "authz.sender_not_allowed" && introduced != ChatPlatformSyncHelper.PushOutcome.Applied
@@ -1140,16 +1142,24 @@ namespace Rock.Communication.Chat.Platform.Doors
         {
             if ( outcome.Code == OkCode )
             {
+                KeepWorkflowPostRun( action, null );
                 return true;
             }
 
+            var run = ReadWorkflowPostRun( action );
+            var isOutOfTime = run.RefusedDateTime < RockDateTime.Now - WorkflowPostPatience;
             var problem = string.Format( "The chat message was not sent: {0}: {1}", outcome.Code, outcome.Message );
 
-            if ( outcome.IsWorthRetrying && !IsOutOfTime( action ) )
+            if ( outcome.IsWorthRetrying && !isOutOfTime )
             {
+                run.RefusedDateTime = run.RefusedDateTime ?? RockDateTime.Now;
+                KeepWorkflowPostRun( action, run );
+
                 errorMessages.Add( problem );
                 return false;
             }
+
+            KeepWorkflowPostRun( action, null );
 
             // Logged rather than returned: an error a step returns holds back the activities after
             // it, though the step itself is done.
@@ -1159,14 +1169,110 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Whether a step that was tried before has had its turn for longer than a post is tried
-        /// again. Its turn came with its activity, or when the step before it ended, such as a delay.
+        /// Makes the key chat knows a workflow step's message by, the same for every try of it.
         /// </summary>
-        private static bool IsOutOfTime( WorkflowAction action )
+        /// <param name="action">The step.</param>
+        /// <param name="message">What tells the message from another: where it goes, who it is from and its words.</param>
+        /// <returns>The key.</returns>
+        internal static Guid ReadWorkflowPostKey( WorkflowAction action, params object[] message )
         {
-            var turn = action.Activity.Actions.Select( a => a.CompletedDateTime ).Concat( new[] { action.Activity.ActivatedDateTime } ).Max();
+            // The place and the words are in the key, so chat never takes another message for this
+            // one, whatever the step has kept. The price is a message whose Lava gives other words at
+            // each try, such as the time: where chat's answer was lost it shows twice. That is better
+            // than a message lost.
+            return new Guid( new object[] { action.Guid, ReadWorkflowPostRun( action ).TurnTicks, message }.ToJson().Md5Hash() );
+        }
 
-            return action.LastProcessedDateTime.HasValue && turn < RockDateTime.Now - WorkflowPostPatience;
+        /// <summary>
+        /// Reads the run a workflow's step is in: the one kept since its first refusal, or a new one.
+        /// </summary>
+        /// <param name="action">The step.</param>
+        /// <returns>The run. Never null.</returns>
+        private static WorkflowPostRun ReadWorkflowPostRun( WorkflowAction action )
+        {
+            // Rock saves the time of a step's last try once the try is over. So the time that stood
+            // before this run is the same again after a stop of Rock that saved nothing, and another
+            // after a run that ended, which is what tells asking again from posting again.
+            var kept = action.Activity.GetAttributeValue( action.ActionTypeCache.Guid.ToString() ).FromJsonOrNull<WorkflowPostRun>();
+
+            // A run can end without being cleared: the step's condition is no longer met, its message
+            // is blank, or a later step throws and Rock saves the steps without what they kept. Each
+            // moves the step's time on past the last refused try. Rock takes the step's time a moment
+            // after the try, so a second is allowed; a longer pause costs a new key, never a message.
+            var isOver = kept == null || action.LastProcessedDateTime > kept.TriedDateTime.AddSeconds( 1 );
+
+            return isOver ? new WorkflowPostRun { TurnTicks = action.LastProcessedDateTime?.Ticks } : kept;
+        }
+
+        /// <summary>
+        /// Keeps a step's run with its activity, as the Delay step keeps its start, or clears it once
+        /// the run has ended.
+        /// </summary>
+        private static void KeepWorkflowPostRun( WorkflowAction action, WorkflowPostRun run )
+        {
+            var activity = action.Activity;
+            var key = action.ActionTypeCache.Guid.ToString();
+
+            if ( run != null && !activity.Attributes.ContainsKey( key ) )
+            {
+                var typeId = activity.ActivityTypeId.ToString();
+                var attribute = AttributeCache.GetByEntityTypeQualifier( activity.TypeId, "ActivityTypeId", typeId, true ).FirstOrDefault( a => a.Key == key );
+
+                if ( attribute == null )
+                {
+                    var added = new Rock.Model.Attribute
+                    {
+                        EntityTypeId = activity.TypeId,
+                        EntityTypeQualifierColumn = "ActivityTypeId",
+                        EntityTypeQualifierValue = typeId,
+                        Name = "Chat Message Refused",
+                        Key = key,
+                        FieldTypeId = FieldTypeCache.Get( Rock.SystemGuid.FieldType.TEXT.AsGuid() ).Id
+                    };
+
+                    // In a context of its own, so nothing else of the workflow is saved with it.
+                    using ( var rockContext = new RockContext() )
+                    {
+                        new AttributeService( rockContext ).Add( added );
+                        rockContext.SaveChanges();
+                    }
+
+                    attribute = AttributeCache.Get( added );
+                }
+
+                activity.Attributes.Add( key, attribute );
+                activity.AttributeValues.Add( key, new AttributeValueCache { AttributeId = attribute.Id } );
+            }
+
+            if ( run != null )
+            {
+                // Last, since adding the attribute above can take a while.
+                run.TriedDateTime = RockDateTime.Now;
+            }
+
+            activity.SetAttributeValue( key, run?.ToJson() );
+        }
+
+        /// <summary>
+        /// One run of a workflow's step that posts to chat: every try of one message.
+        /// </summary>
+        private sealed class WorkflowPostRun
+        {
+            /// <summary>
+            /// The time that stood on the step before the first try, which tells this run from the
+            /// step's others.
+            /// </summary>
+            public long? TurnTicks { get; set; }
+
+            /// <summary>
+            /// When chat last refused the message.
+            /// </summary>
+            public DateTime TriedDateTime { get; set; }
+
+            /// <summary>
+            /// When chat first refused the message, or null where it has not.
+            /// </summary>
+            public DateTime? RefusedDateTime { get; set; }
         }
 
         /// <summary>
@@ -1226,7 +1332,7 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// Posts through the platform under the church's sync credential, within what is left of
         /// the workflow's wait, or not at all where that is too little to hear the answer in.
         /// </summary>
-        private static async Task<ChatDoorOutcome> PostAsync( ChatPlatformConfiguration configuration, Guid channelGuid, string body, Guid? senderAliasGuid, Stopwatch stopwatch )
+        private static async Task<ChatDoorOutcome> PostAsync( ChatPlatformConfiguration configuration, Guid channelGuid, string body, Guid? senderAliasGuid, Guid? postKey, Stopwatch stopwatch )
         {
             var remaining = Remaining( stopwatch );
             if ( remaining < PostReserve )
@@ -1236,7 +1342,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             using ( var timeout = new CancellationTokenSource( remaining ) )
             {
-                var answer = await ChatPlatformSyncHelper.SendSystemMessageAsync( configuration, channelGuid, body, senderAliasGuid, null, timeout.Token ).ConfigureAwait( false );
+                var answer = await ChatPlatformSyncHelper.SendSystemMessageAsync( configuration, channelGuid, body, senderAliasGuid, null, postKey, timeout.Token ).ConfigureAwait( false );
 
                 // The platform's own code and sentence pass through, so the workflow log says why.
                 if ( !answer.Id.HasValue )

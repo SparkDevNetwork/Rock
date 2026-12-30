@@ -1045,7 +1045,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         {
             using ( var client = Client( StubHandler.Returning( status, answer ) ) )
             {
-                var post = client.SendSystemMessageAsync( Guid.NewGuid(), "Hello", null, null, CancellationToken.None ).GetAwaiter().GetResult();
+                var post = client.SendSystemMessageAsync( Guid.NewGuid(), "Hello", null, null, null, CancellationToken.None ).GetAwaiter().GetResult();
 
                 Assert.IsNull( post.Id );
                 Assert.AreEqual( isOutOfReach, post.Code == "rpc.unavailable", post.Code );
@@ -1065,10 +1065,39 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         {
             using ( var client = Client( StubHandler.Returning( status, "<html>Not here</html>" ) ) )
             {
-                var post = client.PostAsBotAsync( Guid.NewGuid(), Guid.NewGuid(), "Hello", null, 1, 1, CancellationToken.None ).GetAwaiter().GetResult();
+                var post = client.PostAsBotAsync( Guid.NewGuid(), Guid.NewGuid(), "Hello", null, 1, 1, null, CancellationToken.None ).GetAwaiter().GetResult();
 
                 Assert.IsNull( post.Code );
                 Assert.AreEqual( isTurnedAway, post.IsTurnedAway, post.Failure );
+            }
+        }
+
+        /// <summary>
+        /// A platform older than the key a post is known by has no function that takes one and posted
+        /// nothing, so the same post is made once more without it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void APostWithAKey_ToAPlatformOlderThanTheKey_IsMadeWithoutIt( bool isBot )
+        {
+            var handler = StubHandler.AnsweringInTurn(
+                () => StubHandler.Response( HttpStatusCode.NotFound, "{\"code\":\"PGRST202\",\"message\":\"Could not find the function in the schema cache\"}" ),
+                () => StubHandler.Response( HttpStatusCode.OK, "{\"id\":7}" ) );
+
+            using ( var client = Client( handler ) )
+            {
+                var key = Guid.NewGuid();
+                var id = isBot
+                    ? client.PostAsBotAsync( Guid.NewGuid(), Guid.NewGuid(), "Hello", null, 1, 1, key, CancellationToken.None ).GetAwaiter().GetResult().Value
+                    : client.SendSystemMessageAsync( Guid.NewGuid(), "Hello", null, null, key, CancellationToken.None ).GetAwaiter().GetResult().Id;
+                var posts = handler.Requests.Select( r => JObject.Parse( r.Body ) ).ToList();
+
+                Assert.AreEqual( 7L, id );
+                Assert.AreEqual( 2, posts.Count );
+                Assert.AreEqual( key, ( Guid ) posts[0]["p_client_key"] );
+                Assert.IsFalse( posts[1].ContainsKey( "p_client_key" ) );
+                Assert.AreEqual( "Hello", ( string ) posts[1]["p_body"] );
             }
         }
 

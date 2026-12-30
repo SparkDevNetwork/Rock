@@ -122,6 +122,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             // The data API's code for a function the platform does not have.
             private const string MissingFunctionCode = "PGRST202";
 
+            private const string PostKeyArgument = "p_client_key";
+
             private readonly ChatPlatformConfiguration _configuration;
 
             private readonly HttpMessageHandler _handler;
@@ -798,16 +800,17 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Posts into a channel under the church's sync credential: a text message under a named
-            /// person, or a system line when none is named. Once, since a post repeated after a lost
-            /// answer would show twice.
+            /// person, or a system line when none is named. Once, since only a caller with a key may
+            /// ask again after a lost answer without the post showing twice.
             /// </summary>
             /// <param name="channelGuid">The channel, which is the chat group's Guid.</param>
             /// <param name="body">The message.</param>
             /// <param name="senderAliasGuid">The primary alias the message is under, or null for a system line.</param>
             /// <param name="systemKind">What a system line is about, as the platform names it, or null where it names nothing.</param>
+            /// <param name="postKey">The key the platform knows the post by when it is asked for again, or null for none.</param>
             /// <param name="cancellationToken">Ends the post when its time is up.</param>
             /// <returns>The message's id, or the platform's code and sentence for why there is none. Never an exception.</returns>
-            public async Task<(long? Id, string Code, string Message)> SendSystemMessageAsync( Guid channelGuid, string body, Guid? senderAliasGuid, string systemKind, CancellationToken cancellationToken )
+            public async Task<(long? Id, string Code, string Message)> SendSystemMessageAsync( Guid channelGuid, string body, Guid? senderAliasGuid, string systemKind, Guid? postKey, CancellationToken cancellationToken )
             {
                 try
                 {
@@ -830,6 +833,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                         request["p_system_kind"] = systemKind;
                     }
 
+                    if ( postKey.HasValue )
+                    {
+                        request[PostKeyArgument] = postKey.Value.ToString( "D" );
+                    }
+
                     var content = new StringContent( request.ToString( Formatting.None ), Encoding.UTF8, "application/json" );
 
                     using ( var message = BuildSyncRequest( SystemMessagePath, content ) )
@@ -841,6 +849,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                         if ( response.IsSuccessStatusCode && id != null && id.Type == JTokenType.Integer )
                         {
                             return (( long ) id, null, null);
+                        }
+
+                        if ( IsPostKeyUnknown( request, answer ) )
+                        {
+                            return await SendSystemMessageAsync( channelGuid, body, senderAliasGuid, systemKind, null, cancellationToken ).ConfigureAwait( false );
                         }
 
                         // A refusal names its code in the message, its sentence in the hint and the
@@ -863,6 +876,15 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     return (null, "rpc.unavailable", "the chat platform could not be reached: " + exception.GetBaseException().Message);
                 }
+            }
+
+            /// <summary>
+            /// Whether a post was turned away for its key alone, by a platform older than the key: it
+            /// looks for a function that takes one, finds none and posts nothing.
+            /// </summary>
+            private static bool IsPostKeyUnknown( JObject request, JToken answer )
+            {
+                return request.ContainsKey( PostKeyArgument ) && ( string ) ( answer as JObject )?["code"] == MissingFunctionCode;
             }
 
             /// <summary>

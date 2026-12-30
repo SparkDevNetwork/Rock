@@ -119,7 +119,8 @@ namespace Rock.Workflow.Action.Communications
                 return true;
             }
 
-            var outcome = ChatDoorHelper.SendWorkflowDirectMessage( sender.Id, recipient.Id, message, ChatPlatformConfigurationService.Read() );
+            var postKey = ChatDoorHelper.ReadWorkflowPostKey( action, sender.Id, recipient.Id, message );
+            var outcome = ChatDoorHelper.SendWorkflowDirectMessage( sender.Id, recipient.Id, message, ChatPlatformConfigurationService.Read(), postKey );
 
             return ChatDoorHelper.IsWorkflowStepDone( action, outcome, errorMessages );
         }

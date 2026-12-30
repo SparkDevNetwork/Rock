@@ -195,8 +195,8 @@ namespace Rock.Communication.Chat.Platform.Sync
 
             /// <summary>
             /// Posts as the bot in a channel: for a person, where they could post themselves; for a
-            /// workflow, under the bot's own room limit. Once, since a post repeated after a lost
-            /// answer would show twice.
+            /// workflow, under the bot's own room limit. Once, since only a caller with a key may ask
+            /// again after a lost answer without the post showing twice.
             /// </summary>
             /// <param name="botAlias">The bot's person's primary alias.</param>
             /// <param name="channelGuid">The channel, which is the chat group's Guid.</param>
@@ -204,9 +204,10 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <param name="actorAlias">The person posting, or null for a workflow.</param>
             /// <param name="workflowTypeId">The workflow's type, for a workflow's post; else null.</param>
             /// <param name="workflowId">The workflow, for a workflow's post; else null.</param>
+            /// <param name="postKey">The key the platform knows the post by when it is asked for again, or null for none.</param>
             /// <param name="cancellationToken">Ends the call when its time is up.</param>
             /// <returns>The new message's id, or the refusal. Never an exception.</returns>
-            public async Task<BotCall<long>> PostAsBotAsync( Guid botAlias, Guid channelGuid, string body, Guid? actorAlias, int? workflowTypeId, int? workflowId, CancellationToken cancellationToken )
+            public async Task<BotCall<long>> PostAsBotAsync( Guid botAlias, Guid channelGuid, string body, Guid? actorAlias, int? workflowTypeId, int? workflowId, Guid? postKey, CancellationToken cancellationToken )
             {
                 var request = new JObject
                 {
@@ -222,6 +223,11 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     request["p_workflow_type_id"] = workflowTypeId.Value;
                     request["p_workflow_id"] = workflowId;
+                }
+
+                if ( postKey.HasValue )
+                {
+                    request[PostKeyArgument] = postKey.Value.ToString( "D" );
                 }
 
                 return ReadMessageId( await CallBotAsync( BotPostPath, request, cancellationToken ).ConfigureAwait( false ) );
@@ -511,6 +517,12 @@ namespace Rock.Communication.Chat.Platform.Sync
                             if ( response.IsSuccessStatusCode )
                             {
                                 return BotCall<JToken>.Ok( body );
+                            }
+
+                            if ( IsPostKeyUnknown( request, body ) )
+                            {
+                                request.Remove( PostKeyArgument );
+                                return await CallBotAsync( path, request, cancellationToken ).ConfigureAwait( false );
                             }
 
                             NoteRefusal( ( string ) ( body as JObject )?["message"] );

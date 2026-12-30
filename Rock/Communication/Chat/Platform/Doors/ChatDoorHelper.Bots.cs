@@ -586,7 +586,7 @@ WHERE av.[AttributeId] = @AttributeId
                 return BotAnswer<ChatBotPostBag>.Refused( BotUnreachableMessage );
             }
 
-            var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, channelGuid, body, viewer.PrimaryAliasGuid.Value, null, null, token ) );
+            var answer = RunBotCall( token => ChatPlatformSyncHelper.BotTransportFor( context.Configuration ).PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, channelGuid, body, viewer.PrimaryAliasGuid.Value, null, null, null, token ) );
 
             return ToPostAnswer( bot, viewer, context, rockContext, answer, "The post could not be made" );
         }
@@ -764,8 +764,9 @@ WHERE av.[AttributeId] = @AttributeId
         /// <param name="workflowTypeId">The workflow's type, which the bot's panel lists.</param>
         /// <param name="workflowId">The workflow.</param>
         /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="postKey">The key of this message of the workflow's step, from <see cref="ReadWorkflowPostKey"/>, or null for none.</param>
         /// <returns>The message posted, or the code and text of why it was not.</returns>
-        internal static ChatDoorOutcome SendWorkflowBotMessage( Guid groupGuid, Guid botGuid, string body, int? workflowTypeId, int? workflowId, ChatPlatformConfiguration configuration )
+        internal static ChatDoorOutcome SendWorkflowBotMessage( Guid groupGuid, Guid botGuid, string body, int? workflowTypeId, int? workflowId, ChatPlatformConfiguration configuration, Guid? postKey = null )
         {
             return RunWorkflowPost( configuration, async stopwatch =>
             {
@@ -785,7 +786,7 @@ WHERE av.[AttributeId] = @AttributeId
                     using ( var timeout = new CancellationTokenSource( Remaining( stopwatch ) ) )
                     {
                         var answer = await ChatPlatformSyncHelper.BotTransportFor( configuration )
-                            .PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, groupGuid, body, null, workflowTypeId ?? 0, workflowId, timeout.Token )
+                            .PostAsBotAsync( bot.Person.PrimaryAliasGuid.Value, groupGuid, body, null, workflowTypeId ?? 0, workflowId, postKey, timeout.Token )
                             .ConfigureAwait( false );
 
                         if ( !answer.IsOk )

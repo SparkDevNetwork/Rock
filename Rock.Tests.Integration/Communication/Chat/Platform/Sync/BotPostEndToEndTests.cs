@@ -69,6 +69,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The platform knows a post by its key: asked for again it is the first one, whatever its
+        /// words are by then, and under another key it is another.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void APostAskedForAgainUnderItsKeyIsTheFirstOne( bool isBot )
+        {
+            using ( var scene = new Scene() )
+            {
+                var room = scene.AddRoom( "Feed" );
+                var bot = isBot ? scene.AddBot( "GitHub" ) : null;
+                var sender = isBot ? 0 : scene.AddChatPerson( "Ada" );
+                var key = Guid.NewGuid();
+
+                ChatDoorOutcome Post( string body, Guid postKey )
+                {
+                    var outcome = isBot
+                        ? ChatDoorHelper.SendWorkflowBotMessage( room, bot.Guid, body, 41, 4100, scene.Configuration, postKey )
+                        : ChatDoorHelper.SendWorkflowChannelMessage( room, sender, body, scene.Configuration, postKey );
+                    Assert.AreEqual( ChatDoorHelper.OkCode, outcome.Code, outcome.Message );
+
+                    return outcome;
+                }
+
+                var first = Post( "It is 10:00", key );
+                var again = Post( "It is 10:05", key );
+                var another = Post( "It is 10:10", Guid.NewGuid() );
+
+                Assert.AreEqual( first.MessageId, again.MessageId );
+                Assert.AreNotEqual( first.MessageId, another.MessageId );
+                Assert.AreEqual( "It is 10:00", ( string ) scene.Platform.ReadMessage( scene.TenantId, first.MessageId.Value )["body"] );
+                Assert.AreEqual( 2, scene.Platform.WaitForMessageCount( scene.TenantId, room, n => n >= 2 ) );
+            }
+        }
+
         [TestMethod]
         public void TheTwentyFirstWorkflowPostInTenSecondsInOneRoomFails()
         {
