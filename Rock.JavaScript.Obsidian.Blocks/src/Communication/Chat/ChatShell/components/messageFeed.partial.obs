@@ -1239,7 +1239,7 @@
             reader.read();
             return isAtNewest.value;
         },
-        follow: reader.toNewest,
+        follow: reader.follow,
         arrives,
         // the newest message's link preview changes the tail's height after it was drawn
         drawn: () => [drawnTyping.value, newestId(), drawnPending.value.length, laidOut.value.typing?.isInRun, drawnMessages.value[drawnMessages.value.length - 1]?.metadata],
@@ -1652,12 +1652,9 @@
         observeRows();
 
         if (shouldFollow) {
-            // a landing may have put its row in place as the change was drawn: its reader stays there,
-            // and what arrived is news to them
+            // what arrived is news to a reader a landing took elsewhere as the change was drawn
             noteArrivals(!isAtNewest.value);
-            if (isAtNewest.value) {
-                reader.toNewest();
-            }
+            reader.follow();
         }
         else {
             keepTop?.();
@@ -1712,17 +1709,16 @@
         }
     });
 
-    // A send leaves a window far back first, so these follow only at the newest end.
+    // The person's own send takes them to it, at the newest end: a send leaves a window far back
+    // first. Its answer moves no one: the message it became arrives as any other does.
     watch(() => channelPending.value.length, async (length, previous) => {
-        if (props.feedWindow) {
+        if (length < previous || props.feedWindow) {
             return;
         }
 
-        if (length > previous) {
-            const newest = newestId();
-            if (newest !== null) {
-                pastId.value = Math.max(pastId.value ?? newest, newest);
-            }
+        const newest = newestId();
+        if (newest !== null) {
+            pastId.value = Math.max(pastId.value ?? newest, newest);
         }
 
         await nextTick();

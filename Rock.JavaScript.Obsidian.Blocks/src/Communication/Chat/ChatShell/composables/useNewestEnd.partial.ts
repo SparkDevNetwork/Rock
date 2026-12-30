@@ -78,6 +78,13 @@ export type NewestEnd = {
     toNewest: () => void;
 
     /**
+     * Keeps a reader who is at the newest message there, and leaves any other where they are. Where
+     * they are is asked as this moves them, never before a change is drawn: a landing or their own
+     * scroll may have taken them elsewhere since.
+     */
+    follow: () => void;
+
+    /**
      * Puts a row with its top the given distance under the scroller's top, with one write, and
      * keeps it there as rows above or below it settle, until the person scrolls or the view takes
      * the reader to the newest message. The row is named by its message's attribute, so a row the
@@ -268,6 +275,12 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         }
     }
 
+    function follow(): void {
+        if (isAtNewest.value && isEndNewest()) {
+            toNewest();
+        }
+    }
+
     onMounted(() => {
         const element = scroller();
         if (!element) {
@@ -290,8 +303,8 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
             if (held) {
                 place(element);
             }
-            else if (isAtNewest.value && isEndNewest()) {
-                toNewest();
+            else {
+                follow();
             }
             onResized?.();
         });
@@ -354,6 +367,8 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         },
 
         toNewest,
+
+        follow,
 
         hold,
 

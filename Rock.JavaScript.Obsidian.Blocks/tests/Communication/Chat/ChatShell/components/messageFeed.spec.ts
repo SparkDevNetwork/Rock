@@ -2845,6 +2845,52 @@ describe("a feed holding its reader at the newest message", () => {
             expect(wrapper.get("[data-testid='jump-latest']").text()).toContain("1 new message");
         });
 
+        // The send is answered as it is by the platform: its message goes in, naming the send, and the
+        // row still sending comes out, in one change.
+        test("a send answered after its sender went to a find leaves them at the find", async () => {
+            const { state, wrapper, sizes } = findRoom(800, { pending: [pendingRow("k1")] });
+            await find(wrapper);
+            expect(sizes.scrollTop).toBe(centred);
+
+            state.messages.push(message(16, me, at(14, 16), { body: "pending k1", client_key: "k1" }));
+            await wrapper.setProps({ pending: [] });
+            await ticks();
+
+            expect(sizes.scrollTop).toBe(centred);
+            expect(scrollerOf(wrapper).style.overflowAnchor).toBe("none");
+            await settleAbove(sizes, 100);
+            expect(sizes.scrollTop).toBe(centred + 100);
+        });
+
+        test("a send answered after its sender scrolled up leaves them where they read", async () => {
+            const { state, wrapper, sizes } = findRoom(800, { pending: [pendingRow("k1")] });
+            await wrapper.setProps({ pending: [pendingRow("k1"), pendingRow("k2")] });
+            await ticks();
+            expect(sizes.scrollTop).toBe(1500);
+            sizes.scrollTop = 600;
+            echoScroll(wrapper);
+
+            state.messages.push(message(16, me, at(14, 16), { body: "pending k1", client_key: "k1" }));
+            await wrapper.setProps({ pending: [pendingRow("k2")] });
+            await ticks();
+
+            expect(sizes.scrollTop).toBe(600);
+        });
+
+        test("a send answered while its sender is still at the newest message keeps them there", async () => {
+            const { state, wrapper, sizes } = findRoom();
+            await wrapper.setProps({ pending: [pendingRow("k1")] });
+            await ticks();
+            expect(sizes.scrollTop).toBe(1500);
+
+            sizes.scrollHeight += 60;
+            state.messages.push(message(16, me, at(14, 16), { body: "pending k1", client_key: "k1" }));
+            await wrapper.setProps({ pending: [] });
+            await ticks();
+
+            expect(sizes.scrollTop).toBe(1560);
+        });
+
         test("a feed drawn afresh at a landing keeps it there as rows settle above after its paint", async () => {
             const state = timeline([1, 2, 3, 4, 5].map(id => message(id, anna, at(14, id))));
             layRows({ "3": { top: 800, height: 40 } });

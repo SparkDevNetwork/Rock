@@ -60,7 +60,7 @@ export type FeedTailOptions = {
     /** The view's place, whose typing the bubble draws. */
     place: () => string | null;
 
-    /** Whether the reader is at the newest message, read before a change lands. */
+    /** Whether the reader is at the newest message: asked before a change is drawn and again once it is. */
     isFollowing: () => boolean;
 
     /** Keeps the reader at the newest message, as the view's own follow does. */

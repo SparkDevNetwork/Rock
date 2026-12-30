@@ -620,7 +620,7 @@
             reader.read();
             return isPlaced.value && reader.isAtNewest.value;
         },
-        follow: reader.toNewest,
+        follow: reader.follow,
         arrives,
         // the newest reply's link preview changes the tail's height after it was drawn
         drawn: () => [drawnTyping.value, newestReplyId(), pendingReplies.value.length, repliesLaidOut.value?.typing?.isInRun, props.replies[props.replies.length - 1]?.metadata]
@@ -849,7 +849,6 @@
         // the tail reads the reader too, before the same render, and either may run first; a
         // second read with no scroll between changes nothing
         reader.read();
-        const wasAtNewest = reader.isAtNewest.value;
 
         await nextTick();
         observeRows();
@@ -860,9 +859,11 @@
         if (isOlderAbove) {
             keepTop?.();
         }
-        // a landing may have put its reply in place as the change was drawn, and its reader stays there
-        else if (pendingCount > oldPendingCount || (wasAtNewest && reader.isAtNewest.value)) {
+        else if (pendingCount > oldPendingCount) {
             reader.toNewest();
+        }
+        else {
+            reader.follow();
         }
     });
 
