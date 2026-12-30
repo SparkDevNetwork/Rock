@@ -688,8 +688,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                             var body = await ReadBodyAsync( response ).ConfigureAwait( false );
 
                             // Taken as well where the platform passed rows over because it already
-                            // holds a newer reading of them.
-                            if ( response.StatusCode == HttpStatusCode.OK )
+                            // holds a newer reading of them. Its answer always counts the members; a
+                            // 200 that does not is another's, a maintenance page say.
+                            if ( response.StatusCode == HttpStatusCode.OK && body?["members"] is JObject )
                             {
                                 push.IsAnyPassedOver = WarnPassedOver( body );
                                 return PushOutcome.Applied;
@@ -729,8 +730,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
-            /// Whether an answer says that no push would be taken now: nothing behind the gateway
-            /// answers, or the platform takes nothing from this Rock until a setting, a release or a
+            /// Whether an answer that took no push says that none would be taken now: nothing behind
+            /// the gateway answers, something else answers in the platform's place, or the platform
+            /// takes nothing from this Rock until a setting, a release or a
             /// clock is put right, or somebody confirms that chat belongs to it.
             /// </summary>
             /// <param name="status">The response's status.</param>
@@ -747,7 +749,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         return true;
                 }
 
-                return status == HttpStatusCode.BadGateway || status == HttpStatusCode.ServiceUnavailable;
+                return status == HttpStatusCode.BadGateway || status == HttpStatusCode.ServiceUnavailable || status == HttpStatusCode.OK;
             }
 
             /// <summary>
@@ -1047,7 +1049,10 @@ namespace Rock.Communication.Chat.Platform.Sync
                     ["p_event_ids"] = new JArray( eventIds.Select( id => id.ToString( "D" ) ) )
                 };
 
-                return ( await PostAsync( AckEventsPath, request, cancellationToken ).ConfigureAwait( false ) ).Failure;
+                var answer = await PostAsync( AckEventsPath, request, cancellationToken ).ConfigureAwait( false );
+                var isAcknowledged = ( answer.Body as JObject )?["acked"]?.Type == JTokenType.Integer;
+
+                return answer.Failure ?? ( isAcknowledged ? null : "the chat platform answered an acknowledgement with something that is not one" );
             }
 
             /// <summary>

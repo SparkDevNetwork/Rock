@@ -994,7 +994,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         {
             var first = Guid.NewGuid();
             var second = Guid.NewGuid();
-            var handler = StubHandler.Returning( HttpStatusCode.OK, "null" );
+            var handler = StubHandler.Returning( HttpStatusCode.OK, "{\"acked\":2}" );
 
             string failure;
             using ( var client = Client( handler ) )
@@ -1008,6 +1008,34 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
             Assert.AreEqual( ProjectUrl + "/rest/v1/rpc/chat_rock_events_ack", request.Url );
             Assert.AreEqual( "Bearer " + Token, request.Header( "Authorization" ) );
             Assert.AreEqual( "{\"p_event_ids\":[\"" + first + "\",\"" + second + "\"]}", request.Body );
+        }
+
+        /// <summary>
+        /// Something in between can answer 200 in the platform's place, a maintenance page say. The
+        /// events are still held then, so they are not taken for acknowledged.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "<html>Back soon</html>" )]
+        [DataRow( "" )]
+        [DataRow( "{\"status\":\"maintenance\"}" )]
+        public void AckEvents_AnsweredByAnythingButThePlatform_DidNotLand( string answer )
+        {
+            using ( var client = Client( StubHandler.Returning( HttpStatusCode.OK, answer ) ) )
+            {
+                Assert.IsNotNull( client.AckEventsAsync( new[] { Guid.NewGuid() }, CancellationToken.None ).GetAwaiter().GetResult() );
+            }
+        }
+
+        /// <summary>
+        /// None deleted is an answer: the acknowledgement before landed and its answer was lost.
+        /// </summary>
+        [TestMethod]
+        public void AckEvents_WhoseEventsAreGoneAlready_Landed()
+        {
+            using ( var client = Client( StubHandler.Returning( HttpStatusCode.OK, "{\"acked\":0}" ) ) )
+            {
+                Assert.IsNull( client.AckEventsAsync( new[] { Guid.NewGuid() }, CancellationToken.None ).GetAwaiter().GetResult() );
+            }
         }
 
         [TestMethod]

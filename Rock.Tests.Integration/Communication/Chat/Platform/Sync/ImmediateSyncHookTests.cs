@@ -1034,6 +1034,37 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// Something in between can answer 200 in the platform's place, a maintenance page say. The
+        /// platform holds nothing of the change then.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "<html>Back soon</html>" )]
+        [DataRow( "{\"status\":\"maintenance\"}" )]
+        public void AChangeAnsweredByAnythingButThePlatformIsSentAgain( string answer )
+        {
+            using ( var scene = new Scene() )
+            {
+                var fixture = scene.Fixture;
+                var room = fixture.AddChannel( fixture.SharedGroupTypeId, "Unanswered room" );
+                scene.Override.WaitForPushes( PushWait );
+                scene.Platform.AnswerInItsPlace = answer;
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    new GroupService( rockContext ).Get( room ).Name = "Renamed room";
+                    rockContext.SaveChanges();
+
+                    Assert.AreEqual( ChatPlatformSyncHelper.PushOutcome.Pending, ChatPlatformSyncHelper.FlushAsync( rockContext ).GetAwaiter().GetResult() );
+                }
+
+                scene.Platform.AnswerInItsPlace = null;
+                WaitUntil( () => scene.Platform.Taken.Any( p => p.Json.ToString().Contains( "Renamed room" ) ), "the new name reaches the platform" );
+            }
+        }
+
         [TestMethod]
         [DataRow( false, DisplayName = "from another room" )]
         [DataRow( true, DisplayName = "from the same room" )]
@@ -1995,6 +2026,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             public string PushSqlState { get; set; } = "XX000";
 
             /// <summary>
+            /// What something in front of the platform answers a push with, as if it were the
+            /// platform, or null where nothing does.
+            /// </summary>
+            public string AnswerInItsPlace { get; set; }
+
+            /// <summary>
             /// How many rows of each section a push that is taken was too late for.
             /// </summary>
             public int PassedOver { get; set; }
@@ -2070,6 +2107,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 if ( PushDelay > TimeSpan.Zero )
                 {
                     await Task.Delay( PushDelay, cancellationToken );
+                }
+
+                if ( AnswerInItsPlace != null )
+                {
+                    return Answer( HttpStatusCode.OK, AnswerInItsPlace );
                 }
 
                 if ( Rows( recorded.Json, "members" ).Count > MostMembers )

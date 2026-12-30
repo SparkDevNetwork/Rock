@@ -2018,7 +2018,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                     }
 
                     Acks.Add( body );
-                    return Task.FromResult( Answer( HttpStatusCode.OK, "null" ) );
+                    return Task.FromResult( Answer( HttpStatusCode.OK, "{\"acked\":1}" ) );
                 }
 
                 if ( path.EndsWith( "/rpc/chat_rock_case" ) )

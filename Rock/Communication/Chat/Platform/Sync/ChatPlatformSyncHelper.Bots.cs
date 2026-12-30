@@ -257,8 +257,8 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <param name="messageId">The message.</param>
             /// <param name="actorAlias">The person removing it.</param>
             /// <param name="cancellationToken">Ends the call when its time is up.</param>
-            /// <returns>Nothing, or the refusal. Never an exception.</returns>
-            public async Task<BotCall<JToken>> RemoveBotPostAsync( Guid botAlias, long messageId, Guid actorAlias, CancellationToken cancellationToken )
+            /// <returns>The message's id, or the refusal. Never an exception.</returns>
+            public async Task<BotCall<long>> RemoveBotPostAsync( Guid botAlias, long messageId, Guid actorAlias, CancellationToken cancellationToken )
             {
                 var request = new JObject
                 {
@@ -267,7 +267,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                     ["p_actor_alias"] = actorAlias.ToString( "D" )
                 };
 
-                return await CallBotAsync( BotPostRemovePath, request, cancellationToken ).ConfigureAwait( false );
+                return ReadMessageId( await CallBotAsync( BotPostRemovePath, request, cancellationToken ).ConfigureAwait( false ) );
             }
 
             /// <summary>

@@ -1156,12 +1156,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     if ( path.EndsWith( "/rpc/chat_rock_events_ack" ) )
                     {
                         Calls++;
-                        return Respond( "null" );
+                        return Respond( "{\"acked\":1}" );
                     }
                 }
 
-                // A push a fixture's save began; nothing here reads its answer.
-                return Respond( "{}" );
+                // A push a fixture's save began, taken.
+                return Respond( "{\"aliases\":{},\"channels\":{},\"members\":{}}" );
             }
 
             private static Task<HttpResponseMessage> Respond( string body, HttpStatusCode code = HttpStatusCode.OK )

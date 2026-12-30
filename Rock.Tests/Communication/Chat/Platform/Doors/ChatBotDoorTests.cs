@@ -1067,6 +1067,17 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
             }
         }
 
+        [TestMethod]
+        public async Task ADeleteAnsweredByAnythingButThePlatformIsUnsure()
+        {
+            var configuration = new ChatPlatformConfiguration { ProjectUrl = "https://abcdefghijklmnopqrst.supabase.co", PublishableKey = "sb_publishable_test" };
+
+            using ( var client = new ChatPlatformSyncHelper.PlatformClient( configuration, new AnsweringHandler( "{\"status\":\"maintenance\"}" ) ) { PlatformToken = "stub.platform.token" } )
+            {
+                Assert.IsTrue( ( await client.RemoveBotPostAsync( ChipAlias, 12, TedAlias, CancellationToken.None ) ).IsLost );
+            }
+        }
+
         /// <summary>
         /// Answers every call with the same body and keeps what was asked.
         /// </summary>
