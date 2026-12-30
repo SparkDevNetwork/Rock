@@ -194,7 +194,7 @@
         }, { immediate: true, flush: "sync" });
 
         onBeforeUnmount(() => {
-            pages?.turnFrom(entry);
+            pages?.letGo(entry);
         });
     }
 </script>

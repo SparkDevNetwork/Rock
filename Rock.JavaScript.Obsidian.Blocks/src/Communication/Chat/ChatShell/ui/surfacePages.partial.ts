@@ -129,6 +129,9 @@ export type SurfacePages = {
 
     /** A page closed: it leaves the stack, and focus goes back to what turned to it. */
     turnFrom: (entry: SurfacePageEntry) => void;
+
+    /** A page is gone with the place it was part of, as a section replaced by another: nothing goes back, focus included. */
+    letGo: (entry: SurfacePageEntry) => void;
 };
 
 const surfacePagesKey: InjectionKey<SurfacePages> = Symbol("chat-surface-pages");
@@ -374,11 +377,23 @@ export function provideSurfacePages(parts: SurfaceParts): SurfacePages {
         });
     }
 
+    function letGo(entry: SurfacePageEntry): void {
+        const at = stack.indexOf(entry);
+        if (at >= 0) {
+            stack.splice(at, 1);
+            // whatever is in front now is drawn whole, in its place
+            views.delete(top.value);
+        }
+        views.delete(entry);
+        releases.get(entry)?.();
+        releases.delete(entry);
+        openers.delete(entry);
+        places.delete(entry);
+    }
+
     function turnFrom(entry: SurfacePageEntry): void {
         const at = stack.indexOf(entry);
         if (at < 0) {
-            // a page gone for good, its last leave long over
-            views.delete(entry);
             return;
         }
 
@@ -442,7 +457,8 @@ export function provideSurfacePages(parts: SurfaceParts): SurfacePages {
         back: () => top.value?.back(),
         followMove,
         turnTo,
-        turnFrom
+        turnFrom,
+        letGo
     };
 
     provide(surfacePagesKey, pages);

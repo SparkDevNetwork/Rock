@@ -63,8 +63,7 @@
 
         <!-- The section shown is the window's own first page beside its rail, a page over the list on a phone; the pages its rows lead to follow it. A refused sign-out is said over whichever section is shown, and in Desktop app by its own row. -->
         <template #pages>
-            <SurfacePage :key="isPhone ? 'page' : 'first'"
-                         ref="sectionPage"
+            <SurfacePage ref="sectionPage"
                          :isFirst="!isPhone"
                          :isOpen="shownSection !== null"
                          :title="sectionName"
@@ -963,7 +962,7 @@
 
     // #region Event Handlers
 
-    /** A section picked: whatever page the last one had turned to goes back with it. */
+    /** A section picked: whatever page the last one had turned to closes with it. */
     function openSection(key: SectionKey): void {
         closePages();
         section.value = key;

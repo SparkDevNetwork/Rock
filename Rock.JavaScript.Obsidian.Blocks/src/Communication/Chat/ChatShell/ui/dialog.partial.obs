@@ -32,9 +32,13 @@
                         <h3 :id="hasRail ? undefined : titleId" class="chat-dialog-title" :data-testid="pages.isTurned.value ? 'page-title' : undefined">{{ pages.isTurned.value ? pages.title.value : heading || title }}</h3>
                         <slot v-if="!isFull" name="tools" />
                     </div>
-                    <!-- A panel whose rows lead to other pages draws its own body as the first of them. -->
+                    <!--
+                        A panel whose rows lead to other pages draws its own body as the first of them.
+                        Beside a rail a section and its pages are one place, so another section replaces them
+                        whole: the slide between pages is for going into one and Back, never between sections.
+                    -->
                     <div ref="scrollElement" class="chat-dialog-scroll">
-                        <div v-if="$slots.pages" ref="contentElement" class="chat-dialog-pages">
+                        <div v-if="$slots.pages" :key="hasRail ? heading : 'pages'" ref="contentElement" class="chat-dialog-pages">
                             <SurfacePage v-if="$slots.default" isFirst>
                                 <slot />
                             </SurfacePage>
@@ -434,7 +438,10 @@
             default: false
         },
 
-        /** What the head calls what is shown, such as a window's section; the dialog's own title where empty. */
+        /**
+         * What the head calls what is shown, such as a window's section; the dialog's own title where
+         * empty. Beside a rail another heading is another section, which replaces the last one at once.
+         */
         heading: {
             type: String,
             default: ""

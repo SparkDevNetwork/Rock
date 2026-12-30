@@ -59,10 +59,10 @@ let lightOrDark: Ref<LightOrDark | null>;
  * reads its width, it is a screen of the chat that opens at the list of sections. The blocked list's
  * rows leave as they do in a browser, by its own transition, which the empty page follows.
  */
-function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide"): VueWrapper {
+function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide", stubs: Record<string, boolean> = {}): VueWrapper {
     wrapper = mount(ChatSettings, {
         global: {
-            stubs: { "transition-group": false },
+            stubs: { "transition-group": false, ...stubs },
             provide: providedSession({ isPhone, connection, computer, me: { personAliasGuid: viewer, name: "Jordan Lee" } })
         },
         props: {
@@ -342,6 +342,50 @@ describe("the sections", () => {
         await openSection(w, "notifications");
         expect(w.find("[data-testid='page-title']").exists()).toBe(false);
         expect(heading(w)).toBe("Notifications");
+    });
+
+    // The slide is for going into a page and Back. Another section is another place: what was shown
+    // is replaced whole, its page with it, so the two are never drawn together. Vue's own transition
+    // plays here as in a browser, which is what kept the old page drawn over the new section.
+    test.each([
+        ["notifications", "words-row", "Highlight words"],
+        ["notifications", "sounds-row", "Sounds"],
+        ["you", "blocked-people", "Blocked people"],
+        ["about", "shortcuts-row", "Keyboard shortcuts"]
+    ])("from a page over %s (%s), another section is there at once, alone, and the keyboard stays on its row", async (from, row, title) => {
+        const w = mountSettings({ section: from }, false, undefined, { transition: false });
+        await settle();
+        const pages = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>("[data-testid='surface-page']"));
+        const before = pages()[0];
+        await openNotifyPage(w, row);
+        expect(w.get("[data-testid='page-title']").text()).toBe(title);
+        expect(pages()).toHaveLength(2);
+
+        const picked = sectionRow(w, "conversations").element as HTMLElement;
+        picked.focus();
+        picked.click();
+        await settle();
+
+        expect(heading(w)).toBe("Conversations");
+        expect(pages()).toHaveLength(1);
+        expect(pages()[0].querySelector("[data-testid='settings-list']")).not.toBeNull();
+        // a page of its own, never the last section's sliding back into view with new words in it
+        expect(pages()[0]).not.toBe(before);
+        expect(document.activeElement).toBe(picked);
+    });
+
+    test("Back from a page still slides it away over its section, and focus goes back to its row", async () => {
+        const w = mountSettings({ section: "notifications" }, false, undefined, { transition: false });
+        await settle();
+        const row = w.get("[data-testid='words-row']").element as HTMLElement;
+        row.focus();
+        await openNotifyPage(w, "words-row");
+
+        await w.get("[data-testid='page-back']").trigger("click");
+        await nextTick();
+
+        expect(document.querySelector("[data-testid='surface-page'].is-leaving")).not.toBeNull();
+        expect(document.activeElement).toBe(row);
     });
 });
 
@@ -1702,7 +1746,7 @@ function mountNotifications(props: Record<string, unknown>): VueWrapper {
 }
 
 /** Opens one of the Notifications section's pages by its row. */
-async function openNotifyPage(w: VueWrapper, row: "sounds-row" | "words-row"): Promise<void> {
+async function openNotifyPage(w: VueWrapper, row: string): Promise<void> {
     await settle();
     await w.get(`[data-testid='${row}']`).trigger("click");
     await settle();
