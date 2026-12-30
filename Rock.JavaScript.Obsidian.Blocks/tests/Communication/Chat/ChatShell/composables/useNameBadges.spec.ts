@@ -40,7 +40,7 @@ function setup() {
     const replies: ((value: CallResult) => void)[] = [];
     const call = jest.fn(() => new Promise<CallResult>(resolve => replies.push(resolve)));
     const invalidateProfile = jest.fn();
-    const reader = createNameBadges("church", () => room.value, () => catalog.value, call, invalidateProfile);
+    const reader = createNameBadges("church", () => room.value, () => catalog.value, call, invalidateProfile, () => false);
     reader.start({ channel, removeChannel, realtime: { setAuth: async () => undefined } }, () => 1);
     return { reader, room, channel, removeChannel, call, replies, signal, status, catalog, invalidateProfile };
 }

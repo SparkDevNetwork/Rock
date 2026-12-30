@@ -10266,6 +10266,32 @@ describe("settings", () => {
         expect(h.prefsCalls).toEqual([]);
     });
 
+    test("somebody who hides their profile details sees their own badge go at once, before any read", async () => {
+        const h = build({ savePersonSetting: async () => ({ code: "ok", isPending: false, message: null }) });
+        const other = "a0000008-0000-4000-8000-000000000000";
+        h.bootstrap.value = {
+            channels: [],
+            badges: [{ badge_key: "key", name: "Staff", sort_order: 0, icon_css: null, bg_color: null, fg_color: null }],
+            me: { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, unread_mentions: [] }
+        };
+        h.listAnswers.chat_name_badges = { [person]: ["key"], [other]: ["key"] };
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        h.topics.find(t => t.topic.endsWith(":badges"))?.status?.("SUBSCRIBED");
+        h.shell.nameBadges.register(person);
+        h.shell.nameBadges.register(other);
+        await settle();
+        expect(h.shell.nameBadges.of(person)).toHaveLength(1);
+
+        await h.shell.prefs.setPersonSetting("profile_details", false);
+
+        expect(h.shell.nameBadges.of(person)).toEqual([]);
+        expect(h.shell.nameBadges.of(other)).toHaveLength(1);
+        await h.shell.stop();
+    });
+
     test.each(["other owner", "signed out", "temporary", "unchanged"])("a restored page reads the live sign-in before showing a draft (%s)", async path => {
         let mark: { owner: string, kept: boolean } | null = { owner: person, kept: true };
         const h = build({ signInMark: () => mark });

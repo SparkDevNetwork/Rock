@@ -63,9 +63,14 @@ export type NameBadges = Reader & {
     stop: () => void;
 };
 
-/** Read mounted authors in batches after the render, never on the history or send path. */
+/**
+ * Read mounted authors in batches after the render, never on the history or send path.
+ *
+ * @param isHiddenHere Whether this person is the reader, who has turned their own profile details
+ * off. Their own page does not wait for a read to show what they chose.
+ */
 export function createNameBadges(tenant: string, channel: () => string | null, catalog: () => ChatBadge[],
-    call: ShellCall["call"], invalidateProfile: () => void): NameBadges {
+    call: ShellCall["call"], invalidateProfile: () => void, isHiddenHere: (alias: string) => boolean): NameBadges {
     const authors = reactive(new Map<string, number>());
     const answers = shallowReactive(new Map<string, string[]>());
     const joined = ref(false);
@@ -140,7 +145,7 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
                 }
             };
         },
-        of: alias => badgesOf(catalog(), answers.get(alias)),
+        of: alias => isHiddenHere(alias) ? [] : badgesOf(catalog(), answers.get(alias)),
         start(client, rejoin, onClosed) {
             const topic = client.channel(`t:${tenant.toLowerCase()}:badges`, { config: { private: true } });
             topic.rejoinTimer.timerCalc = rejoin;
