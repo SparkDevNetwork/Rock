@@ -1,0 +1,191 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div ref="placeElement" hidden><!-- The question stands over the frame, as every question does, from wherever in it the Leave was. --></div>
+    <Teleport :to="host ?? 'body'" :disabled="!host">
+        <Dialog :isOpen="isOpen"
+                :title="`Leave ${name}?`"
+                :body="error ? '' : body"
+                :returnFocus="returnFocus"
+                @close="emit('close')">
+            <!-- Tells the frame that focus in here is the leave's own, which goes on to the conversation it opens. -->
+            <span data-focus-stop="leave-question" hidden></span>
+            <InlineNotice v-if="error" class="chat-lv-err" :note="{ kind: 'error', text: error }" data-testid="leave-error" />
+
+            <!-- Held while leaving, not disabled, since a disabled button drops the focus it holds to the page. -->
+            <template #actions>
+                <Button ref="cancelButton"
+                        kind="line"
+                        size="lg"
+                        data-autofocus
+                        data-testid="leave-cancel"
+                        :aria-disabled="isLeaving ? 'true' : undefined"
+                        @click="onCancel">{{ error ? "OK" : "Cancel" }}</Button>
+                <Button v-if="!error"
+                        kind="danger"
+                        size="lg"
+                        :busy="isLeaving"
+                        data-testid="leave-go"
+                        @click="onLeave">{{ isLeaving ? "Leaving" : "Leave" }}</Button>
+            </template>
+        </Dialog>
+    </Teleport>
+</template>
+
+<style scoped>
+.chat-lv-err {
+    margin-top: 12px;
+}
+</style>
+
+<script setup lang="ts">
+    // The question every Leave asks before it goes, a room's details' and a channel's Browse
+    // preview's, in the dialog Delete and Block ask in. It starts on Cancel, so Enter never leaves
+    // by accident; it stays while the door is out unless it is put away, and a refusal takes the question's place in the
+    // door's own words, with focus on OK so the sentence is not missed.
+
+    import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { LeaveState } from "../composables/useRooms.partial";
+    import { failedWords } from "../errors.partial";
+    import Button from "../ui/button.partial.obs";
+    import Dialog from "../ui/dialog.partial.obs";
+    import InlineNotice from "../ui/inlineNotice.partial.obs";
+    import { overlayHostOf } from "../ui/tooltip.partial";
+
+    const props = defineProps({
+        isOpen: {
+            type: Boolean,
+            required: true
+        },
+
+        /** The room's title, with no "#". */
+        name: {
+            type: String,
+            required: true
+        },
+
+        /** Whether the room is a conversation between people rather than a channel. */
+        isGroup: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the channel is one anyone may join from Browse channels. */
+        isPublic: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Where the room's Leave is, as the rooms keep it. */
+        leave: {
+            type: Object as PropType<LeaveState>,
+            required: true
+        },
+
+        /** Finds what focus goes back to as the question goes: the Leave that asked, or what stands in its place. */
+        returnFocus: {
+            type: Function as PropType<() => HTMLElement | null>,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        /** Cancel, OK, Escape or the scrim, or the person has left. */
+        (e: "close"): void;
+
+        /** The question was answered with Leave. */
+        (e: "leave"): void;
+    }>();
+
+    // #region Values
+
+    /** The session's church, which a channel's Rock group is at. */
+    const { church } = useChatSession();
+
+    const placeElement = ref<HTMLElement>();
+    const host = ref<HTMLElement | null>(null);
+    const cancelButton = ref<InstanceType<typeof Button>>();
+
+    /** Whether Leave was answered in this question, so an answer to an earlier one is never shown in it. */
+    const hasAsked = ref(false);
+
+    /** What a failure to reach the door says. */
+    const leaveFailed = failedWords("Couldn't leave.");
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    /** The leave as this question sees it: idle until it asks. */
+    const shown = computed((): LeaveState => hasAsked.value ? props.leave : { kind: "idle" });
+
+    /** Whether the door is out, which holds Leave busy and the dialog open. */
+    const isLeaving = computed((): boolean => shown.value.kind === "leaving");
+
+    /** What stopped the leave, in the door's own words; null while nothing did. */
+    const error = computed((): string | null => {
+        if (shown.value.kind === "refused") {
+            return shown.value.text;
+        }
+
+        return shown.value.kind === "failed" ? leaveFailed.alone : null;
+    });
+
+    /** What leaving means: a public channel can be joined again, a private one or a group cannot. */
+    const body = computed((): string => {
+        if (props.isGroup) {
+            return "The others will see that you left. To come back, someone in the conversation will need to add you.";
+        }
+
+        const leaving = `You'll stop getting its messages and leave the group at ${church.name}.`;
+        return props.isPublic ? `${leaving} You can join again from Browse channels.` : `${leaving} To come back, a leader will need to add you.`;
+    });
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    /** Held while the door is out, as it would call nothing back; Escape and the scrim still put the question away. */
+    function onCancel(): void {
+        if (!isLeaving.value) {
+            emit("close");
+        }
+    }
+
+    function onLeave(): void {
+        if (!isLeaving.value) {
+            hasAsked.value = true;
+            emit("leave");
+        }
+    }
+
+    // #endregion Event Handlers
+
+    // #region Watchers
+
+    watch(() => props.isOpen, isOpen => {
+        if (isOpen) {
+            hasAsked.value = false;
+        }
+    });
+
+    watch(() => shown.value.kind, kind => {
+        if (kind === "left") {
+            emit("close");
+        }
+    });
+
+    // The refusal takes Leave away, and the focus on it.
+    watch(error, async now => {
+        if (now && props.isOpen) {
+            await nextTick();
+            cancelButton.value?.focus();
+        }
+    });
+
+    // #endregion Watchers
+
+    onMounted(() => {
+        host.value = overlayHostOf(placeElement.value);
+    });
+</script>

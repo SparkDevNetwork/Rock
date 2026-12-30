@@ -1,21 +1,17 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Dialog :isOpen="isOpen"
-            :returnFocus="returnFocus"
-            :title="kind === 'channel' ? 'Channel details' : 'Conversation details'"
-            isPanel
-            sheet="phone"
-            @close="emit('close')">
-        <template #tools>
+    <component :is="frame" v-bind="frameProps" @close="emit('close')">
+        <template v-if="!isPanel" #tools>
             <IconButton icon="x" label="Close" data-testid="details-close" @click="emit('close')" />
         </template>
 
-        <div class="chat-rd-id" data-testid="details-identity" data-focus-stop="details-identity">
-            <ChannelMark v-if="kind === 'channel'" class="chat-rd-mark" data-testid="details-mark" :isPublic="facts.is_public" :imageUrl="facts.icon_url" :tileName="title" />
-            <Avatar v-else-if="kind === 'person'" :key="otherAlias ?? undefined" :people="[otherFace]" :size="44" :status="otherStatus" />
-            <GroupFace v-else :people="groupFaces" :count="facts.member_count - 1" :size="44" />
+        <div class="chat-rd" :class="{ 'is-panel': isPanel }">
+            <!-- The face over the name and one quiet line, as the conversation's own opening draws a channel and the profile a person. -->
+            <div class="chat-rd-id" data-testid="details-identity" data-focus-stop="details-identity">
+                <ChannelMark v-if="kind === 'channel'" class="chat-rd-mark" data-testid="details-mark" :isPublic="facts.is_public" :imageUrl="facts.icon_url" :tileName="title" />
+                <Avatar v-else-if="kind === 'person'" :key="otherAlias ?? undefined" :people="[otherFace]" :size="faceSize" :status="otherStatus" />
+                <GroupFace v-else :people="groupFaces" :count="facts.member_count - 1" :size="faceSize" />
 
-            <span class="chat-rd-main">
                 <b class="chat-rd-name" data-testid="details-name">{{ title }}<span v-if="otherStatus" class="chat-sr-only">{{ otherStatus.label }}</span></b>
                 <span class="chat-rd-meta">
                     <!-- The dots between the parts are drawn for the eye; a screen reader hears commas. -->
@@ -24,194 +20,170 @@
                         <span class="chat-rd-meta-item" data-testid="details-meta-item">{{ item }}</span>
                     </template>
                 </span>
-            </span>
-        </div>
-
-        <template v-if="kind === 'channel'">
-            <p v-if="description" class="chat-rd-desc" data-testid="details-description">{{ description }}</p>
+                <p v-if="description" class="chat-rd-desc" data-testid="details-description">{{ description }}</p>
+            </div>
 
             <!-- Members is a way to the members panel where the header draws the room's faces; a plain count anywhere else. -->
-            <SettingGroup data-testid="details-facts">
-                <SettingRow icon="users"
-                            title="Members"
-                            :isButton="isMembersOffered"
-                            data-testid="details-members"
-                            @click="isMembersOffered && emit('members')">
-                    <span class="chat-rd-value">{{ facts.member_count.toLocaleString() }}<Icon v-if="isMembersOffered" name="right" size="xs" /></span>
-                </SettingRow>
-                <SettingRow v-if="leaders.length > 0" icon="star" title="Led by" data-testid="details-leaders">
-                    <span class="chat-rd-value is-leaders">
-                        <span class="chat-rd-pile"><Avatar :people="leaders" :size="20" /></span>
-                        <span>{{ leaders.map(leader => leader.name).join(", ") }}</span>
-                    </span>
-                </SettingRow>
-            </SettingGroup>
-        </template>
-
-
-        <SettingGroup v-if="canRename" class="chat-rn-grp" label="Conversation name" :labelFor="renameId">
-            <div class="chat-rn">
-                <input :id="renameId"
-                       ref="renameElement"
-                       v-model="draftName"
-                       class="chat-rn-in chat-field-input"
-                       data-testid="rename-input"
-                       :maxlength="nameMaxLength"
-                       autocomplete="off"
-                       :placeholder="namesPlaceholder"
-                       :readonly="rename.kind === 'saving'"
-                       :aria-describedby="`${renameId}-help ${renameId}-note`"
-                       @input="isEditedSinceAnswer = true"
-                       @keydown.enter.prevent="onRename" />
-                <Button kind="brand"
-                        size="sm"
-                        data-testid="rename-save"
-                        :disabled="!canSaveName"
-                        @click="onRename">Save</Button>
+            <div v-if="kind !== 'person'" class="chat-rd-sec is-rows">
+                <SettingGroup isPlain data-testid="details-facts">
+                    <SettingRow icon="users"
+                                title="Members"
+                                :isButton="isMembersOffered"
+                                data-testid="details-members"
+                                @click="isMembersOffered && emit('members')">
+                        <span class="chat-rd-value">{{ facts.member_count.toLocaleString() }}<Icon v-if="isMembersOffered" name="right" size="xs" /></span>
+                    </SettingRow>
+                    <SettingRow v-if="leaders.length > 0" icon="id-card" title="Led by" data-testid="details-leaders">
+                        <span class="chat-rd-value is-leaders">
+                            <span class="chat-rd-pile"><Avatar :people="leaders" :size="20" /></span>
+                            <span>{{ leaders.map(leader => leader.name).join(", ") }}</span>
+                        </span>
+                    </SettingRow>
+                </SettingGroup>
             </div>
-        </SettingGroup>
-        <template v-if="canRename">
-            <!-- A failed rename keeps the name typed, so Save beside it is its Try again. -->
-            <InlineNotice v-if="renameNote" :id="`${renameId}-note`" class="chat-rd-note" :note="renameNote" data-testid="rename-note" @retry="onRenameRetry" />
-            <InlineNotice v-else-if="countText" :id="`${renameId}-note`" class="chat-rd-note" :note="{ kind: 'info', text: countText }" data-testid="rename-count" />
-            <p :id="`${renameId}-help`" class="chat-rd-cap" data-testid="rename-help">Everyone here sees it. Blank shows everyone's names.</p>
-        </template>
 
-        <SettingGroup v-if="!facts.is_member && kind === 'channel'">
-            <SettingRow icon="info" data-testid="details-callout">
-                <template #text><span>Join {{ title }} to choose its notifications and keep it in your sidebar.</span></template>
-            </SettingRow>
-        </SettingGroup>
-
-        <template v-if="facts.is_member">
-            <!-- The person's own settings for the room, each saved at once. -->
-            <SettingGroup label="Notifications" isBare data-testid="details-notify">
-                <template #default="{ labelId }">
-                    <Segmented ref="notifySegmented"
-                               :options="notifySegments"
-                               :modelValue="notifyMode"
-                               optionTestId="notify-option"
-                               hasAutofocus
-                               :aria-labelledby="labelId"
-                               :aria-describedby="prefsNotes.notify ? `${renameId}-notify-err` : undefined"
-                               @update:modelValue="onNotify($event as NotifyMode)" />
-                    <p class="chat-rd-cap" data-testid="notify-caption">{{ notifyCaption }}</p>
-                    <InlineNotice v-if="prefsNotes.notify"
-                                 :id="`${renameId}-notify-err`"
-                                 class="chat-rd-note"
-                                 :note="prefsNotes.notify"
-                                 data-testid="notify-error"
-                                 @retry="onNotifyRetry" />
-                </template>
-            </SettingGroup>
-
-            <SettingGroup label="Sidebar" data-testid="details-sidebar">
-                <SettingSwitch name="star"
-                               icon="star"
-                               title="Favorite"
-                               :isOn="isStarred"
-                               :note="prefsNotes.star ?? null"
-                               @toggle="emit('star', $event)" />
-                <SettingSwitch name="hide"
-                               icon="eye-off"
-                               title="Hide"
-                               description="Until there's a new message"
-                               :isOn="isHidden"
-                               :note="prefsNotes.hide ?? null"
-                               @toggle="emit('hide', $event)" />
-            </SettingGroup>
-
-            <SettingGroup v-if="facts.can_leave" data-testid="details-leave-group">
-                <div v-if="isConfirmingLeave"
-                     class="chat-leave-box"
-                     role="group"
-                     :aria-labelledby="`${renameId}-leave`"
-                     data-testid="leave-confirm"
-                     @keydown.esc.stop.prevent="onLeaveCancel">
-                    <template v-if="leaveError">
-                        <p :id="`${renameId}-leave`" class="chat-set-err" data-testid="leave-error"><span class="chat-set-err-mark"><Icon name="alert" size="xs" /></span><span>{{ leaveError }}</span></p>
-                    </template>
-                    <template v-else>
-                        <b :id="`${renameId}-leave`" data-testid="leave-question">Leave {{ title }}?</b>
-                        <p data-testid="leave-body">{{ leaveBody }}</p>
-                    </template>
-                    <!-- Held while leaving, not disabled, since a disabled button drops the focus it holds to the page. -->
-                    <div class="chat-rd-actions">
-                        <Button ref="leaveCancelButton"
-                                kind="line"
-                                size="lg"
-                                data-testid="leave-cancel"
-                                :aria-disabled="isLeaving ? 'true' : undefined"
-                                @click="onLeaveCancel">{{ leaveError ? "OK" : "Cancel" }}</Button>
-                        <Button v-if="!leaveError"
-                                kind="danger"
-                                size="lg"
-                                :busy="isLeaving"
-                                data-testid="leave-go"
-                                @click="onLeaveGo">{{ isLeaving ? "Leaving" : "Leave" }}</Button>
+            <div v-if="canRename" class="chat-rd-sec">
+                <SettingGroup isBare label="Conversation name" :labelFor="renameId">
+                    <div class="chat-rn chat-field">
+                        <input :id="renameId"
+                               ref="renameElement"
+                               v-model="draftName"
+                               class="chat-rn-in chat-field-input"
+                               data-testid="rename-input"
+                               :maxlength="nameMaxLength"
+                               autocomplete="off"
+                               :placeholder="namesPlaceholder"
+                               :readonly="rename.kind === 'saving'"
+                               :aria-describedby="`${renameId}-help ${renameId}-note`"
+                               @input="isEditedSinceAnswer = true"
+                               @keydown.enter.prevent="onRename" />
+                        <Button kind="brand"
+                                size="sm"
+                                data-testid="rename-save"
+                                :disabled="!canSaveName"
+                                @click="onRename">Save</Button>
                     </div>
-                </div>
-                <SettingRow v-else
-                            ref="leaveRow"
-                            icon="door"
-                            :title="kind === 'channel' ? 'Leave channel' : 'Leave conversation'"
-                            isButton
-                            isDanger
-                            data-testid="details-leave"
-                            @click="onLeaveAsk" />
-            </SettingGroup>
+                </SettingGroup>
+                <!-- A failed rename keeps the name typed, so Save beside it is its Try again. -->
+                <InlineNotice v-if="renameNote" :id="`${renameId}-note`" class="chat-rd-note" :note="renameNote" data-testid="rename-note" @retry="onRenameRetry" />
+                <InlineNotice v-else-if="countText" :id="`${renameId}-note`" class="chat-rd-note" :note="{ kind: 'info', text: countText }" data-testid="rename-count" />
+                <p :id="`${renameId}-help`" class="chat-rd-cap" data-testid="rename-help">Everyone here sees it.</p>
+            </div>
 
-            <SettingGroup v-else>
-                <SettingRow icon="info" data-testid="details-callout">
-                    <template #text><span>{{ cannotLeaveText }}</span></template>
-                </SettingRow>
-            </SettingGroup>
-        </template>
-    </Dialog>
+            <template v-if="facts.is_member">
+                <!-- The person's own settings for the room, each saved at once. -->
+                <div class="chat-rd-sec">
+                    <SettingGroup label="Notifications" isBare data-testid="details-notify">
+                        <template #default="{ labelId }">
+                            <Segmented ref="notifySegmented"
+                                       :options="notifySegments"
+                                       :modelValue="notifyMode"
+                                       optionTestId="notify-option"
+                                       :hasAutofocus="!isPanel"
+                                       :aria-labelledby="labelId"
+                                       :aria-describedby="prefsNotes.notify ? `${renameId}-notify-err` : undefined"
+                                       @update:modelValue="onNotify($event as NotifyMode)" />
+                            <p class="chat-rd-cap" data-testid="notify-caption">{{ notifyCaption }}</p>
+                            <InlineNotice v-if="prefsNotes.notify"
+                                         :id="`${renameId}-notify-err`"
+                                         class="chat-rd-note"
+                                         :note="prefsNotes.notify"
+                                         data-testid="notify-error"
+                                         @retry="onNotifyRetry" />
+                        </template>
+                    </SettingGroup>
+                </div>
+                <div class="chat-rd-sec is-rows">
+                    <SettingGroup isPlain ariaLabel="Sidebar" data-testid="details-sidebar">
+                        <SettingSwitch name="star"
+                                       icon="star"
+                                       title="Favorite"
+                                       :isOn="isStarred"
+                                       :note="prefsNotes.star ?? null"
+                                       @toggle="emit('star', $event)" />
+                        <SettingSwitch name="hide"
+                                       icon="eye-off"
+                                       title="Hide"
+                                       description="Until there's a new message"
+                                       :isOn="isHidden"
+                                       :note="prefsNotes.hide ?? null"
+                                       @toggle="emit('hide', $event)" />
+                    </SettingGroup>
+                </div>
+
+                <div v-if="facts.can_leave" class="chat-rd-sec is-rows">
+                    <SettingGroup isPlain data-testid="details-leave-group">
+                        <SettingRow ref="leaveRow"
+                                    icon="door"
+                                    :title="kind === 'channel' ? 'Leave channel' : 'Leave conversation'"
+                                    isButton
+                                    data-testid="details-leave"
+                                    @click="isLeaveAsked = true" />
+                    </SettingGroup>
+                </div>
+                <p v-else class="chat-rd-line" data-testid="details-callout">{{ cannotLeaveText }}</p>
+            </template>
+            <p v-else-if="kind === 'channel'" class="chat-rd-line" data-testid="details-callout">Join {{ title }} to choose its notifications and keep it in your sidebar.</p>
+
+            <LeaveDialog :isOpen="isLeaveAsked"
+                         :name="title"
+                         :isGroup="kind === 'group'"
+                         :isPublic="facts.is_public"
+                         :leave="leave"
+                         :returnFocus="() => leaveRow?.$el ?? null"
+                         @close="isLeaveAsked = false"
+                         @leave="emit('leave')" />
+        </div>
+    </component>
 </template>
 
 <style scoped>
+/* In the panel the details keep its profile's edges; a phone's sheet has its own. */
+.chat-rd.is-panel {
+    padding: 20px 16px 16px;
+}
+
+/* The head, centred; a face's badge and a group's faces are ringed in what they stand on. */
 .chat-rd-id {
+    --chat-av-ring: var(--chat-raised);
+    --chat-av-ring-over: transparent;
+
     display: flex;
-    gap: 12px;
+    flex-direction: column;
+    gap: 4px;
     align-items: center;
+    text-align: center;
+}
+
+.chat-rd.is-panel .chat-rd-id {
+    --chat-av-ring: var(--chat-surface);
 }
 
 .chat-rd-mark {
-    --chat-ic-size: 22px;
+    --chat-ic-size: 32px;
     display: grid;
     flex: none;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: 72px;
+    height: 72px;
+    font-size: var(--chat-fs-display);
     border-radius: var(--chat-r-surface);
 }
 
-/* The leaders' faces in a pile, ringed by the sheet in the group's own color. */
+/* The leaders' faces in a pile. */
 .chat-rd-pile {
     display: inline-flex;
     flex: none;
 }
 
-/* The identity's face and a group's mark, ringed in the dialog's color: the badge and a mark's faces alike. */
-.chat-rd-id {
-    --chat-av-ring: var(--chat-raised);
-    --chat-av-ring-over: transparent;
-}
-
-.chat-rd-main {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
 .chat-rd-name {
+    max-width: 100%;
+    margin-top: 8px;
     font-size: var(--chat-fs-title);
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: -.01em;
+    text-wrap: balance;
     overflow-wrap: anywhere;
 }
 
@@ -219,6 +191,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     font-size: var(--chat-fs-ui);
     color: var(--chat-muted);
 }
@@ -237,10 +210,42 @@
 }
 
 .chat-rd-desc {
-    margin: 10px 0 0;
+    max-width: 52ch;
+    margin: 6px 0 0;
     font-size: var(--chat-fs-ui);
+    line-height: 1.45;
     color: var(--chat-text-2);
+    text-wrap: pretty;
     overflow-wrap: anywhere;
+}
+
+/* Each part under a rule, as the profile's are. */
+.chat-rd-sec {
+    padding: 14px 0;
+    border-top: 1px solid var(--chat-line);
+}
+
+/* Plain rows carry room of their own above and below their words, so every part stands as far from its rules. */
+.chat-rd-sec.is-rows {
+    padding: 6px 0;
+}
+
+.chat-rd-id + .chat-rd-sec {
+    margin-top: 16px;
+}
+
+/* What stands where a control would, for a room that offers none: one muted sentence. */
+.chat-rd-line {
+    padding-top: 14px;
+    margin: 0;
+    font-size: var(--chat-fs-ui);
+    line-height: 1.45;
+    color: var(--chat-muted);
+    border-top: 1px solid var(--chat-line);
+}
+
+.chat-rd-id + .chat-rd-line {
+    margin-top: 16px;
 }
 
 /* A row's value at its end, such as the member count or the leaders' names, quieter than its label. */
@@ -268,13 +273,14 @@
     color: var(--chat-muted);
 }
 
-/* The name field fills its row of the group, Save at its end, the row as tall as the group's others. */
+/* The name field, Save inside its end. */
 .chat-rn {
     display: flex;
     gap: 8px;
     align-items: center;
-    min-height: var(--chat-sg-row-min);
-    padding: 6px 6px 6px 14px;
+    padding: 3px 3px 3px 11px;
+    border: 1px solid var(--chat-line-strong);
+    border-radius: var(--chat-r-control);
 }
 
 /* Under .chat-rn so the size out-weighs the shared field's font: inherit, not by load order. */
@@ -288,83 +294,43 @@
     margin: 6px 0 0 2px;
     font-size: var(--chat-fs-ui);
 }
-
-/* The mark sits on the sentence's first line, however many it wraps to. */
-.chat-set-err-mark {
-    display: inline-flex;
-    flex: none;
-    margin-top: 2px;
-}
-
-/* The leave confirm, asked in the Leave row's place in danger's soft color. */
-.chat-leave-box {
-    --chat-enter-from: var(--chat-rise-sm);
-    padding: 14px 16px;
-    background: var(--chat-danger-soft);
-    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
-}
-
-.chat-leave-box b {
-    font-size: var(--chat-fs-body);
-}
-
-.chat-leave-box p {
-    margin: 4px 0 12px;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-text-2);
-}
-
-.chat-set-err {
-    display: flex;
-    gap: 6px;
-    align-items: flex-start;
-    font-size: var(--chat-fs-ui);
-    font-weight: 600;
-    color: var(--chat-danger-ink);
-}
-
-/* Stated here too, since the box's own paragraph color would otherwise win over the sentence's danger. */
-.chat-leave-box .chat-set-err {
-    margin: 0 0 12px;
-    color: var(--chat-danger-ink);
-}
-
-.chat-rd-actions {
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-}
 </style>
 
 <script setup lang="ts">
-    import { computed, nextTick, PropType, ref, watch } from "vue";
+    import { Component, computed, nextTick, PropType, ref, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import { useChatSession, useUnsentWords } from "../chatSession.partial";
     import { failureNote } from "../composables/saveRule.partial";
     import { NotifyMode, notifyOptionsFor, RoomPrefs } from "../composables/usePrefs.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
-    import { leaveSentence, useLeaveQuestion } from "../composables/useLeaveQuestion.partial";
     import { LeaveState, RenameState } from "../composables/useRooms.partial";
     import { failedWords, finalWords } from "../errors.partial";
     import { ChannelFacts, ChannelLeader } from "../types.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
     import ChannelMark from "../ui/channelMark.partial.obs";
-    import { peopleCountWords } from "../ui/face.partial";
     import GroupFace from "../ui/groupFace.partial.obs";
     import Dialog from "../ui/dialog.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
+    import PanelHost from "../ui/panelHost.partial.obs";
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
     import SettingGroup from "../ui/settingGroup.partial.obs";
     import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
     import SettingRow from "../ui/settingRow.partial.obs";
     import SettingSwitch from "../ui/settingSwitch.partial.obs";
     import { HeaderRoomKind } from "./chatHeader.partial.obs";
+    import LeaveDialog from "./leaveDialog.partial.obs";
 
     const props = defineProps({
-        /** Whether the dialog is shown; kept mounted and closed, it plays its exit and gives focus back. */
+        /** Drawn in the panel column beside the conversation, rather than in a phone's sheet over it. */
+        isPanel: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the sheet is shown; kept mounted and closed, it plays its exit and gives focus back. */
         isOpen: {
             type: Boolean,
             default: true
@@ -461,7 +427,7 @@
     });
 
     const emit = defineEmits<{
-        /** The close button, Escape or the scrim. */
+        /** The close button, Escape or the sheet's scrim. */
         (e: "close"): void;
 
         /** The member count, which opens the members panel. */
@@ -482,10 +448,9 @@
 
     // #region Values
 
-    /** The session's church, which the leave confirm says a group is at. */
-    const { church, highlightWords } = useChatSession();
+    const { highlightWords } = useChatSession();
 
-    /** Ties the name field to its label and notes, and the leave box to its question, once per dialog. */
+    /** Ties the name field to its label and notes, once per dialog. */
     const renameId = `chat-rd-${newGuid()}`;
 
     const draftName = ref(props.groupName ?? "");
@@ -499,28 +464,17 @@
     // the name as it is saved is nothing unsent
     useUnsentWords(() => draftName.value.trim() !== (props.groupName ?? "").trim());
 
-    /** The Leave row, whose own element takes focus back when the confirm is cancelled. */
+    /** Whether Leave has asked its question. */
+    const isLeaveAsked = ref(false);
+
+    /** The Leave row, whose own element takes focus back when the question is cancelled. */
     const leaveRow = ref<{ $el: HTMLElement } | null>(null);
-    const leaveCancelButton = ref<InstanceType<typeof Button>>();
     const renameElement = ref<HTMLInputElement>();
 
-    // The question Leave asks, the footer of a Browse preview asking the same; the dialog closes
-    // once the leave lands and gives focus back itself.
-    const {
-        isAsking: isConfirmingLeave,
-        isLeaving,
-        error: leaveError,
-        ask: onLeaveAsk,
-        cancel: onLeaveCancel,
-        confirm: onLeaveGo
-    } = useLeaveQuestion({
-        leave: () => props.leave,
-        go: () => emit("leave"),
-        cancelButton: () => leaveCancelButton.value,
-        askButton: () => leaveRow.value?.$el
-    });
-
     const notifySegmented = ref<InstanceType<typeof Segmented>>();
+
+    /** The face in the head, in px, as large as a channel's mark. */
+    const faceSize = 72;
 
     /** The count shows from this many characters short of the most a name may hold. */
     const countShortOf = 10;
@@ -530,6 +484,15 @@
     // #endregion Values
 
     // #region Computed Values
+
+    /** One set of details in two frames: the panel beside the conversation, as Members is, or a phone's sheet over it. */
+    const frame = computed((): Component => props.isPanel ? PanelHost : Dialog);
+
+    /** What that frame is given: the panel its name, the sheet its opening and closing too. */
+    const frameProps = computed((): Record<string, unknown> => {
+        const title = props.kind === "channel" ? "Channel details" : "Conversation details";
+        return props.isPanel ? { title } : { title, isOpen: props.isOpen, returnFocus: props.returnFocus, isPanel: true, sheet: "phone" };
+    });
 
     const otherFace = computed((): AvatarPerson => {
         const other = props.facts.people[0];
@@ -565,7 +528,7 @@
             return ["Direct message"];
         }
 
-        return [peopleCountWords(facts.member_count), "Group message"];
+        return ["Group message"];
     });
 
     /** The description as a sentence, or null to leave it out. */
@@ -613,8 +576,8 @@
     // Mentions only names her highlight words while she keeps any, which reach her under it too.
     const notifyOptions = computed(() => notifyOptionsFor(props.kind, (highlightWords?.value.length ?? 0) > 0));
 
-    /** The modes as the segmented control draws them, in the bell's own words, each described by the bell's line, read as the arrows reach it, since arrowing chooses and saves at once. */
-    const notifySegments = computed((): SegmentedOption[] => notifyOptions.value.map(option => ({ value: option.value, label: option.title, icon: option.icon, description: option.description })));
+    /** The modes as the segmented control draws them, in the bell's own words, with no glyphs, which the panel's width has no room for, each described by the bell's line, read as the arrows reach it, since arrowing chooses and saves at once. */
+    const notifySegments = computed((): SegmentedOption[] => notifyOptions.value.map(option => ({ value: option.value, label: option.title, description: option.description })));
 
     /** The mode Tab lands on: the room's own, or the first where it has none. */
     const shownNotifyMode = computed((): string => notifyOptions.value.some(option => option.value === props.notifyMode) ? props.notifyMode ?? "all" : "all");
@@ -623,9 +586,6 @@
     const notifyCaption = computed((): string => notifyOptions.value.find(option => option.value === shownNotifyMode.value)?.description ?? "");
 
     const countText = computed((): string | null => draftName.value.length >= props.nameMaxLength - countShortOf ? `${draftName.value.length} of ${props.nameMaxLength} characters` : null);
-
-    /** What leaving means for this room: a public channel can be joined again, a private one or a group cannot. */
-    const leaveBody = computed((): string => leaveSentence(props.kind === "group", props.facts.is_public, church.name));
 
     const cannotLeaveText = computed((): string => props.kind === "channel"
         ? "This channel can't be left. Turn notifications off instead."

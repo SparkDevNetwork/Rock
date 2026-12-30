@@ -152,6 +152,7 @@
                                 :isThreadsOffered="!!activeChannelId"
                                 :isMembersOffered="isMembersOffered"
                                 :isMembersOpen="panelKind === 'members'"
+                                :isDetailsOpen="panelKind === 'details'"
                                 :isThreadsOpen="panelKind === 'threads'"
                                 :isPinsOffered="!!activeChannelId"
                                 :isPinsOpen="panelKind === 'pins'"
@@ -514,6 +515,17 @@
                                       @dismissRemoval="shell.members.dismissRemoval"
                                       @close="closePanel" />
 
+                        <ConversationDetails v-else-if="shownList === 'details' && detailsView"
+                                             v-bind="detailsView"
+                                             :key="detailsView.facts.channel_id"
+                                             isPanel
+                                             v-on="detailsActions" />
+
+                        <PanelHost v-else-if="shownList === 'details'" :title="activeKind === 'channel' ? 'Channel details' : 'Conversation details'" @close="closePanel">
+                            <span class="chat-sr-only"><!-- The next conversation's details keep the panel standing while its facts are read. -->Loading details</span>
+                            <Skeleton shape="person" />
+                        </PanelHost>
+
                         <SearchPanel v-else-if="shownList === 'search'"
                                      :key="shownPanel ?? undefined"
                                      :search="shell.search.state"
@@ -755,32 +767,13 @@
                          @unblock="onCardUnblock"
                          @report="onCardReport" />
 
-            <!-- Kept mounted while the room's facts are held, so closing plays the dialog's exit. -->
-            <ConversationDetails v-if="activeChannelId && activeFacts && activeKind"
-                                 :key="activeChannelId"
+            <!-- A phone's details, a sheet, kept mounted while the room's facts are held so closing plays its exit. -->
+            <ConversationDetails v-if="detailsView && (isPhone || isDetailsOpen)"
+                                 v-bind="detailsView"
+                                 :key="detailsView.facts.channel_id"
                                  :isOpen="isDetailsOpen"
                                  :returnFocus="detailsReturnTarget"
-                                 :kind="activeKind"
-                                 :title="activeTitle"
-                                 :facts="activeFacts"
-                                 :groupName="activeRow?.name ?? null"
-                                 :canRename="shell.rooms.canRenameOf(activeChannelId)"
-                                 :nameMaxLength="shell.state.limits.dm_name_max_length"
-                                 :campuses="campuses"
-                                 :leave="shell.rooms.leaveOf(activeChannelId)"
-                                 :rename="shell.rooms.renameOf(activeChannelId)"
-                                 :isMembersOffered="isMembersOffered"
-                                 :notifyMode="activeRow?.notify_mode ?? null"
-                                 :isStarred="!!activeRow?.is_favorite"
-                                 :isHidden="!!activeRow?.hidden"
-                                 :prefsNotes="shell.prefs.roomOf(activeChannelId).notes"
-                                 @close="closeDetails"
-                                 @members="onDetailsMembers"
-                                 @leave="onLeave"
-                                 @rename="onRename"
-                                 @notify="onRoomChoice({ kind: 'notify', mode: $event, isFromMenu: false })"
-                                 @star="onRoomChoice({ kind: 'star', isStarred: $event, isFromMenu: false })"
-                                 @hide="onRoomChoice({ kind: 'hide', isHidden: $event })" />
+                                 v-on="detailsActions" />
 
             <!-- The person's own settings, kept mounted so closing plays the dialog's exit. -->
             <ChatSettings :isOpen="isSettingsOpen"
@@ -1253,7 +1246,7 @@
     import SearchPanel from "./components/searchPanel.partial.obs";
     import { busyMorning } from "./ui/face.partial";
     import { longestTimerMs, nextMidnight } from "./feedLayout.partial";
-    import { busyEndOf, busyUntil, NotifyKey, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
+    import { busyEndOf, busyUntil, NotifyKey, NotifyMode, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
     import AddPeople from "./components/addPeople.partial.obs";
     import RemoveMember from "./components/removeMember.partial.obs";
     import ReportDialog from "./components/reportDialog.partial.obs";
@@ -1297,6 +1290,7 @@
     import { unlinkedAddressOf } from "./messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
     import Dialog from "./ui/dialog.partial.obs";
+    import { isFocusQuiet } from "./ui/focusTrap.partial";
     import EmptyState from "./ui/emptyState.partial.obs";
     import PanelHost from "./ui/panelHost.partial.obs";
     import Scrim from "./ui/scrim.partial.obs";
@@ -1800,6 +1794,46 @@
         forwardReturnTarget
     } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker, showNotice });
 
+    /** The open conversation's details, drawn in the panel or in a phone's sheet; null until its facts are read. */
+    const detailsView = computed(() => {
+        const channelId = activeChannelId.value;
+        const facts = activeFacts.value;
+        const kind = activeKind.value;
+        if (!channelId || !facts || !kind) {
+            return null;
+        }
+
+        const row = activeRow.value;
+        const { rooms, prefs, state } = shell.value;
+        return {
+            kind,
+            title: activeTitle.value,
+            facts,
+            groupName: row?.name ?? null,
+            canRename: rooms.canRenameOf(channelId),
+            nameMaxLength: state.limits.dm_name_max_length,
+            campuses,
+            leave: rooms.leaveOf(channelId),
+            rename: rooms.renameOf(channelId),
+            isMembersOffered: isMembersOffered.value,
+            notifyMode: row?.notify_mode ?? null,
+            isStarred: !!row?.is_favorite,
+            isHidden: !!row?.hidden,
+            prefsNotes: prefs.roomOf(channelId).notes
+        };
+    });
+
+    /** What the details ask, the same from either place. */
+    const detailsActions = {
+        close: closeDetails,
+        members: onDetailsMembers,
+        leave: onLeave,
+        rename: onRename,
+        notify: (mode: NotifyMode) => onRoomChoice({ kind: "notify", mode, isFromMenu: false }),
+        star: (isStarred: boolean) => onRoomChoice({ kind: "star", isStarred, isFromMenu: false }),
+        hide: (isHidden: boolean) => onRoomChoice({ kind: "hide", isHidden })
+    };
+
     const {
         conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
@@ -2058,9 +2092,12 @@
         onFocusOut(event);
     }
 
-    /** Focus the person puts anywhere in the chat pays what is owed, and the frame notes the column it is in. */
+    /**
+     * Focus the person puts anywhere in the chat pays what is owed, and the frame notes the column
+     * it is in. Focus a closing dialog gives back is the page's, to a place that may be going too.
+     */
     function onFrameFocusIn(event: FocusEvent): void {
-        isFocusOwed = false;
+        isFocusOwed = isFocusOwed && isFocusQuiet();
         onFocusIn(event);
     }
 
@@ -2189,9 +2226,9 @@
 
     // #region Functions
 
-    /** Whether an element is inside a full view in the conversation's place or the room's details. */
+    /** Whether an element is inside a full view in the conversation's place, the room's details or the question their Leave asks. */
     function isInViewOrDetails(element: Element): boolean {
-        return !!mainViewElement.value?.contains(element) || !!element.closest("[role='dialog']")?.querySelector("[data-focus-stop='details-identity']");
+        return !!mainViewElement.value?.contains(element) || [element.closest("[role='dialog']"), panelElement.value?.contains(element) ? panelElement.value : null].some(place => !!place?.querySelector("[data-focus-stop='details-identity'], [data-focus-stop='leave-question']"));
     }
 
     /** The person's name as the chat shows it, from the session Rock opened. */

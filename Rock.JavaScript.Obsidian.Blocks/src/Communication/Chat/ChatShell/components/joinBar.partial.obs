@@ -7,48 +7,22 @@
          tabindex="-1"
          data-testid="join-bar"
          data-place="preview"
-         :data-state="footer"
-         :role="footer === 'confirmLeave' ? 'group' : undefined"
-         :aria-labelledby="footer === 'confirmLeave' ? questionId : undefined"
-         @keydown.esc="onLeaveEscape">
+         :data-state="footer">
         <!--
             In Browse channels the bar is the preview's footer: one line of what the person can do,
             and the buttons at its end, Join channel where Open channel will stand once they are in.
         -->
         <span class="chat-joinfoot-main">
-            <template v-if="footer === 'confirmLeave'">
-                <b v-if="leaveError" :id="questionId" class="chat-joinfoot-err" data-testid="leave-error">{{ leaveError }}</b>
-                <template v-else>
-                    <b :id="questionId" data-testid="leave-question">Leave {{ name }}?</b>
-                    <span data-testid="leave-body">{{ leaveBody }}</span>
-                </template>
-            </template>
-            <template v-else>
-                <b v-if="footerTitle" data-testid="join-bar-title">{{ footerTitle }}</b>
-                <span v-if="footer === 'pending'" data-testid="join-bar-text"><span class="chat-spinner"></span>Setting up, a few seconds</span>
-                <span v-else :class="{ 'chat-joinfoot-err': footer === 'failed' || footer === 'refused' }" data-testid="join-bar-text">{{ footerText }}</span>
-            </template>
+            <b v-if="footerTitle" data-testid="join-bar-title">{{ footerTitle }}</b>
+            <span v-if="footer === 'pending'" data-testid="join-bar-text"><span class="chat-spinner"></span>Setting up, a few seconds</span>
+            <span v-else :class="{ 'chat-joinfoot-err': footer === 'failed' || footer === 'refused' }" data-testid="join-bar-text">{{ footerText }}</span>
         </span>
 
-        <!-- Held while leaving, not disabled, since a disabled button drops the focus it holds to the page. -->
-        <template v-if="footer === 'confirmLeave'">
-            <Button ref="leaveCancelButton"
-                    kind="line"
-                    data-testid="leave-cancel"
-                    :aria-disabled="isLeaving ? 'true' : undefined"
-                    @click="onLeaveCancel">{{ leaveError ? "OK" : "Cancel" }}</Button>
-            <Button v-if="!leaveError"
-                    kind="danger"
-                    icon="door"
-                    :busy="isLeaving"
-                    data-testid="leave-go"
-                    @click="onLeaveGo">{{ isLeaving ? "Leaving" : "Leave" }}</Button>
-        </template>
-        <template v-else-if="footer === 'member'">
+        <template v-if="footer === 'member'">
             <Button ref="leaveButton"
                     kind="ghost"
                     data-testid="join-leave"
-                    @click="onLeaveAsk">Leave</Button>
+                    @click="isLeaveAsked = true">Leave</Button>
             <Button ref="openButton"
                     kind="brand"
                     data-testid="join-open"
@@ -61,6 +35,15 @@
                 :busy="footer === 'joining'"
                 data-testid="join-channel"
                 @click="onJoin">{{ footer === 'joining' ? 'Joining' : 'Join channel' }}</Button>
+
+        <!-- Browse lists public channels only. -->
+        <LeaveDialog :isOpen="isLeaveAsked"
+                     :name="name"
+                     isPublic
+                     :leave="leave"
+                     :returnFocus="() => (leaveButton ?? footerJoinButton)?.$el ?? null"
+                     @close="isLeaveAsked = false"
+                     @leave="emit('leave')" />
     </div>
 
     <div v-else class="chat-joinbar-place" :class="{ 'is-phone': isPhone }">
@@ -188,7 +171,7 @@
 
 /*
     The preview's footer: a hairline over one line of words and the buttons at its end, the same
-    height whatever it says, so Join turning to Open channel or to the Leave question moves nothing.
+    height whatever it says, so Join turning to Open channel moves nothing.
 */
 .chat-joinfoot {
     display: flex;
@@ -241,13 +224,12 @@
 
 <script setup lang="ts">
     import { computed, nextTick, PropType, ref, watch } from "vue";
-    import { newGuid } from "@Obsidian/Utility/guid";
     import { useChatSession } from "../chatSession.partial";
     import Button from "../ui/button.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
-    import { leaveSentence, useLeaveQuestion } from "../composables/useLeaveQuestion.partial";
     import { JoinState, LeaveState } from "../composables/useRooms.partial";
+    import LeaveDialog from "./leaveDialog.partial.obs";
 
     const props = defineProps({
         /** The channel's name, written with no "#". */
@@ -295,38 +277,17 @@
 
     // #region Values
 
-    /** Whether the block is drawn one pane at a time, where the composer sits tighter; the church, which the Leave question names. */
-    const { isPhone, church } = useChatSession();
+    /** Whether the block is drawn one pane at a time, where the composer sits tighter. */
+    const { isPhone } = useChatSession();
 
     const barElement = ref<HTMLElement>();
     const browseButton = ref<InstanceType<typeof Button>>();
     const leaveButton = ref<InstanceType<typeof Button>>();
     const openButton = ref<InstanceType<typeof Button>>();
-    const leaveCancelButton = ref<InstanceType<typeof Button>>();
     const footerJoinButton = ref<InstanceType<typeof Button>>();
 
-    const questionId = `chat-joinfoot-q-${newGuid()}`;
-
-    // The details' question, asked in the footer's place; once the leave lands, the footer offers
-    // Join channel again and focus that was in the question goes to it.
-    const {
-        isAsking: isConfirmingLeave,
-        isLeaving,
-        error: leaveError,
-        ask: onLeaveAsk,
-        cancel: onLeaveCancel,
-        confirm: onLeaveGo,
-        end: endLeaveQuestion
-    } = useLeaveQuestion({
-        leave: () => props.leave,
-        go: () => emit("leave"),
-        cancelButton: () => leaveCancelButton.value,
-        askButton: () => leaveButton.value,
-        afterLeft: { region: () => barElement.value, next: () => footerJoinButton.value }
-    });
-
-    /** What leaving means, in the details' words: Browse lists public channels only. */
-    const leaveBody = computed((): string => leaveSentence(false, true, church.name));
+    /** Whether Leave has asked its question. */
+    const isLeaveAsked = ref(false);
 
     // #endregion Values
 
@@ -364,14 +325,9 @@
 
     /**
      * The footer's state: the bar's own until the person is in the channel, then Open channel and
-     * Leave, or the question Leave asks first. Pending is the bar's still, as the platform has not
-     * taken the membership yet.
+     * Leave. Pending is the bar's still, as the platform has not taken the membership yet.
      */
-    const footer = computed((): "preview" | "joining" | "pending" | "refused" | "failed" | "member" | "confirmLeave" => {
-        if (isConfirmingLeave.value) {
-            return "confirmLeave";
-        }
-
+    const footer = computed((): "preview" | "joining" | "pending" | "refused" | "failed" | "member" => {
         return props.isMember && drawn.value !== "pending" ? "member" : drawn.value;
     });
 
@@ -427,15 +383,6 @@
         }
     }
 
-    /** Escape answers the question with Cancel and goes no further, so the view behind stays open. */
-    function onLeaveEscape(event: KeyboardEvent): void {
-        if (footer.value === "confirmLeave") {
-            event.stopPropagation();
-            event.preventDefault();
-            void onLeaveCancel();
-        }
-    }
-
     // #endregion Event Handlers
 
     // #region Watchers
@@ -443,7 +390,7 @@
     // No longer in the room, however that came about, there is nothing to leave.
     watch(() => props.isMember, isMember => {
         if (!isMember) {
-            void endLeaveQuestion();
+            isLeaveAsked.value = false;
         }
     });
 

@@ -30,6 +30,7 @@
         </TransitionGroup>
         <div v-else
              class="chat-sg"
+             :class="{ 'is-plain': isPlain }"
              :role="groupRole"
              :aria-labelledby="label && !ariaLabel ? labelId : undefined"
              :aria-label="ariaLabel ?? undefined">
@@ -80,6 +81,14 @@
     border-radius: var(--chat-r-surface);
 }
 
+/* Its rows alone on what holds it, their words in line with the text around them. */
+.chat-sg.is-plain {
+    margin: 0 -8px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+}
+
 .chat-modal.is-sheet .chat-sg,
 .chat-modal.is-full .chat-sg {
     --chat-sg-row-min: 48px;
@@ -113,6 +122,12 @@
 
         /** A list of rows, such as the people in a group, rather than a group of controls. */
         isList: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Rows with no box around them, for a surface that is narrow and quiet already, such as the panel column. */
+        isPlain: {
             type: Boolean,
             default: false
         },

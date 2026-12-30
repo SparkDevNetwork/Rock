@@ -119,10 +119,8 @@ describe("the chat's text boxes", () => {
                 }
 
                 found++;
-                // The ring is drawn by a wrapper: a chat-field box, or the rename field's setting
-                // group, whose inner box the sheet rings by its own selector. A bare input has none.
-                const isRename = /\bchat-rn-in\b/.test(tag);
-                const isRinged = holders.some(classes => isRename ? /\bchat-rn-grp\b/.test(classes) : /\bchat-field\b|\bchat-fld-box\b/.test(classes));
+                // The ring is drawn by a wrapper, a chat-field box. A bare input has none.
+                const isRinged = holders.some(classes => /\bchat-field\b|\bchat-fld-box\b/.test(classes));
                 if (!/\bchat-field-input\b|\bchat-fld-input\b/.test(tag) || !isRinged) {
                     offenders.push(path);
                 }
@@ -133,9 +131,7 @@ describe("the chat's text boxes", () => {
         // part's, which the sidebar's search, the members filter, the GIF and emoji pickers'
         // searches and the last leader's Find a member are drawn with.
         expect(found).toBe(4);
-        // The rename field's ring is the sheet's second selector in the wrapper's rule.
         expect(ruleBody(sheet, ".chat-shell .chat-field:focus-within")).not.toBeNull();
-        expect(sheet).toMatch(/\.chat-shell \.chat-rn-grp \.chat-sg:focus-within\s*\{/);
         expect(offenders).toEqual([]);
     });
 

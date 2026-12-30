@@ -83,7 +83,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     // #region Values
 
-    /** Whether the open conversation's details dialog is open. */
+    /** Whether the open conversation's details are open in a phone's sheet; anywhere wider they are a panel in the column. */
     const isDetailsOpen = ref(false);
     let detailsOpener: HTMLElement | null = null;
 
@@ -216,6 +216,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** The title is the way back even when the menu item that opened the details has gone. */
     function openDetails(title: HTMLElement): void {
+        if (!isPhone.value) {
+            void onListPanel("details");
+            return;
+        }
+
         detailsOpener = title;
         isDetailsOpen.value = true;
     }
@@ -226,8 +231,12 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         return title;
     }
 
+    /** Closes the details where they are open: a phone's sheet, or the panel. */
     function closeDetails(): void {
         isDetailsOpen.value = false;
+        if (panelKind.value === "details") {
+            closePanel();
+        }
     }
 
     /** The open room's notify mode, star or hide, from its details or its header. */
@@ -367,7 +376,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         openCard(who, personAliasGuid, channelId, "panel", face);
     }
 
-    /** The details dialog's member count gives way to the members panel, which takes focus. */
+    /** The details' member count gives way to the members panel, which takes focus. */
     function onDetailsMembers(): void {
         isDetailsOpen.value = false;
         if (panelKind.value !== "members") {
@@ -774,8 +783,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         isDetailsOpen.value = false;
     });
 
-    // Rock is asked each time the details open whether the person may rename the room, as its
-    // rename door would answer now.
+    // Rock is asked each time a phone's sheet opens whether the person may rename the room, as its
+    // rename door would answer now; the panel asks as it opens.
     watch(isDetailsOpen, isOpen => {
         if (isOpen && activeChannelId.value) {
             void shell.value.rooms.detailsOpened(activeChannelId.value);
@@ -784,7 +793,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     // Once the person has left, the room's details have nothing left to show.
     watch(() => activeChannelId.value ? shell.value.rooms.leaveOf(activeChannelId.value).kind : null, kind => {
-        if (kind === "left" && isDetailsOpen.value) {
+        if (kind === "left") {
             closeDetails();
         }
     });

@@ -944,8 +944,7 @@ body:has(#cms-admin-footer):not(:has(.chat-bots)) .chat-page {
     transition: border-color var(--chat-t-fast) var(--chat-ease-state), box-shadow var(--chat-t-fast) var(--chat-ease-state);
 }
 
-.chat-shell .chat-field:focus-within,
-.chat-shell .chat-rn-grp .chat-sg:focus-within {
+.chat-shell .chat-field:focus-within {
     border-color: var(--chat-focus-line);
     outline: 2px solid transparent;
     box-shadow: 0 0 0 3px var(--chat-brand-ring);

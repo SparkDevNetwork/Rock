@@ -8916,13 +8916,21 @@ describe("the profile card", () => {
     });
 });
 
-// The header's title opens the conversation's details, as does the phone's overflow; Leave and a
-// group's Rename go to the shell's rooms, and the dialog closes once the person has left.
+// The header's title opens the conversation's details, in the panel column, or on a phone, whose
+// overflow offers them too, in a sheet; Leave and a group's Rename go to the shell's rooms, and the
+// details close once the person has left.
 describe("the conversation's details", () => {
     const hike: SidebarRow = sidebarRow({ channel_id: "c0000006-0000-4000-8000-000000000000", channel_type: "dm", dm_people: [{ person_alias_guid: "caleb", nick_name: "Caleb", last_name: null, avatar_url: null }, { person_alias_guid: "hannah", nick_name: "Hannah", last_name: null, avatar_url: null }], dm_other_count: 2, room_kind: "group", title: "Caleb and Hannah" });
 
+    /** A phone's sheet of details. */
     function detailsDialog(): HTMLElement | null {
         return document.querySelector<HTMLElement>("[data-testid='details-close']")?.closest<HTMLElement>("[role='dialog']") ?? null;
+    }
+
+    /** The details in the panel column, while the column is open. */
+    function detailsPanel(): HTMLElement | null {
+        const isOpen = document.querySelector("[data-testid='frame-panel']")?.getAttribute("aria-hidden") !== "true";
+        return isOpen ? document.querySelector<HTMLElement>("[data-testid='details-identity']")?.closest<HTMLElement>("[data-testid='panel-host']") ?? null : null;
     }
 
     function dialogName(dialog: HTMLElement): string {
@@ -8937,13 +8945,43 @@ describe("the conversation's details", () => {
         await settle();
     }
 
-    test("open from the header's title, titled by the room's kind", async () => {
+    test("open from the header's title in the panel beside the conversation, titled by the room's kind", async () => {
         const w = await mountBlock(1200);
         await openTeamDetails(w);
 
-        const dialog = detailsDialog();
-        expect(dialog).not.toBeNull();
-        expect(dialogName(dialog!)).toBe("Channel details");
+        expect(detailsPanel()?.getAttribute("aria-label")).toBe("Channel details");
+        expect(document.querySelector("[role='dialog']")).toBeNull();
+        expect(w.get("[data-testid='header-details']").attributes("aria-expanded")).toBe("true");
+    });
+
+    test("close from the title that opened them, which keeps focus", async () => {
+        const w = await mountBlock(1200);
+        await openTeamDetails(w);
+        await w.get("[data-testid='header-details']").trigger("click");
+        await settle();
+
+        expect(detailsPanel()).toBeNull();
+        expect(document.activeElement).toBe(w.get("[data-testid='header-details']").element);
+    });
+
+    test("follow to the next conversation chosen, asking whether the person may rename it", async () => {
+        const w = await mountBlock(1200);
+        await openTeamDetails(w);
+        roomsOf().state.facts[dmAnna.channel_id] = roomFacts({ channel_id: dmAnna.channel_id, channel_type: "dm", can_leave: false, member_count: 2 });
+        await openRow(w, dmAnna.channel_id);
+
+        expect(detailsPanel()?.getAttribute("aria-label")).toBe("Conversation details");
+        expect(roomsOf().detailsOpened).toHaveBeenLastCalledWith(dmAnna.channel_id);
+    });
+
+    test("give their place in the column to Members", async () => {
+        const w = await mountBlock(1200);
+        await openTeamDetails(w);
+        document.querySelector<HTMLElement>("[data-testid='details-members']")!.click();
+        await settle();
+
+        expect(detailsPanel()).toBeNull();
+        expect(w.get("[data-testid='header-members']").attributes("aria-expanded")).toBe("true");
     });
 
     test("open from the phone's overflow menu too", async () => {
@@ -8960,7 +8998,7 @@ describe("the conversation's details", () => {
         expect(dialogName(detailsDialog()!)).toBe("Conversation details");
     });
 
-    test("Leave goes to the rooms, and the dialog closes once the person has left", async () => {
+    test("Leave goes to the rooms, and the details close once the person has left", async () => {
         const w = await mountBlock(1200);
         await openTeamDetails(w);
 
@@ -8972,13 +9010,13 @@ describe("the conversation's details", () => {
 
         roomsOf().state.leaves[team.channel_id] = { kind: "left" };
         await settle();
-        expect(detailsDialog()).toBeNull();
+        expect(detailsPanel()).toBeNull();
     });
 
     test.each([
         ["a wide block", 1200, "[data-testid='frame-main'] [data-testid='composer-input']"],
         ["a phone", 390, "[data-testid='frame-main'] [data-testid='header-details']"]
-    ])("on %s, the next conversation a leave opens takes focus, from the dialog going away", async (_kind, width, target) => {
+    ])("on %s, the next conversation a leave opens takes focus, from the details going away", async (_kind, width, target) => {
         const w = await mountBlock(width);
         roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", member_count: 12 });
         await openRow(w, team.channel_id);
@@ -8994,6 +9032,7 @@ describe("the conversation's details", () => {
         await settle();
 
         expect(detailsDialog()).toBeNull();
+        expect(detailsPanel()).toBeNull();
         expect(document.activeElement).toBe(w.get(target).element);
     });
 
@@ -9032,7 +9071,7 @@ describe("the conversation's details", () => {
         const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
         rows.splice(rows.findIndex(r => r.channel_id === team.channel_id), 1);
         await settle();
-        expect(detailsDialog()).toBeNull();
+        expect(detailsPanel()).toBeNull();
         mockShell!.state.activeChannelId = null;
         await settle();
         roomsOf().state.leaves[team.channel_id] = { kind: "left" };
@@ -9073,14 +9112,18 @@ describe("the conversation's details", () => {
         expect(roomsOf().rename).toHaveBeenCalledWith(hike.channel_id, "Trail crew");
     });
 
-    test("close from their close button, giving focus back to the title", async () => {
-        const w = await mountBlock(1200);
+    test.each([
+        ["the panel", 1200, "[data-testid='panel-close']"],
+        ["a phone's sheet", 390, "[data-testid='details-close']"]
+    ])("%s closes from its close button, giving focus back to the title", async (_place, width, close) => {
+        const w = await mountBlock(width);
         await openTeamDetails(w);
 
-        document.querySelector<HTMLElement>("[data-testid='details-close']")!.click();
+        document.querySelector<HTMLElement>(close)!.click();
         await settle();
 
         expect(detailsDialog()).toBeNull();
+        expect(detailsPanel()).toBeNull();
         expect(document.activeElement).toBe(w.get("[data-testid='header-details']").element);
     });
 });
@@ -10010,7 +10053,7 @@ describe("settings", () => {
 
     // Unblock asks in the row itself, on the Blocked people page, so only its yes reaches the shell;
     // no dialog of the frame's is drawn for it.
-    test("Chat settings reads the people blocked as it opens, and Unblock on a row reaches the shell only after the row's yes", async () => {
+    test("Chat settings reads the people blocked as it opens, and Unblock on a row reaches the shell only after the question's yes", async () => {
         const w = await mountBlock(1200);
         const blocks = mockShell!.blocks as ReturnType<typeof fakeBlocks> & Record<string, jest.Mock> & { state: { people: unknown[], listState: string } };
         const sam = { person_alias_guid: "a0000005-0000-4000-8000-000000000000", nick_name: "Sam", last_name: "Ortiz", avatar_url: null };
@@ -10026,7 +10069,7 @@ describe("settings", () => {
         await settle();
         expect(blocks.unblock).not.toHaveBeenCalled();
 
-        document.querySelector<HTMLElement>("[data-testid='blocked-ask-yes']")!.click();
+        document.querySelector<HTMLElement>("[data-testid='dialog-confirm']")!.click();
         await settle();
 
         expect(blocks.unblock.mock.calls).toEqual([[sam, true]]);

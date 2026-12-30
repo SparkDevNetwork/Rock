@@ -35,43 +35,44 @@ import type { LandingCheck, ReplyLanding } from "./useLandings.partial";
 /**
  * What the panel column can hold: the open conversation's threads, Activity (the mentions inbox
  * and every thread followed, across conversations), the members panel, the open conversation's
- * pinned messages, message search, one thread in its drawer, or a person's full profile.
+ * pinned messages or its details, message search, one thread in its drawer, or a person's full
+ * profile.
  */
-export type PanelKind = "threads" | "activity" | "members" | "pins" | "search" | "thread" | "person";
+export type PanelKind = "threads" | "activity" | "members" | "pins" | "details" | "search" | "thread" | "person";
 
-/** The panels that list something, which a thread can be opened from or which take a thread's place. */
-export type ListPanelKind = "threads" | "activity" | "members" | "pins" | "search";
+/** The panels opened by a button of their own, which take each other's and a thread's place. */
+export type ListPanelKind = "threads" | "activity" | "members" | "pins" | "details" | "search";
 
-/** The lists of the open conversation, which follow it to the next; Activity spans every conversation. */
-export type ConversationListKind = "threads" | "members" | "pins";
+/** The panels about the open conversation, which follow it to the next; Activity spans every conversation. */
+export type ConversationListKind = "threads" | "members" | "pins" | "details";
 
 /**
- * Whether a panel lists something, so a thread opened from the conversation takes its place.
+ * Whether a panel is one opened by its own button, so a thread opened from the conversation takes its place.
  *
  * @param kind What the column holds.
  *
- * @returns True for a list.
+ * @returns True for a list or the details.
  */
 export function isListPanel(kind: PanelKind | null): kind is ListPanelKind {
-    return kind === "threads" || kind === "activity" || kind === "members" || kind === "pins" || kind === "search";
+    return kind === "threads" || kind === "activity" || kind === "members" || kind === "pins" || kind === "details" || kind === "search";
 }
 
 /**
- * Whether a panel lists the open conversation's own, so it follows the conversation to the next.
+ * Whether a panel is about the open conversation, so it follows the conversation to the next.
  *
  * @param kind What the column holds.
  *
- * @returns True for the threads list, the roster and the pinned list.
+ * @returns True for the threads list, the roster, the pinned list and the conversation's details.
  */
 export function isConversationList(kind: PanelKind | null): kind is ConversationListKind {
-    return kind === "threads" || kind === "members" || kind === "pins";
+    return kind === "threads" || kind === "members" || kind === "pins" || kind === "details";
 }
 
 /** Activity holds the reader's mentions, followed threads and scheduled messages. */
 export type ActivityTab = "mentions" | "threads" | "scheduled";
 
 /** The list the column draws: Activity's shown tab, or the open panel itself. */
-export type ShownList = "scheduled" | "threads" | "mentions" | "members" | "pins" | "search" | "thread" | "person";
+export type ShownList = "scheduled" | "threads" | "mentions" | "members" | "pins" | "details" | "search" | "thread" | "person";
 
 /** The list a thread was opened from, which its back chevron returns to, or null when it was opened from the conversation. */
 export type ThreadOrigin = "threads" | "activity" | "search" | null;
@@ -114,9 +115,10 @@ export type SearchColumn = {
 
 /**
  * A list the column holds on the shell: the open conversation's threads, every thread followed
- * (Activity's Threads), the mentions inbox, the roster, the pinned list, or a search's results.
+ * (Activity's Threads), the mentions inbox, the roster, the pinned list, a search's results, or
+ * the conversation's details, which ask Rock whether the person may rename it.
  */
-export type ColumnList = "scheduled" | "threads" | "followed" | "mentions" | "members" | "pins" | "search";
+export type ColumnList = "scheduled" | "threads" | "followed" | "mentions" | "members" | "pins" | "details" | "search";
 
 /** The lists the column opens on the shell, each by what it shows. */
 export type PanelLists = {
@@ -182,6 +184,11 @@ export function panelLists(shell: Readonly<Ref<ChatShell>>, activeChannelId: Rea
         if (channelId) {
             if (list === "pins") {
                 return shell.value.pins.open(channelId);
+            }
+
+            // Asked each time they open, as the rename door would answer now.
+            if (list === "details") {
+                return shell.value.rooms.detailsOpened(channelId);
             }
 
             return list === "threads" ? shell.value.threads.openList(channelId, "channel") : shell.value.members.open(channelId);

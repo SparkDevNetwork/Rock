@@ -744,8 +744,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     }
 
     /**
-     * The header's Threads opens the open conversation's threads and Members its roster; the
-     * sidebar's Activity opens the inbox across conversations. Each closes its list when it is the
+     * The header's Threads opens the open conversation's threads, Members its roster and the title
+     * its details; the sidebar's Activity opens the inbox across conversations. Each closes its panel when it is the
      * one open.
      */
     async function onListPanel(kind: ListPanelKind): Promise<void> {
@@ -1356,6 +1356,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         // A thread or a profile is opened from a message or a list, never from a header button of
         // its own. A profile opened from Members took the list's place, so the row that opened it
         // went with the list and the header's Members button is the way back to it.
+        // The details are the title's own, whatever menu they were also offered in.
+        if (closed === "details") {
+            void askFocus(["header"]);
+            return;
+        }
+
         const button: FocusStop | null = isFromMembers ? "members-button" : closed === "thread" || closed === "person" ? null : `${closed}-button`;
         void askFocus([returnTo?.isConnected ? returnTo : null, button, "more", "header"]);
     }
@@ -1863,15 +1869,22 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     });
 
-    // The threads list, the roster and the pinned list are the open conversation's, so each
-    // follows it, re-pointing at the conversation now open; a draft has none, and a room known to
+    // The threads list, the roster, the pinned list and the details are the open conversation's, so
+    // each follows it, re-pointing at the conversation now open; a draft has none, and a room known to
     // have no faces to show no roster, so they close there, as the header offers them. A
     // conversation's Search closes with no conversation shown too (it re-runs in the next one
     // itself), so it never reads as a room with no name. A room
     // whose facts are still on their way keeps the roster until they land. Activity spans every
-    // conversation, so it stays as it is.
-    watch(activeChannelId, channelId => {
+    // conversation, so it stays as it is. Details a conversation was left from are done with, so
+    // they never follow to the one a leave opens, whose own Leave would stand under the pointer;
+    // focus is that conversation's.
+    watch(activeChannelId, (channelId, previous) => {
         const kind = panelKind.value;
+        if (kind === "details" && (!channelId || !previous || ["leaving", "left"].includes(shell.value.rooms.leaveOf(previous).kind))) {
+            endPanel();
+            return;
+        }
+
         if (kind === "search" && !channelId) {
             closeFollowedPanel();
             return;

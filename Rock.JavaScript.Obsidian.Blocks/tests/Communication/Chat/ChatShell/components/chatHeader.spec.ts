@@ -638,12 +638,17 @@ describe("the details", () => {
 
         const details = w.get("[data-testid='header-details']");
         expect(details.element.tagName).toBe("BUTTON");
-        expect(details.attributes("aria-haspopup")).toBe("dialog");
+        // a panel beside the conversation, said as open or closed as Members' button is
+        expect(details.attributes("aria-haspopup")).toBeUndefined();
+        expect(details.attributes("aria-expanded")).toBe("false");
         expect(details.attributes("aria-label")).toBe(label);
         expect(details.get("[data-testid='header-title']").text()).toBe(props.title);
 
         await details.trigger("click");
         expect(w.emitted("details")).toHaveLength(1);
+
+        await w.setProps({ isDetailsOpen: true });
+        expect(details.attributes("aria-expanded")).toBe("true");
     });
 
     test("holds nothing focusable inside the button, which is what takes focus", () => {

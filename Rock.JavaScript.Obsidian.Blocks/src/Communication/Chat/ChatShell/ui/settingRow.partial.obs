@@ -3,7 +3,7 @@
     <component :is="isButton || isLink ? 'button' : 'div'"
                :type="isButton || isLink ? 'button' : undefined"
                class="chat-sg-row"
-               :class="{ 'is-button': isButton || isLink, 'is-danger': isDanger, 'is-asking': isAsking, 'has-choice': hasChoice }"
+               :class="{ 'is-button': isButton || isLink, 'is-asking': isAsking, 'has-choice': hasChoice }"
                :aria-disabled="busy ? 'true' : undefined"
                :aria-busy="busy ? 'true' : undefined"
                :role="isListItem ? 'listitem' : undefined">
@@ -51,6 +51,13 @@
     border-top: 1px solid var(--chat-line);
 }
 
+/* A plain group's rows are rounded each by itself, with nothing ruled between them. */
+.chat-sg.is-plain > .chat-sg-row {
+    padding: 8px;
+    border-top: 0;
+    border-radius: var(--chat-r-control);
+}
+
 .chat-sg-row.is-button {
     cursor: pointer;
     transition: background-color var(--chat-t-fast) var(--chat-ease-state);
@@ -74,12 +81,12 @@
     outline-offset: -2px;
 }
 
-.chat-sg-row.is-button:first-child {
+.chat-sg:not(.is-plain) > .chat-sg-row.is-button:first-child {
     border-top-left-radius: var(--chat-r-surface);
     border-top-right-radius: var(--chat-r-surface);
 }
 
-.chat-sg-row.is-button:last-child {
+.chat-sg:not(.is-plain) > .chat-sg-row.is-button:last-child {
     border-bottom-right-radius: var(--chat-r-surface);
     border-bottom-left-radius: var(--chat-r-surface);
 }
@@ -87,15 +94,6 @@
 .chat-sg-ic {
     flex: none;
     color: var(--chat-icon);
-}
-
-.chat-sg-row.is-danger,
-.chat-sg-row.is-danger .chat-sg-ic {
-    color: var(--chat-danger-ink);
-}
-
-.chat-sg-row.is-danger:not([aria-disabled="true"]):hover {
-    background: var(--chat-danger-soft);
 }
 
 .chat-sg-txt {
@@ -110,10 +108,6 @@
 .chat-sg-title {
     font-weight: 500;
     overflow-wrap: anywhere;
-}
-
-.chat-sg-row.is-danger .chat-sg-title {
-    font-weight: 600;
 }
 
 .chat-sg-sub {
@@ -264,11 +258,6 @@
 
         /** The row's control is a choice of a few: one width in every row, under its words once the row is too narrow for both. */
         hasChoice: {
-            type: Boolean,
-            default: false
-        },
-
-        isDanger: {
             type: Boolean,
             default: false
         }

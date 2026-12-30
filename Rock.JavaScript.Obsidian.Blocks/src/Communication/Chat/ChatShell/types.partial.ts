@@ -55,6 +55,7 @@ export type FocusStop =
     | "search-row"
     | "thread-summary"
     | "details-identity"
+    | "leave-question"
     | "panel-start"
     | "view-back"
     | "view-start";

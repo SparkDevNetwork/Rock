@@ -14,10 +14,10 @@
 // limitations under the License.
 // </copyright>
 //
-// The details dialog, mounted, opened from the header's title: who the conversation is, Leave, and
-// for a group its name, drawn as a grouped list of short rows. A channel shows its mark, name,
+// The details, mounted as a phone's sheet and as the panel beside the conversation, opened from the
+// header's title: who the conversation is, Leave, and for a group its name, drawn as short rows. A channel shows its mark, name,
 // meta and description, then its members and leaders as rows; a direct message the other person;
-// a group its faces, its count and everyone in it as a row. Leave asks inside the dialog, in words chosen by the room's kind, and a refusal replaces
+// a group its faces and its count as a row. Leave asks in a dialog of its own, in words chosen by the room's kind, and a refusal replaces
 // the question with the door's own sentence. A room that cannot be left says why instead, and one
 // the person is not in says how to join. Every sentence names a channel without a "#".
 //
@@ -200,6 +200,11 @@ async function settle(): Promise<void> {
     await nextTick();
 }
 
+/** The dialog Leave asks in, or null while it asks nothing. */
+function leaveDialog(w: VueWrapper): HTMLElement | null {
+    return w.element.ownerDocument.querySelector<HTMLElement>("[data-testid='leave-cancel']")?.closest<HTMLElement>("[role='dialog']") ?? null;
+}
+
 /** Opens the leave confirm from the Leave button. */
 async function askToLeave(w: VueWrapper): Promise<void> {
     await w.get("[data-testid='details-leave']").trigger("click");
@@ -304,6 +309,42 @@ describe("the dialog", () => {
     });
 });
 
+// Beside the conversation the same details stand in the panel column's own frame, as Members does.
+describe("the panel", () => {
+    test("is the panel's own frame, titled by the room's kind, with no dialog and no scrim", () => {
+        const w = mountDetails({ isPanel: true });
+
+        expect(w.find("[role='dialog']").exists()).toBe(false);
+        expect(w.get("[data-testid='panel-host']").attributes("aria-label")).toBe("Channel details");
+        expect(w.get("[data-testid='details-name']").text()).toBe("young-adults");
+    });
+
+    test("closes from its close button and on Escape", async () => {
+        const w = mountDetails({ isPanel: true });
+
+        await w.get("[data-testid='panel-close']").trigger("click");
+        expect(w.emitted("close")).toHaveLength(1);
+        keydown(w.get("[data-testid='notify-option']").element, "Escape");
+        expect(w.emitted("close")).toHaveLength(2);
+    });
+
+    test("starts at its top, claiming no focus for a choice further down", () => {
+        const w = mountDetails({ isPanel: true });
+
+        expect(w.find("[data-autofocus]").exists()).toBe(false);
+    });
+
+    test("Escape in Leave's question takes back the question alone", async () => {
+        const w = mountDetails({ isPanel: true });
+        await askToLeave(w);
+
+        keydown(w.get("[data-testid='leave-cancel']").element, "Escape");
+        await settle();
+        expect(leaveDialog(w)).toBeNull();
+        expect(w.emitted("close")).toBeUndefined();
+    });
+});
+
 describe("a channel's identity", () => {
     test("draws its mark and its name with no hash", () => {
         const w = mountDetails();
@@ -398,23 +439,23 @@ describe("a direct message's identity", () => {
 });
 
 describe("a group's identity", () => {
-    test("draws the group's mark, the name, the head count and Group message", () => {
+    test("draws the group's mark, the name and Group message, its head count in the Members row", () => {
         const w = mountGroup();
 
         const mark = w.get("[data-testid='details-identity'] [data-testid='group-face']");
         expect(mark.attributes("data-shape")).toBe("trio");
-        expect((mark.element as HTMLElement).style.getPropertyValue("--chat-gf-s")).toBe("44px");
+        expect((mark.element as HTMLElement).style.getPropertyValue("--chat-gf-s")).toBe("72px");
         expect(mark.findAll(".chat-av").map(face => face.text())).toEqual(["C", "H", "L"]);
         expect(w.get("[data-testid='details-name']").text()).toBe("Caleb, Hannah and Luis");
-        expect(w.findAll("[data-testid='details-meta-item']").map(item => item.text())).toEqual(["4 people", "Group message"]);
+        expect(w.findAll("[data-testid='details-meta-item']").map(item => item.text())).toEqual(["Group message"]);
+        expect(plain(w.get("[data-testid='details-members']").text())).toBe("Members 4");
     });
 
-    // The header words the same count by the same rule, so a group left with only the reader listed
-    // reads alike in both.
-    test("counts a group left with one person listed as one person, never 1 people", () => {
+    test("counts a group left with one person listed as one member", () => {
         const w = mountGroup({ title: "Group message", facts: groupFacts({ member_count: 1, people: [] }) });
 
-        expect(w.findAll("[data-testid='details-meta-item']").map(item => item.text())).toEqual(["1 person", "Group message"]);
+        expect(w.findAll("[data-testid='details-meta-item']").map(item => item.text())).toEqual(["Group message"]);
+        expect(plain(w.get("[data-testid='details-members']").text())).toBe("Members 1");
     });
 
     test("draws a named group's first two and a count of everyone else by its head count", () => {
@@ -451,33 +492,34 @@ describe("Leave", () => {
         expect(group.get("[data-testid='details-leave']").text()).toBe("Leave conversation");
     });
 
-    test("asks inside the dialog first, naming the room with no hash", async () => {
-        const w = mountDetails();
+    test("asks in a dialog of its own first, as Delete and Block do, naming the room with no hash, on Cancel", async () => {
+        const w = mountDetails({ isPanel: true });
         await askToLeave(w);
 
-        const box = w.get("[data-testid='leave-confirm']");
-        expect(box.attributes("role")).toBe("group");
-        expect(w.get("[data-testid='leave-question']").text()).toBe("Leave young-adults?");
+        expect(nameOf(leaveDialog(w)!)).toBe("Leave young-adults?");
+        expect(document.activeElement).toBe(w.get("[data-testid='leave-cancel']").element);
+        // the row stays where it was, under the question
+        expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
         expect(w.emitted("leave")).toBeUndefined();
     });
 
     test("says what leaving a public channel, a private channel and a group means", async () => {
         const open = mountDetails();
         await askToLeave(open);
-        expect(open.get("[data-testid='leave-body']").text())
+        expect(open.get("[role='dialog']:has([data-testid='leave-cancel']) .chat-dialog-body").text())
             .toBe("You'll stop getting its messages and leave the group at Cedar Hill Church. You can join again from Browse channels.");
         open.unmount();
 
         const closed = mountDetails({ facts: channelFacts({ is_public: false }) });
         await askToLeave(closed);
-        expect(closed.get("[data-testid='leave-body']").text())
+        expect(closed.get("[role='dialog']:has([data-testid='leave-cancel']) .chat-dialog-body").text())
             .toBe("You'll stop getting its messages and leave the group at Cedar Hill Church. To come back, a leader will need to add you.");
         closed.unmount();
 
         const group = mountGroup();
         await askToLeave(group);
-        expect(group.get("[data-testid='leave-question']").text()).toBe("Leave Caleb, Hannah and Luis?");
-        expect(group.get("[data-testid='leave-body']").text())
+        expect(nameOf(leaveDialog(group)!)).toBe("Leave Caleb, Hannah and Luis?");
+        expect(group.get("[role='dialog']:has([data-testid='leave-cancel']) .chat-dialog-body").text())
             .toBe("The others will see that you left. To come back, someone in the conversation will need to add you.");
     });
 
@@ -490,14 +532,14 @@ describe("Leave", () => {
         expect(w.get("[data-testid='leave-go']").classes()).toContain("is-lg");
     });
 
-    test("Cancel puts the Leave button back and asks for nothing", async () => {
+    test("Cancel gives focus back to the Leave row and asks for nothing", async () => {
         const w = mountDetails();
         await askToLeave(w);
 
         await w.get("[data-testid='leave-cancel']").trigger("click");
         await settle();
 
-        expect(w.find("[data-testid='leave-confirm']").exists()).toBe(false);
+        expect(leaveDialog(w)).toBeNull();
         expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
         expect(w.emitted("leave")).toBeUndefined();
     });
@@ -522,7 +564,21 @@ describe("Leave", () => {
         await go.trigger("click");
         await w.get("[data-testid='leave-cancel']").trigger("click");
         expect(w.emitted("leave")).toHaveLength(1);
-        expect(w.find("[data-testid='leave-confirm']").exists()).toBe(true);
+        expect(leaveDialog(w)).not.toBeNull();
+    });
+
+    test("Escape puts the question away while the door is out, so a slow answer never holds the chat behind it", async () => {
+        const w = mountDetails();
+        await askToLeave(w);
+        await w.get("[data-testid='leave-go']").trigger("click");
+        await w.setProps({ leave: { kind: "leaving" } });
+
+        keydown(w.get("[data-testid='leave-go']").element, "Escape");
+        await settle();
+
+        expect(leaveDialog(w)).toBeNull();
+        expect(w.emitted("leave")).toHaveLength(1);
+        expect(w.emitted("close")).toBeUndefined();
     });
 
     test("Escape in the confirm cancels the confirm only, and the dialog stays", async () => {
@@ -532,7 +588,7 @@ describe("Leave", () => {
         keydown(w.get("[data-testid='leave-cancel']").element, "Escape");
         await settle();
 
-        expect(w.find("[data-testid='leave-confirm']").exists()).toBe(false);
+        expect(leaveDialog(w)).toBeNull();
         expect(w.emitted("close")).toBeUndefined();
     });
 
@@ -545,7 +601,7 @@ describe("Leave", () => {
         await w.setProps({ leave: { kind: "refused", text: "Leaving prayer-requests is turned off. A leader can remove you if you need to step away." } });
         await settle();
 
-        expect(w.find("[data-testid='leave-question']").exists()).toBe(false);
+        expect(leaveDialog(w)!.textContent).not.toContain("You'll stop getting its messages");
         expect(w.get("[data-testid='leave-error']").text()).toBe("Leaving prayer-requests is turned off. A leader can remove you if you need to step away.");
         expect(w.find("[data-testid='leave-go']").exists()).toBe(false);
         const ok = w.get("[data-testid='leave-cancel']");
@@ -554,7 +610,7 @@ describe("Leave", () => {
 
         await ok.trigger("click");
         await settle();
-        expect(w.find("[data-testid='leave-confirm']").exists()).toBe(false);
+        expect(leaveDialog(w)).toBeNull();
         expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
     });
 
@@ -587,7 +643,7 @@ describe("Leave", () => {
         const w = mountDetails({ leave: { kind: "refused", text: "Not now." } });
         await askToLeave(w);
 
-        expect(w.get("[data-testid='leave-question']").text()).toBe("Leave young-adults?");
+        expect(nameOf(leaveDialog(w)!)).toBe("Leave young-adults?");
         expect(w.find("[data-testid='leave-error']").exists()).toBe(false);
     });
 });
@@ -656,7 +712,7 @@ describe("the conversation name", () => {
         expect(input.value).toBe("Hike planning");
         expect(input.placeholder).toBe("Caleb, Hannah, Luis");
         expect(input.labels?.[0]?.textContent?.trim()).toBe("Conversation name");
-        expect(w.get("[data-testid='rename-help']").text()).toBe("Everyone here sees it. Blank shows everyone's names.");
+        expect(w.get("[data-testid='rename-help']").text()).toBe("Everyone here sees it.");
     });
 
     test("holds Save until the name changes", async () => {
@@ -822,7 +878,8 @@ describe("Notifications", () => {
         expect(radios(w).map(r => r.getAttribute("role"))).toEqual(["radio", "radio", "radio"]);
         // the bell's own words for each mode, so the two never disagree
         expect(radios(w).map(r => plain(r.textContent ?? ""))).toEqual(["All messages", "Mentions only", "Off"]);
-        expect(radios(w).map(r => w.findAllComponents(Icon).find(icon => r.contains(icon.element))?.props("name"))).toEqual(["bell", "bell-at", "bell-off"]);
+        // words alone: the panel's width has no room for a glyph beside each
+        expect(w.findAllComponents(Icon).filter(icon => radios(w).some(r => r.contains(icon.element)))).toEqual([]);
         expect(radios(w).map(r => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
         // one stop for Tab, on the choice made
         expect(radios(w).map(r => r.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
@@ -954,7 +1011,9 @@ describe("Sidebar", () => {
         const w = mountDetails({ isStarred: true, isHidden: false });
 
         const group = w.get("[data-testid='details-sidebar'] [role='group']");
-        expect(document.getElementById(group.attributes("aria-labelledby") ?? "")?.textContent?.trim()).toBe("Sidebar");
+        // named for a screen reader; the rows' own words say it to the eye
+        expect(group.attributes("aria-label")).toBe("Sidebar");
+        expect(plain(w.get("[data-testid='details-sidebar']").text())).not.toContain("Sidebar");
         expect(switchOf(w, "star").attributes("aria-checked")).toBe("true");
         expect(switchOf(w, "hide").attributes("aria-checked")).toBe("false");
         expect(plain(w.get("[data-testid='switch-star']").text())).toBe("Favorite");
@@ -1053,13 +1112,11 @@ describe("the grouped list's measures", () => {
         expect(icon).not.toMatch(/margin-top/);
     });
 
-    test("draws a group's rows 44px high at least, and 48px on a phone, the name field's row too", () => {
-        // The group owns its rows' height, so a row that is not a setting row, the name field's, is held to it too.
+    test("draws a group's rows 44px high at least, and 48px on a phone", () => {
         expect(bodyOf("ui/settingGroup.partial.obs", ".chat-sg")).toMatch(/--chat-sg-row-min:\s*44px;/);
         // on a phone a settings surface is a sheet, or the settings window filling the screen
         expect(bodyOf("ui/settingGroup.partial.obs", ".chat-modal.is-sheet .chat-sg,\n.chat-modal.is-full .chat-sg")).toMatch(/--chat-sg-row-min:\s*48px;/);
         expect(bodyOf("ui/settingRow.partial.obs", ".chat-sg-row")).toMatch(/min-height:\s*var\(--chat-sg-row-min\);/);
-        expect(bodyOf("components/conversationDetails.partial.obs", ".chat-rn")).toMatch(/min-height:\s*var\(--chat-sg-row-min\);/);
     });
 
     test("draws the notify segments 32px high, and 40px on a phone", () => {
