@@ -119,10 +119,11 @@ namespace Rock.Communication.Chat.Platform.Events
         private const double FaceTextLightness = 0.31;
 
         /// <summary>
-        /// The ids handled whose acknowledgement has not landed, with when they were handled and
-        /// whether the stored setting holds them too.
+        /// What was handled and whose event the platform still holds, with when it was handled and
+        /// whether the stored setting holds it too: a whole event, or the one person of an alert to
+        /// several who was mailed, so that trying again for the others never mails them twice.
         /// </summary>
-        private static readonly ConcurrentDictionary<Guid, (DateTime HandledAt, bool IsStored)> _handledUnacknowledged = new ConcurrentDictionary<Guid, (DateTime HandledAt, bool IsStored)>();
+        private static readonly ConcurrentDictionary<(Guid EventId, int? PersonId), (DateTime HandledAt, bool IsStored)> _handledUnacknowledged = new ConcurrentDictionary<(Guid EventId, int? PersonId), (DateTime HandledAt, bool IsStored)>();
 
         #endregion Constants
 
@@ -847,7 +848,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     // acknowledged again and nothing more.
                     // Points are snapshots taken at claim time, even when the id is repeated.
                     if ( platformEvent.Kind != PointsKind
-                        && ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || handledThisRun.Contains( platformEvent.EventId ) ) )
+                        && ( _handledUnacknowledged.ContainsKey( (platformEvent.EventId, null) ) || handledThisRun.Contains( platformEvent.EventId ) ) )
                     {
                         report.Repeated++;
                         done.Add( platformEvent.EventId );
@@ -884,7 +885,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     }
 
                     // Remembered before the acknowledgement is sent, so a lost one is still known.
-                    _handledUnacknowledged[platformEvent.EventId] = (options.Clock(), false);
+                    _handledUnacknowledged[(platformEvent.EventId, null)] = (options.Clock(), false);
                     handledThisRun.Add( platformEvent.EventId );
                     done.Add( platformEvent.EventId );
                 }
@@ -897,9 +898,9 @@ namespace Rock.Communication.Chat.Platform.Events
                 // Counted once acknowledged, since only then is it gone unsent.
                 report.Dropped += dropped;
 
-                foreach ( var eventId in done )
+                foreach ( var handled in _handledUnacknowledged.Keys.Where( k => done.Contains( k.EventId ) ) )
                 {
-                    _handledUnacknowledged.TryRemove( eventId, out _ );
+                    _handledUnacknowledged.TryRemove( handled, out _ );
                 }
 
                 // A short page means the platform holds no more right now.
@@ -986,7 +987,7 @@ namespace Rock.Communication.Chat.Platform.Events
             {
                 var stored = ReadStoredHandledIds( options );
                 unstored.ForEach( e => stored[e.Key] = e.Value.HandledAt );
-                options.SaveHandledIds( JsonConvert.SerializeObject( stored.ToDictionary( e => e.Key, e => new DateTimeOffset( e.Value ).ToUnixTimeSeconds() ) ) );
+                options.SaveHandledIds( JsonConvert.SerializeObject( stored.ToDictionary( e => e.Key.PersonId.HasValue ? e.Key.EventId + ":" + e.Key.PersonId : e.Key.EventId.ToString(), e => new DateTimeOffset( e.Value ).ToUnixTimeSeconds() ) ) );
 
                 unstored.ForEach( e => _handledUnacknowledged[e.Key] = (e.Value.HandledAt, true) );
             }
@@ -1002,9 +1003,9 @@ namespace Rock.Communication.Chat.Platform.Events
         /// The stored ids that are still remembered, with when each was handled in UTC. An entry
         /// that cannot be read is left out and said, and the others are kept.
         /// </summary>
-        private static Dictionary<Guid, DateTime> ReadStoredHandledIds( DeliveryOptions options )
+        private static Dictionary<(Guid EventId, int? PersonId), DateTime> ReadStoredHandledIds( DeliveryOptions options )
         {
-            var handled = new Dictionary<Guid, DateTime>();
+            var handled = new Dictionary<(Guid EventId, int? PersonId), DateTime>();
             var value = options.ReadHandledIds();
             if ( value.IsNullOrWhiteSpace() )
             {
@@ -1018,13 +1019,18 @@ namespace Rock.Communication.Chat.Platform.Events
 
             foreach ( var entry in entries?.Properties() ?? Enumerable.Empty<JProperty>() )
             {
-                if ( !Guid.TryParse( entry.Name, out var eventId ) || !long.TryParse( entry.Value.ToString(), out var seconds ) || seconds > latest )
+                // The event's id, and after a colon the person's where only they were mailed.
+                var ids = entry.Name.Split( ':' );
+                var personId = ids.Length == 2 ? ids[1].AsIntegerOrNull() : null;
+
+                if ( !Guid.TryParse( ids[0], out var eventId ) || ids.Length != ( personId.HasValue ? 2 : 1 )
+                    || !long.TryParse( entry.Value.ToString(), out var seconds ) || seconds > latest )
                 {
                     unread++;
                 }
                 else if ( seconds >= oldest )
                 {
-                    handled[eventId] = DateTimeOffset.FromUnixTimeSeconds( seconds ).UtcDateTime;
+                    handled[(eventId, personId)] = DateTimeOffset.FromUnixTimeSeconds( seconds ).UtcDateTime;
                 }
             }
 
@@ -1840,15 +1846,22 @@ namespace Rock.Communication.Chat.Platform.Events
             };
 
             var sent = 0;
-            var tried = 0;
+            var unsent = 0;
             foreach ( var person in people )
             {
+                // Mailed by an earlier attempt, which failed for somebody else.
+                if ( _handledUnacknowledged.ContainsKey( (platformEvent.EventId, person.Id) ) )
+                {
+                    sent++;
+                    continue;
+                }
+
                 if ( WhyNotSent( rockContext, person ) != null || !options.MayReadCases( person, rockContext ) )
                 {
                     continue;
                 }
 
-                tried++;
+                unsent++;
                 var created = CommunicationHelper.CreateEmailMessage( person, mergeFields, template, NullLogger.Instance );
                 if ( !( created?.Message is RockEmailMessage message ) )
                 {
@@ -1864,8 +1877,16 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 if ( options.Send( message ) )
                 {
+                    unsent--;
                     sent++;
+                    _handledUnacknowledged[(platformEvent.EventId, person.Id)] = (options.Clock(), false);
                 }
+            }
+
+            if ( unsent > 0 )
+            {
+                options.Logger.LogWarning( "A chat report alert did not reach every Chat Administrator and comes back after its lease for the others: {EventId}.", platformEvent.EventId );
+                return EventOutcome.Failed;
             }
 
             if ( sent > 0 )
@@ -1873,14 +1894,8 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.Sent;
             }
 
-            if ( tried == 0 )
-            {
-                options.Logger.LogInformation( "A chat report alert was not sent: no Chat Administrator may receive it. {EventId}", platformEvent.EventId );
-                return EventOutcome.NotSent;
-            }
-
-            options.Logger.LogWarning( "A chat report alert failed and comes back after its lease: {EventId}.", platformEvent.EventId );
-            return EventOutcome.Failed;
+            options.Logger.LogInformation( "A chat report alert was not sent: no Chat Administrator may receive it. {EventId}", platformEvent.EventId );
+            return EventOutcome.NotSent;
         }
 
         /// <summary>

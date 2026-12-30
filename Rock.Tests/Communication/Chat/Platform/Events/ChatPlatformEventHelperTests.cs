@@ -1189,6 +1189,62 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// One administrator's email that went says nothing of another's that did not. The alert
+        /// comes back for the one who lacks it, and nobody is mailed twice, whether or not Rock
+        /// restarted in between.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void Alert_ThatReachedOnlySomeAdministrators_ComesBackForTheOthersAlone( bool isRestarted )
+        {
+            var eventId = Guid.NewGuid();
+            var claim = Claim( Event( eventId, ReportedPayload(), kind: "chat.reported" ) );
+            var world = new World { RefusedAddress = "pete@example.org" };
+            world.AddChatAdministrators( Ann, Pete );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( claim );
+
+            var first = world.Run();
+
+            Assert.AreEqual( 1, world.SentTo( "ann@example.org" ) );
+            Assert.AreEqual( 1, first.Failed, "the failure is hidden by the email that went" );
+            Assert.IsTrue( first.IsFailure );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length );
+
+            if ( isRestarted )
+            {
+                ChatPlatformEventHelper.ForgetHandledIds();
+            }
+
+            world.RefusedAddress = null;
+            world.Platform.ClaimsInTurn( claim );
+            var second = world.Run();
+
+            Assert.AreEqual( 1, second.Sent );
+            Assert.AreEqual( 1, world.SentTo( "ann@example.org" ), "the first administrator was mailed twice" );
+            Assert.AreEqual( 1, world.SentTo( "pete@example.org" ) );
+            CollectionAssert.AreEqual( new[] { eventId.ToString() }, world.Platform.AckedIds() );
+        }
+
+        /// <summary>
+        /// Who was mailed is remembered only while somebody still waits for theirs.
+        /// </summary>
+        [TestMethod]
+        public void Alert_ThatReachedEveryAdministrator_StoresNothing()
+        {
+            var world = new World();
+            world.AddChatAdministrators( Ann, Pete );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) );
+
+            world.Run();
+
+            Assert.AreEqual( 2, world.Sent.Count );
+            Assert.AreEqual( 0, world.HandledIdsSaves );
+        }
+
+        /// <summary>
         /// Missed chat emails off is the missed email's switch alone: a report's alert still goes.
         /// </summary>
         [TestMethod]
