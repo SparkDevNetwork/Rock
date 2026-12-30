@@ -677,6 +677,9 @@ export type Sender = {
      */
     landed: (message: Pick<TimelineMessage, "id" | "client_key">) => void;
 
+    /** Takes nothing more to send; what was already taken still goes. */
+    close: () => void;
+
     /** Ends every send for good: nothing more goes out, and nothing still on its way is written. */
     stop: () => void;
 };
@@ -739,6 +742,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
         ?? ((attempt: number): Promise<void> => new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt)));
 
     let isStopped = false;
+
+    // Whether nothing more is taken to send, though what was taken may still go.
+    let isClosed = false;
 
     /**
      * Sends a row's text once, under its key, after a status choice of hers still being saved;
@@ -1132,7 +1138,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
             // files alone are a message, and so is a message carried from another room; blank text alone is nothing
-            if (isStopped || (body.trim() === "" && !attachments?.length && !crossing)) {
+            if (isClosed || (body.trim() === "" && !attachments?.length && !crossing)) {
                 return false;
             }
 
@@ -1237,7 +1243,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         sendPrepared: async (channelId, body, key, by) => {
             const localId = sendKey(key);
-            if (isStopped || !localId) {
+            if (isClosed || !localId) {
                 return notSent;
             }
 
@@ -1279,7 +1285,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             // read in the rows' own order, which is the order they were written
             const keys = new Set(localIds.map(sendKey));
             const queue = rows.filter(r => keys.has(r.localId) && r.status === "failed" && !r.refusal);
-            if (isStopped || queue.length === 0) {
+            if (isClosed || queue.length === 0) {
                 return false;
             }
 
@@ -1300,8 +1306,12 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         landed,
 
+        close: (): void => {
+            isClosed = true;
+        },
+
         stop: (): void => {
-            isStopped = true;
+            isClosed = isStopped = true;
             turns.clear();
         }
     };

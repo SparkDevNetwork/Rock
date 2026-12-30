@@ -108,6 +108,8 @@ function voiceIn(element: HTMLElement): Voice {
 function rootVoiceOf(host: AnnouncerHost): Voice | null {
     const root = host.root();
     if (!root) {
+        Object.values(host.rootVoice?.regions ?? {}).forEach(region => region.element.remove());
+        host.rootVoice = null;
         return null;
     }
 
@@ -138,11 +140,11 @@ function announcerOf(host: AnnouncerHost): Announcer {
 /**
  * Provides the announcer to every part below. Called once, by the shell.
  *
- * @param root The chat's root element.
+ * @param root The chat's root element. While there is none nothing is said, and what was said last is taken off the page.
  *
  * @returns The same announcer, for the shell's own modules, which a part's inject cannot reach.
  */
-export function provideAnnouncer(root: Ref<HTMLElement | undefined>): Announcer {
+export function provideAnnouncer(root: Readonly<Ref<HTMLElement | undefined>>): Announcer {
     const host: AnnouncerHost = { root: () => root.value ?? null, rootVoice: null, modals: [] };
     provide(announcerKey, host);
 

@@ -43,6 +43,7 @@ import { asOf, away, busy, createChannelFake, createLockFake, dmPreview, nothing
 
 /** The shell a whole block is mounted over, and the block's own way to show a notice; see mountChat. */
 let mockChat: ReturnType<typeof build> | null = null;
+let mockAnnounce: ((text: string, politeness?: "polite" | "assertive") => void) | null = null;
 let mockNotify: ((notice: ActionNotice) => void) | null = null;
 
 jest.mock("@Obsidian/Utility/block", () => ({
@@ -50,8 +51,9 @@ jest.mock("@Obsidian/Utility/block", () => ({
     useInvokeBlockAction: () => jest.fn()
 }));
 jest.mock("../../../../src/Communication/Chat/ChatShell/browserShell.partial", () => ({
-    createBrowserShellBuilder: (options: { notify: (notice: ActionNotice) => void }) => {
+    createBrowserShellBuilder: (options: { notify: (notice: ActionNotice) => void, announce: typeof mockAnnounce }) => {
         mockNotify = options.notify;
+        mockAnnounce = options.announce;
         return () => mockChat!.shell;
     }
 }));
@@ -15859,6 +15861,135 @@ describe("an answer that arrives after the person has gone on", () => {
         await flush();
         await enter();
         expect(sentBy(h)).toEqual([[channelB, "my sister", null]]);
+    });
+
+    // The browser takes a moment to load the page again, and the computer may be another's by then.
+    describe("the page comes back and", () => {
+        const kept = { owner: person, kept: true };
+        const other = { owner: "b0000002-0000-4000-8000-000000000000", kept: true };
+
+        async function mountSignedIn(): Promise<{ h: ReturnType<typeof build>, signIn: (to: typeof kept | null) => void }> {
+            let mark: typeof kept | null = kept;
+            const h = await mountChat({ signInMark: () => mark as never });
+            return { h, signIn: to => mark = to };
+        }
+
+        test.each([["somebody else has signed in", other, "tab"], ["nobody is signed in", null, "tab"], ["nobody is signed in", null, "restored"], ["Rock answers for somebody else", kept, "action"], ["the platform's token is somebody else's", kept, "token"]] as const)("%s (%s, %s): chat is off the screen and stopped before the page has loaded again", async (_who, to, way) => {
+            const { h, signIn } = await mountSignedIn();
+            const tray = h.shell.trayOf(channelA);
+            tray.add([new File(["x"], "private.pdf", { type: "application/pdf" })]);
+            box().focus();
+            type("half a thought");
+            await flush();
+            await choose("forward");
+            await flush(100);
+            expect(document.body.textContent).toContain("private.pdf");
+            expect(document.body.textContent).toContain("Meet at 8");
+            const upload = h.uploads[0];
+            const before = [h.begins.length, h.sent.length, h.counts.mints];
+
+            signIn(to);
+            if (way === "tab") {
+                h.pageDocument.visibilityState = "visible";
+                h.fireShown();
+            }
+            else if (way === "restored") {
+                h.firePageShow(true);
+            }
+            else if (way === "action") {
+                h.shell.personChanged();
+            }
+            else {
+                h.tokenPerson.value = other.owner;
+                h.firePageShow(true);
+                await flush();
+            }
+            expect(h.reloads.count).toBe(1);
+            await nextTick();
+
+            for (const words of ["private.pdf", "Meet at 8", "half a thought", "Team", "Ted"]) {
+                expect(document.body.textContent).not.toContain(words);
+            }
+            expect(document.querySelector("[data-testid='chat-frame'], [contenteditable='true'], [role='dialog']")).toBeNull();
+            expect(upload.isAborted).toBe(true);
+
+            tray.add([new File(["x"], "late.pdf", { type: "application/pdf" })]);
+            await h.shell.send("late");
+            h.fireShown();
+            await flush(100);
+            expect([h.begins.length, h.sent.length, h.reloads.count]).toEqual([before[0], before[1], 1]);
+        });
+
+        test("the same person is still signed in: chat stays as it was", async () => {
+            const { h } = await mountSignedIn();
+            box().focus();
+            type("half a thought");
+            await flush();
+            const frame = document.querySelector("[data-testid='chat-frame']");
+
+            h.fireShown();
+            h.firePageShow(true);
+            await flush(100);
+
+            expect(document.querySelector("[data-testid='chat-frame']")).toBe(frame);
+            expect([h.reloads.count, h.shell.state.phase, box().textContent]).toEqual([0, "ready", "half a thought"]);
+        });
+
+        test("nothing said to a screen reader stays in the page, nor is anything said after", async () => {
+            const { h, signIn } = await mountSignedIn();
+            const say = mockAnnounce!;
+            say("Added Jane Doe to the conversation");
+            say("Couldn't add Tom Roe", "assertive");
+            await flush(100);
+            const spoken = (): string => Array.from(document.querySelectorAll("[aria-live]")).map(one => one.textContent).join("");
+            expect(spoken()).toContain("Jane Doe");
+
+            // the same words again wait a moment before they are written
+            say("Added Jane Doe to the conversation");
+            signIn(other);
+            h.fireShown();
+            say("Added Ann Poe to the conversation");
+            await flush(100);
+
+            expect(spoken()).toBe("");
+            expect(document.body.textContent).not.toMatch(/Jane|Tom|Ann/);
+        });
+
+        test("learned twice, it asks for one reload", async () => {
+            const { h } = await mountSignedIn();
+            h.shell.personChanged();
+            h.shell.personChanged();
+            expect(h.reloads.count).toBe(1);
+        });
+
+        test("messages they had sent and that waited their turn still go, and nothing after them", async () => {
+            const { h, signIn } = await mountSignedIn();
+            h.heldSends.value = [];
+            const sends = ["one", "two"].map(body => h.shell.send(body));
+            await flush();
+            const [held] = h.heldSends.value;
+            h.heldSends.value = null;
+
+            signIn(other);
+            h.fireShown();
+            sends.push(h.shell.send("three"));
+            held.resolve();
+            await Promise.all(sends);
+
+            expect(h.sent.map(one => one.args.p_body)).toEqual(["one", "two"]);
+        });
+
+        test("the words they had not sent wait for them where they were kept", async () => {
+            const { h, signIn } = await mountSignedIn();
+            box().focus();
+            type("half a thought");
+            await flush();
+            signIn({ owner: person, kept: false });
+            h.fireShown();
+            await flush(100);
+            expect(h.shell.state.phase).toBe("left");
+            expect(JSON.stringify(h.stored)).toContain("half a thought");
+        });
     });
 
     // What the page knows is asked before anything of the press has happened. Agreeing and Not now both

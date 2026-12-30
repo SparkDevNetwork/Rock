@@ -200,8 +200,8 @@ export type ShellOptions = {
 
 /** What the page shows. */
 export type ShellState = {
-    /** Where the shell has got to. */
-    phase: "starting" | "ready" | "refused" | "failed";
+    /** Where the shell has got to. Left is chat stopped with nothing drawn, while the page loads again for another sign-in. */
+    phase: "starting" | "ready" | "refused" | "failed" | "left";
 
     /**
      * How long the start has waited, in the words the page shows on the first load's veil: null
@@ -647,6 +647,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             await client?.realtime.setAuth();
         },
         end: () => void end(),
+        leave,
         // made below; each reaches it only once the start runs
         connection: {
             starting: () => connection.starting(),
@@ -661,9 +662,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         pageBack: () => {
             const current = options.signInMark?.();
             if (current?.owner !== login?.owner || current?.kept !== login?.kept) {
-                drafts.checkOwner();
-                state.alertOwner = undefined;
-                (options.reloadPage ?? (() => globalThis.location?.reload()))();
+                leave();
                 return;
             }
             live.mendIfDue();
@@ -1813,9 +1812,86 @@ export function createChatShell(options: ShellOptions): ChatShell {
         untilAgreed: terms.untilAgreed
     });
 
+    /**
+     * The page is another person's from here, however that was learned: until the browser has loaded
+     * it again nothing of the person before is drawn, and nothing more is taken from it. Messages
+     * already sent and waiting their turn still go, as the person who wrote them.
+     */
+    function leave(): void {
+        // Learned twice, as from two answers out at once, it is one reload.
+        if (state.phase === "left") {
+            return;
+        }
+
+        drafts.checkOwner();
+        state.alertOwner = undefined;
+        state.phase = "left";
+        sender.close();
+        void stopParts();
+        (options.reloadPage ?? (() => globalThis.location?.reload()))();
+    }
+
+    /** Stops the whole of chat at once, what waits to be sent included. */
+    function stop(): Promise<void> {
+        sender.stop();
+        return stopParts();
+    }
+
+    /** Stops every part but the sender; the last saves of what was read still go out. */
+    async function stopParts(): Promise<void> {
+        isStopped = true;
+        reveal.stop();
+        shellPush.stop();
+        live.stop();
+        timelines.stop();
+        motion.stop();
+        problems.stop();
+        terms.stop();
+        directMessages.stop();
+
+        // The thread's save leaves before the threads stop, so it still goes out; nothing it
+        // answers reaches the screen.
+        const threadSaved = threads.closeThread();
+        threads.stop();
+        messageActions.stop();
+        pins.stop();
+        reactions.stop();
+        mentions.stop();
+        scheduled.stop();
+        search.stop();
+        rooms.stop();
+        nameBadges.stop();
+        profile.stop();
+        members.stop();
+        prefs.stop();
+        blocks.stop();
+        reports.stop();
+        forwards.stop();
+        ai.stop();
+        presence.stop();
+        drafts.stop();
+        attachments.stop();
+
+        // Stopped before the last save, so no refresh starts while it goes out; the token is
+        // kept, and the save still carries it.
+        connection.stop();
+        session.stop();
+        signIn.detach();
+        await Promise.all([tracker.leave(), threadSaved]);
+        tabReads?.close();
+        detachPage?.();
+        detachThreads?.();
+        detachProblems?.();
+        detachTitle?.();
+        detachMarkAll?.();
+        // the stop is marked, so Rock's own title comes back
+        title.drawTitle();
+        await hub?.stop();
+    }
+
     return {
         state,
-        personChanged: signIn.personChanged,
+        personChanged: leave,
         get hasUnsent() {
             return sender.hasPending || drafts.hasWords || attachments.hasFiles
                 || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && (!ai.message.state.ended || ai.message.isChanged);
@@ -2169,56 +2245,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
 
-        stop: async (): Promise<void> => {
-            isStopped = true;
-            reveal.stop();
-            shellPush.stop();
-            live.stop();
-            timelines.stop();
-            motion.stop();
-            problems.stop();
-            sender.stop();
-            terms.stop();
-            directMessages.stop();
-
-            // The thread's save leaves before the threads stop, so it still goes out; nothing it
-            // answers reaches the screen.
-            const threadSaved = threads.closeThread();
-            threads.stop();
-            messageActions.stop();
-            pins.stop();
-            reactions.stop();
-            mentions.stop();
-            scheduled.stop();
-            search.stop();
-            rooms.stop();
-            nameBadges.stop();
-            profile.stop();
-            members.stop();
-            prefs.stop();
-            blocks.stop();
-            reports.stop();
-            forwards.stop();
-            ai.stop();
-            presence.stop();
-            drafts.stop();
-            attachments.stop();
-
-            // Stopped before the last save, so no refresh starts while it goes out; the token is
-            // kept, and the save still carries it.
-            connection.stop();
-            session.stop();
-            await Promise.all([tracker.leave(), threadSaved]);
-            signIn.detach();
-            tabReads?.close();
-            detachPage?.();
-            detachThreads?.();
-            detachProblems?.();
-            detachTitle?.();
-            detachMarkAll?.();
-            // the stop is marked, so Rock's own title comes back
-            title.drawTitle();
-            await hub?.stop();
-        }
+        stop
     };
 }

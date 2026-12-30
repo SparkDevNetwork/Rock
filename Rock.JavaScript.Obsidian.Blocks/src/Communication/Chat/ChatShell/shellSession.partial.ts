@@ -48,7 +48,7 @@ export type ShellSessionDependencies = {
     state: ShellState;
 
     /** The shell's own options, of which signing in reads Rock's mint, the fetch and the page. */
-    options: Pick<ShellOptions, "mintChurchToken" | "fetch" | "mark" | "pageTargets" | "reloadPage" | "push">;
+    options: Pick<ShellOptions, "mintChurchToken" | "fetch" | "mark" | "pageTargets" | "push">;
     projectUrl: string;
     publishableKey: string;
     personAliasGuid: string;
@@ -64,6 +64,9 @@ export type ShellSessionDependencies = {
 
     /** The session has ended: the shell leaves every topic and says why. */
     end: () => void;
+
+    /** The page is another person's: chat leaves it, stopping the session, and loads it again. */
+    leave: () => void;
 
     /**
      * The connection owner's side of signing in: the start beginning, each of its tries failing in
@@ -90,9 +93,6 @@ export type ShellSessionDependencies = {
 /** Signing in, as the shell holds it. */
 export type ShellSession = {
     session: ChatSession;
-
-    /** Stop using this person's session before loading the new sign-in. */
-    personChanged: () => void;
 
     /**
      * The start's wait as the page tells it: when it began, how many of its tries failed, and
@@ -252,7 +252,7 @@ export function churchTokenFromAction(result: MintActionResult): ChurchTokenResu
  * @returns The session and the start's wait.
  */
 export function createShellSession(dependencies: ShellSessionDependencies): ShellSession {
-    const { state, options, projectUrl, publishableKey, personAliasGuid, report, showSettings, setAuth, end, pageBack, status, connection } = dependencies;
+    const { state, options, projectUrl, publishableKey, personAliasGuid, report, showSettings, setAuth, end, leave, pageBack, status, connection } = dependencies;
 
     /** Asks Rock for a church token, marking when it answered. */
     async function askRock(): Promise<MintActionResult> {
@@ -382,7 +382,7 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         // first: a stopped session keeps no answer, so nothing written here leaves under this one.
         const person = answer.ok ? tokenPerson(answer.accessToken) : null;
         if (person !== null && personAliasGuid !== "" && person !== personAliasGuid.toLowerCase()) {
-            personChanged();
+            leave();
             return answer;
         }
 
@@ -397,15 +397,8 @@ export function createShellSession(dependencies: ShellSessionDependencies): Shel
         return answer;
     }
 
-    function personChanged(): void {
-        session.stop();
-        state.alertOwner = undefined;
-        (options.reloadPage ?? (() => globalThis.location?.reload()))();
-    }
-
     return {
         session,
-        personChanged,
         waited: startWaited,
 
         start: async (): Promise<boolean> => {

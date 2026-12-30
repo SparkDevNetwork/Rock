@@ -30,7 +30,7 @@
                              @retry="shell.connection.retry" />
         </Transition>
 
-        <div v-if="!isPromptShown && !isRefused"
+        <div v-if="!isPromptShown && !isOver"
              :key="shellBuild"
              ref="frameElement"
              class="chat-frame"
@@ -859,7 +859,7 @@
                       @pushOff="shell.turnOffPush" />
 
         <!-- What failed as chat closed failed because it closed, which its screen says. -->
-        <ErrorToast v-if="!closed"
+        <ErrorToast v-if="!closed && !isLeft"
                     :place="noticePlace" :errors="shell.state.errors" :notices="shownNotices" @dismiss="shell.dismissError" @dismissNotice="onDismissNotice" />
     </div>
 </template>
@@ -1737,6 +1737,12 @@
 
     const isRefused = computed((): boolean => shell.value.state.phase === "refused" || shell.value.state.phase === "failed");
 
+    /** Whether the page is another's now, so nothing is drawn until the browser has loaded it again. */
+    const isLeft = computed((): boolean => shell.value.state.phase === "left");
+
+    /** Whether the frame has gone, for a reason said in its place or none. */
+    const isOver = computed((): boolean => isRefused.value || isLeft.value);
+
     /**
      * The guide finished or skipped: kept so it is not shown again. What had focus before it came has
      * it back; with nothing to give it back to, it goes where opening a conversation puts it.
@@ -1970,8 +1976,9 @@
         && canPinIn(activeKind.value, !!activeRow.value.is_leader, shell.value.members.state.isChatAdministrator));
 
     // The chat's one voice for a screen reader, speaking from its root; the shell's rooms and
-    // settings speak in it too.
-    announcer = provideAnnouncer(rootElement);
+    // settings speak in it too. A page that became another person's has none, since what was said
+    // last can hold a name.
+    announcer = provideAnnouncer(computed(() => isLeft.value ? undefined : rootElement.value));
 
     // #endregion Computed Values
 
@@ -2098,10 +2105,10 @@
     }
 
     /** Whether the connection state shows as a strip over a chat that has loaded. */
-    const isConnectionStrip = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && !shell.value.state.connection.isFirstLoad);
+    const isConnectionStrip = computed((): boolean => !isPromptShown.value && !isOver.value && shell.value.state.connection.cause !== "ok" && !shell.value.state.connection.isFirstLoad);
 
     /** Whether the connection state shows centred, in place of a chat that never loaded. */
-    const isConnectionCentred = computed((): boolean => !isPromptShown.value && !isRefused.value && shell.value.state.connection.cause !== "ok" && shell.value.state.connection.isFirstLoad);
+    const isConnectionCentred = computed((): boolean => !isPromptShown.value && !isOver.value && shell.value.state.connection.cause !== "ok" && shell.value.state.connection.isFirstLoad);
 
     /** Whether something stands over the whole frame, which is out of reach under it. */
     const isFrameCovered = computed((): boolean => isWelcomeShown.value || isConnectionCentred.value);
