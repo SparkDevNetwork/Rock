@@ -1800,7 +1800,7 @@
      * editor and confirms, with where a message's bar and menu send their actions.
      */
     const {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
@@ -1830,6 +1830,7 @@
             nameMaxLength: state.limits.dm_name_max_length,
             campuses,
             isLeaving: rooms.leaveOf(channelId).kind === "leaving",
+            typedName: rooms.typedNameOf(channelId),
             rename: rooms.renameOf(channelId),
             isMembersOffered: isMembersOffered.value,
             notifyMode: row?.notify_mode ?? null,
@@ -1858,6 +1859,7 @@
         members: onDetailsMembers,
         leave: onLeave,
         rename: onRename,
+        typeName: onTypeName,
         notify: (mode: NotifyMode) => onRoomChoice({ kind: "notify", mode, isFromMenu: false }),
         star: (isStarred: boolean) => onRoomChoice({ kind: "star", isStarred, isFromMenu: false }),
         hide: (isHidden: boolean) => onRoomChoice({ kind: "hide", isHidden })

@@ -1676,6 +1676,43 @@ describe("Rename", () => {
 // lands; a person the platform does not list draws no card at all.
 // Whether the details offer Rename is Rock's answer, asked each time they open: the members door's
 // CanRename, by the rule its rename door applies. No answer, or a failed one, offers nothing.
+describe("a name typed and not saved", () => {
+    test("is kept through a failed save, which typing again is no longer about, and goes once saved", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+
+        s.rooms.typeName(group, "Trail crew");
+        expect([s.rooms.typedNameOf(group), s.rooms.hasTypedName]).toEqual(["Trail crew", true]);
+        void s.rooms.rename(group, "Trail crew");
+        s.renameCalls[0].answer.reject(new Error("server"));
+        await settle();
+        expect(s.rooms.renameOf(group)).toEqual({ kind: "failed" });
+        expect(s.rooms.typedNameOf(group)).toBe("Trail crew");
+
+        s.rooms.typeName(group, "Trail crews");
+        expect(s.rooms.renameOf(group)).toEqual({ kind: "idle" });
+        void s.rooms.rename(group, "Trail crews");
+        s.renameCalls[1].answer.resolve(door("ok"));
+        await settle();
+        expect([s.rooms.typedNameOf(group), s.rooms.hasTypedName]).toEqual([null, false]);
+    });
+
+    test("is nothing once typed back to the name as it is saved, or once the person has left", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+
+        s.rooms.typeName(group, "T");
+        s.rooms.typeName(group, "");
+        expect(s.rooms.typedNameOf(group)).toBeNull();
+
+        s.rooms.typeName(group, "Trail crew");
+        void s.rooms.leave(group);
+        s.leaveCalls[0].answer.resolve(door("ok"));
+        await settle();
+        expect([s.rooms.typedNameOf(group), s.rooms.hasTypedName]).toEqual([null, false]);
+    });
+});
+
 describe("Rename offered", () => {
     test("opening the details asks Rock, and Rename is offered only once it says yes", async () => {
         const s = setup();

@@ -612,6 +612,7 @@ function fakeRooms(): Record<string, unknown> {
         leaves: {} as Record<string, unknown>,
         leaveQuestion: null as LeaveQuestion | null,
         renames: {} as Record<string, unknown>,
+        typedNames: {} as Record<string, string>,
         canRename: {} as Record<string, boolean>,
         announcement: null
     });
@@ -660,6 +661,10 @@ function fakeRooms(): Record<string, unknown> {
         leaveOf: (channelId: string) => state.leaves[channelId] ?? { kind: "idle" },
         rename: jest.fn(async () => undefined),
         renameOf: (channelId: string) => state.renames[channelId] ?? { kind: "idle" },
+        typeName: (channelId: string, name: string) => {
+            state.typedNames[channelId] = name;
+        },
+        typedNameOf: (channelId: string) => state.typedNames[channelId] ?? null,
         detailsOpened: jest.fn(async () => undefined),
         canRenameOf: (channelId: string) => state.canRename[channelId] === true,
         stop: jest.fn()
@@ -9216,6 +9221,38 @@ describe("the conversation's details", () => {
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
         expect(w.get("[data-testid='frame-panel'] [data-testid='details-name']").text()).toBe("Worship Team");
         expect(w.find("[data-testid='frame-panel'] [data-testid='details-leave']").exists()).toBe(true);
+    });
+
+    test("a name typed and not saved is still there once the details have given way to Members and come back, and Try again saves it", async () => {
+        const renameConversation = jest.fn(async () => ({ code: "door.unavailable", isPending: false }));
+        const w = await mountBlock(1200);
+        (mockShell!.channels as { rows: SidebarRow[] }).rows.push(hike);
+        useRealRooms({ renameConversation, getMemberRights: async () => ({ canManageMembers: true, canRename: true, lastLeaderPersonAliasGuid: null }) });
+        roomsOf().state.facts[hike.channel_id] = roomFacts({ channel_id: hike.channel_id, channel_type: "dm", is_public: false, member_count: 3 });
+        await settle();
+        await openRow(w, hike.channel_id);
+        await w.get("[data-testid='header-details']").trigger("click");
+        await settle();
+        await w.get("[data-testid='rename-input']").setValue("Trail crew");
+
+        /** Opens Members in the details' place, then the details again. */
+        async function awayAndBack(): Promise<void> {
+            document.querySelector<HTMLElement>("[data-testid='details-members']")!.click();
+            await settle();
+            await w.get("[data-testid='header-details']").trigger("click");
+            await settle();
+        }
+
+        await awayAndBack();
+        expect((w.get("[data-testid='rename-input']").element as HTMLInputElement).value).toBe("Trail crew");
+
+        await w.get("[data-testid='rename-save']").trigger("click");
+        await settle();
+        await awayAndBack();
+        expect((w.get("[data-testid='rename-input']").element as HTMLInputElement).value).toBe("Trail crew");
+        await w.get("[data-testid='rename-note'] [data-testid='note-retry']").trigger("click");
+        await settle();
+        expect(renameConversation.mock.calls).toEqual([[hike.channel_id, "Trail crew"], [hike.channel_id, "Trail crew"]]);
     });
 
     test("a group's Rename goes to the rooms with the name typed", async () => {

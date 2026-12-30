@@ -204,6 +204,9 @@ export type RoomsState = {
     /** Each group's Rename, by its id; a group not here is idle. */
     renames: Record<string, RenameState>;
 
+    /** The name typed for each group and not saved, by its id, kept while its details are closed. */
+    typedNames: Record<string, string>;
+
     /** Whether Rock lets the person rename each room, by its id, as its details last asked; a room not here is not offered it. */
     canRename: Record<string, boolean>;
 };
@@ -314,6 +317,15 @@ export type Rooms = {
     rename: (channelId: string, name: string) => Promise<void>;
 
     renameOf: (channelId: string) => RenameState;
+
+    /** A group's name was typed in: it is kept until it is saved, and what stopped the last save is no longer about it. */
+    typeName: (channelId: string, name: string) => void;
+
+    /** The name typed for a group and not saved, or null. */
+    typedNameOf: (channelId: string) => string | null;
+
+    /** Whether a name is typed and not saved in any conversation the person is still in. */
+    readonly hasTypedName: boolean;
 
     /** A room's details opened: Rock is asked whether the person may rename it. */
     detailsOpened: (channelId: string) => Promise<void>;
@@ -478,6 +490,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         leaves: {},
         leaveQuestion: null,
         renames: {},
+        typedNames: {},
         canRename: {}
     }) as RoomsState;
 
@@ -764,6 +777,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
      */
     function endMembership(channelId: string): void {
         delete state.joins[channelId];
+        delete state.typedNames[channelId];
 
         const row = state.directory.rows.find(r => r.channel_id === channelId);
         if (row) {
@@ -904,6 +918,11 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         if (next && (now === channelId || now === null)) {
             dependencies.openChannel(next);
         }
+    }
+
+    /** A group's name as the sidebar holds it, blank for one titled by its people. */
+    function savedNameOf(channelId: string): string {
+        return channels.rowOf(channelId)?.name ?? "";
     }
 
     // #endregion Leave and Rename
@@ -1123,12 +1142,29 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // Saved, pending or not, shows only as the name itself; the button gives a screen
             // reader nothing to hear, so the new name is said.
             state.renames[channelId] = { kind: "idle" };
+            delete state.typedNames[channelId];
             savedNames.set(channelId, trimmed);
             showName(channelId, trimmed, !answer.isPending);
             dependencies.announce(trimmed === "" ? "Name removed. Showing everyone's names." : `Renamed to ${trimmed}.`);
         },
 
         renameOf: (channelId: string): RenameState => state.renames[channelId] ?? { kind: "idle" },
+
+        typeName: (channelId: string, name: string): void => {
+            if (name === savedNameOf(channelId)) {
+                delete state.typedNames[channelId];
+            }
+            else {
+                state.typedNames[channelId] = name;
+            }
+            delete state.renames[channelId];
+        },
+
+        typedNameOf: (channelId: string): string | null => state.typedNames[channelId] ?? null,
+
+        get hasTypedName() {
+            return Object.entries(state.typedNames).some(([channelId, name]) => name.trim() !== savedNameOf(channelId) && isMember(channelId));
+        },
 
         detailsOpened: async (channelId: string): Promise<void> => {
             const door = dependencies.getMemberRights;

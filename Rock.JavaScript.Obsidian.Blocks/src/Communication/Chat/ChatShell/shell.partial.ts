@@ -375,7 +375,7 @@ export type ChatShell = {
     /**
      * Whether a reload would lose, or leave waiting, something the person has not sent, in any
      * conversation or thread, on screen or not: a draft, a file, the message their AI prepared once
-     * it is in the box, or their changes to one that has ended, an edit, or a send on its way or
+     * it is in the box, or their changes to one that has ended, an edit, a conversation's name, or a send on its way or
      * failed. Words in a box on screen are counted by the box.
      */
     readonly hasUnsent: boolean;
@@ -1897,10 +1897,10 @@ export function createChatShell(options: ShellOptions): ChatShell {
         personChanged: leave,
         get hasUnsent() {
             return sender.hasPending || drafts.hasWords || attachments.hasFiles
-                || messageActions.hasEdit || !!scheduled.queuedEdit.value || !!ai.message.state.opened && (!ai.message.state.ended || ai.message.isChanged);
+                || messageActions.hasEdit || rooms.hasTypedName || !!scheduled.queuedEdit.value || !!ai.message.state.opened && (!ai.message.state.ended || ai.message.isChanged);
         },
         reloadLoses: () => {
-            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || !!scheduled.queuedEdit.value || ai.message.isChanged
+            const hasExtras = attachments.hasFiles || sender.hasFiles || messageActions.hasEdit || rooms.hasTypedName || !!scheduled.queuedEdit.value || ai.message.isChanged
                 || Object.keys(messageActions.state.quotes).length > 0;
             if (!drafts.isKept) {
                 return hasExtras || sender.hasPending || drafts.hasWords ? "all" : null;

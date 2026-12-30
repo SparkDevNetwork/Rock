@@ -77,10 +77,10 @@ test("a search is not counted", () => {
 });
 
 test("a conversation's name counts only while it differs from the saved one", async () => {
-    const w = draw(ConversationDetails, {
+    const w: VueWrapper = draw(ConversationDetails, {
         isOpen: true, kind: "group", title: "Ushers", groupName: "Ushers", campuses: [], canRename: true, nameMaxLength: 100,
         facts: { channel_id: "c1", channel_type: "dm", is_member: true, can_leave: true, member_count: 3, leaders: [], faces: [], people: [] },
-        rename: { kind: "idle" }
+        rename: { kind: "idle" }, onTypeName: (typedName: string) => void w.setProps({ typedName })
     });
     expect(boxes.value).toBe(0);
     await w.get("[data-testid='rename-input']").setValue("Sunday ushers");

@@ -136,7 +136,9 @@ function mountDetails(props: Record<string, unknown> = {}): VueWrapper {
             rename: renameIdle,
             canRename: false,
             nameMaxLength: 100,
-            ...rest
+            ...rest,
+            // as the rooms keep a name typed, which what stopped the last save is no longer about
+            onTypeName: (typedName: string) => void wrapper?.setProps({ typedName, rename: renameIdle })
         },
         attachTo: document.body,
         global: {
@@ -624,7 +626,7 @@ describe("the conversation name", () => {
         (input.element as HTMLElement).focus();
         await w.setProps({ rename: { kind: "saving" } });
 
-        await w.setProps({ rename: { kind: "idle" }, groupName: "Trail crew" });
+        await w.setProps({ rename: { kind: "idle" }, groupName: "Trail crew", typedName: null });
         await settle();
 
         // Saved says nothing: the name itself is what shows it, and Save rests.
