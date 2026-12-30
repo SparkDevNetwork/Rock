@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.Net;
 
 using Rock.Data;
+using Rock.Model;
 using Rock.Rest.Filters;
 using Rock.Security;
 using Rock.Utility;
@@ -38,6 +39,39 @@ namespace Rock.Rest.v2
 {
     public partial class UtilitiesController : ApiControllerBase
     {
+        #region Fields
+
+        /*
+            12/30/2026 - DSH
+
+            These endpoints only support the entity types that are picked as context
+            by a person, such as with a context setter block. Each type supplies the
+            text to return, because ToString() isn't always just the name.
+
+            Before adding a type, confirm that View permission on the entity is
+            enough to see everything returned here.
+
+            Reason: Limit context entities to the types that need it.
+        */
+        /// <summary>
+        /// The entity types these endpoints can set and return, and how to get
+        /// the name of each one.
+        /// </summary>
+        private static readonly Dictionary<Type, Func<IEntity, string>> _contextEntityNameGetters = new Dictionary<Type, Func<IEntity, string>>
+        {
+            [typeof( Campus )] = entity => ( ( Campus ) entity ).Name,
+            [typeof( Location )] = entity => ( ( Location ) entity ).Name,
+            [typeof( Schedule )] = entity => ( ( Schedule ) entity ).Name
+        };
+
+        /// <summary>
+        /// The message returned for every request to set a context entity that is
+        /// refused. It is the same for every reason.
+        /// </summary>
+        private const string ContextEntityRefusedMessage = "The context entity could not be set.";
+
+        #endregion
+
         #region Person Prefernce API Methods
 
         /// <summary>
@@ -58,17 +92,25 @@ namespace Rock.Rest.v2
             {
                 foreach ( var entityType in RockRequestContext.GetContextEntityTypes() )
                 {
+                    // Check the type before loading the entity.
+                    if ( !_contextEntityNameGetters.TryGetValue( entityType, out var getName ) )
+                    {
+                        continue;
+                    }
+
                     var entity = RockRequestContext.GetContextEntity( entityType );
                     var cacheType = EntityTypeCache.Get( entityType );
+                    var entityName = entity != null ? getName( entity ) : null;
 
-                    if ( entity != null && cacheType != null )
+                    // Only named locations and schedules can be used as context.
+                    if ( entityName.IsNotNullOrWhiteSpace() && cacheType != null )
                     {
                         contextEntities.Add( new ContextEntityItemBag
                         {
                             EntityType = cacheType.Name,
                             EntityTypeGuid = cacheType.Guid,
                             EntityGuid = entity.Guid,
-                            EntityName = entity.ToString()
+                            EntityName = entityName
                         } );
                     }
                 }
@@ -111,9 +153,12 @@ namespace Rock.Rest.v2
                     entityType = EntityTypeCache.Get( entityTypeKey, false, rockContext );
                 }
 
-                if ( entityType == null )
+                // Check the type before loading the entity.
+                var type = entityType?.GetEntityType();
+
+                if ( type == null || !_contextEntityNameGetters.TryGetValue( type, out var getName ) )
                 {
-                    return BadRequest( $"The entity type '{entityTypeKey}' could not be found." );
+                    return BadRequest( ContextEntityRefusedMessage );
                 }
 
                 PageCache page = null;
@@ -124,15 +169,23 @@ namespace Rock.Rest.v2
 
                     if ( page == null )
                     {
-                        return BadRequest( $"The page '{pageKey}' could not be found." );
+                        return BadRequest( ContextEntityRefusedMessage );
                     }
                 }
 
-                var entity = Reflection.GetIEntityForEntityType( entityType.GetEntityType(), entityKey, false, rockContext );
+                var entity = Reflection.GetIEntityForEntityType( type, entityKey, false, rockContext );
 
                 if ( entity == null || !RockRequestContext.IsContextEntityViewable( entity ) )
                 {
-                    return BadRequest( $"The entity '{entityKey}' could not be found." );
+                    return BadRequest( ContextEntityRefusedMessage );
+                }
+
+                var entityName = getName( entity );
+
+                // Only named locations and schedules can be used as context.
+                if ( entityName.IsNullOrWhiteSpace() )
+                {
+                    return BadRequest( ContextEntityRefusedMessage );
                 }
 
                 RockRequestContext.SetContextEntity( entity, page );
@@ -142,7 +195,7 @@ namespace Rock.Rest.v2
                     EntityType = entityType.Name,
                     EntityTypeGuid = entityType.Guid,
                     EntityGuid = entity.Guid,
-                    EntityName = entity.ToString()
+                    EntityName = entityName
                 } );
             }
         }
