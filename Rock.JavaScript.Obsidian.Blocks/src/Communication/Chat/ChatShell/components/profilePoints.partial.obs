@@ -3,15 +3,9 @@
     <div class="chat-pc-facts">
         <!-- The line under a person's name, given by the slot, with their points at its end. -->
         <slot />
-        <component :is="pointPage ? 'button' : 'div'"
-                   v-if="isShown"
-                   class="chat-pc-points"
-                   :type="pointPage ? 'button' : undefined"
-                   :title="pointPage?.title"
-                   data-testid="profile-points"
-                   @click="pointPage?.open()">
-            <PointMark isProfile /><span class="chat-pc-points-words"><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
-        </component>
+        <div v-if="isShown" class="chat-pc-points" data-testid="profile-points">
+            <span class="chat-pc-points-words"><b>{{ person.chat_points?.toLocaleString() }}</b> {{ person.chat_points === 1 ? "point" : "points" }}</span>
+        </div>
     </div>
 </template>
 
@@ -64,22 +58,6 @@
     border-radius: var(--chat-r-full);
 }
 
-/* With a page about points, they are the way to it. */
-button.chat-pc-points {
-    padding-top: 0;
-    padding-right: 0;
-    padding-bottom: 0;
-    font-family: inherit;
-    cursor: pointer;
-    background: none;
-    border: 0;
-}
-
-button.chat-pc-points:hover > .chat-pc-points-words {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-
 .chat-pc-points b {
     font-weight: 600;
     color: var(--chat-text);
@@ -87,23 +65,15 @@ button.chat-pc-points:hover > .chat-pc-points-words {
 </style>
 
 <script setup lang="ts">
-    import { computed, onMounted, PropType } from "vue";
+    import { computed, PropType } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { PersonProfile } from "../types.partial";
-    import PointMark from "./pointMark.partial.obs";
 
     const props = defineProps({
         person: { type: Object as PropType<PersonProfile>, required: true }
     });
 
-    const { pointsEnabled, pointPage } = useChatSession();
+    const { pointsEnabled } = useChatSession();
 
     const isShown = computed((): boolean => !!pointsEnabled?.value && !props.person.is_bot && !props.person.is_blocked && props.person.chat_points != null);
-
-    // The way to the page in sight, its code is fetched before it is pressed.
-    onMounted(() => {
-        if (isShown.value) {
-            pointPage?.value?.fetchEarly();
-        }
-    });
 </script>

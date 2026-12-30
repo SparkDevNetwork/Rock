@@ -27,13 +27,6 @@ import { AnimationsChoice } from "../../../../src/Communication/Chat/ChatShell/u
 export type SessionShape = {
     points?: boolean;
     setHelped?: SessionContext["setHelped"];
-    pointImage?: SessionContext["pointImage"];
-
-    /** The page about points a plugin supplies and its way in; none by default. */
-    pointPage?: { title: string, open: () => void, fetchEarly?: () => void };
-
-    /** The window a plugin supplies, with its words and its way in; none by default. */
-    pluginWindow?: SessionContext["pluginWindow"];
 
     isPhone?: boolean;
 
@@ -77,9 +70,6 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
     return {
         [chatSessionKey as symbol]: {
             pointsEnabled: ref(shape.points ?? false),
-            pointImage: shape.pointImage,
-            pointPage: ref(shape.pointPage ? { fetchEarly: () => undefined, ...shape.pointPage } : null),
-            pluginWindow: shape.pluginWindow,
             setHelped: shape.setHelped,
             isPhone: ref(shape.isPhone ?? false),
             isCompact: ref(shape.isCompact ?? shape.isPhone ?? false),

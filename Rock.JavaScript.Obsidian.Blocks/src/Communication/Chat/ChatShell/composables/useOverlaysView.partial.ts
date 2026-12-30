@@ -367,13 +367,6 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         openCard(who, personAliasGuid, channelId, "panel", face);
     }
 
-    /** A person pressed on a plugin's page, which stands over the open room, or over none: their card is read for either. */
-    function onPagePerson(personAliasGuid: string, opener: HTMLElement): void {
-        // as a member row's press: Safari leaves a pressed button unfocused
-        opener.focus({ preventScroll: true });
-        openCard(opener, personAliasGuid, activeChannelId.value, "opener");
-    }
-
     /** The details dialog's member count gives way to the members panel, which takes focus. */
     function onDetailsMembers(): void {
         isDetailsOpen.value = false;
@@ -804,7 +797,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     return {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onPagePerson, onDetailsMembers,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,

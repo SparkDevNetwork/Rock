@@ -59,11 +59,11 @@ let lightOrDark: Ref<LightOrDark | null>;
  * reads its width, it is a screen of the chat that opens at the list of sections. The blocked list's
  * rows leave as they do in a browser, by its own transition, which the empty page follows.
  */
-function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide", pluginWindow?: SessionShape["pluginWindow"]): VueWrapper {
+function mountSettings(props: Record<string, unknown> = {}, isPhone = false, connection?: "ok" | "offline" | "ourSide"): VueWrapper {
     wrapper = mount(ChatSettings, {
         global: {
             stubs: { "transition-group": false },
-            provide: providedSession({ isPhone, connection, computer, pluginWindow, me: { personAliasGuid: viewer, name: "Jordan Lee" } })
+            provide: providedSession({ isPhone, connection, computer, me: { personAliasGuid: viewer, name: "Jordan Lee" } })
         },
         props: {
             isOpen: true,
@@ -506,22 +506,6 @@ describe("what this computer keeps", () => {
         expect(document.activeElement?.getAttribute("role")).toBe("radio");
         expect(w.get(`[data-testid='${row}']`).element.contains(document.activeElement)).toBe(true);
         expect(document.activeElement?.getAttribute("tabindex")).toBe("0");
-    });
-
-    test.each([["beside the sections", false], ["on a phone", true]])("About leads to the window a plugin supplies, %s, and says nothing of one with none", async (_where, isPhone) => {
-        mountSettings({ section: "about" }, isPhone);
-        expect(document.querySelector("[data-testid='plugin-window-row']")).toBeNull();
-        wrapper!.unmount();
-
-        const open = jest.fn();
-        const w = mountSettings({ section: "about" }, isPhone, "ok", { title: "Ask the team", description: "Anything at all", open });
-        const row = w.get("[data-testid='plugin-window-row']");
-        expect(plain(row.text())).toBe("Ask the team Anything at all");
-        // in one group with the shortcuts, first; a phone has no shortcuts
-        expect(Array.from(row.element.parentElement!.children).map(one => one.getAttribute("data-testid"))).toEqual(isPhone ? ["plugin-window-row"] : ["plugin-window-row", "shortcuts-row"]);
-
-        await row.trigger("click");
-        expect(open).toHaveBeenCalledTimes(1);
     });
 
     test.each([["with chat terms", { version: 1, body: "Be kind.", url: "https://example.org/terms" }, true], ["with none", null, false]])("About, in a church %s, reads them as it is shown, and its row opens them only to read", async (_church, text, isShown) => {

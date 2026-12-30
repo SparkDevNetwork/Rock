@@ -722,8 +722,7 @@ it("shows the same total as the card on a phone and hides it for a blocked perso
     const person = profile({ chat_points: 2 });
     expect(mountPanel(person).find(".chat-pc-points").exists()).toBe(false);
     wrapper?.unmount();
-    wrapper = mount(ProfilePanel, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true, pointImage: { smallUrl: "/small.svg?v=1", largeUrl: "/large.svg?v=2" } }) } });
-    expect(wrapper.get(".chat-pc-points img").attributes("src")).toBe("/large.svg?v=2");
+    wrapper = mount(ProfilePanel, { props: { person, campuses: [] }, global: { provide: providedSession({ points: true }) } });
     expect(wrapper.get(".chat-pc-points").text()).toBe("2 points");
     await wrapper.setProps({ person: { ...person, is_blocked: true } });
     expect(wrapper.find(".chat-pc-points").exists()).toBe(false);

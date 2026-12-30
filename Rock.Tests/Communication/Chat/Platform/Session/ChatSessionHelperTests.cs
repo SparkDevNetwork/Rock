@@ -301,7 +301,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        public void PointsPage_AnswersOnlyThoseChatAdmits()
+        public void IsAdmitted_OnlyThoseChatWouldOpenFor()
         {
             var configuration = ValidConfig().Configuration;
             var child = Adult();
@@ -309,11 +309,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
 
             bool IsAdmitted( Person person, PersonSessionCreationSource source = PersonSessionCreationSource.Component )
             {
-                return ChatPointsExtension.IsAdmitted( SignedInRequest( person, source ), configuration, _rockContext );
+                return ChatSessionHelper.IsAdmitted( SignedInRequest( person, source ), configuration, _rockContext );
             }
 
             Assert.IsTrue( IsAdmitted( Adult() ) );
-            Assert.IsFalse( ChatPointsExtension.IsAdmitted( new RockRequestContext( new TrackingResponseContext() ), configuration, _rockContext ), "signed out" );
+            Assert.IsFalse( ChatSessionHelper.IsAdmitted( new RockRequestContext( new TrackingResponseContext() ), configuration, _rockContext ), "signed out" );
             Assert.IsFalse( IsAdmitted( Adult(), PersonSessionCreationSource.UserToken ), "an emailed person link" );
             Assert.IsFalse( IsAdmitted( Adult(), PersonSessionCreationSource.Impersonation ), "an impersonation" );
             Assert.IsFalse( IsAdmitted( Adult(), PersonSessionCreationSource.ApiKey ), "an API key" );
@@ -342,15 +342,15 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
-        public void PointsPage_IsToldOfActiveBansOnly_AndNullWhereTheListIsMissing()
+        public void GetBannedPersonIds_ActiveBansOnly_AndNullWhereTheListIsMissing()
         {
             AddBanListMember( _rockContext, 21 );
             AddBanListMember( _rockContext, 22, GroupMemberStatus.Inactive );
             AddBanListMember( _rockContext, 23, isArchived: true );
             var withoutList = CreateRockContextMock( withInactiveRecordStatus: true, withBanListGroup: false ).Object;
 
-            CollectionAssert.AreEqual( new[] { 21 }, ChatPointsExtension.GetBannedPersonIds( _rockContext ).ToArray() );
-            Assert.IsNull( ChatPointsExtension.GetBannedPersonIds( withoutList ) );
+            CollectionAssert.AreEqual( new[] { 21 }, ChatSessionHelper.GetBannedPersonIds( _rockContext ).ToArray() );
+            Assert.IsNull( ChatSessionHelper.GetBannedPersonIds( withoutList ) );
         }
 
         [TestMethod]

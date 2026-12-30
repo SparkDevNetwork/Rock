@@ -23,9 +23,6 @@
 
 import { Guid } from "@Obsidian/Types";
 import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
-import { ChatPluginWindowBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPluginWindowBag";
-import { ChatPointImageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPointImageBag";
-import { ChatPointPageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatPointPageBag";
 import { ChatShellSessionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellSessionBag";
 
 /** What the chat shell is given when it opens. */
@@ -89,15 +86,6 @@ export type ChatShellInitializationBox = {
      * message posted by the church.
      */
     organizationName?: string | null;
-
-    /** Gets or sets the optional window a plugin supplies. */
-    pluginWindow?: ChatPluginWindowBag | null;
-
-    /** Gets or sets the optional local artwork for a point. */
-    pointImage?: ChatPointImageBag | null;
-
-    /** Gets or sets the optional page about points a plugin supplies. */
-    pointPage?: ChatPointPageBag | null;
 
     /** Gets or sets the security grant token. */
     securityGrantToken?: string | null;

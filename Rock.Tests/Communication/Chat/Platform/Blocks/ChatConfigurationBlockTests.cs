@@ -83,16 +83,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = new ChatConfigurationBag { ArePointsEnabled = true, MinimumAge = 13 };
             Assert.IsFalse( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), false, EveryDataViewIsOfPeople, Confirm ).IsSaved );
             Assert.AreEqual( 0, calls );
-            // A plugin destination needs no database setup, even on the first save.
-            try
-            {
-                ChatPointsExtension.Register( null, null, Guid.NewGuid() );
-                Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
-            }
-            finally
-            {
-                ChatPointsExtension.Register( null, null );
-            }
+            Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople, Confirm, ensurePointsAttribute: () => true ).IsSaved );
 
             Assert.AreEqual( 1, calls );
             Assert.IsTrue( ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( new ChatConfigurationBag { MinimumAge = 13 } ), true, EveryDataViewIsOfPeople, Confirm ).IsSaved );
@@ -125,22 +116,14 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             var bag = new ChatConfigurationBag { ArePointsEnabled = true, MinimumAge = 16 };
             var asked = new List<bool?>();
 
-            try
+            var result = ChatPlatformConfigurationService.SaveConfiguration( Changed( bag, "minimumAge" ), true, EveryDataViewIsOfPeople, enabled =>
             {
-                ChatPointsExtension.Register( null, null, Guid.NewGuid() );
-                var result = ChatPlatformConfigurationService.SaveConfiguration( Changed( bag, "minimumAge" ), true, EveryDataViewIsOfPeople, enabled =>
-                {
-                    asked.Add( enabled );
-                    return onThePlatform;
-                } );
+                asked.Add( enabled );
+                return onThePlatform;
+            }, ensurePointsAttribute: () => true );
 
-                Assert.IsTrue( result.IsSaved, "a platform that does not answer stops no other setting" );
-                Assert.AreEqual( onThePlatform, result.ArePointsEnabled );
-            }
-            finally
-            {
-                ChatPointsExtension.Register( null, null );
-            }
+            Assert.IsTrue( result.IsSaved, "a platform that does not answer stops no other setting" );
+            Assert.AreEqual( onThePlatform, result.ArePointsEnabled );
 
             CollectionAssert.AreEqual( new List<bool?> { null }, asked );
         }

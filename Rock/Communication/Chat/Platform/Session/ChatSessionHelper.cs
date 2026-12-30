@@ -441,14 +441,9 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>The box, without the page's own values, which the block adds.</returns>
         internal static ChatShellInitializationBox BuildInitializationBox( ChatShellSessionBag session, string organizationName )
         {
-            var isAdmitted = session?.Gate == ToGateCode( ChatMintGate.Ok );
-
             return new ChatShellInitializationBox
             {
                 Session = session,
-                PointImage = isAdmitted ? ChatPointsExtension.Image : null,
-                PointPage = isAdmitted ? ChatPointsExtension.Page : null,
-                PluginWindow = isAdmitted ? ChatPluginWindow.Window : null,
                 OrganizationName = organizationName
             };
         }
@@ -874,6 +869,22 @@ namespace Rock.Communication.Chat.Platform.Session
         {
             var session = request?.PersonSession;
             return session != null && MayUseChatSession( session, request.CurrentUser, request.CurrentPerson );
+        }
+
+        /// <summary>
+        /// Whether chat would open for a request now, by the checks its own page makes: signed in as the
+        /// person, not on the Chat Ban List, not inactive or deceased, and old enough. For a page that
+        /// shows what chat holds without opening chat, so nobody is enrolled by looking.
+        /// </summary>
+        /// <param name="request">The request being answered.</param>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="rockContext">The context the gates read in.</param>
+        /// <returns>True when chat admits them. False as well where Rock cannot say.</returns>
+        internal static bool IsAdmitted( RockRequestContext request, ChatPlatformConfiguration configuration, RockContext rockContext )
+        {
+            var person = MayUseChat( request ) ? request.CurrentPerson : null;
+
+            return Evaluate( person, new ChatSessionContext { Configuration = configuration }, rockContext ).Success;
         }
 
         /// <summary>

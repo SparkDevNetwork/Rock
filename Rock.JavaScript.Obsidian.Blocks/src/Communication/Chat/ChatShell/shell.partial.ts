@@ -438,9 +438,6 @@ export type ChatShell = {
      */
     readPreview: (channelId: string | null) => Promise<void>;
 
-    /** The people with the most points in a period, for a plugin's page about them. */
-    readPoints: (args: { p_days: number | null, p_limit: number }) => Promise<CallResult>;
-
     /** A message of the open channel was on screen, in its live timeline or a window far back. */
     seen: (messageId: number) => void;
 
@@ -2044,7 +2041,6 @@ export function createChatShell(options: ShellOptions): ChatShell {
         reloadChannel: (channelId: string): Promise<OpenOutcome> => opener.ensureOpen(channelId),
 
         readPreview: preview.readPreview,
-        readPoints: args => call("chat_list_points", args),
 
         // A row of a window far back counts only from where the window holds every message after:
         // its oldest, or the conversation's first once nothing older is left.

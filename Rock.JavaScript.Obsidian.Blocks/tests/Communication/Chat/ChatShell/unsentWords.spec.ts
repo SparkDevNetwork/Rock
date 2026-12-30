@@ -24,14 +24,11 @@ import { Component, defineComponent, h, nextTick, Ref, ref } from "vue";
 import { chatSessionKey } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import ChatSettings from "../../../../src/Communication/Chat/ChatShell/components/chatSettings.partial.obs";
 import ConversationDetails from "../../../../src/Communication/Chat/ChatShell/components/conversationDetails.partial.obs";
-import PluginPart from "../../../../src/Communication/Chat/ChatShell/components/pluginPart.partial.obs";
 import ChipEditor from "../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import Field from "../../../../src/Communication/Chat/ChatShell/ui/field.partial.obs";
 import { computerOf, providedSession } from "./sessionShapes";
 import { shellFolder } from "./statusStore";
 
-let mockPlugin: Component;
-jest.mock("../../../../src/Communication/Chat/ChatShell/pluginCode.partial", () => ({ loadPluginCode: async () => mockPlugin }));
 
 let boxes: Ref<number>;
 let unkept: Ref<number>;
@@ -108,17 +105,6 @@ test("a highlight word typed and not added still counts once its page is closed,
     expect(boxes.value).toBeGreaterThan(0);
 
     await w.setProps({ isOpen: false });
-    expect(boxes.value).toBe(0);
-});
-
-test("a plugin's part counts while it is drawn, since chat cannot see into its fields", async () => {
-    mockPlugin = defineComponent({ setup: () => () => h("textarea") });
-    const w = draw(PluginPart, { url: "/p.js", title: "Ask", chat: {} });
-    await new Promise(resolve => setTimeout(resolve, 0));
-    expect(w.find("textarea").exists()).toBe(true);
-    expect(boxes.value).toBe(1);
-    w.unmount();
-    wrapper = null;
     expect(boxes.value).toBe(0);
 });
 

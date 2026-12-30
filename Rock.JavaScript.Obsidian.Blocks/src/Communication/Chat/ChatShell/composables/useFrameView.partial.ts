@@ -59,8 +59,8 @@ import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partia
  */
 export type SidebarFold = "folded" | "over";
 
-/** A view that takes the conversation's place in the main column: Browse channels, New message or a plugin's page about points. */
-export type MainViewKind = "directory" | "newdm" | "points";
+/** A view that takes the conversation's place in the main column: Browse channels or New message. */
+export type MainViewKind = "directory" | "newdm";
 
 /** Which pane a phone shows in front. */
 export type FramePane = "list" | "conversation" | "panel";
@@ -346,12 +346,6 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     /** A room chosen in the full view: previewed if it has no sidebar row, opened, and the view closed. */
     openFromMainView: (channelId: string, text?: string, focus?: FocusStopOptions) => Promise<void>;
-
-    /**
-     * Whether New message waits under the full view on screen with people chosen or words typed,
-     * which opening a room from that view would let go.
-     */
-    isNewMessageHeldUnder: () => boolean;
 
     /** Browse previews a room beside its list, or none, reading the room's history for the preview. */
     onPreview: (channelId: string | null) => void;
@@ -1096,11 +1090,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
 
         shell.value.members.openAdd();
-    }
-
-    function isNewMessageHeldUnder(): boolean {
-        const directMessages = shell.value.directMessages;
-        return isNewMessageUnder && canKeepNewMessage() && (directMessages.chosen.length > 0 || !!directMessages.boxText.trim());
     }
 
     /**
@@ -2020,7 +2009,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         openMainView,
         closeMainView,
         openFromMainView,
-        isNewMessageHeldUnder,
         onPreview,
         onPreviewJoin,
         openAddPeople,

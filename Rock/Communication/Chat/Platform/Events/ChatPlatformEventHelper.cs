@@ -140,9 +140,9 @@ namespace Rock.Communication.Chat.Platform.Events
         internal sealed class DeliveryOptions
         {
             /// <summary>
-            /// A plugin can supply a different destination from the one chat creates.
+            /// The Person attribute totals are written to in place of the one chat creates, or null.
             /// </summary>
-            public Guid? PointsAttributeGuid { get; set; } = ChatPointsExtension.PersonAttributeGuid;
+            public Guid? PointsAttributeGuid { get; set; }
 
             /// <summary>
             /// The destination for which the platform last confirmed a resend.

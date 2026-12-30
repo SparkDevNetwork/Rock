@@ -34,27 +34,8 @@ export type ChatMe = {
     photoUrl: string | null;
 };
 
-/** The window a plugin supplies: the words of the ways to it, in the person's menu and in About, and the way in. */
-export type PluginWindowWay = {
-    title: string;
-
-    /** A word beside the title, such as a stage of testing. */
-    tag?: string;
-
-    /** The line under the title in the About settings. */
-    description?: string;
-    open: () => void;
-};
-
 export type SessionContext = {
     pointsEnabled?: Readonly<Ref<boolean>>;
-    pointImage?: ChatShellInitializationBox["pointImage"];
-
-    /** The page about points a plugin supplies and the way to it, or null while chat offers none. */
-    pointPage?: Readonly<Ref<{ title: string, open: () => void, fetchEarly: () => void } | null>>;
-
-    /** The window a plugin supplies and the way to it, or none while no plugin does. */
-    pluginWindow?: PluginWindowWay | null;
     openQuestion?: Readonly<Ref<TimelineMessage | null>>;
     setHelped?: (id: number, helped: boolean) => Promise<boolean>;
     isPostingLocked?: (isInThread: boolean) => boolean;
@@ -167,7 +148,7 @@ export function useChatSession(): SessionContext {
  * typing calls this from the part that keeps the words. A search is not counted.
  *
  * @param isHolding Whether it holds words now.
- * @param isKept Whether a draft keeps them across a reload, or chat cannot say what is there.
+ * @param isKept Whether a draft keeps them across a reload.
  */
 export function useUnsentWords(isHolding: () => boolean, isKept = false): void {
     const { unsentBoxes, unkeptBoxes } = useChatSession();

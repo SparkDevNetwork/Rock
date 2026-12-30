@@ -231,13 +231,7 @@
                             <span class="chat-ms-meta">{{ isApp ? "Desktop app" : "In your browser" }}</span>
                         </span>
                     </div>
-                    <SettingGroup v-if="pluginWindow || !isPhone || isTermsShown">
-                        <SettingRow v-if="pluginWindow"
-                                    :title="pluginWindow.title"
-                                    :sub="pluginWindow.description"
-                                    isLink
-                                    data-testid="plugin-window-row"
-                                    @click="pluginWindow.open()" />
+                    <SettingGroup v-if="!isPhone || isTermsShown">
                         <SettingRow v-if="!isPhone"
                                     title="Keyboard shortcuts"
                                     isLink
@@ -687,7 +681,7 @@
 
     // #region Values
 
-    const { me, isPhone, computer, connection, pluginWindow } = useChatSession();
+    const { me, isPhone, computer, connection } = useChatSession();
 
     /** The app around the page, and what of it can be changed here; in a browser, nothing. */
     const isApp = !!window.rockChatDesktop;

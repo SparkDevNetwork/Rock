@@ -23,7 +23,7 @@ import { nextTick } from "vue";
 import OwnMenu from "../../../../../src/Communication/Chat/ChatShell/components/ownMenu.partial.obs";
 import { presenceStatusKey } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresenceStatus.partial";
 import { FaceStatus } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
-import { providedSession, SessionShape } from "../sessionShapes";
+import { providedSession } from "../sessionShapes";
 
 // #region Helpers
 
@@ -34,12 +34,12 @@ const busy: FaceStatus = { state: "busy", label: ", busy", tip: "Busy, notificat
 
 let wrapper: VueWrapper | null = null;
 
-function mountOwn(status: FaceStatus | null = online, { isPhone = false, pointPage, pluginWindow, ...props }: Record<string, unknown> & Pick<SessionShape, "pointPage" | "pluginWindow"> = {}): VueWrapper {
+function mountOwn(status: FaceStatus | null = online, { isPhone = false, ...props }: Record<string, unknown> = {}): VueWrapper {
     wrapper = mount(OwnMenu, {
         props: { campusName: "Downtown Campus", isStatusShown: true, ...props },
         global: {
             provide: {
-                ...providedSession({ isPhone: isPhone === true, points: !!pointPage, pointPage, pluginWindow, pointImage: { smallUrl: "/small.svg", largeUrl: "/large.svg" }, me: { personAliasGuid: self, name: "Jordan Lee" } }),
+                ...providedSession({ isPhone: isPhone === true, me: { personAliasGuid: self, name: "Jordan Lee" } }),
                 [presenceStatusKey as symbol]: { statusOf: (guid: string) => guid === self ? status : null, register: () => () => undefined, now: () => Date.now() }
             }
         },
@@ -165,40 +165,6 @@ describe("the menu", () => {
 
         await press(item("settings"));
         expect(w.emitted("settings")).toHaveLength(1);
-        expect(menus()).toEqual([]);
-    });
-
-    test("holds the page about points where a plugin supplies one, by its own title and the church's sign", async () => {
-        const open = jest.fn();
-        const fetchEarly = jest.fn();
-        mountOwn(online, { pointPage: { title: "Thanks", open, fetchEarly } });
-        expect(fetchEarly).not.toHaveBeenCalled();
-        await press(button());
-        // Its code is fetched as the way to it comes into sight, so the page is drawn at once.
-        expect(fetchEarly).toHaveBeenCalledTimes(1);
-
-        expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).map(row => row.dataset.key)).toEqual(["status", "points", "settings"]);
-        expect(item("points").textContent?.trim()).toBe("Thanks");
-        expect(item("points").querySelector("img")?.getAttribute("src")).toBe("/small.svg");
-
-        await press(item("points"));
-        expect(open).toHaveBeenCalledTimes(1);
-        expect(menus()).toEqual([]);
-    });
-
-    // Her menu is the one way in from the sidebar's foot, which draws no button of its own for it, so
-    // a phone's menu holds it as a computer's does.
-    test.each([false, true])("holds the window a plugin supplies before Settings, by its title and its tag (phone: %s)", async isPhone => {
-        const open = jest.fn();
-        mountOwn(online, { isPhone, pointPage: { title: "Thanks", open: jest.fn() }, pluginWindow: { title: "Ask the team", tag: "New", open } });
-        await press(button());
-
-        expect(Array.from(document.querySelectorAll<HTMLElement>("[role='menuitem']")).map(row => row.dataset.key)).toEqual(["status", "points", "plugin-window", "settings"]);
-        expect(item("plugin-window").querySelector(".chat-menu-label")?.textContent).toBe("Ask the team");
-        expect(item("plugin-window").querySelector("[data-testid='menu-value']")?.textContent).toBe("New");
-
-        await press(item("plugin-window"));
-        expect(open).toHaveBeenCalledTimes(1);
         expect(menus()).toEqual([]);
     });
 

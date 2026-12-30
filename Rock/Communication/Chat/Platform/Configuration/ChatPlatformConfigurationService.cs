@@ -733,9 +733,10 @@ SELECT COALESCE(
         /// <param name="isPersonDataView">Whether a Data View exists and is a Data View of people.</param>
         /// <param name="pointsSetting">Sets the platform's switch, or only reads it when given null, and returns its confirmed state.</param>
         /// <param name="whyNotAddress">Why chat's page cannot have an address, or null where it can.</param>
+        /// <param name="ensurePointsAttribute">Makes the attribute totals are written to where it is missing. Chat's own unless a test replaces it.</param>
         /// <returns>The outcome, carrying the settings to store when the save is allowed.</returns>
         public static ChatConfigurationSaveResult SaveConfiguration( ValidPropertiesBox<ChatConfigurationBag> box, bool isAuthorizedToEdit, Func<Guid, bool> isPersonDataView,
-            Func<bool?, bool?> pointsSetting = null, Func<string, string> whyNotAddress = null )
+            Func<bool?, bool?> pointsSetting = null, Func<string, string> whyNotAddress = null, Func<bool> ensurePointsAttribute = null )
         {
             if ( !isAuthorizedToEdit )
             {
@@ -809,7 +810,7 @@ SELECT COALESCE(
 
             // From the platform's answer, not the screen's, so any save restores a missing attribute
             // while points are on and none turns them back on.
-            if ( result.ArePointsEnabled == true && !ChatPointsExtension.PersonAttributeGuid.HasValue && !EnsurePointsAttribute() )
+            if ( result.ArePointsEnabled == true && !( ensurePointsAttribute ?? EnsurePointsAttribute )() )
             {
                 return new ChatConfigurationSaveResult
                 {
