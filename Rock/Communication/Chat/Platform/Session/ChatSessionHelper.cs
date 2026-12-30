@@ -101,6 +101,17 @@ namespace Rock.Communication.Chat.Platform.Session
         private static readonly TimeSpan FirstVisitWait = TimeSpan.FromSeconds( 2 );
 
         /// <summary>
+        /// How long a birthdate waits for another save of the same person's, sent at the same time.
+        /// Longer than a save takes. An estimate.
+        /// </summary>
+        private static readonly TimeSpan BirthdateWait = TimeSpan.FromSeconds( 5 );
+
+        /// <summary>
+        /// The first year Rock's date pickers offer, the web's birthdate prompt included.
+        /// </summary>
+        private const int FirstBirthYear = 1900;
+
+        /// <summary>
         /// How long a page that asks whether chat holds its person is kept waiting.
         /// </summary>
         private static readonly TimeSpan EnsurePersonWait = TimeSpan.FromSeconds( 10 );
@@ -557,49 +568,91 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>What happened, and the session after it.</returns>
         internal static ChatBirthdateResultBag SaveBirthdate( int? personId, int year, int month, int day, ChatSessionContext context, RockContext rockContext )
         {
-            var person = personId.HasValue ? new PersonService( rockContext ).Get( personId.Value ) : null;
-
-            if ( person == null )
+            if ( !personId.HasValue )
             {
-                return BirthdateRefused( ChatBirthdateCode.SignInRequired, null, context, rockContext );
+                return new ChatBirthdateResultBag { Code = ChatBirthdateCode.SignInRequired, Session = OpenSession( null, context, rockContext ) };
             }
 
-            if ( person.BirthYear.HasValue && person.BirthMonth.HasValue && person.BirthDay.HasValue )
+            string code = null;
+            Person person = null;
+
+            // Two saves sent together would each find no birthdate, and the later would replace the
+            // earlier, so somebody refused as too young could give another date.
+            rockContext.RunLocked( "Rock chat birthdate " + personId.Value, BirthdateWait, () =>
             {
-                return BirthdateRefused( ChatBirthdateCode.BirthdateRecorded, person, context, rockContext );
+                code = StoreBirthdate( personId.Value, year, month, day, context, rockContext );
+                person = ReadStoredPerson( personId.Value, rockContext );
+            } );
+
+            // From what is stored, whichever save stored it. A first open waits for the chat platform,
+            // so it is not done under the lock.
+            return new ChatBirthdateResultBag { Code = code, Session = OpenSession( person, context, rockContext ) };
+        }
+
+        /// <summary>
+        /// Writes the birthdate where Rock holds none and chat is asking for it. Only one runs at a
+        /// time for a person.
+        /// </summary>
+        /// <param name="personId">The signed-in person.</param>
+        /// <param name="year">The year given, or zero when none was.</param>
+        /// <param name="month">The month given, or zero when none was.</param>
+        /// <param name="day">The day given, or zero when none was.</param>
+        /// <param name="context">The church's settings and the direct message access result.</param>
+        /// <param name="rockContext">Used to read and write the person, and by the gates.</param>
+        /// <returns>One of the <see cref="ChatBirthdateCode"/> codes.</returns>
+        private static string StoreBirthdate( int personId, int year, int month, int day, ChatSessionContext context, RockContext rockContext )
+        {
+            var stored = ReadStoredPerson( personId, rockContext );
+
+            if ( stored == null )
+            {
+                return ChatBirthdateCode.SignInRequired;
+            }
+
+            if ( stored.BirthYear.HasValue && stored.BirthMonth.HasValue && stored.BirthDay.HasValue )
+            {
+                return ChatBirthdateCode.BirthdateRecorded;
             }
 
             // Every gate ahead of the age gate runs first, so a person chat would refuse for any
             // other reason is never asked, and nothing is written for them.
-            if ( Evaluate( person, context, rockContext ).Gate != ChatMintGate.AgeVerificationRequired )
+            if ( Evaluate( stored, context, rockContext ).Gate != ChatMintGate.AgeVerificationRequired )
             {
-                return BirthdateRefused( ChatBirthdateCode.NotAsked, person, context, rockContext );
+                return ChatBirthdateCode.NotAsked;
             }
 
             var birthDate = ToBirthDate( year, month, day );
 
             if ( !birthDate.HasValue )
             {
-                return BirthdateRefused( ChatBirthdateCode.InvalidDate, person, context, rockContext );
+                return ChatBirthdateCode.InvalidDate;
             }
 
-            var isRecordedPartDifferent = ( person.BirthYear.HasValue && person.BirthYear.Value != year )
-                || ( person.BirthMonth.HasValue && person.BirthMonth.Value != month )
-                || ( person.BirthDay.HasValue && person.BirthDay.Value != day );
+            var isRecordedPartDifferent = ( stored.BirthYear.HasValue && stored.BirthYear.Value != year )
+                || ( stored.BirthMonth.HasValue && stored.BirthMonth.Value != month )
+                || ( stored.BirthDay.HasValue && stored.BirthDay.Value != day );
 
             if ( isRecordedPartDifferent )
             {
-                return BirthdateRefused( ChatBirthdateCode.BirthdateRecorded, person, context, rockContext );
+                return ChatBirthdateCode.BirthdateRecorded;
             }
 
-            person.SetBirthDate( birthDate.Value );
+            new PersonService( rockContext ).Get( personId ).SetBirthDate( birthDate.Value );
             rockContext.SaveChanges();
 
-            return new ChatBirthdateResultBag
-            {
-                Code = ChatBirthdateCode.Saved,
-                Session = OpenSession( person, context, rockContext )
-            };
+            // Rock does not say when a workflow stopped a save; the person is then as they were.
+            return ReadStoredPerson( personId, rockContext ).BirthDate == birthDate ? ChatBirthdateCode.Saved : ChatBirthdateCode.NotSaved;
+        }
+
+        /// <summary>
+        /// Reads a person as the database holds them now, whatever the context read or changed before.
+        /// </summary>
+        /// <param name="personId">The person.</param>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>The person, or null when there is none.</returns>
+        private static Person ReadStoredPerson( int personId, RockContext rockContext )
+        {
+            return rockContext.Set<Person>().AsNoTracking().FirstOrDefault( p => p.Id == personId );
         }
 
         /// <summary>
@@ -1506,7 +1559,8 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// The date the three parts name, when they name a real one no later than today.
+        /// The date the three parts name, when they name a real one that somebody alive may have been
+        /// born on: from the first year Rock's date pickers offer until today.
         /// </summary>
         /// <param name="year">The year given.</param>
         /// <param name="month">The month given.</param>
@@ -1514,8 +1568,7 @@ namespace Rock.Communication.Chat.Platform.Session
         /// <returns>The date, or null when the parts do not make one chat may record.</returns>
         private static DateTime? ToBirthDate( int year, int month, int day )
         {
-            // Rock stores year 1 as "no year", so a date in it would be saved without one.
-            if ( year <= DateTime.MinValue.Year || year > 9999 || month < 1 || month > 12 )
+            if ( year < FirstBirthYear || year > 9999 || month < 1 || month > 12 )
             {
                 return null;
             }
@@ -1528,23 +1581,6 @@ namespace Rock.Communication.Chat.Platform.Session
             var date = new DateTime( year, month, day );
 
             return date > RockDateTime.Today ? ( DateTime? ) null : date;
-        }
-
-        /// <summary>
-        /// A birthdate refusal, carrying the session as it stands so the shell can follow it.
-        /// </summary>
-        /// <param name="code">Why nothing was written.</param>
-        /// <param name="person">The person, or null when nobody is signed in.</param>
-        /// <param name="context">The church's settings and the direct message access result.</param>
-        /// <param name="rockContext">Used by the gates.</param>
-        /// <returns>The refusal.</returns>
-        private static ChatBirthdateResultBag BirthdateRefused( string code, Person person, ChatSessionContext context, RockContext rockContext )
-        {
-            return new ChatBirthdateResultBag
-            {
-                Code = code,
-                Session = OpenSession( person, context, rockContext )
-            };
         }
 
         #endregion Private Methods
@@ -1573,9 +1609,14 @@ namespace Rock.Communication.Chat.Platform.Session
         public const string NotAsked = "not_asked";
 
         /// <summary>
-        /// The date is incomplete, does not exist, or is after today.
+        /// The date is incomplete, does not exist, is after today, or is too long ago.
         /// </summary>
         public const string InvalidDate = "invalid_date";
+
+        /// <summary>
+        /// The church's own workflow stopped the save.
+        /// </summary>
+        public const string NotSaved = "not_saved";
 
         /// <summary>
         /// Nobody is signed in.

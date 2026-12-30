@@ -127,6 +127,8 @@ namespace Rock.Tests.Shared.TestFramework
             rockContextMock.Setup( m => m.WrapTransactionIf( It.IsAny<Func<bool>>() ) ).Returns<Func<bool>>( a => a() );
             rockContextMock.Setup( m => m.LockSystemSetting( It.IsAny<string>() ) )
                 .Returns<string>( key => new Rock.Model.AttributeService( rockContextMock.Object ).GetSystemSetting( key ) );
+            rockContextMock.Setup( m => m.RunLocked( It.IsAny<string>(), It.IsAny<TimeSpan>(), It.IsAny<Action>() ) )
+                .Callback<string, TimeSpan, Action>( ( name, wait, action ) => action() );
             rockContextMock.Setup( m => m.ReadDatabaseTime() ).Returns( () => DateTimeOffset.UtcNow );
         }
 

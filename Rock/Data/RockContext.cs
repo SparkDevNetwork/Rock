@@ -142,6 +142,41 @@ namespace Rock.Data
         }
 
         /// <summary>
+        /// Runs an action while no other caller, on any server, runs one under the same name.
+        /// </summary>
+        /// <param name="name">What is locked, named alike by every caller that must take its turn.</param>
+        /// <param name="wait">How long to wait for the turn.</param>
+        /// <param name="action">The work, which reads what it decides by after its turn has come.</param>
+        /// <exception cref="TimeoutException">The turn did not come in time, and the action was not run.</exception>
+        /// <remarks>
+        /// The lock ends with a transaction on a connection of its own. In this context's transaction it
+        /// would hold back every save of the action until the end, and a workflow that saves the same
+        /// record from its own connection would wait for ever. It is SQL Server's own lock, not Rock's
+        /// distributed one, which an organization can switch off.
+        /// </remarks>
+        internal virtual void RunLocked( string name, TimeSpan wait, Action action )
+        {
+            using ( var holder = RockApp.Current.CreateRockContext() )
+            {
+                holder.WrapTransaction( () =>
+                {
+                    // 0 and 1 mean granted; a negative value means it was not in time, or an error.
+                    var result = holder.Database.SqlQuery<int>(
+                        "DECLARE @Result int; EXEC @Result = [sp_getapplock] @Resource = @p0, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = @p1; SELECT @Result;",
+                        name,
+                        ( int ) wait.TotalMilliseconds ).Single();
+
+                    if ( result < 0 )
+                    {
+                        throw new TimeoutException( "Another change of the same kind did not finish in time." );
+                    }
+
+                    action();
+                } );
+            }
+        }
+
+        /// <summary>
         /// Locks one system setting until the transaction this context is in ends, and reads it from
         /// the database past the lock. Every other caller, on any server, waits for the same setting
         /// until then.

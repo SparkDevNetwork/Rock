@@ -323,11 +323,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     var answer = app.Post( person, "birthdate", new { CallerPersonAliasGuid = scene.Alias( person ), Birthdate = birthdate } );
                     Assert.AreEqual( code, ( string ) answer["code"], "given " + birthdate );
                     Assert.IsFalse( ( ( string ) answer["message"] ).IsNullOrWhiteSpace(), "a sentence to show" );
+                    Assert.AreEqual( code == "invalid_date", ( ( string ) answer["message"] ).Contains( "does not look right" ) );
                     Assert.IsFalse( answer.ToString().Contains( year.ToString() ), "the answer repeats the date: " + answer );
                     Assert.IsNull( scene.Person( person ).BirthYear );
                 }
 
-                foreach ( var bad in new object[] { null, "", "soon", $"{year}-02-30", $"{year}-13-01", $"{year}-4-12", $"{year}-04-12T00:00:00", $"04/12/{year}", "0001-04-12", year, RockDateTime.Today.AddDays( 1 ).ToString( "yyyy-MM-dd" ) } )
+                foreach ( var bad in new object[] { null, "", "soon", $"{year}-02-30", $"{year}-13-01", $"{year}-4-12", $"{year}-04-12T00:00:00", $"04/12/{year}", "0001-04-12", "1700-04-12", "1899-12-31", year, RockDateTime.Today.AddDays( 1 ).ToString( "yyyy-MM-dd" ) } )
                 {
                     Refused( ada, bad, "invalid_date" );
                 }

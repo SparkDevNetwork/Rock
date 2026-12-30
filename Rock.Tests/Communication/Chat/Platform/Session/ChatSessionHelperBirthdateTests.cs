@@ -146,6 +146,17 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void SaveBirthdate_TheFirstYearTheDatePickerOffers_IsTaken()
+        {
+            var person = Stored( null, null, null );
+
+            var result = ChatSessionHelper.SaveBirthdate( PersonId, 1900, 1, 1, ValidConfig(), _rockContext );
+
+            Assert.AreEqual( ChatBirthdateCode.Saved, result.Code );
+            Assert.AreEqual( 1900, person.BirthYear );
+        }
+
+        [TestMethod]
         public void SaveBirthdate_BlankBirthdateUnderTheMinimumAge_WritesItAndSaysAgeRestricted()
         {
             // The date is the person's own word, as it was on the shipped chat block, and staff
@@ -256,6 +267,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
                 (Year: RockDateTime.Now.Year - 30, Month: 2, Day: 30, Name: "30 February"),
                 (Year: RockDateTime.Now.Year - 30, Month: 13, Day: 1, Name: "a thirteenth month"),
                 (Year: 1, Month: 4, Day: 12, Name: "the year Rock stores as no year"),
+                (Year: 1899, Month: 12, Day: 31, Name: "before the first year Rock's date picker offers"),
                 (Year: tomorrow.Year, Month: tomorrow.Month, Day: tomorrow.Day, Name: "tomorrow")
             };
 

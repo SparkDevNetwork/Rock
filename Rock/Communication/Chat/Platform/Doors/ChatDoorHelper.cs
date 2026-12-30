@@ -448,13 +448,12 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>Ok when chat is open to them, or why it is not.</returns>
         internal static ChatMobileBirthdateBag SaveBirthdate( Person caller, string birthdate, RockContext rockContext )
         {
-            // Anything else leaves year 1, which the save refuses as no date.
+            // Anything else leaves year 1, which the save refuses.
             DateTime.TryParseExact( birthdate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date );
 
             var result = ChatSessionHelper.SaveBirthdate( caller, date.Year, date.Month, date.Day, rockContext );
 
-            // A save a workflow stopped leaves its change unsaved, and the session was read from that change.
-            if ( result.Code == ChatBirthdateCode.Saved && rockContext.ChangeTracker.HasChanges() )
+            if ( result.Code == ChatBirthdateCode.NotSaved )
             {
                 return new ChatMobileBirthdateBag { Code = "door.not_allowed", Message = "Your birthdate can't be saved. Ask your organization to add it to your profile." };
             }
@@ -481,7 +480,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 Code = result.Code,
                 Message = result.Code == ChatBirthdateCode.BirthdateRecorded
                     ? "Rock already has part of your birthdate, and this date does not match it. Ask your organization to correct it on your profile."
-                    : "That date is incomplete, does not exist, or is after today. Check it and try again."
+                    : "That date does not look right. Check it and try again."
             };
         }
 

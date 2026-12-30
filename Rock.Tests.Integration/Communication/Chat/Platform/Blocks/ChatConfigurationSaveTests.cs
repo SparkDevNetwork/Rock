@@ -20,6 +20,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -195,6 +196,94 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 }
 
                 Assert.AreEqual( isKeptOut, WaitForKeptOut( scene, 2 ).Contains( scene.Alias( bo ) ) );
+            }
+        }
+
+        /// <summary>
+        /// A context that read the person before the first save still sees no birthdate. What is
+        /// stored decides, or a child could put another date over the one that kept them out.
+        /// </summary>
+        [TestMethod]
+        public void ASecondBirthdateIsAnsweredByTheOneStoredFirst()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var first = new RockContext() )
+            using ( var second = new RockContext() )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+                var readBefore = new PersonService( second ).Get( bo );
+                Assert.IsNull( readBefore.BirthYear );
+
+                var child = ChatSessionHelper.SaveBirthdate( new PersonService( first ).Get( bo ), RockDateTime.Now.Year - 8, 1, 1, first );
+                var adult = ChatSessionHelper.SaveBirthdate( readBefore, 1980, 1, 1, second );
+
+                Assert.AreEqual( "saved age_restricted", child.Code + " " + child.Session.Gate );
+                Assert.AreEqual( "birthdate_recorded age_restricted", adult.Code + " " + adult.Session.Gate );
+                Assert.AreEqual( RockDateTime.Now.Year - 8, scene.Person( bo ).BirthYear );
+            }
+        }
+
+        /// <summary>
+        /// Two saves sent together, over and over, since one lucky run proves nothing.
+        /// </summary>
+        [TestMethod]
+        public void OnlyOneOfTwoBirthdatesSentTogetherIsStored()
+        {
+            var years = new[] { RockDateTime.Now.Year - 8, 1980 };
+
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+
+                for ( var round = 0; round < 100; round++ )
+                {
+                    using ( var rockContext = new RockContext() )
+                    using ( var together = new Barrier( years.Length ) )
+                    {
+                        rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [BirthYear] = NULL, [BirthMonth] = NULL, [BirthDay] = NULL, [BirthDate] = NULL, [BirthDateKey] = NULL, [Age] = NULL WHERE [Id] = @p0", bo );
+
+                        var saves = years.Select( year => Task.Factory.StartNew( () =>
+                        {
+                            using ( var own = new RockContext() )
+                            {
+                                var person = new PersonService( own ).Get( bo );
+                                together.SignalAndWait();
+                                return ChatSessionHelper.SaveBirthdate( person, year, 1, 1, own );
+                            }
+                        }, TaskCreationOptions.LongRunning ) ).ToArray();
+                        Task.WaitAll( saves );
+
+                        var stored = scene.Person( bo ).BirthYear.Value;
+                        var answers = saves.Select( s => s.Result.Code + " " + s.Result.Session.Gate ).ToList();
+                        var gate = stored == 1980 ? "ok" : "age_restricted";
+
+                        for ( var i = 0; i < years.Length; i++ )
+                        {
+                            Assert.AreEqual( ( years[i] == stored ? "saved " : "birthdate_recorded " ) + gate, answers[i], $"round {round}: {stored} is stored, {years[i]} was given" );
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A church's own workflow may stop the save. Chat still asks, and is not said to be open.
+        /// </summary>
+        [TestMethod]
+        public void ABirthdateAWorkflowStoppedIsNotCalledSaved()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var rockContext = new RockContext() )
+            {
+                var bo = scene.Fixture.AddPerson( "Bo" );
+                scene.Fixture.StopSaves<Person>( "Id", bo );
+
+                var stopped = ChatSessionHelper.SaveBirthdate( new PersonService( rockContext ).Get( bo ), 1980, 1, 1, rockContext );
+
+                Assert.AreEqual( "not_saved age_verification_required", stopped.Code + " " + stopped.Session.Gate );
+                Assert.IsNull( stopped.Session.PersonAliasGuid );
+                Assert.IsNull( scene.Person( bo ).BirthDate );
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid() ), bo );
             }
         }
 
