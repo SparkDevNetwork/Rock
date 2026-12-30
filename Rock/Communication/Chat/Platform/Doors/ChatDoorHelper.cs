@@ -732,15 +732,17 @@ namespace Rock.Communication.Chat.Platform.Doors
                 ? ReadDirectMessage( rockContext, context.Configuration, caller.Id, newcomerIds.Concat( new[] { caller.Id } ).ToList(), true )
                 : null;
 
-            bool IsKeptOut( Person person ) => ChatKeptOut.IsKeptOut( ChatSessionHelper.Evaluate( person, gateContext, rockContext ).Gate, person );
+            // Asked once, for whether each may be added and whether adding them enrolls them.
+            var gates = people.ToDictionary( p => p.Id, p => ChatSessionHelper.Evaluate( p, gateContext, rockContext ) );
+            var bannedHere = BannedPeople( rockContext, new List<int> { room.GroupId }, newcomerIds );
 
             // Every reason is worked out for everybody, and then the first refused in the order asked is
             // named. Named by reason, one person beside another would tell why chat refuses them.
             var refused = newcomers.Where( newcomer =>
             {
                 if ( room.BannedPersonIds.Contains( newcomer.PersonId )
-                    || HoldsBannedRow( rockContext, room.GroupId, newcomer.PersonId )
-                    || IsKeptOut( people.First( p => p.Id == newcomer.PersonId ) ) )
+                    || bannedHere.Contains( newcomer.PersonId )
+                    || ChatKeptOut.IsKeptOut( gates[newcomer.PersonId].Gate, people.First( p => p.Id == newcomer.PersonId ) ) )
                 {
                     return true;
                 }
@@ -763,13 +765,13 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             // Everyone goes in the one save, so Rock asks its own rules of them all before it writes
-            // any of them, and a refusal leaves nobody added or enrolled.
+            // any of them, and a refusal leaves nobody added or enrolled. Someone who has never opened
+            // chat is enrolled, unless they have yet to give a birthdate.
+            ChatSessionHelper.StageEnrollment( gates, rockContext );
+
             foreach ( var person in people )
             {
-                // Someone who has never opened chat is enrolled, unless they have yet to give a
-                // birthdate, and their own row goes with the push, since a membership needs its
-                // person on the platform.
-                ChatSessionHelper.StageEnrollment( person, gateContext, rockContext );
+                // Their own row goes with the push, since a membership needs its person on the platform.
                 ChatPlatformSyncHelper.RecordPersonChange( rockContext, person.Id );
                 AddOrRestoreMember( rockContext, room.GroupId, person.Id );
             }
@@ -1963,19 +1965,32 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <returns>The person, or null.</returns>
         private static int? FirstBannedPerson( RockContext rockContext, List<int> groupIds, IList<int> personIds )
         {
+            var banned = BannedPeople( rockContext, groupIds, personIds );
+
+            return personIds.Where( banned.Contains ).Select( id => ( int? ) id ).FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Everyone of these people who holds a row in any of these groups under a ban still in force,
+        /// read in one query over every row state.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="groupIds">The groups.</param>
+        /// <param name="personIds">The people.</param>
+        /// <returns>Those banned.</returns>
+        private static List<int> BannedPeople( RockContext rockContext, List<int> groupIds, IList<int> personIds )
+        {
             var now = RockDateTime.Now;
             // A list, because Entity Framework translates a list's Contains and not every collection's.
             var people = personIds.ToList();
 
             // Read without the archived filter, which would otherwise hide the rows a ban is kept on.
-            var banned = new GroupMemberService( rockContext ).AsNoFilter()
+            return new GroupMemberService( rockContext ).AsNoFilter()
                 .Where( m => groupIds.Contains( m.GroupId ) && people.Contains( m.PersonId ) && m.IsChatBanned
                     && ( !m.ChatBannedUntil.HasValue || m.ChatBannedUntil > now ) )
                 .Select( m => m.PersonId )
                 .Distinct()
                 .ToList();
-
-            return people.Where( banned.Contains ).Select( id => ( int? ) id ).FirstOrDefault();
         }
 
         /// <summary>

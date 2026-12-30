@@ -661,6 +661,43 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// What is the same question for everybody is asked once, and each person's gates once.
+        /// </summary>
+        [TestMethod]
+        public void AddingEightPeopleAsksEachOfThemOnce()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Fixture.EnsureChatPeopleGroup();
+                var lee = scene.AddChatPerson( "Lee" );
+                var manager = scene.AddManagerRole();
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Team", g => g.IsChatChannelPublicOverride = false );
+                scene.Fixture.AddMember( room, lee, m => m.GroupRoleId = manager );
+                var people = Enumerable.Range( 1, 9 ).Select( i => scene.AddChatPerson( "Person" + i ) ).ToList();
+                people.ForEach( p => scene.OpenSession( p ) );
+                scene.WaitForPushes();
+
+                List<string> ReadsOfAdding( IEnumerable<int> added )
+                {
+                    var aliases = added.Select( scene.Alias ).ToArray();
+                    using ( var reads = new Reads() )
+                    {
+                        Assert.AreEqual( "ok", scene.Add( lee, room, aliases ).Code );
+                        return reads.Commands;
+                    }
+                }
+
+                var one = ReadsOfAdding( people.Take( 1 ) );
+                var eight = ReadsOfAdding( people.Skip( 1 ) );
+                Console.WriteLine( $"reads until the save: {one.Count} for one person, {eight.Count} for eight" );
+
+                Assert.AreEqual( 9, eight.Count( c => c.Contains( "[ChatBot]" ) ), "the gates of the caller and of each person, once" );
+                Assert.AreEqual( one.Count( c => c.Contains( "[IsChatBanned] = 1" ) ), eight.Count( c => c.Contains( "[IsChatBanned] = 1" ) ), "bans in the room are read together" );
+                Assert.AreEqual( 8, scene.ActiveMembers( room ).Count( people.Skip( 1 ).Contains ) );
+            }
+        }
+
         [TestMethod]
         public void SomeoneWithoutTheRightToManageMembersCannotAddToAChannel()
         {
@@ -2212,6 +2249,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     Assert.AreEqual( 1, failing.Count, "the check of the first did fail" );
                     Assert.IsFalse( scene.Platform.Lines.Any( l => l.ChannelGuid == bad && l.SystemKind == "left" ), "and the one that could not be checked does not" );
                 }
+            }
+        }
+
+        /// <summary>
+        /// Keeps what a door reads on this thread before it writes.
+        /// </summary>
+        private sealed class Reads : DbCommandInterceptor, IDisposable
+        {
+            private readonly int _threadId = Thread.CurrentThread.ManagedThreadId;
+
+            private bool _isSaving;
+
+            public Reads()
+            {
+                DbInterception.Add( this );
+            }
+
+            public List<string> Commands { get; } = new List<string>();
+
+            public override void ReaderExecuting( DbCommand command, DbCommandInterceptionContext<DbDataReader> interceptionContext )
+            {
+                if ( Thread.CurrentThread.ManagedThreadId != _threadId )
+                {
+                    return;
+                }
+
+                _isSaving |= command.CommandText.StartsWith( "INSERT" ) || command.CommandText.StartsWith( "UPDATE" );
+                if ( !_isSaving )
+                {
+                    Commands.Add( command.CommandText );
+                }
+            }
+
+            public void Dispose()
+            {
+                DbInterception.Remove( this );
             }
         }
 

@@ -305,23 +305,38 @@ namespace Rock.Communication.Chat.Platform.Session
         internal static ChatMintResult StageEnrollment( Person person, ChatSessionContext context, RockContext rockContext )
         {
             var result = Evaluate( person, context, rockContext );
-            if ( result.Gate != ChatMintGate.Ok )
+            if ( result.Gate == ChatMintGate.Ok )
             {
-                return result;
+                StageEnrollment( new Dictionary<int, ChatMintResult> { [person.Id] = result }, rockContext );
             }
 
+            return result;
+        }
+
+        /// <summary>
+        /// Enrols, unsaved, everyone of these people whom the gates let in and who is not enrolled yet,
+        /// and says so on their outcome.
+        /// </summary>
+        /// <param name="outcomes">What <see cref="Evaluate"/> just answered about each person, by id.</param>
+        /// <param name="rockContext">The context the markers are added to.</param>
+        internal static void StageEnrollment( IReadOnlyDictionary<int, ChatMintResult> outcomes, RockContext rockContext )
+        {
+            var admittedIds = outcomes.Where( o => o.Value.Gate == ChatMintGate.Ok ).Select( o => o.Key ).ToList();
             var chatPeopleGuid = Guid.Parse( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE );
             var group = rockContext.Set<Group>().FirstOrDefault( g => g.Guid == chatPeopleGuid );
             if ( group == null )
             {
-                return result;
+                return;
             }
 
-            var alreadyEnrolled = rockContext.Set<GroupMember>()
-                .Any( m => m.GroupId == group.Id && m.PersonId == person.Id );
-            if ( alreadyEnrolled )
+            var enrolledIds = rockContext.Set<GroupMember>()
+                .Where( m => m.GroupId == group.Id && admittedIds.Contains( m.PersonId ) )
+                .Select( m => m.PersonId )
+                .ToList();
+            var newIds = admittedIds.Except( enrolledIds ).ToList();
+            if ( !newIds.Any() )
             {
-                return result;
+                return;
             }
 
             var roleId = group.GroupType != null && group.GroupType.DefaultGroupRoleId.HasValue
@@ -329,21 +344,23 @@ namespace Rock.Communication.Chat.Platform.Session
                 : 0;
             if ( roleId == 0 )
             {
-                return result;
+                return;
             }
 
-            rockContext.Set<GroupMember>().Add( new GroupMember
+            foreach ( var personId in newIds )
             {
-                GroupId = group.Id,
-                GroupTypeId = group.GroupTypeId,
-                PersonId = person.Id,
-                GroupRoleId = roleId,
-                GroupMemberStatus = GroupMemberStatus.Active,
-                IsSystem = true
-            } );
+                rockContext.Set<GroupMember>().Add( new GroupMember
+                {
+                    GroupId = group.Id,
+                    GroupTypeId = group.GroupTypeId,
+                    PersonId = personId,
+                    GroupRoleId = roleId,
+                    GroupMemberStatus = GroupMemberStatus.Active,
+                    IsSystem = true
+                } );
 
-            result.IsNewlyEnrolled = true;
-            return result;
+                outcomes[personId].IsNewlyEnrolled = true;
+            }
         }
 
         /// <summary>
