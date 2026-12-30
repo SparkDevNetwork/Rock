@@ -82,6 +82,9 @@ export type ForwardState = {
      * shows and speaks for it. It goes as refusal does, and once that state has spoken for it.
      */
     stopped: { text: string, error: ChatError } | null;
+
+    /** Notes in no conversation, whose original's room was lost to the person: their own words, to copy or let go. */
+    notesBack: string[];
 };
 
 /** What the forward reaches outside itself. */
@@ -329,8 +332,11 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             return lockedNote.value !== undefined;
         },
         message: null, sourceChannelId: null, sentNames: [], chosen: [], chosenRooms: [],
-        query: "", note: "", isSending: false, refusal: null, stopped: null
+        query: "", note: "", isSending: false, refusal: null, stopped: null, notesBack: []
     });
+
+    // The note a send last took. It then stands in that send's conversation, sent or not.
+    let placedNote: string | null = null;
 
     let isStopped = false;
 
@@ -459,6 +465,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
         delivered.clear();
         waiting.clear();
         stoppedKey = undefined;
+        placedNote = null;
         clearQuery();
         Object.assign(state, { message: null, sourceChannelId: null, sentNames: [], chosen: [], chosenRooms: [], query: "", note: "", isSending: false, refusal: null, stopped: null });
     }
@@ -468,7 +475,18 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             update(state.message);
         }
     },
-    (channelId, isRefused) => isRefused && state.sourceChannelId === channelId && clear(),
+    (channelId, isRefused) => {
+        if (!isRefused || state.sourceChannelId !== channelId) {
+            return;
+        }
+        // The original goes with its room, and the note is the person's own.
+        const { note } = state;
+        const isUnplaced = note.trim() !== "" && note !== placedNote;
+        clear();
+        if (isUnplaced) {
+            state.notesBack.push(note);
+        }
+    },
     () => maskHeld(state.message ? [state.message] : [], dependencies.mask));
 
     /** What the dialog says of the last forward goes as its choices change or Forward is pressed again. */
@@ -562,6 +580,9 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
                 attempted.add(reached.channelId);
             }
             const previous = reached.ok ? waiting.get(reached.channelId) : undefined;
+            if (reached.ok) {
+                placedNote = note;
+            }
             const answer = reached.ok ? await dependencies.send(reached.channelId, note, message, crossing, previous?.key) : reached;
             if (isStopped) {
                 return;

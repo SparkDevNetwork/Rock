@@ -6172,6 +6172,20 @@ describe("the live sidebar", () => {
                 expect(h.shell.sender.pending(channelA)).toEqual([]);
             });
 
+            test("a note not yet forwarded is given back when the original's room is lost, and the original is not", async () => {
+                const h = await startedLive();
+                h.shell.forwards.ask(channelA, h.shell.timelines.state(channelA).messages[0]);
+                h.shell.forwards.state.note = "For the prayer team";
+                tellLost(h);
+                await settle();
+
+                expect(h.shell.forwards.state.message).toBeNull();
+                expect(h.shell.wordsBack.sentence).toBe("Your message “For the prayer team” wasn't sent.");
+                await h.shell.wordsBack.copy();
+                expect(writeText).toHaveBeenCalledWith("For the prayer team");
+                expect(h.shell.wordsBack.sentence).toBeNull();
+            });
+
             test("a clipboard that refuses keeps them", async () => {
                 const h = await lostWith(["Bring the key"], "refused");
                 writeText.mockRejectedValue(new Error("denied"));

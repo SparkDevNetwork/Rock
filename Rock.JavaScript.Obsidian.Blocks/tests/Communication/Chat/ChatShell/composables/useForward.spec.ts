@@ -120,6 +120,34 @@ async function settle(): Promise<void> {
     }
 }
 
+// The dialog closes as the original's room is lost to the person. Only a note in no conversation is
+// theirs to be given back: one a send took stands in its conversation, sent or with its Try again.
+describe("the note when the original's room is lost", () => {
+    test.each<[string, string, (forwards: ReturnType<typeof createForwards>) => unknown, string[]]>([
+        ["not sent yet", "For your list", () => undefined, ["For your list"]],
+        ["while a direct message is being started for it", "For your list", forwards => {
+            forwards.choose(peggy);
+            void forwards.confirm();
+        }, ["For your list"]],
+        ["on its way to a conversation", "For your list", forwards => {
+            forwards.chooseRoom(pick(facilities));
+            void forwards.confirm();
+        }, []],
+        ["left blank", "  ", () => undefined, []]
+    ])("%s", async (_when, note, act, back) => {
+        const revisions = new MessageRevisions();
+        const { forwards } = setup({ revisions, reach: () => new Promise(() => undefined), send: () => new Promise(() => undefined) });
+        forwards.ask(prayer, source);
+        forwards.state.note = note;
+        act(forwards);
+        await settle();
+
+        revisions.lose(prayer, true);
+
+        expect(forwards.state).toMatchObject({ message: null, note: "", notesBack: back });
+    });
+});
+
 describe("the forward dialog's state", () => {
     test("opens on the message asked about from its room, and closes empty", () => {
         const { forwards } = setup();

@@ -309,13 +309,17 @@ function capitalized(sentence: string): string {
  *
  * @param rows Their sends there that failed, oldest first.
  * @param edits Their edits there not saved.
+ * @param notes Their notes to messages forwarded from there, in no conversation.
  *
  * @returns The notice's sentence and the words, or null with nothing to give back.
  */
-export function wordsBack(rows: PendingMessage[], edits: KeptEdit[]): WordsBack | null {
+export function wordsBack(rows: PendingMessage[], edits: KeptEdit[], notes: string[]): WordsBack | null {
     // A row read back from the device never heard its answer, whatever it is refused for since.
     const isAnswered = (row: PendingMessage): boolean => !!row.isUntried || row.startedAt !== undefined && row.errorCode !== null && !isConnectionCause({ code: row.errorCode, severity: "failed" });
-    const sent = rows.map(row => ({ words: draftWords(row.body, row.mentions ?? []), isKnown: isAnswered(row) }));
+    const sent = [
+        ...rows.map(row => ({ words: draftWords(row.body, row.mentions ?? []), isKnown: isAnswered(row) })),
+        ...notes.map(words => ({ words, isKnown: true }))
+    ];
     const changed = edits.map(edit => ({ words: draftWords(edit.text, edit.pieces ?? []), isKnown: !edit.isUnsure }));
     const wordsOf = (some: typeof sent, isKnown: boolean): string[] => some.filter(one => one.isKnown === isKnown).map(one => one.words);
     const [refused, unknown, unsaved, unsure] = [wordsOf(sent, true), wordsOf(sent, false), wordsOf(changed, true), wordsOf(changed, false)];
