@@ -30,7 +30,11 @@
                 <div v-if="item.isSeparatorBefore" class="chat-menu-sep" role="separator"></div>
                 <div v-if="item.heading" class="chat-menu-head chat-section-label" role="presentation">{{ item.heading }}</div>
                 <!-- One of a set of choices, the chosen one checked, is a radio item; any other an action. -->
-                <button type="button"
+                <component :is="item.href ? 'a' : 'button'"
+                        :type="item.href ? undefined : 'button'"
+                        :href="item.href"
+                        :target="item.href ? '_blank' : undefined"
+                        :rel="item.href ? 'noopener noreferrer' : undefined"
                         :class="[isRows ? 'chat-sheet-item' : 'chat-menu-item', { 'is-danger': item.isDanger }]"
                         :role="item.isChecked === undefined ? 'menuitem' : 'menuitemradio'"
                         :aria-checked="item.isChecked === undefined ? undefined : item.isChecked ? 'true' : 'false'"
@@ -43,6 +47,7 @@
                         :aria-expanded="item.hasMore ? (item.isOpen ? 'true' : 'false') : undefined"
                         @click="choose(item, $event)">
                     <span v-if="item.hasMark" class="chat-menu-lead" aria-hidden="true"><slot name="lead" :item="item"></slot></span>
+                    <span v-else-if="item.iconCssClass" class="chat-menu-glyph" aria-hidden="true"><i :class="item.iconCssClass"></i></span>
                     <Icon v-else-if="item.icon" class="chat-menu-ic" :name="item.icon" />
                     <span v-if="item.description" class="chat-menu-label is-stacked">
                         <span class="chat-menu-title">{{ item.label }}</span>
@@ -53,7 +58,7 @@
                     <span v-if="item.value || item.hasMore" class="chat-menu-value" data-testid="menu-value">{{ item.value }}<Icon v-if="item.hasMore" name="right" size="xs" /></span>
                     <span v-if="item.hasDot" class="chat-menu-dot"><Dot /><span class="chat-sr-only">new</span></span>
                     <span v-if="item.isChecked" class="chat-menu-check" data-testid="menu-check"><Icon class="chat-menu-check-ic" name="check" size="sm" /></span>
-                </button>
+                </component>
             </template>
             <!-- Why an action is missing or cannot be taken, read in its place after the others and said as the menu opens. -->
             <template v-if="note">
@@ -103,13 +108,38 @@
     border-radius: var(--chat-r-inset);
 }
 
-.chat-menu-item .chat-menu-ic {
+/* A link among the items, which Rock's theme would color and underline. */
+a.chat-menu-item,
+a.chat-menu-item:is(:hover, :focus),
+a.chat-sheet-item,
+a.chat-sheet-item:is(:hover, :focus) {
+    color: var(--chat-text);
+    text-decoration: none;
+}
+
+.chat-menu-item .chat-menu-ic,
+.chat-menu-glyph {
     color: var(--chat-icon);
+}
+
+/* An icon of Rock's fonts takes the box the chat's own icons take, whatever its font's width. */
+.chat-menu-glyph {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    overflow: hidden;
+    font-size: var(--chat-fs-glyph);
+    line-height: 1;
 }
 
 .chat-menu-label {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     line-height: 1.3;
 }
 
@@ -236,6 +266,12 @@
         label: string;
         icon?: string;
         isDanger?: boolean;
+
+        /** The class names of an icon from Rock's icon fonts, drawn in the icon's place. */
+        iconCssClass?: string;
+
+        /** Where the item leads, in a new tab, which makes it a link. */
+        href?: string;
 
         /** A key that does the same from elsewhere, drawn at the item's end, such as Up for Edit. */
         hint?: string;

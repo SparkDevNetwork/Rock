@@ -69,7 +69,7 @@
     import TabbedBar from "@Obsidian/Controls/tabbedBar.obs";
     import { AlertType } from "@Obsidian/Enums/Controls/alertType";
     import { BtnType } from "@Obsidian/Enums/Controls/btnType";
-    import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { getSecurityGrant, provideSecurityGrant, useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { confirm } from "@Obsidian/Utility/dialogs";
     import { makeUrlRedirectSafe } from "@Obsidian/Utility/url";
     import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
@@ -90,6 +90,8 @@
 
     const config = useConfigurationValues<ChatConfigurationInitializationBox>();
     const invokeBlockAction = useInvokeBlockAction();
+
+    provideSecurityGrant(getSecurityGrant(config.securityGrantToken));
 
     // #region Values
 

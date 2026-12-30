@@ -109,6 +109,36 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// Somebody who may edit chat's settings, and nothing else in Rock, can list the icon
+        /// libraries to choose a link's icon. Somebody who may only read the settings cannot.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void WhoMayEditTheSettingsMayListTheIconLibraries( bool mayEdit )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var person = new PersonService( rockContext ).Get( scene.AddChatPerson( "Editor" ) );
+                var block = CreateBlock( rockContext, person );
+                if ( mayEdit )
+                {
+                    Authorization.AllowPerson( block.BlockCache, Authorization.EDIT, person, rockContext );
+                    Authorization.Clear();
+                }
+
+                var box = ( ChatConfigurationInitializationBox ) block.GetObsidianBlockInitialization();
+                var grant = Rock.Security.SecurityGrant.FromToken( box.SecurityGrantToken );
+                var iconLibraries = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.ICON_LIBRARIES );
+
+                Assert.AreEqual( mayEdit, grant?.IsAccessGranted( iconLibraries, Authorization.VIEW ) == true );
+                Assert.AreEqual( mayEdit, iconLibraries.DefinedValues.All( library => grant?.IsAccessGranted( library, Authorization.VIEW ) == true ) );
+                Assert.AreNotEqual( true, grant?.IsAccessGranted( DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.PERSON_CONNECTION_STATUS ), Authorization.VIEW ), "nothing else is opened" );
+            }
+        }
+
         [TestMethod]
         public void SavingAnotherMinimumAgeTellsChatAtOnceWhomItKeepsOut()
         {

@@ -141,7 +141,6 @@ describe("the panel", () => {
         const unprovide = provideStatus(createStatusStore());
         try {
             const w = mountPanel(profile({ person_alias_guid: annaAlias, is_inactive: true, can_message: false }), {
-                mayViewProfile: true,
                 rock: answered({ personProfileUrl: "/person/123", lavaHtml: "<b>Private</b>" })
             });
             expect(badgesIn(w.get("[data-testid='profile-identity']").element)).toEqual([]);
@@ -200,14 +199,14 @@ describe("the panel", () => {
 });
 
 describe("the actions", () => {
-    test("are Message, View profile and More where Rock let this viewer view the person's page", () => {
-        const w = mountPanel(profile(), { mayViewProfile: true, rock: answered({ personProfileUrl: "/Person/12" }) });
+    test("are Message, View profile and More where Rock gave this viewer an address for the person", () => {
+        const w = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/12" }) });
 
         expect(actionIds(w)).toEqual(["profile-message", "profile-view", "profile-more"]);
     });
 
-    test("View profile opens Rock's person profile page in a new tab", () => {
-        const w = mountPanel(profile(), { mayViewProfile: true, rock: answered({ personProfileUrl: "/Person/12" }) });
+    test("View profile opens the address Rock gave in a new tab", () => {
+        const w = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/12" }) });
 
         const view = w.get("[data-testid='profile-view']");
         expect(view.element.tagName).toBe("A");
@@ -217,12 +216,8 @@ describe("the actions", () => {
         expect(view.attributes("rel")).toContain("noopener");
     });
 
-    test.each([
-        ["Rock found the viewer may not view the page", false, "/Person/12"],
-        ["Rock gave no link", true, null],
-        ["neither", false, null]
-    ])("leave out View profile where %s", (_case, mayViewProfile, personProfileUrl) => {
-        const w = mountPanel(profile(), { mayViewProfile, rock: answered({ personProfileUrl }) });
+    test("leave out View profile where Rock gave no address", () => {
+        const w = mountPanel(profile(), { rock: answered({ personProfileUrl: null }) });
 
         expect(w.find("[data-testid='profile-view']").exists()).toBe(false);
         expect(actionIds(w)).toEqual(["profile-message", "profile-more"]);
@@ -276,7 +271,7 @@ describe("the actions", () => {
     });
 
     test("on the person's own panel are Chat settings alone", async () => {
-        const w = mountPanel(profile({ is_self: true, can_message: false }), { mayViewProfile: true, rock: answered({ personProfileUrl: "/Person/1" }) });
+        const w = mountPanel(profile({ is_self: true, can_message: false }), { rock: answered({ personProfileUrl: "/Person/1" }) });
 
         expect(actionIds(w)).toEqual(["profile-settings"]);
         await w.get("[data-testid='profile-settings']").trigger("click");
@@ -631,7 +626,7 @@ describe("a bot's panel", () => {
     });
 
     test("says nothing about direct messages or mentions, and offers no Message or View profile", () => {
-        const w = mountPanel(chip(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true });
+        const w = mountPanel(chip(), { rock: answered({ personProfileUrl: "/Person/77" }) });
 
         expect(w.text()).not.toMatch(/Direct messages|mention/);
         expect(w.find("[data-testid='profile-cannot-message']").exists()).toBe(false);
@@ -685,7 +680,7 @@ describe("a bot's panel", () => {
         wrapper!.unmount();
         document.body.innerHTML = "";
 
-        const persons = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true }).get("[data-testid='profile-view']");
+        const persons = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }) }).get("[data-testid='profile-view']");
 
         expect(botClasses).toEqual(persons.classes());
         expect(botHolder).toBe(persons.element.parentElement!.className);
@@ -711,7 +706,7 @@ describe("a bot's panel", () => {
     });
 
     test("a person's panel is drawn as before with a page given: Message, View profile and More", () => {
-        const w = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }), mayViewProfile: true, botPageUrl: chipPage });
+        const w = mountPanel(profile(), { rock: answered({ personProfileUrl: "/Person/77" }), botPageUrl: chipPage });
 
         expect(actionIds(w)).toEqual(["profile-message", "profile-view", "profile-more"]);
         expect(w.get("[data-testid='profile-view']").attributes("href")).toBe("/Person/77");

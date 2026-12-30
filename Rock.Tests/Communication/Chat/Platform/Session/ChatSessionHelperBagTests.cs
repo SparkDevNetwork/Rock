@@ -28,6 +28,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat;
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
 using Rock.Data;
@@ -559,6 +560,36 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             var token = new JwtSecurityTokenHandler().ReadJwtToken( bag.Token.ChurchToken );
             Assert.AreEqual( person.PrimaryAliasGuid.ToString(), token.Subject );
             Assert.AreEqual( token.ValidTo, bag.Token.ExpiresAt?.UtcDateTime );
+        }
+
+        [TestMethod]
+        public void MenuLinks_GoToThoseChatOpensFor_AndAreWholeInTheApp()
+        {
+            using ( TestHelper.CreateScopedRockApp() )
+            {
+                var context = SigningConfig();
+                context.Configuration.MenuLinks = new System.Collections.Generic.List<ChatMenuLink>
+                {
+                    new ChatMenuLink { Title = "Handbook", Url = "/Content/handbook.pdf", IconCssClass = "ti ti-book" },
+                    new ChatMenuLink { Title = "Script", Url = "javascript:x" },
+                    new ChatMenuLink { Title = "Feedback", Url = "https://example.org/f" }
+                };
+
+                var web = ChatSessionHelper.OpenSession( Adult(), context, _rockContext );
+                Assert.AreEqual( "Handbook|/Content/handbook.pdf|ti ti-book, Feedback|https://example.org/f|", Written( web ) );
+
+                var app = ChatSessionHelper.OpenMobileSession( Adult(), context, "Cedar Hill Church", null, "https://church.example/", _rockContext );
+                Assert.AreEqual( "Handbook|https://church.example/Content/handbook.pdf|ti ti-book, Feedback|https://example.org/f|", Written( app.Session ) );
+
+                var noAddress = ChatSessionHelper.OpenMobileSession( Adult(), context, "Cedar Hill Church", null, null, _rockContext );
+                Assert.AreEqual( "Feedback|https://example.org/f|", Written( noAddress.Session ), "the app cannot open a path" );
+
+                var child = Adult();
+                child.BirthYear = RockDateTime.Now.Year - 8;
+                Assert.IsNull( ChatSessionHelper.OpenSession( child, context, _rockContext ).MenuLinks );
+            }
+
+            string Written( ChatShellSessionBag session ) => string.Join( ", ", session.MenuLinks.Select( l => $"{l.Title}|{l.Url}|{l.IconCssClass}" ) );
         }
 
         [TestMethod]

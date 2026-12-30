@@ -117,7 +117,7 @@
     import StatusMenu from "./statusMenu.partial.obs";
 
     // The person's own menu, at the sidebar's foot: their face and name open it, and each row is a
-    // thing of theirs. A row that leads to more, as Status does, opens it beside the menu, or turns
+    // thing of theirs, or a link the church added. A row that leads to more, as Status does, opens it beside the menu, or turns
     // the sheet to it on a phone; every other is told to the host by its key and closes the menu.
 
     const props = defineProps({
@@ -162,7 +162,7 @@
 
     // #region Values
 
-    const { me, isPhone } = useChatSession();
+    const { me, menuLinks, isPhone } = useChatSession();
 
     const menu = ref<InstanceType<typeof Menu>>();
     const statusMenu = ref<InstanceType<typeof StatusMenu>>();
@@ -198,6 +198,7 @@
 
     const items = computed((): MenuItem[] => [
         ...(props.isStatusShown ? [{ key: "status", label: "Status", value: statusWords.value, hasMark: true, hasMore: true, isOpen: isStatusOpen.value }] : []),
+        ...(menuLinks?.value ?? []).map((link, index) => ({ key: `link-${index}`, label: link.title ?? "", icon: "link", iconCssClass: link.iconCssClass ?? undefined, href: link.url ?? undefined })),
         { key: "settings", label: "Settings", icon: "settings" }
     ]);
 

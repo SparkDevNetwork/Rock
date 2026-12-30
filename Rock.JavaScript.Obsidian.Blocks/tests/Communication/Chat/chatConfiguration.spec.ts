@@ -23,6 +23,8 @@ import { anotherDatabaseSentences, changedSettings, credentialUnreadableSentence
 const mockConfig: Record<string, unknown> = { isChatConfigured: true };
 const mockInvoke = jest.fn();
 jest.mock("@Obsidian/Utility/block", () => ({
+    getSecurityGrant: () => ({}),
+    provideSecurityGrant: () => undefined,
     useConfigurationValues: () => mockConfig,
     useInvokeBlockAction: () => mockInvoke
 }));
@@ -541,9 +543,11 @@ describe("chatConfiguration view model", () => {
             "isAiConnectionAllowed",
             "isMissedEmailEnabled",
             "isOpenDirectMessagingAllowed",
+            "menuLinks",
             "minimumAge",
             "profileCardEnabledLavaCommands",
-            "profileCardLavaTemplate"
+            "profileCardLavaTemplate",
+            "viewProfileAddress"
         ]);
     });
 

@@ -106,6 +106,17 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public bool IsAiConnectionAllowed { get; set; }
 
         /// <summary>
+        /// Where View Profile leads, with {PersonGuid} or {PersonId} in the place of the person, or
+        /// null for Rock's own person page.
+        /// </summary>
+        public string ViewProfileAddress { get; set; }
+
+        /// <summary>
+        /// The links the church adds to the menu a person opens on their own name.
+        /// </summary>
+        public List<ChatMenuLink> MenuLinks { get; set; }
+
+        /// <summary>
         /// Whether the desktop app's Test build may sign in to this site. Its address back from the
         /// browser is one that any program can claim, so this stays off for a church. No screen has
         /// it: a site used for testing gets it in its stored settings by hand, and every save keeps it.

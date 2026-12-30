@@ -67,12 +67,6 @@ export type ChatShellInitializationBox = {
     errorMessage?: string | null;
 
     /**
-     * Gets or sets a value indicating whether the block's Person Profile Page lets this
-     * person view it, asked as the page was built: a profile offers View profile only then.
-     */
-    mayViewProfile: boolean;
-
-    /**
      * Gets or sets the message named by the Message page parameter, which the thread drawer,
      * or with no thread root the conversation, scrolls to and flashes when present, or null.
      */

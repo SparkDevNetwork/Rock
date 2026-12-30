@@ -493,12 +493,6 @@
             default: false
         },
 
-        /** Whether Rock found, while building the chat page, that this viewer may view the person profile page. */
-        mayViewProfile: {
-            type: Boolean,
-            default: false
-        },
-
         /** Whether Report is offered: a person is reported in the room their card was opened from. */
         canReport: {
             type: Boolean,
@@ -597,11 +591,8 @@
     /** What Rock answered for a person it shows, or null where it has nothing to show. */
     const rockDetails = computed((): ChatProfileDetailsBag | null => props.rock.kind === "answered" && props.rock.details.isShown ? props.rock.details : null);
 
-    /**
-     * Rock's page for the person, only where both of Rock's checks agree: the one at page build
-     * for this viewer, and the link Rock gave with this person's details.
-     */
-    const profileUrl = computed((): string => props.mayViewProfile && props.rock.kind === "answered" ? props.rock.details.personProfileUrl ?? "" : "");
+    /** Where View profile leads, which Rock gives with the person's details only to a viewer who may open it. */
+    const profileUrl = computed((): string => props.rock.kind === "answered" ? props.rock.details.personProfileUrl ?? "" : "");
 
     /**
      * Block for anyone else, Unblock for someone blocked, held while either is out; then Report

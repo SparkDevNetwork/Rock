@@ -629,7 +629,6 @@
                                       :detailsCheck="shell.profile.state.card.detailsCheck"
                                       :rock="shell.profile.state.card.rock"
                                       :isLavaConfigured="isProfileLavaConfigured"
-                                      :mayViewProfile="config.mayViewProfile === true"
                                       :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
                                       :canReport="!!shell.profile.state.card.channelId"
                                       :backLabel="personBackLabel"
@@ -1330,6 +1329,9 @@
     const personNickName = ref(config.session?.personNickName ?? "");
     const personPhotoUrl = ref(config.session?.personPhotoUrl ?? null);
 
+    /** The links the church adds to the reader's own menu. */
+    const menuLinks = ref(config.session?.menuLinks ?? []);
+
     const organizationName = config.organizationName ?? "";
 
     /** The church's campuses, which name every campus a room or a person carries. */
@@ -1909,6 +1911,7 @@
         // the header's fold into More, a tablet's width or narrower
         isCompact,
         me: computed(() => ({ personAliasGuid: personAliasGuid.value, name: personName.value, photoUrl: personPhotoUrl.value })),
+        menuLinks,
         church: { name: organizationName },
         emojiSource,
         mentionSource: mentionSourceFor,
@@ -2169,6 +2172,7 @@
         personName.value = fullName(outcome.session);
         personNickName.value = outcome.session.personNickName ?? "";
         personPhotoUrl.value = outcome.session.personPhotoUrl ?? null;
+        menuLinks.value = outcome.session.menuLinks ?? [];
         personCampusGuid.value = outcome.session.personCampusGuid ?? null;
         isProfileLavaConfigured.value = outcome.session.isProfileLavaConfigured === true;
         shell.value = buildShell(outcome.session);

@@ -18,6 +18,7 @@
 // What the whole chat session shares, provided once by the shell, so no layer between the shell
 // and a part carries these on its way down.
 
+import type { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
 import { computed, inject, InjectionKey, onScopeDispose, provide, Ref, ref, watch } from "vue";
 import type { ChatShellInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatShellInitializationBox";
 import type { PickerSource } from "./components/emojiPicker.partial.obs";
@@ -53,6 +54,9 @@ export type SessionContext = {
 
     /** Replaced when a birthdate answer lets a new session in. */
     me: Readonly<Ref<ChatMe>>;
+
+    /** The links the church adds to the person's own menu; absent, as for a part drawn alone, there are none. */
+    menuLinks?: Readonly<Ref<readonly ChatMenuLinkBag[]>>;
 
     church: Readonly<{ name: string }>;
 

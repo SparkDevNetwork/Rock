@@ -28,6 +28,8 @@ let mockConfig: ChatConfigurationInitializationBox;
 const mockInvoke = jest.fn();
 jest.mock("@Obsidian/Utility/block", () => ({
     ...jest.requireActual("@Obsidian/Utility/block"),
+    getSecurityGrant: () => ({}),
+    provideSecurityGrant: () => undefined,
     useConfigurationValues: () => mockConfig,
     useInvokeBlockAction: () => mockInvoke
 }));
@@ -79,6 +81,7 @@ async function draw(more: Partial<ChatConfigurationInitializationBox> = {}): Pro
                 Modal: { name: "Modal", props: ["modelValue", "title", "saveText", "isSaveButtonDisabled"], emits: ["update:modelValue", "save"], template: "<div class='ban-window' v-if='modelValue'><slot /><slot name='customButtons' /></div>" },
                 DataViewPicker: true,
                 CodeEditor: true,
+                IconPicker: { name: "IconPicker", props: ["modelValue"], emits: ["update:modelValue"], template: "<i class='icon-picker'></i>" },
                 LavaCommandPicker: true
             }
         }
@@ -489,6 +492,56 @@ describe("the chat address", () => {
         await without.get("form").trigger("submit");
         await flushPromises();
         expect(mockInvoke).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("the links", () => {
+    const links = [{ title: "Leaderboard", url: "/leaderboard", iconCssClass: "ti ti-trophy" }, { title: "Feedback", url: "https://example.org/feedback", iconCssClass: null }];
+    const titles = (wrapper: VueWrapper): string[] => wrapper.findAll(".chat-configuration-link input[placeholder='Title']").map(one => (one.element as HTMLInputElement).value);
+    const save = async (wrapper: VueWrapper): Promise<void> => {
+        await wrapper.get("form").trigger("submit");
+        await flushPromises();
+    };
+
+    it("are added, given an icon and saved, with the profile address, in one save", async () => {
+        const wrapper = await draw();
+        expect(titles(wrapper)).toEqual([]);
+
+        await press(wrapper, "Add Link");
+        await wrapper.get("input[placeholder='Title']").setValue("Leaderboard");
+        await wrapper.get("input[placeholder='Address']").setValue("/leaderboard");
+        wrapper.getComponent({ name: "IconPicker" }).vm.$emit("update:modelValue", "ti ti-trophy");
+        await wrapper.get("input[placeholder=\"Rock's person page\"]").setValue("https://example.org/p/{PersonGuid}");
+        await save(wrapper);
+
+        expect(mockInvoke).toHaveBeenCalledWith("SaveConfiguration", {
+            box: {
+                bag: { viewProfileAddress: "https://example.org/p/{PersonGuid}", menuLinks: [links[0]] },
+                validProperties: ["viewProfileAddress", "menuLinks"]
+            }
+        });
+    });
+
+    it("taken out leave the others as they were, and are at most five", async () => {
+        const wrapper = await draw({ configuration: settings({ menuLinks: links }) });
+        await wrapper.get("[aria-label='Remove link 1']").trigger("click");
+        expect(titles(wrapper)).toEqual(["Feedback"]);
+        await save(wrapper);
+        expect(mockInvoke).toHaveBeenCalledWith("SaveConfiguration", { box: { bag: { menuLinks: [links[1]] }, validProperties: ["menuLinks"] } });
+
+        const full = await draw({ configuration: settings({ menuLinks: Array.from({ length: 5 }, () => links[0]) }) });
+        expect(full.findAll("button").some(one => one.text() === "Add Link")).toBe(false);
+    });
+
+    it("changed again after a save are saved again", async () => {
+        const wrapper = await draw({ configuration: settings({ menuLinks: links }) });
+        mockInvoke.mockResolvedValueOnce(ok(settings({ menuLinks: links })));
+        await wrapper.findAll("input[placeholder='Title']")[0].setValue("Kudos");
+        await save(wrapper);
+        await wrapper.findAll("input[placeholder='Title']")[0].setValue("Fame");
+        await save(wrapper);
+
+        expect(mockInvoke).toHaveBeenLastCalledWith("SaveConfiguration", { box: { bag: { menuLinks: [{ ...links[0], title: "Fame" }, links[1]] }, validProperties: ["menuLinks"] } });
     });
 });
 

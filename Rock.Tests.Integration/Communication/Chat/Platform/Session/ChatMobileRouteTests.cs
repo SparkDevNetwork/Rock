@@ -138,7 +138,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 StringAssert.Contains( ( string ) shown["mobilePhone"], "555-0142" );
                 Assert.AreEqual( "tel:+16025550142", ( string ) shown["mobilePhoneUri"] );
                 Assert.IsNull( shown["lavaHtml"] );
-                Assert.IsNull( shown["personProfileUrl"] );
+                Assert.IsNull( ( string ) shown["personProfileUrl"], "Rock's own person page is for staff" );
 
                 Assert.AreEqual( "ok", scene.SaveSetting( bo, "profile_details", false ).Code );
                 var hidden = app.Post( ada, "profile-details", body );
@@ -148,6 +148,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 Assert.IsNull( ( string ) hidden["mobilePhoneUri"] );
                 var unknown = app.Post( ada, "profile-details", new { body.CallerPersonAliasGuid, PersonAliasGuid = Guid.NewGuid() } );
                 Assert.IsTrue( JToken.DeepEquals( hidden, unknown ) );
+
+                scene.Configuration.ViewProfileAddress = "https://example.org/p/{PersonId}";
+                scene.Fixture.StoreConfiguration( scene.Configuration );
+                var elsewhere = app.Post( ada, "profile-details", body );
+                Assert.AreEqual( false, ( bool? ) elsewhere["isShown"] );
+                Assert.AreEqual( $"https://example.org/p/{bo}", ( string ) elsewhere["personProfileUrl"], "the church's own address, though Bo hides their details" );
             }
         }
 

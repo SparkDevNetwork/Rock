@@ -1,0 +1,139 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="form-group chat-configuration-links">
+        <RockLabel :help="help">Links in Your Menu</RockLabel>
+        <div v-for="(link, index) in modelValue" :key="keys[index]" class="chat-configuration-link d-flex align-items-start">
+            <IconPicker :modelValue="link.iconCssClass ?? ''"
+                        formGroupClasses="margin-b-none"
+                        :onlyLibraries="tablerLibrary"
+                        emptyIconCssClass="ti ti-link"
+                        :disabled="isDisabled"
+                        @update:modelValue="change(index, { iconCssClass: $event || null })" />
+            <input class="form-control"
+                   type="text"
+                   :value="link.title"
+                   :maxlength="maxTitleLength"
+                   placeholder="Title"
+                   :aria-label="`Title of link ${index + 1}`"
+                   :disabled="isDisabled"
+                   @input="change(index, { title: valueOf($event) })" />
+            <input class="form-control chat-configuration-link-address"
+                   type="text"
+                   :value="link.url"
+                   placeholder="Address"
+                   :aria-label="`Address of link ${index + 1}`"
+                   :disabled="isDisabled"
+                   @input="change(index, { url: valueOf($event) })" />
+            <button type="button"
+                    class="btn btn-danger btn-square"
+                    :aria-label="`Remove link ${index + 1}`"
+                    :disabled="isDisabled"
+                    @click="remove(index)">
+                <i class="ti ti-x"></i>
+            </button>
+        </div>
+        <RockButton v-if="modelValue.length < maxLinks"
+                    :btnType="BtnType.Default"
+                    :btnSize="BtnSize.Small"
+                    :disabled="isDisabled"
+                    @click="add">
+            <i class="ti ti-plus"></i> Add Link
+        </RockButton>
+    </div>
+</template>
+
+<style scoped>
+.chat-configuration-link {
+    gap: var(--spacing-xsmall);
+    margin-bottom: var(--spacing-xsmall);
+}
+
+.chat-configuration-link > input {
+    flex: 2;
+    min-width: 0;
+}
+
+.chat-configuration-link > .chat-configuration-link-address {
+    flex: 3;
+}
+
+.chat-configuration-link > .btn {
+    flex: none;
+}
+
+/* On a phone the address takes a line of its own, so that both can be read. */
+@media (max-width: 575.98px) {
+    .chat-configuration-link {
+        flex-wrap: wrap;
+        margin-bottom: var(--spacing-medium);
+    }
+
+    .chat-configuration-link > .chat-configuration-link-address {
+        flex-basis: 100%;
+        order: 1;
+    }
+}
+</style>
+
+<script setup lang="ts">
+    import { PropType, ref, watch } from "vue";
+    import IconPicker from "@Obsidian/Controls/iconPicker.obs";
+    import RockButton from "@Obsidian/Controls/rockButton.obs";
+    import RockLabel from "@Obsidian/Controls/rockLabel.obs";
+    import { BtnSize } from "@Obsidian/Enums/Controls/btnSize";
+    import { BtnType } from "@Obsidian/Enums/Controls/btnType";
+    import { newGuid } from "@Obsidian/Utility/guid";
+    import { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
+
+    // The links a church adds to the menu a person opens on their own name: a row for each, in the
+    // order the menu shows them. Every change gives a new list, so the one last saved stays as it was.
+
+    /** As many as Rock stores, and as long a title. */
+    const maxLinks = 5;
+    const maxTitleLength = 40;
+
+    /** The one library chat draws icons from. Rock knows a library by the address of its list. */
+    const tablerLibrary = ["/Assets/Icons/Libraries/tabler-icons.json"];
+
+    const help = "Up to 5, shown in this order when someone presses their own name in chat. An address is a page of this Rock, such as /leaderboard, or starts with https://. Only people who may view a page of this Rock see its link. With no icon chosen, a link shows the plain one.";
+
+    const props = defineProps({
+        modelValue: {
+            type: Array as PropType<ChatMenuLinkBag[]>,
+            required: true
+        },
+
+        isDisabled: {
+            type: Boolean as PropType<boolean>,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "update:modelValue", value: ChatMenuLinkBag[]): void;
+    }>();
+
+    /** One for each row, so a row taken out never hands its picker to the next. */
+    const keys = ref<string[]>([]);
+
+    function valueOf(event: Event): string {
+        return (event.target as HTMLInputElement).value;
+    }
+
+    function change(index: number, more: Partial<ChatMenuLinkBag>): void {
+        emit("update:modelValue", props.modelValue.map((link, at) => at === index ? { ...link, ...more } : link));
+    }
+
+    function add(): void {
+        emit("update:modelValue", [...props.modelValue, { title: "", url: "", iconCssClass: null }]);
+    }
+
+    function remove(index: number): void {
+        keys.value.splice(index, 1);
+        emit("update:modelValue", props.modelValue.filter((_link, at) => at !== index));
+    }
+
+    watch(() => props.modelValue.length, length => {
+        keys.value = Array.from({ length }, (_none, index) => keys.value[index] ?? newGuid());
+    }, { immediate: true });
+</script>

@@ -752,7 +752,9 @@ namespace Rock.Tests.Communication.Chat.Platform.Configuration
                     IsMissedEmailEnabled = true,
                     ChatPageGuid = Guid.NewGuid(),
                     AreLinkPreviewsEnabled = true,
-                    IsAiConnectionAllowed = true
+                    IsAiConnectionAllowed = true,
+                    ViewProfileAddress = "https://example.org/p/{PersonGuid}",
+                    MenuLinks = new List<ChatMenuLink> { new ChatMenuLink { Title = "Kudos", Url = "/leaderboard", IconCssClass = "ti ti-trophy" } }
                 };
                 var before = new ChatPlatformConfiguration();
 

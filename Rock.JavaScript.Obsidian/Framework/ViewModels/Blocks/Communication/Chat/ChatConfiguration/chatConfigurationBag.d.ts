@@ -22,6 +22,7 @@
 //
 
 import { ChatConfigurationAttentionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationAttentionBag";
+import { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
 import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 
 /** The organization's chat settings as the configuration screen sees them. */
@@ -70,6 +71,15 @@ export type ChatConfigurationBag = {
 
     /** Gets or sets whether a person may let their own AI use their chat. */
     isAiConnectionAllowed: boolean;
+
+    /**
+     * Gets or sets where View Profile leads, with {PersonGuid} or {PersonId} in the place of
+     * the person, or null for Rock's own person page.
+     */
+    viewProfileAddress?: string | null;
+
+    /** Gets or sets the links added to the menu a person opens on their own name, as stored. */
+    menuLinks?: ChatMenuLinkBag[] | null;
 
     /**
      * Gets or sets the address of the page that holds chat, as a route such as "chat", or

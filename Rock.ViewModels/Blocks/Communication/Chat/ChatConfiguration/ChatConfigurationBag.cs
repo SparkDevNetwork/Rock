@@ -16,6 +16,7 @@
 //
 using System.Collections.Generic;
 
+using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Utility;
 
 namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
@@ -89,6 +90,17 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// Gets or sets whether a person may let their own AI use their chat.
         /// </summary>
         public bool IsAiConnectionAllowed { get; set; }
+
+        /// <summary>
+        /// Gets or sets where View Profile leads, with {PersonGuid} or {PersonId} in the place of
+        /// the person, or null for Rock's own person page.
+        /// </summary>
+        public string ViewProfileAddress { get; set; }
+
+        /// <summary>
+        /// Gets or sets the links added to the menu a person opens on their own name, as stored.
+        /// </summary>
+        public List<ChatMenuLinkBag> MenuLinks { get; set; }
 
         /// <summary>
         /// Gets or sets the address of the page that holds chat, as a route such as "chat", or

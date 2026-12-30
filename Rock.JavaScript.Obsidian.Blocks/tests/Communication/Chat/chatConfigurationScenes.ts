@@ -86,6 +86,8 @@ export function settings(more: Partial<ChatConfigurationBag> = {}): ChatConfigur
         chatAddress: "chat",
         chatAddressRoot: "https://rock.cedarhill.example/",
         isChatAddressFree: false,
+        viewProfileAddress: null,
+        menuLinks: [],
         attention: attention(),
         ...more
     };

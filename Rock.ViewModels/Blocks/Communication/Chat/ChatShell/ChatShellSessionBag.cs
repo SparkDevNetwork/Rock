@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 
 namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
 {
@@ -112,5 +113,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// in chat and may see the page.
         /// </summary>
         public string AiAssistantUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets the links the church adds to the person's own menu, in order and only those
+        /// they may open, when the gates passed.
+        /// </summary>
+        public List<ChatMenuLinkBag> MenuLinks { get; set; }
     }
 }

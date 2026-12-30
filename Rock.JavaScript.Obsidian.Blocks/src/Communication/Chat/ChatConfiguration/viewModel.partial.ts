@@ -14,6 +14,7 @@
 // limitations under the License.
 // </copyright>
 //
+import { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
 import { ChatConfigurationAttentionBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationAttentionBag";
 import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
 import { ChatConfigurationPeopleBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationPeopleBag";
@@ -220,6 +221,8 @@ export type ChatConfigurationFormModel = {
     isMissedEmailEnabled: boolean;
     chatAddress: string;
     isAiConnectionAllowed: boolean;
+    viewProfileAddress: string;
+    menuLinks: ChatMenuLinkBag[];
 };
 
 /** Reads the settings the form may edit out of what the block sent. */
@@ -236,7 +239,9 @@ export function toFormModel(bag: Partial<ChatConfigurationBag> | null | undefine
         areGifsEnabled: bag?.areGifsEnabled ?? false,
         isMissedEmailEnabled: bag?.isMissedEmailEnabled ?? false,
         chatAddress: bag?.chatAddress ?? "",
-        isAiConnectionAllowed: bag?.isAiConnectionAllowed ?? false
+        isAiConnectionAllowed: bag?.isAiConnectionAllowed ?? false,
+        viewProfileAddress: bag?.viewProfileAddress ?? "",
+        menuLinks: bag?.menuLinks ?? []
     };
 }
 
@@ -253,7 +258,9 @@ const storedValues: { [K in keyof ChatConfigurationFormModel]: (form: ChatConfig
     areGifsEnabled: form => form.areGifsEnabled,
     isMissedEmailEnabled: form => form.isMissedEmailEnabled,
     chatAddress: form => form.chatAddress.trim(),
-    isAiConnectionAllowed: form => form.isAiConnectionAllowed
+    isAiConnectionAllowed: form => form.isAiConnectionAllowed,
+    viewProfileAddress: form => form.viewProfileAddress.trim(),
+    menuLinks: form => form.menuLinks.map(link => [link.title?.trim() || null, link.url?.trim() || null, link.iconCssClass?.trim() || null])
 };
 
 /**

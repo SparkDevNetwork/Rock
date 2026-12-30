@@ -22,6 +22,7 @@
 //
 
 import { Guid } from "@Obsidian/Types";
+import { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
 
 /**
  * What the chat shell is told about the person opening it: whether chat may open for them
@@ -110,4 +111,10 @@ export type ChatShellSessionBag = {
      * in chat and may see the page.
      */
     aiAssistantUrl?: string | null;
+
+    /**
+     * Gets or sets the links the church adds to the person's own menu, in order and only those
+     * they may open, when the gates passed.
+     */
+    menuLinks?: ChatMenuLinkBag[] | null;
 };

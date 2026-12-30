@@ -32,6 +32,7 @@ using Rock.Model;
 using Rock.Security;
 using Rock.SystemKey;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Rest.Controls;
 using Rock.ViewModels.Utility;
 using Rock.Web;
@@ -89,7 +90,9 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 [nameof( ChatConfigurationBag.ProfileCardEnabledLavaCommands )] = ( stored, sent ) => stored.ProfileCardEnabledLavaCommands = sent.ProfileCardEnabledLavaCommands,
                 [nameof( ChatConfigurationBag.AreGifsEnabled )] = ( stored, sent ) => stored.AreGifsEnabled = sent.AreGifsEnabled,
                 [nameof( ChatConfigurationBag.IsMissedEmailEnabled )] = ( stored, sent ) => stored.IsMissedEmailEnabled = sent.IsMissedEmailEnabled,
-                [nameof( ChatConfigurationBag.IsAiConnectionAllowed )] = ( stored, sent ) => stored.IsAiConnectionAllowed = sent.IsAiConnectionAllowed
+                [nameof( ChatConfigurationBag.IsAiConnectionAllowed )] = ( stored, sent ) => stored.IsAiConnectionAllowed = sent.IsAiConnectionAllowed,
+                [nameof( ChatConfigurationBag.ViewProfileAddress )] = ( stored, sent ) => stored.ViewProfileAddress = sent.ViewProfileAddress,
+                [nameof( ChatConfigurationBag.MenuLinks )] = ( stored, sent ) => stored.MenuLinks = sent.MenuLinks
             };
 
         /// <summary>
@@ -717,7 +720,11 @@ SELECT COALESCE(
                     .ToList(),
                 AreGifsEnabled = configuration.AreGifsEnabled,
                 IsMissedEmailEnabled = configuration.IsMissedEmailEnabled,
-                IsAiConnectionAllowed = configuration.IsAiConnectionAllowed
+                IsAiConnectionAllowed = configuration.IsAiConnectionAllowed,
+                ViewProfileAddress = configuration.ViewProfileAddress,
+                MenuLinks = ( configuration.MenuLinks ?? new List<ChatMenuLink>() )
+                    .Select( link => new ChatMenuLinkBag { Title = link.Title, Url = link.Url, IconCssClass = link.IconCssClass } )
+                    .ToList()
             };
         }
 
@@ -759,6 +766,24 @@ SELECT COALESCE(
                 ? $"The minimum age has to be {LowestMinimumAge} or older."
                 : address != null ? whyNotAddress?.Invoke( address ) : null;
 
+            // A row left empty is no link.
+            var links = ( sent.MenuLinks ?? new List<ChatMenuLinkBag>() )
+                .Where( link => link != null && ( link.Title.IsNotNullOrWhiteSpace() || link.Url.IsNotNullOrWhiteSpace() || link.IconCssClass.IsNotNullOrWhiteSpace() ) )
+                .Select( link => new ChatMenuLink { Title = link.Title?.Trim(), Url = link.Url?.Trim(), IconCssClass = link.IconCssClass } )
+                .ToList();
+            var viewProfileAddress = sent.ViewProfileAddress.IsNotNullOrWhiteSpace() ? sent.ViewProfileAddress.Trim() : null;
+
+            if ( refusal == null && viewProfileAddress != null && IsChanged( nameof( sent.ViewProfileAddress ) ) )
+            {
+                refusal = ChatLinkAddress.WhyNot( viewProfileAddress, ChatLinkAddress.PersonGuidName, ChatLinkAddress.PersonIdName );
+                refusal = refusal == null ? null : "View Profile Address: " + refusal;
+            }
+
+            if ( refusal == null && IsChanged( nameof( sent.MenuLinks ) ) )
+            {
+                refusal = ChatMenuLink.WhyNot( links );
+            }
+
             if ( refusal != null )
             {
                 return new ChatConfigurationSaveResult { RefusalMessage = refusal };
@@ -792,7 +817,9 @@ SELECT COALESCE(
                         .ToList(),
                     AreGifsEnabled = sent.AreGifsEnabled,
                     IsMissedEmailEnabled = sent.IsMissedEmailEnabled ?? false,
-                    IsAiConnectionAllowed = sent.IsAiConnectionAllowed
+                    IsAiConnectionAllowed = sent.IsAiConnectionAllowed,
+                    ViewProfileAddress = viewProfileAddress,
+                    MenuLinks = links.Select( link => new ChatMenuLink { Title = link.Title, Url = link.Url, IconCssClass = ChatMenuLink.ReadIcon( link.IconCssClass ) } ).ToList()
                 }
             };
 

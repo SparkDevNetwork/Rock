@@ -18,7 +18,7 @@
 namespace Rock.ViewModels.Rest.Chat
 {
     /// <summary>
-    /// The plain facts Rock shows on a chat profile card, without page links or HTML.
+    /// The plain facts Rock shows on a chat profile card, without HTML.
     /// </summary>
     public class ChatMobileProfileDetailsBag
     {
@@ -61,5 +61,11 @@ namespace Rock.ViewModels.Rest.Chat
         /// Gets or sets the plain text a bot shows in place of contact details.
         /// </summary>
         public string BotDescription { get; set; }
+
+        /// <summary>
+        /// Gets or sets the whole address View Profile opens for the person, whether or not they
+        /// show their contact details, or null where the viewer may not open it.
+        /// </summary>
+        public string PersonProfileUrl { get; set; }
     }
 }

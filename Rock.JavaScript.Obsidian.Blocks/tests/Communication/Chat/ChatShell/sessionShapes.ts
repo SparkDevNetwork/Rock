@@ -17,6 +17,7 @@
 // A session context for a spec to mount a part under, as the shell provides one: a part reads the
 // phone flag and the signed-in person from it rather than from its own inputs.
 import { computed, ref } from "vue";
+import type { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
 import { ChatMe, chatSessionKey, SessionContext } from "../../../../src/Communication/Chat/ChatShell/chatSession.partial";
 import { BackStack, noBackStack } from "../../../../src/Communication/Chat/ChatShell/composables/useBackStack.partial";
 import { ComputerChoices, LightOrDark, TextSize } from "../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
@@ -34,6 +35,9 @@ export type SessionShape = {
     isCompact?: boolean;
 
     me?: Partial<ChatMe>;
+
+    /** The links the church adds to the reader's own menu; none by default. */
+    menuLinks?: ChatMenuLinkBag[];
     churchName?: string;
     backStack?: BackStack;
 
@@ -74,6 +78,7 @@ export function providedSession(shape: SessionShape = {}): Record<symbol, Sessio
             isPhone: ref(shape.isPhone ?? false),
             isCompact: ref(shape.isCompact ?? shape.isPhone ?? false),
             me: computed(() => me),
+            menuLinks: ref(shape.menuLinks ?? []),
             church: { name: shape.churchName ?? "" },
             emojiSource: shape.emoji
                 ? ref({ favorites: [], catalog: shape.emoji.map(glyph => ({ ...glyph, category: "people", keywords: [] })), recents: [], churchName: "" }) as SessionContext["emojiSource"]

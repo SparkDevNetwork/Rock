@@ -85,11 +85,11 @@ namespace Rock.Communication.Chat.Platform.Doors
         private static readonly object ProfileReadsLock = new object();
 
         /// <summary>
-        /// Reads the plain facts for the app without opening a page or running the church's template.
+        /// Reads the plain facts and the profile address for the app, without the church's template.
         /// </summary>
         internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, RockContext rockContext )
         {
-            return ReadProfileDetails( viewer, personAliasGuid, ChatPlatformConfigurationService.Read(), null, null, rockContext, includeWebContent: false );
+            return ReadProfileDetails( viewer, personAliasGuid, ChatPlatformConfigurationService.Read(), null, rockContext, includeWebContent: false );
         }
 
         /// <summary>
@@ -100,19 +100,18 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="viewer">The person looking.</param>
         /// <param name="personAliasGuid">The person on the card, by any of their aliases.</param>
         /// <param name="configuration">The church's chat settings.</param>
-        /// <param name="personProfilePage">The block's Person Profile Page setting as Rock stores a linked page, or blank for none.</param>
         /// <param name="mergeFields">Makes the page's common merge fields for the person looking, which the template sees beside the person on the card; called only when the template runs.</param>
         /// <param name="rockContext">The context read in.</param>
         /// <returns>The details, or an empty answer wherever chat would not show this person to this viewer.</returns>
-        internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, string personProfilePage, Func<IDictionary<string, object>> mergeFields, RockContext rockContext )
+        internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, Func<IDictionary<string, object>> mergeFields, RockContext rockContext )
         {
-            return ReadProfileDetails( viewer, personAliasGuid, configuration, personProfilePage, mergeFields, rockContext, includeWebContent: true );
+            return ReadProfileDetails( viewer, personAliasGuid, configuration, mergeFields, rockContext, includeWebContent: true );
         }
 
         /// <summary>
-        /// Reads the same facts for both clients. Only the web card needs page links or HTML.
+        /// Reads the same facts for both clients. Only the web card needs a bot's page or HTML.
         /// </summary>
-        private static ChatProfileDetailsBag ReadProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, string personProfilePage, Func<IDictionary<string, object>> mergeFields, RockContext rockContext, bool includeWebContent )
+        private static ChatProfileDetailsBag ReadProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, Func<IDictionary<string, object>> mergeFields, RockContext rockContext, bool includeWebContent )
         {
             // The session gates and nothing more: the Direct Message Access data view is not read,
             // since nothing here starts a conversation.
@@ -160,7 +159,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // Given whether or not the person shows their details: the page asks its own security,
             // so their chat setting cannot hide their record from staff who may open it anyway.
-            var personProfileUrl = includeWebContent ? PersonProfileUrlOf( personProfilePage, viewer, target ) : null;
+            var personProfileUrl = PersonProfileUrlOf( configuration, viewer, target );
 
             if ( !IsShowingProfileDetails( target.IsChatProfilePublic, configuration.AreChatProfilesVisible ) )
             {
@@ -184,45 +183,45 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
-        /// Whether the person looking may open the block's person profile page, which decides
-        /// whether chat offers a link to a person's page in Rock at all.
+        /// The one address View Profile opens for a person, or null where the viewer may not open it.
         /// </summary>
-        /// <param name="personProfilePage">The block's Person Profile Page setting as Rock stores a linked page, or blank for none.</param>
-        /// <param name="viewer">The person looking, or null when nobody is signed in.</param>
-        /// <returns>True when the page exists and lets the person view it.</returns>
-        internal static bool MayViewProfile( string personProfilePage, Person viewer )
+        /// <param name="configuration">The church's chat settings, which may name an address of its own.</param>
+        /// <param name="viewer">The person looking, or null for nobody signed in.</param>
+        /// <param name="target">The person whose profile it is, whom chat already shows to the viewer.</param>
+        /// <returns>A whole web address or a path of this Rock, or null.</returns>
+        internal static string PersonProfileUrlOf( ChatPlatformConfiguration configuration, Person viewer, Person target )
         {
-            if ( viewer == null )
-            {
-                return false;
-            }
-
-            // The setting names a page, and maybe one of its routes, by guid; a page since deleted
-            // reads as none.
-            var reference = new PageReference( personProfilePage );
-            var page = reference.PageId > 0 ? PageCache.Get( reference.PageId ) : null;
-
-            return page != null && page.IsAuthorized( Authorization.VIEW, viewer );
+            return PersonProfileUrlsOf( configuration, viewer, new[] { target } ).Single();
         }
 
         /// <summary>
-        /// The address of a person's page in Rock for the person looking, or null when the block's
-        /// person profile page does not let them view it.
+        /// For each of many people what <see cref="PersonProfileUrlOf"/> says, asked for together.
         /// </summary>
-        /// <param name="personProfilePage">The block's Person Profile Page setting as Rock stores a linked page, or blank for none.</param>
-        /// <param name="viewer">The person looking.</param>
-        /// <param name="target">The person whose page it is, whom chat already shows to the viewer.</param>
-        /// <returns>The address on this site, or null.</returns>
-        private static string PersonProfileUrlOf( string personProfilePage, Person viewer, Person target )
+        /// <param name="configuration">The church's chat settings, which may name an address of its own.</param>
+        /// <param name="viewer">The person looking, or null for nobody signed in.</param>
+        /// <param name="targets">The people, whom chat already shows to the viewer.</param>
+        /// <returns>An address or null for each, in the same order.</returns>
+        internal static List<string> PersonProfileUrlsOf( ChatPlatformConfiguration configuration, Person viewer, IReadOnlyCollection<Person> targets )
         {
-            if ( !MayViewProfile( personProfilePage, viewer ) )
+            if ( configuration.ViewProfileAddress.IsNotNullOrWhiteSpace() )
             {
-                return null;
+                return ChatLinkAddress.ReadAll( targets.Select( target => (configuration.ViewProfileAddress, ( IDictionary<string, string> ) new Dictionary<string, string>
+                {
+                    [ChatLinkAddress.PersonGuidName] = target.Guid.ToString(),
+                    [ChatLinkAddress.PersonIdName] = target.Id.ToString()
+                }) ), viewer );
             }
+
+            var page = PageCache.Get( Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES.AsGuid() );
+            var mayView = viewer != null && page?.IsAuthorized( Authorization.VIEW, viewer ) == true;
 
             // The person's key rather than their id, as Rock's own lists link to the page, so the
             // address does not count off the church's records one by one.
-            return new PageReference( personProfilePage, new Dictionary<string, string> { ["PersonId"] = target.IdKey } ).BuildUrl();
+            return targets
+                .Select( target => mayView
+                    ? new PageReference( Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES, new Dictionary<string, string> { ["PersonId"] = target.IdKey } ).BuildUrl()
+                    : null )
+                .ToList();
         }
 
         /// <summary>
@@ -350,11 +349,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // The church's own hosts, the only ones an image may load from as a card opens: its
             // application roots and every domain its active sites answer on, where its images live.
-            var siteHosts = ChatProfileHtml.SiteHostsOf(
-                new[] { GlobalAttributesCache.Value( "PublicApplicationRoot" ), GlobalAttributesCache.Value( "InternalApplicationRoot" ) },
-                SiteCache.GetAllActiveSites().SelectMany( site => site.SiteDomainNames ?? Enumerable.Empty<string>() ) );
-
-            var html = ChatProfileHtml.Sanitize( result.Text, siteHosts );
+            var html = ChatProfileHtml.Sanitize( result.Text, ChatLinkAddress.OwnHosts() );
             return string.IsNullOrWhiteSpace( html ) ? null : html;
         }
 

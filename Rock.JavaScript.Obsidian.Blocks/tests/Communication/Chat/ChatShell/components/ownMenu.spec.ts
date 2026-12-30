@@ -20,6 +20,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
+import type { ChatMenuLinkBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatMenuLinkBag";
 import OwnMenu from "../../../../../src/Communication/Chat/ChatShell/components/ownMenu.partial.obs";
 import { presenceStatusKey } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresenceStatus.partial";
 import { FaceStatus } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -34,12 +35,12 @@ const busy: FaceStatus = { state: "busy", label: ", busy", tip: "Busy, notificat
 
 let wrapper: VueWrapper | null = null;
 
-function mountOwn(status: FaceStatus | null = online, { isPhone = false, ...props }: Record<string, unknown> = {}): VueWrapper {
+function mountOwn(status: FaceStatus | null = online, { isPhone = false, menuLinks, ...props }: Record<string, unknown> = {}): VueWrapper {
     wrapper = mount(OwnMenu, {
         props: { campusName: "Downtown Campus", isStatusShown: true, ...props },
         global: {
             provide: {
-                ...providedSession({ isPhone: isPhone === true, me: { personAliasGuid: self, name: "Jordan Lee" } }),
+                ...providedSession({ isPhone: isPhone === true, menuLinks: menuLinks as ChatMenuLinkBag[] | undefined, me: { personAliasGuid: self, name: "Jordan Lee" } }),
                 [presenceStatusKey as symbol]: { statusOf: (guid: string) => guid === self ? status : null, register: () => () => undefined, now: () => Date.now() }
             }
         },
@@ -237,5 +238,58 @@ describe("on a phone", () => {
         await press(item("appear_offline"));
         expect(w.emitted("status")).toEqual([[{ busy_until: null, appear_offline: true }]]);
         expect(document.querySelector("[data-testid='sheet']")).toBeNull();
+    });
+});
+
+describe("the church's own links", () => {
+    const menuLinks: ChatMenuLinkBag[] = [
+        { title: "Kudos <b>Leaders</b>", url: "/leaderboard", iconCssClass: "ti ti-trophy" },
+        { title: "Give Feedback", url: "https://example.org/feedback", iconCssClass: null }
+    ];
+
+    test.each([false, true])("stand between Status and Settings in the church's order (phone: %s)", async isPhone => {
+        mountOwn(online, { isPhone, menuLinks });
+        await press(button());
+
+        expect(Array.from(document.querySelectorAll("[role='menu'] [data-key]")).map(one => one.getAttribute("data-key"))).toEqual(["status", "link-0", "link-1", "settings"]);
+        expect(item("link-0").querySelector(".chat-menu-label")?.textContent).toBe("Kudos <b>Leaders</b>");
+    });
+
+    test("open in a new tab that cannot reach back, each with its own icon or the plain link", async () => {
+        mountOwn(online, { menuLinks });
+        await press(button());
+
+        const [first, second] = [item("link-0"), item("link-1")];
+        expect(first.tagName).toBe("A");
+        expect(first.getAttribute("href")).toBe("/leaderboard");
+        expect(first.getAttribute("target")).toBe("_blank");
+        expect(first.getAttribute("rel")).toBe("noopener noreferrer");
+        expect(first.querySelector("i")?.className).toBe("ti ti-trophy");
+        expect(first.querySelector("svg")).toBeNull();
+        expect(second.getAttribute("href")).toBe("https://example.org/feedback");
+        expect(second.querySelector("i")).toBeNull();
+        expect(second.querySelector("svg")).not.toBeNull();
+        expect(item("settings").tagName).toBe("BUTTON");
+    });
+
+    test("pressed, close the menu and ask nothing of the chat; Enter follows them too", async () => {
+        const w = mountOwn(online, { menuLinks });
+        await press(button());
+        const followed = jest.fn((event: Event) => event.preventDefault());
+        item("link-0").addEventListener("click", followed);
+        item("link-0").focus();
+        await key("Enter");
+
+        expect(followed).toHaveBeenCalledTimes(1);
+        expect(menus()).toEqual([]);
+        expect(w.emitted("settings")).toBeUndefined();
+        expect(w.emitted("status")).toBeUndefined();
+    });
+
+    test("without any, the menu is Status and Settings as before", async () => {
+        mountOwn();
+        await press(button());
+
+        expect(Array.from(document.querySelectorAll("[role='menu'] [data-key]")).map(one => one.getAttribute("data-key"))).toEqual(["status", "settings"]);
     });
 });

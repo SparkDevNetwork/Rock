@@ -30,6 +30,7 @@ using Rock.Rest.Filters;
 using Rock.Security;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Rest.Chat;
+using Rock.Web.Cache;
 
 #if NETFRAMEWORK
 using FromBodyAttribute = System.Web.Http.FromBodyAttribute;
@@ -184,7 +185,8 @@ namespace Rock.Rest.v2
                         MobilePhone = answer.MobilePhone,
                         MobilePhoneUri = answer.MobilePhoneUri,
                         IsBot = answer.IsBot,
-                        BotDescription = answer.BotDescription
+                        BotDescription = answer.BotDescription,
+                        PersonProfileUrl = ChatSessionHelper.ToPublicUrl( GlobalAttributesCache.Value( "PublicApplicationRoot" ), answer.PersonProfileUrl )
                     } );
                 },
                 ( code, message ) => new ChatMobileProfileDetailsBag { Code = code, Message = message } );

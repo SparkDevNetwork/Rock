@@ -24,6 +24,7 @@ using Rock.Communication.Chat.Platform.Doors;
 using Rock.Data;
 using Rock.Lava;
 using Rock.Model;
+using Rock.Tests.Integration.Communication.Chat.Platform.Configuration;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Utility;
@@ -69,7 +70,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 using ( ChatSyncProjectionFixture.InsideRequest() )
                 using ( var rockContext = new RockContext() )
                 {
-                    AssertNothingShown( ChatDoorHelper.GetProfileDetails( null, scene.Alias( target ), scene.Configuration, Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES, null, rockContext ) );
+                    AssertNothingShown( ChatDoorHelper.GetProfileDetails( null, scene.Alias( target ), scene.Configuration, null, rockContext ) );
                 }
             }
         }
@@ -542,34 +543,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        public void NoLinkIsGivenWithoutAPersonProfilePage()
+        public void TheChurchsOwnAddressIsFilledInForEveryone()
         {
             using ( var scene = new ChatDoorScene() )
             {
+                // Anyone who can chat, with no place on Rock's staff pages.
                 var viewer = scene.AddChatPerson( "Viewer" );
-                MakeRockAdministrator( scene, viewer );
                 var target = AddReachablePerson( scene, "Target" );
+                SetProfilePublic( target, false );
+                Guid personGuid;
+                using ( var rockContext = new RockContext() )
+                {
+                    personGuid = new PersonService( rockContext ).Get( target ).Guid;
+                }
 
-                Assert.IsNull( Details( scene, viewer, scene.Alias( target ), personProfilePage: string.Empty ).PersonProfileUrl, "no page set" );
-                Assert.IsNull( Details( scene, viewer, scene.Alias( target ), personProfilePage: Guid.NewGuid().ToString() ).PersonProfileUrl, "a page since deleted" );
-                Assert.IsTrue( Details( scene, viewer, scene.Alias( target ), personProfilePage: string.Empty ).IsShown, "the card still shows" );
+                Assert.AreEqual( $"https://example.org/p/{personGuid}?id={target}", Details( scene, viewer, scene.Alias( target ), viewProfileAddress: "https://example.org/p/{PersonGuid}?id={PersonId}" ).PersonProfileUrl );
+                Assert.IsNull( Details( scene, viewer, scene.Alias( target ), viewProfileAddress: "javascript:alert(1)" ).PersonProfileUrl, "one stored past the screen" );
             }
         }
 
         [TestMethod]
-        public void MayViewProfileAsksThePageForTheViewer()
+        public void TheChurchsOwnPageAsksItsOwnSecurity()
         {
             using ( var scene = new ChatDoorScene() )
             {
                 var plain = scene.AddChatPerson( "Plain" );
                 var administrator = scene.AddChatPerson( "Administrator" );
                 MakeRockAdministrator( scene, administrator );
+                var target = AddReachablePerson( scene, "Target" );
+                var page = PageCache.Get( Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES.AsGuid() );
 
-                Assert.IsTrue( MayViewProfile( administrator ), "an administrator" );
-                Assert.IsFalse( MayViewProfile( plain ), "anyone who can chat" );
-                Assert.IsFalse( MayViewProfile( null ), "nobody signed in" );
-                Assert.IsFalse( MayViewProfile( administrator, string.Empty ), "no page set" );
-                Assert.IsFalse( MayViewProfile( administrator, Guid.NewGuid().ToString() ), "a page since deleted" );
+                using ( ChatLinkAddressDatabaseTests.WithRoute( "page/{PageId}" ) )
+                {
+                    var address = $"/page/{page.Id}?PersonId={{PersonId}}";
+                    Assert.AreEqual( $"/page/{page.Id}?PersonId={target}", Details( scene, administrator, scene.Alias( target ), viewProfileAddress: address ).PersonProfileUrl );
+                    Assert.IsNull( Details( scene, plain, scene.Alias( target ), viewProfileAddress: address ).PersonProfileUrl );
+                }
             }
         }
 
@@ -666,27 +675,18 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         #region Helpers
 
         /// <summary>
-        /// The door's answer, with Rock's own person profile page as the block's setting unless a
-        /// case names another.
+        /// The door's answer, with Rock's own person page behind View Profile unless a case names
+        /// an address.
         /// </summary>
-        private static ChatProfileDetailsBag Details( ChatDoorScene scene, int viewerId, Guid personAliasGuid, Func<IDictionary<string, object>> mergeFields = null, string personProfilePage = Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES )
+        private static ChatProfileDetailsBag Details( ChatDoorScene scene, int viewerId, Guid personAliasGuid, Func<IDictionary<string, object>> mergeFields = null, string viewProfileAddress = null )
         {
             using ( ChatSyncProjectionFixture.InsideRequest() )
             using ( var rockContext = new RockContext() )
             {
                 var viewer = new PersonService( rockContext ).Get( viewerId );
+                scene.Configuration.ViewProfileAddress = viewProfileAddress;
 
-                return ChatDoorHelper.GetProfileDetails( viewer, personAliasGuid, scene.Configuration, personProfilePage, mergeFields ?? ( () => LavaHelper.GetCommonMergeFields( null, viewer ) ), rockContext );
-            }
-        }
-
-        private static bool MayViewProfile( int? viewerId, string personProfilePage = Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES )
-        {
-            using ( var rockContext = new RockContext() )
-            {
-                var viewer = viewerId.HasValue ? new PersonService( rockContext ).Get( viewerId.Value ) : null;
-
-                return ChatDoorHelper.MayViewProfile( personProfilePage, viewer );
+                return ChatDoorHelper.GetProfileDetails( viewer, personAliasGuid, scene.Configuration, mergeFields ?? ( () => LavaHelper.GetCommonMergeFields( null, viewer ) ), rockContext );
             }
         }
 

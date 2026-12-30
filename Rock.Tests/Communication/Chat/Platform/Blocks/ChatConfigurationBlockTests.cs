@@ -24,6 +24,7 @@ using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
+using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Utility;
 
 using MissedEmailState = Rock.Communication.Chat.Platform.Events.ChatPlatformEventHelper.MissedEmailState;
@@ -69,6 +70,62 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
         }
 
         #endregion What the browser is sent
+
+        #region Links
+
+        [TestMethod]
+        public void Links_AreStoredTrimmedAndShownAsStored()
+        {
+            var bag = new ChatConfigurationBag
+            {
+                MinimumAge = 13,
+                ViewProfileAddress = " https://example.org/p/{PersonGuid} ",
+                MenuLinks = new List<ChatMenuLinkBag>
+                {
+                    new ChatMenuLinkBag { Title = " Kudos ", Url = " /leaderboard ", IconCssClass = "ti  ti-trophy" },
+                    new ChatMenuLinkBag { Title = "", Url = " ", IconCssClass = null },
+                    new ChatMenuLinkBag { Title = "Feedback", Url = "https://example.org/f", IconCssClass = " " }
+                }
+            };
+
+            var result = ChatPlatformConfigurationService.SaveConfiguration( EverySettingOf( bag ), true, EveryDataViewIsOfPeople );
+            Assert.IsNull( result.RefusalMessage );
+
+            var stored = new ChatPlatformConfiguration();
+            ChatPlatformConfigurationService.ChurchSettings["menuLinks"]( stored, result.Configuration );
+            ChatPlatformConfigurationService.ChurchSettings["viewProfileAddress"]( stored, result.Configuration );
+            var shown = ChatPlatformConfigurationService.ToConfigurationBag( stored.ToJson().FromJsonOrNull<ChatPlatformConfiguration>() );
+
+            Assert.AreEqual( "https://example.org/p/{PersonGuid}", shown.ViewProfileAddress );
+            Assert.AreEqual( "Kudos|/leaderboard|ti ti-trophy, Feedback|https://example.org/f|", string.Join( ", ", shown.MenuLinks.Select( l => $"{l.Title}|{l.Url}|{l.IconCssClass}" ) ) );
+        }
+
+        [TestMethod]
+        public void Links_ABadOneIsRefusedBeforeAnythingChanges()
+        {
+            var asked = 0;
+            void AssertRefused( string says, ChatConfigurationBag bag, string name )
+            {
+                bag.ArePointsEnabled = true;
+                var result = ChatPlatformConfigurationService.SaveConfiguration( Changed( bag, name, "arePointsEnabled" ), true, EveryDataViewIsOfPeople, enabled =>
+                {
+                    asked++;
+                    return enabled;
+                } );
+
+                Assert.IsFalse( result.IsSaved );
+                StringAssert.Contains( result.RefusalMessage, says );
+                Assert.AreEqual( 0, asked, "Chat Points was changed though the save was refused" );
+            }
+
+            AssertRefused( "View Profile Address", new ChatConfigurationBag { ViewProfileAddress = "javascript:alert(1)" }, "viewProfileAddress" );
+            AssertRefused( "{Person}", new ChatConfigurationBag { ViewProfileAddress = "/p/{Person}" }, "viewProfileAddress" );
+            AssertRefused( "{PersonGuid} or {PersonId}", new ChatConfigurationBag { ViewProfileAddress = "https://example.org/people" }, "viewProfileAddress" );
+            AssertRefused( "Kudos", new ChatConfigurationBag { MenuLinks = new List<ChatMenuLinkBag> { new ChatMenuLinkBag { Title = "Kudos", Url = "//example.org" } } }, "menuLinks" );
+            AssertRefused( "Tabler", new ChatConfigurationBag { MenuLinks = new List<ChatMenuLinkBag> { new ChatMenuLinkBag { Title = "Kudos", Url = "/a", IconCssClass = "fa fa-star" } } }, "menuLinks" );
+        }
+
+        #endregion Links
 
         [TestMethod]
         public void Points_OnlyAnEditorMayChangeTheSwitch()

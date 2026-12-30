@@ -87,11 +87,5 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         /// or a person carries from. A campus renamed shows at the next page load.
         /// </summary>
         public List<ChatCampusBag> Campuses { get; set; }
-
-        /// <summary>
-        /// Gets or sets a value indicating whether the block's Person Profile Page lets this
-        /// person view it, asked as the page was built: a profile offers View profile only then.
-        /// </summary>
-        public bool MayViewProfile { get; set; }
     }
 }

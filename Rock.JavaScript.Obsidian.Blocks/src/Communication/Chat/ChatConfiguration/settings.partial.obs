@@ -133,6 +133,20 @@
             </div>
         </div>
 
+        <SectionHeader class="margin-t-lg" title="Links" description="Where chat leads people outside it. Each opens in a new tab." />
+        <div class="row">
+            <div class="col-md-6">
+                <TextBox v-model="form.viewProfileAddress"
+                         label="View Profile Address"
+                         placeholder="Rock's person page"
+                         help="Where View Profile leads. Write {PersonGuid} or {PersonId} where the person goes, such as https://example.org/profile/{PersonGuid}. Leave blank for Rock's own person page. For a page of this Rock, only people who may view that page see the button. A site outside this Rock is given the person's Guid or Id."
+                         :disabled="isLocked" />
+            </div>
+            <div class="col-md-6">
+                <MenuLinks v-model="form.menuLinks" :isDisabled="isLocked" />
+            </div>
+        </div>
+
         <NotificationBox v-if="message" class="chat-configuration-message" :class="messageAlertType === AlertType.Warning ? 'text-interface-stronger' : ''" :alertType="messageAlertType">
             {{ message }}
         </NotificationBox>
@@ -162,6 +176,7 @@
     import { useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { ChatConfigurationBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatConfiguration/chatConfigurationBag";
     import { computed, PropType, ref } from "vue";
+    import MenuLinks from "./menuLinks.partial.obs";
     import { changedSettings, firstChatAddress, isChangedElsewhere, lowestMinimumAge, teenSentence, toFormModel, toSaveBox } from "./viewModel.partial";
 
     /** Said when a save was sent and nothing told what became of it. */

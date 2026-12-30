@@ -29,6 +29,8 @@ using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Model;
+using Rock.Security;
+using Rock.Security.SecurityGrantRules;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.ViewModels.Utility;
 using Rock.Web.Cache;
@@ -121,6 +123,7 @@ namespace Rock.Blocks.Communication.Chat
                 }
 
                 box.Configuration = bag;
+                box.SecurityGrantToken = GetIconLibrariesGrant();
                 box.Administrators = PeopleList( Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS ).Read();
                 box.BannedPeople = PeopleList( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST ).Read();
             }
@@ -130,6 +133,33 @@ namespace Rock.Blocks.Communication.Chat
             }
 
             return box;
+        }
+
+        /// <inheritdoc/>
+        protected override string RenewSecurityGrantToken()
+        {
+            return GetIconLibrariesGrant();
+        }
+
+        /// <summary>
+        /// Lets somebody who may edit these settings choose an icon for a link, though they may not
+        /// view the defined type Rock lists its icon libraries in.
+        /// </summary>
+        private string GetIconLibrariesGrant()
+        {
+            var iconLibraries = DefinedTypeCache.Get( Rock.SystemGuid.DefinedType.ICON_LIBRARIES );
+            if ( iconLibraries == null || !BlockCache.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson ) )
+            {
+                return null;
+            }
+
+            var grant = new SecurityGrant().AddRule( new EntitySecurityGrantRule( iconLibraries.CachedEntityTypeId, iconLibraries.Id ) );
+            foreach ( var library in iconLibraries.DefinedValues )
+            {
+                grant.AddRule( new EntitySecurityGrantRule( library.CachedEntityTypeId, library.Id ) );
+            }
+
+            return grant.ToToken();
         }
 
         #endregion RockBlockType Implementation

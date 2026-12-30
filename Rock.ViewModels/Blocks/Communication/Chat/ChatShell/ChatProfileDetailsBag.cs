@@ -53,8 +53,8 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
         public string LavaHtml { get; set; }
 
         /// <summary>
-        /// Gets or sets the address of the person's page in Rock, the block's person profile page,
-        /// set only when the person asking may view that page and chat shows them the person;
+        /// Gets or sets the address View Profile opens for the person, the church's own or else
+        /// Rock's person page, set only when the viewer may open it and chat shows them the person;
         /// set whether or not the person shows their details, since the page has its own security.
         /// </summary>
         public string PersonProfileUrl { get; set; }

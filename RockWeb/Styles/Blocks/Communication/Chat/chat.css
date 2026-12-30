@@ -212,6 +212,8 @@
     --chat-fs-title: 16px;
     /* The one larger heading: each step's of the welcome guide, a page of its own over the chat. */
     --chat-fs-display: 24px;
+    /* An icon of Rock's icon fonts, which a church chooses, beside the chat's own of the same size. */
+    --chat-fs-glyph: 18px;
     --chat-emoji-sm: 16px;
     --chat-emoji-md: 22px;
     --chat-emoji-lg: 28px;
