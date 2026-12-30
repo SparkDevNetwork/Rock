@@ -1812,6 +1812,33 @@ namespace Rock.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// Which of some rooms a person may see now: those they are in, and those everyone sees,
+        /// but none they are banned from and none that is no longer in chat.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="personId">The person.</param>
+        /// <param name="channelGuids">The rooms asked about.</param>
+        /// <returns>The rooms among them the person may see.</returns>
+        internal static HashSet<Guid> RoomsOpenTo( RockContext rockContext, ChatPlatformConfiguration configuration, int personId, IReadOnlyCollection<Guid> channelGuids )
+        {
+            var changes = new ChatPlatformSyncHelper.ImmediateChanges();
+            changes.PersonIds.Add( personId );
+            foreach ( var channelGuid in channelGuids )
+            {
+                changes.ChannelGuids.Add( channelGuid );
+                changes.MemberKeys.Add( (channelGuid, personId) );
+            }
+
+            var projection = ChatPlatformSyncHelper.ReadScopedProjection( rockContext, configuration, changes );
+            var rows = projection.Members.Where( m => m.PersonId == personId ).ToLookup( m => m.ChannelGuid );
+
+            return new HashSet<Guid>( channelGuids.Where( g => projection.Channels.TryGetValue( g, out var channel )
+                && !rows[g].Any( m => m.IsBanned )
+                && ( rows[g].Any() || channel.IsPublic || channel.IsAlwaysShown ) ) );
+        }
+
+        /// <summary>
         /// Why the caller may not add or remove people here: in a shared channel they need to
         /// manage its members, in a conversation of more than two they need to be in it and to
         /// hold Direct Message Access.

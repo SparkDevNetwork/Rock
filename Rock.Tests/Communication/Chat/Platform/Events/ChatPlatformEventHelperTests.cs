@@ -713,6 +713,21 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 1, world.Sent.Count, "the email went out again" );
         }
 
+        /// <summary>
+        /// Without knowing which rooms the person may still see, no name goes out; the event comes
+        /// back for another try.
+        /// </summary>
+        [TestMethod]
+        public void Run_WhichRoomsAreOpenCannotBeRead_SendsNothingAndComesBack()
+        {
+            var world = new World { RoomsOpenTo = rooms => throw new InvalidOperationException( "the database could not be reached" ) };
+            world.Platform.ClaimsInTurn( Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+
+            Assert.AreEqual( 1, world.Run().Failed );
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length );
+        }
+
         [TestMethod]
         public void Run_EveryAcknowledgementLanded_StoresNothing()
         {
@@ -1809,6 +1824,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public Func<Guid, Action<int, int>> ResolvePointsWriter { get; set; } = guid => null;
 
+            /// <summary>
+            /// Which rooms the person may still see: all of them, unless a test closes some.
+            /// </summary>
+            public Func<IReadOnlyCollection<Guid>, HashSet<Guid>> RoomsOpenTo { get; set; } = rooms => new HashSet<Guid>( rooms );
+
             public FakePlatform Platform { get; }
 
             public List<string> Steps { get; } = new List<string>();
@@ -1887,6 +1907,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                         ReadCasePageUrl = caseId => "https://church.example.org/communications/chat-reports/" + caseId,
                         MayReadCases = MayReadCases,
                         MayOpenChatPage = MayOpenChatPage,
+                        ReadRoomsOpenTo = ( rockContext, personId, rooms ) => RoomsOpenTo( rooms ),
                         TimeZone = Phoenix,
                         MinimumAge = MinimumAge,
                         OrganizationEmail = OrganizationEmail,

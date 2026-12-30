@@ -195,6 +195,14 @@ namespace Rock.Communication.Chat.Platform.Events
             public Func<Person, RockContext, bool> MayOpenChatPage { get; set; } = ( person, rockContext ) => true;
 
             /// <summary>
+            /// Which of some rooms a person may see now, by Rock's own records. The email names no
+            /// other: the platform listed them when it was asked, and the person may have been taken
+            /// out of one since.
+            /// </summary>
+            public Func<RockContext, int, IReadOnlyCollection<Guid>, HashSet<Guid>> ReadRoomsOpenTo { get; set; } = ( rockContext, personId, channelGuids ) =>
+                ChatDoorHelper.RoomsOpenTo( rockContext, ChatPlatformConfigurationService.Read(), personId, channelGuids );
+
+            /// <summary>
             /// The organization's email address, whose domain a no-reply sender is made at where the
             /// template names no sender.
             /// </summary>
@@ -1251,6 +1259,15 @@ namespace Rock.Communication.Chat.Platform.Events
             if ( refusal != null )
             {
                 options.Logger.LogInformation( "A missed chat email was not sent: {Reason}. {EventId}", refusal, platformEvent.EventId );
+                return EventOutcome.NotSent;
+            }
+
+            // Before any name is read, so a room closed to the person puts nothing in the email.
+            var open = options.ReadRoomsOpenTo( rockContext, recipient.Id, payload.Conversations.Select( c => c.Channel ).Distinct().ToList() );
+            payload.Conversations.RemoveAll( c => !open.Contains( c.Channel ) );
+            if ( !payload.Conversations.Any() )
+            {
+                options.Logger.LogInformation( "A missed chat email was not sent: the person may no longer see what it lists. {EventId}", platformEvent.EventId );
                 return EventOutcome.NotSent;
             }
 
