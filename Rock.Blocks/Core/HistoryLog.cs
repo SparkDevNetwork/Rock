@@ -473,11 +473,16 @@ namespace Rock.Blocks.Core
                 // Only exclude related entities that still exist and are not authorized. If the related entity no longer
                 // exists (e.g., a deleted UserLogin), keep the history so the audit trail of the deletion is preserved
                 // (issue #6956). Direct Auth rules cached against a deleted entity are still honored as a fallback.
-                var disallowedRelatedEntityIds = GetUnauthorizedRelatedEntityIds( historyService, historyQry ).ToList();
-                if ( disallowedRelatedEntityIds.Any() )
+                // An id alone names no entity, since one of another type can have the same.
+                foreach ( var disallowed in GetUnauthorizedRelatedEntityIds( historyService, historyQry ) )
                 {
+                    var relatedEntityTypeId = disallowed.Key;
+                    var disallowedRelatedEntityIds = disallowed.Value;
+
                     historyQry = historyQry.Where( a =>
                         !a.RelatedEntityId.HasValue
+                        || !a.RelatedEntityTypeId.HasValue
+                        || a.RelatedEntityTypeId.Value != relatedEntityTypeId
                         || !disallowedRelatedEntityIds.Contains( a.RelatedEntityId.Value ) );
                 }
             }
@@ -706,12 +711,12 @@ namespace Rock.Blocks.Core
         /// </summary>
         /// <param name="historyService">The history service.</param>
         /// <param name="historyQry">The current filtered history query.</param>
-        /// <returns>A list of unauthorized related entity identifiers.</returns>
-        private List<int> GetUnauthorizedRelatedEntityIds( HistoryService historyService, IQueryable<History> historyQry )
+        /// <returns>The unauthorized related entity identifiers of each related entity type that has any.</returns>
+        private Dictionary<int, List<int>> GetUnauthorizedRelatedEntityIds( HistoryService historyService, IQueryable<History> historyQry )
         {
             EnsureRelatedEntityLookup( historyService, historyQry );
 
-            var unauthorizedRelatedEntityIds = new List<int>();
+            var unauthorizedRelatedEntityIdsByType = new Dictionary<int, List<int>>();
             var currentPerson = RequestContext.CurrentPerson;
 
             foreach ( var kvp in _referencedRelatedEntityIdsByType )
@@ -719,6 +724,7 @@ namespace Rock.Blocks.Core
                 var relatedEntityTypeId = kvp.Key;
                 var referencedIds = kvp.Value;
                 var entityLookup = _existingRelatedEntitiesByType[relatedEntityTypeId];
+                var unauthorizedRelatedEntityIds = new List<int>();
 
                 foreach ( var relatedEntityId in referencedIds )
                 {
@@ -743,9 +749,14 @@ namespace Rock.Blocks.Core
                         }
                     }
                 }
+
+                if ( unauthorizedRelatedEntityIds.Any() )
+                {
+                    unauthorizedRelatedEntityIdsByType.Add( relatedEntityTypeId, unauthorizedRelatedEntityIds );
+                }
             }
 
-            return unauthorizedRelatedEntityIds;
+            return unauthorizedRelatedEntityIdsByType;
         }
 
         /// <summary>
