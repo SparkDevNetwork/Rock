@@ -18,9 +18,10 @@
 // from, keeping only the newest card's answer. Rock's half of the card, the email, phone and
 // template it alone holds, is asked beside the platform's person; a person who shows details is
 // drawn once both have answered or a short wait has passed, so the card rarely grows after it
-// appears, and each person's answer is kept for the visit. A member's Message reads the same
-// person, for their messaging rights. Once stopped, nothing more is asked and no answer still on
-// its way reaches the screen.
+// appears. Rock is asked at every opening and no answer of its is kept, since the person may have
+// taken a number or an address back meanwhile. A member's Message reads the same person, for their
+// messaging rights. Once stopped, nothing more is asked and no answer still on its way reaches the
+// screen.
 import { reactive } from "vue";
 import { ChatProfileDetailsBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatProfileDetailsBag";
 import { failedWords, placeSentence } from "../errors.partial";
@@ -137,13 +138,8 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
     let isChangedWhileOpening = false;
     let cardWaitTimer: ReturnType<typeof setTimeout> | null = null;
 
-    // Rock's answer for each person showing details this visit, by alias in lower case, so a card
-    // opened again is whole at once. An answer showing nothing is never kept: the person may turn
-    // their details on, and a refusal for reading too many people in a minute looks the same.
-    const rockAnswers = new Map<string, ChatProfileDetailsBag>();
-
-    // Each ask of Rock moves this on, so only the newest is drawn or kept: after quick changes of
-    // the person's own switch, an older answer arriving last would show what they no longer chose.
+    // Each ask of Rock moves this on, so only the newest is drawn: after quick changes of the
+    // person's own switch, an older answer arriving last would show what they no longer chose.
     let rockAsk = 0;
 
     /** The card and a member's Message share the platform's current profile and messaging rights. */
@@ -196,15 +192,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
 
         const ask = ++rockAsk;
         const details = await door(personAliasGuid).catch(() => null);
-        if (ask !== rockAsk) {
-            return undefined;
-        }
-
-        if (details?.isShown) {
-            rockAnswers.set(personAliasGuid.toLowerCase(), details);
-        }
-
-        return details;
+        return ask === rockAsk ? details : undefined;
     }
 
     /** A card still reading its person for the first time is read again once that answer is drawn. */
@@ -235,12 +223,11 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
             cancelCardWait();
             const generation = ++cardGeneration;
             isChangedWhileOpening = false;
-            const kept = rockAnswers.get(personAliasGuid.toLowerCase());
             const card: ProfileCardState = {
                 personAliasGuid,
                 channelId,
                 person: null,
-                rock: kept ? { kind: "answered", details: kept } : dependencies.getProfileDetails ? { kind: "loading" } : { kind: "failed" }
+                rock: dependencies.getProfileDetails ? { kind: "loading" } : { kind: "failed" }
             };
             state.card = card;
 
@@ -317,8 +304,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 return;
             }
 
-            // What Rock answered before the change no longer holds, here or at the next open.
-            rockAnswers.delete(card.personAliasGuid.toLowerCase());
+            // What Rock answered before the change no longer holds.
             state.card = { ...card, rock: { kind: "loading" } };
 
             const generation = cardGeneration;

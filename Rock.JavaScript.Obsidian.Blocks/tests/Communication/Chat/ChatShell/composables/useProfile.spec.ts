@@ -397,7 +397,7 @@ describe("the profile card's details from Rock", () => {
         expect(s.profile.state.card?.rock).toEqual({ kind: "loading" });
     });
 
-    test("each person's answer is kept for the visit, so their card opens whole without asking again", async () => {
+    test("a card opened again asks Rock again, so a number or address taken off meanwhile is never shown", async () => {
         const s = setup();
         s.profile.openCard(anna, team);
         s.detailsCalls[0].answer.resolve(shown("anna@example.org"));
@@ -405,13 +405,40 @@ describe("the profile card's details from Rock", () => {
         await settle();
         s.profile.closeCard();
 
-        s.profile.openCard(anna.toUpperCase(), team);
-        expect(s.detailsCalls).toHaveLength(1);
-        expect(s.profile.state.card?.rock).toEqual({ kind: "answered", details: shown("anna@example.org") });
+        s.profile.openCard(anna, team);
+        expect(s.detailsCalls).toHaveLength(2);
+        expect(s.profile.state.card?.rock).toEqual({ kind: "loading" });
 
+        // Rock is slow: the card draws with her name, and nothing of what Rock said before.
         s.personCalls[1].answer.resolve({ ok: true, person: profile(anna, "Anna") });
+        jest.advanceTimersByTime(profileDetailsWait);
         await settle();
         expect(s.profile.state.card?.person?.nick_name).toBe("Anna");
+        expect(s.profile.state.card?.rock).toEqual({ kind: "loading" });
+
+        const now: ChatProfileDetailsBag = { isShown: true, email: null, mobilePhone: null, mobilePhoneUri: null, lavaHtml: null };
+        s.detailsCalls[1].answer.resolve(now);
+        await settle();
+        expect(s.profile.state.card?.rock).toEqual({ kind: "answered", details: now });
+    });
+
+    test("a card opened again draws once, whole, when Rock answers in time", async () => {
+        const s = setup();
+        s.profile.openCard(anna, team);
+        s.detailsCalls[0].answer.resolve(shown("anna@example.org"));
+        s.personCalls[0].answer.resolve({ ok: true, person: profile(anna, "Anna") });
+        await settle();
+        s.profile.closeCard();
+
+        s.profile.openCard(anna, team);
+        s.personCalls[1].answer.resolve({ ok: true, person: profile(anna, "Anna") });
+        await settle();
+        expect(s.profile.state.card?.person).toBeNull();
+
+        s.detailsCalls[1].answer.resolve(shown("anna@example.org"));
+        await settle();
+        expect(s.profile.state.card?.person?.nick_name).toBe("Anna");
+        expect(s.profile.state.card?.rock).toEqual({ kind: "answered", details: shown("anna@example.org") });
     });
 
     test("a failed answer is not kept, so the next open asks again", async () => {
@@ -426,7 +453,7 @@ describe("the profile card's details from Rock", () => {
         expect(s.detailsCalls).toHaveLength(2);
     });
 
-    test("after the person's own switch is saved, their open card asks Rock again and keeps the new answer", async () => {
+    test("after the person's own switch is saved, their open card asks Rock again", async () => {
         const s = setup();
         s.profile.openCard(anna, team);
         s.detailsCalls[0].answer.resolve({ isShown: false });
@@ -444,10 +471,6 @@ describe("the profile card's details from Rock", () => {
 
         s.detailsCalls[1].answer.resolve(shown("anna@example.org"));
         await settle();
-        expect(s.profile.state.card?.rock).toEqual({ kind: "answered", details: shown("anna@example.org") });
-
-        s.profile.closeCard();
-        s.profile.openCard(anna, team);
         expect(s.profile.state.card?.rock).toEqual({ kind: "answered", details: shown("anna@example.org") });
     });
 
