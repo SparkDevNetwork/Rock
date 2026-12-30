@@ -427,10 +427,7 @@ namespace Rock.Communication.Chat.Platform.Doors
 
             // From the database, since the caller was read before the change. A person who never chose
             // follows the church's default, as the projection tells the platform.
-            var chosen = new PersonService( rockContext ).Queryable()
-                .Where( p => p.Id == caller.Id )
-                .Select( p => new { p.IsChatProfilePublic, p.IsChatOpenDirectMessageAllowed } )
-                .Single();
+            var chosen = new PersonService( rockContext ).GetSelect( caller.Id, p => new { p.IsChatProfilePublic, p.IsChatOpenDirectMessageAllowed } );
 
             return new ChatMobilePersonSettingsBag
             {

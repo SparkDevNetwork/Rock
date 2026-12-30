@@ -180,8 +180,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
 
                 Stand( app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller, Setting = "profile_details", Value = false } ), false, true );
                 Stand( app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller } ), false, true );
+
+                scene.WaitForPushes();
+                scene.Platform.PushDelay = TimeSpan.FromSeconds( 4 );
+                var late = app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller, Setting = "open_dm", Value = false } );
+                Stand( late, false, false );
+                Assert.AreEqual( true, ( bool? ) late["isPending"], "Rock saved it, and chat had not taken it yet" );
+
                 Assert.IsNull( scene.Person( bo ).IsChatProfilePublic );
                 Assert.IsNull( scene.Person( bo ).IsChatOpenDirectMessageAllowed );
+
+                // Bo never chose, so follows the church when it changes its mind. An import may leave a
+                // record type empty until Rock next saves the person, and chat lets them in all the same.
+                using ( var rockContext = new RockContext() )
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [RecordTypeValueId] = NULL WHERE [Id] = @p0", bo );
+                    ChatPlatformConfigurationService.Change( rockContext, stored =>
+                    {
+                        stored.AreChatProfilesVisible = false;
+                        stored.IsOpenDirectMessagingAllowed = true;
+                    } );
+                }
+
+                Stand( app.Post( bo, "person-settings", new { CallerPersonAliasGuid = scene.Alias( bo ) } ), false, true );
             }
         }
 
