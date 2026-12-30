@@ -581,6 +581,7 @@
                                       @follow="onFollowThread"
                                       @refresh="shell.threads.refreshThread"
                                       @seen="shell.threads.seen"
+                                      @jumped="shell.threads.jumped"
                                       @retry="onRetry"
                                       @discard="onDiscardRow($event, 'panel')"
                                       @jump="onJump($event, true)"

@@ -469,6 +469,10 @@
         (e: "follow", isFollowing: boolean): void,
         (e: "refresh"): void,
         (e: "seen", messageId: number): void,
+
+        /** The thread is about to stand at a reply asked for, away from its newest. */
+        (e: "jumped"): void,
+
         /** A failed reply's own Try again: the replies to send again, oldest first. */
         (e: "retry", localIds: string[]): void,
         (e: "discard", localId: string): void,
@@ -772,6 +776,7 @@
             return;
         }
 
+        emit("jumped");
         const element = scroller();
         if (element) {
             reader.hold(`[data-reply-id='${id}']`, (element.clientHeight - row.offsetHeight) / 2);

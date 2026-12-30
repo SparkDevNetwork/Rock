@@ -52,7 +52,7 @@ import {
     ThreadUpdatedEvent,
     TimelineMessage
 } from "../types.partial";
-import { defaultCatchUp, Timelines } from "./useHistory.partial";
+import { defaultCatchUp, heldRows, Timelines } from "./useHistory.partial";
 import { countsOf, ThreadCounts, holdMessage, isMessageChange, maskHeld, MessageMask } from "../heldMessage.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import type { Presence } from "./usePresence.partial";
@@ -227,6 +227,9 @@ export type Threads = {
 
     /** A reply of the open thread was on screen. */
     seen: (messageId: number) => void;
+
+    /** The open thread was brought to a reply, over others not on screen, which stay unread. */
+    jumped: () => void;
 
     /** Closes the thread and saves its position if a newer reply was seen. */
     closeThread: () => Promise<void>;
@@ -765,6 +768,13 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
      * closes at once, and a thread opened while the save is out is tracked from its own place.
      */
     async function leaveThread(): Promise<void> {
+        // Opening it took its mark away. Where a jump left replies unread the mark comes back here,
+        // since with nothing read there is no save whose answer would bring it.
+        const left = state.thread;
+        if (left?.following && reader.hasGap()) {
+            applySaved(left.channelId, left.rootId, { thread_unread: true });
+        }
+
         threadOpen++;
         threadRead++;
         state.thread = null;
@@ -1292,6 +1302,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         },
 
         seen: reader.seen,
+
+        jumped: (): void => reader.jumped(() => heldRows(state.thread?.replies ?? [], state.thread?.hasMore ?? false, state.thread?.readCursor ?? null, dependencies.personAliasGuid)),
 
         closeThread: () => leaveThread(),
 

@@ -413,6 +413,7 @@ describe("a reader at the newest reply", () => {
             await nextTick();
 
             expect(asked).toEqual([`set ${centred}`]);
+            expect(w.emitted("jumped")).toHaveLength(1);
             expect(focus).toHaveBeenCalledWith({ preventScroll: true });
             expect(w.findAll("[data-reply-id='42']").length).toBe(1);
         });

@@ -126,6 +126,9 @@ export type ReadTracker<K = string> = {
      */
     jumped: (held: () => HeldRows) => void;
 
+    /** Whether a jump went over news that has still not been on screen. */
+    hasGap: () => boolean;
+
     /** The person says it is read up to this message, whatever was on screen. */
     readTo: (messageId: number) => void;
 
@@ -375,6 +378,11 @@ export function createReadTracker<K = string, A = MarkReadResult>(dependencies: 
         // what was on screen before a second jump still was
         jumped: (held: () => HeldRows): void => {
             jump = { held, onScreen: jump?.onScreen ?? new Set() };
+        },
+
+        hasGap: (): boolean => {
+            const rows = jump?.held();
+            return !!rows && rows.nextNews(Math.max(newestSeen ?? 0, rows.readTo)) !== null;
         },
 
         readTo: (messageId: number): void => {

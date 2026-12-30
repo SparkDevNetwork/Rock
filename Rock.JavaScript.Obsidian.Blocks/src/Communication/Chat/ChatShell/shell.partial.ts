@@ -31,7 +31,7 @@ import { Connection, ConnectionState, createConnection, probeRock } from "./conn
 import type { CallKind, CallResult } from "./platformCall.partial";
 import { computeBackoff } from "./platformCall.partial";
 import { createDirectMessages, DirectMessages, DoorResult, isNewMessageShown } from "./composables/useDirectMessage.partial";
-import { createTimelines, nextNewsIn, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
+import { createTimelines, heldRows, TimelineDependencies, Timelines } from "./composables/useHistory.partial";
 import { createMessageMotion, MessageMotion } from "./messageMotion.partial";
 import { createKeepaliveSave, createMarkAll, createReadTracker, createTabReads, createUnreadMarks, MarkAll, PageEventTargets, ReadTracker, TabReads } from "./composables/useMarkRead.partial";
 import { createRealtimeHub, RealtimeClientLike, RealtimeHub, realtimeOptions } from "./composables/useRealtimeHub.partial";
@@ -2054,12 +2054,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 tracker.jumped(() => {
                     const window = timelines.windowOf(channelId);
                     const { messages, hasMore } = window ?? timelines.state(channelId);
-                    return {
-                        from: hasMore ? messages[0]?.id ?? 0 : 0,
-                        newest: window ? null : messages[messages.length - 1]?.id ?? null,
-                        readTo: channels.rowOf(channelId)?.read_cursor ?? 0,
-                        nextNews: messageId => nextNewsIn(messages, messageId, personAliasGuid)
-                    };
+                    return heldRows(messages, hasMore, channels.rowOf(channelId)?.read_cursor ?? null, personAliasGuid, !window);
                 });
             }
         },

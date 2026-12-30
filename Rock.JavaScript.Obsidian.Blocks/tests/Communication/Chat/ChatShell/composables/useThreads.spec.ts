@@ -1065,6 +1065,32 @@ describe("the thread's read position", () => {
         expect(threads.state.thread).toBeNull();
     });
 
+    // The replies above and below the one a link names were never on screen.
+    test("after a jump moves only over replies read on from the first unread, until the newest is seen", async () => {
+        const saved = async (readCursor: number | null, seen: number[]): Promise<unknown[]> => {
+            const { threads, callsTo } = await opened(readCursor);
+            threads.jumped();
+            seen.forEach(id => threads.seen(id));
+            await threads.closeThread();
+            return callsTo("chat_mark_thread_read").map(c => c.args.p_message_id);
+        };
+
+        expect(await saved(41, [42])).toEqual([42]);
+        expect(await saved(null, [42])).toEqual([]);
+        expect(await saved(null, [42, 43])).toEqual([43]);
+    });
+
+    test.each([["left unread", [42], true], ["were read to the newest", [42, 43], false]] as const)("a jump whose replies %s leaves the root's mark so, with no answer to a save", async (_what, seen, isUnread) => {
+        const { threads, timelines, answers } = await setup({ messages: [root(40, { thread_unread: true })], read_cursor: null, unread_count: 0, has_more: false });
+        answers.chat_get_thread_history = [threadAnswer(root(40), [reply(43, 40), reply(42, 40), reply(41, 40)], { read_cursor: null })];
+        answers.chat_mark_thread_read = [offline];
+        await threads.openThread(channel, 40);
+        threads.jumped();
+        seen.forEach(id => threads.seen(id));
+        await threads.closeThread();
+        expect(timelineRoot(timelines, 40).thread_unread).toBe(isUnread);
+    });
+
     test("is not saved on close when nothing newer than the stored position was seen", async () => {
         const { threads, callsTo } = await opened(43);
         threads.seen(42);

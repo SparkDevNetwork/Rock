@@ -48,6 +48,7 @@ import { defaultLimits, PlatformLimits } from "./useSession.partial";
 import { isNews } from "../feedLayout.partial";
 import { FieldGroup, heldRevision, layNewer, MessageRevisions, revOf, takeChange } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
+import type { HeldRows } from "./useMarkRead.partial";
 import type { Presence } from "./usePresence.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
@@ -398,8 +399,28 @@ function positionOf(messages: readonly TimelineMessage[], id: number): number {
     return low;
 }
 
+/**
+ * A held list as the read tracker judges a row after a jump, a conversation's and a thread's alike.
+ *
+ * @param messages The messages held, ordered by id.
+ * @param hasMore Whether older ones are not held.
+ * @param readTo The stored position, or null where there is none.
+ * @param personAliasGuid The reader, whose own messages are no news.
+ * @param isToNewest Whether the list reaches the newest message, which a window far back does not.
+ *
+ * @returns The rows held.
+ */
+export function heldRows(messages: readonly TimelineMessage[], hasMore: boolean, readTo: number | null, personAliasGuid: string, isToNewest = true): HeldRows {
+    return {
+        from: hasMore ? messages[0]?.id ?? 0 : 0,
+        newest: isToNewest ? messages[messages.length - 1]?.id ?? null : null,
+        readTo: readTo ?? 0,
+        nextNews: id => nextNewsIn(messages, id, personAliasGuid)
+    };
+}
+
 /** The first message past an id that is news to the reader, in a list ordered by id, or null. */
-export function nextNewsIn(messages: readonly TimelineMessage[], id: number, personAliasGuid: string): number | null {
+function nextNewsIn(messages: readonly TimelineMessage[], id: number, personAliasGuid: string): number | null {
     for (let index = positionOf(messages, id + 1); index < messages.length; index++) {
         if (isNews(messages[index], personAliasGuid)) {
             return messages[index].id;
