@@ -86,6 +86,8 @@ namespace Rock.Blocks.Communication.Chat
 
         private const string NotRemovableMessage = "This can't be done to the message now: it was deleted by its author, or it is already removed or restored.";
 
+        private const string RemovedElsewhereMessage = "This message was last removed under another report, so it can only be restored from that one. Find it under Chat Reports.";
+
         // One call each. An estimate: a case is read in well under a second.
         private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds( 15 );
 
@@ -703,6 +705,9 @@ namespace Rock.Blocks.Communication.Chat
 
                 case "rpc.not_removable":
                     return ActionBadRequest( NotRemovableMessage );
+
+                case "rpc.case_conflict":
+                    return ActionBadRequest( RemovedElsewhereMessage );
 
                 default:
                     ExceptionLogService.LogException( new InvalidOperationException( "A chat report could not be changed: " + acted.Failure ) );

@@ -478,8 +478,12 @@
         announce(fileProblems[fileId], "assertive");
     }
 
+    function readCase(): ReturnType<typeof invokeBlockAction<ChatReportCaseBag>> {
+        return invokeBlockAction<ChatReportCaseBag>("GetCase", { caseId: config.caseId });
+    }
+
     async function loadCase(): Promise<void> {
-        const result = await invokeBlockAction<ChatReportCaseBag>("GetCase", { caseId: config.caseId });
+        const result = await readCase();
 
         if (result.isSuccess && result.data) {
             theCase.value = result.data;
@@ -517,6 +521,13 @@
             }
             else {
                 actError.value = result.errorMessage ?? "The report could not be changed in chat. Try again in a few minutes.";
+
+                // Mostly another moderator acted since the page was read, so it shows the case as it
+                // is now beside why; a read that fails too leaves the page as it was.
+                const fresh = await readCase();
+                if (fresh.isSuccess && fresh.data) {
+                    theCase.value = fresh.data;
+                }
             }
         }
         finally {

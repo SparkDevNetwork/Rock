@@ -475,6 +475,40 @@ describe("after Remove Message", () => {
     });
 });
 
+describe("an act that chat refuses", () => {
+    test("says why and shows the case as another moderator left it", async () => {
+        const w = await draw(removedCase());
+        const refusal = "This message was last removed under another report, so it can only be restored from that one. Find it under Chat Reports.";
+        const restored = {
+            ...removedCase(),
+            status: "Restored",
+            isRemoved: false,
+            events: [{ action: "Removed", by: alisha, at: "2026-12-04T14:12:00" }, { action: "Restored", by: ted, at: "2026-12-04T14:20:00" }]
+        };
+        mockInvoke.mockImplementation(async (name: string) => name === "Act"
+            ? { isSuccess: false, errorMessage: refusal }
+            : { isSuccess: true, data: restored });
+
+        await w.get(".footer-actions button.btn-default").trigger("click");
+        await flushPromises();
+
+        expect(w.text()).toContain(refusal);
+        expect(w.findAll(".panel-labels .label").map(l => l.text())).toEqual(["Message", "Restored"]);
+        expect(w.findAll(".grid-stub[data-title='History'] .grid-row")).toHaveLength(2);
+    });
+
+    test("keeps the page when the case cannot be read again either", async () => {
+        const w = await draw(removedCase());
+        mockInvoke.mockResolvedValue({ isSuccess: false, errorMessage: "Not now." });
+
+        await w.get(".footer-actions button.btn-default").trigger("click");
+        await flushPromises();
+
+        expect(w.text()).toContain("Not now.");
+        expect(footer(w)).toEqual(["Restore Message (btn-default)"]);
+    });
+});
+
 describe("after Ban from Chat", () => {
     test("the case stays Open with Dismiss offered, nobody has handled it, and the ban is in History", async () => {
         const w = await draw(bannedOpenCase());

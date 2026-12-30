@@ -542,6 +542,26 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
+        /// A case page left open restores nothing that another case removed since, and says what happened.
+        /// </summary>
+        [TestMethod]
+        public void ARemovalUnderAnotherReportIsSaidPlainly()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                scene.Platform.ActRefusal = "rpc.case_conflict";
+
+                var result = scene.CreateDetail( moderator ).Act( 1, "restore" );
+
+                Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
+                StringAssert.Contains( result.Error, "last removed under another report" );
+            }
+        }
+
+        /// <summary>
         /// A ban from chat since the case opened is a moderator's act on it, so the case's history
         /// lists it, with who banned and when.
         /// </summary>
@@ -1079,6 +1099,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             public List<JObject> Acts { get; } = new List<JObject>();
 
             /// <summary>
+            /// The code the platform refuses an act with, or null where it acts.
+            /// </summary>
+            public string ActRefusal { get; set; }
+
+            /// <summary>
             /// How many seconds each file's link was asked for, in order.
             /// </summary>
             public List<int> Signed { get; } = new List<int>();
@@ -1128,6 +1153,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         if ( path.EndsWith( "_act" ) )
                         {
                             Acts.Add( body );
+
+                            if ( ActRefusal != null )
+                            {
+                                return Respond( new JObject { ["code"] = "PT409", ["message"] = ActRefusal }.ToString( Formatting.None ), HttpStatusCode.Conflict );
+                            }
                         }
 
                         var found = Cases.FirstOrDefault( c => ( long ) c["id"] == ( long ) body["p_case_id"] );
