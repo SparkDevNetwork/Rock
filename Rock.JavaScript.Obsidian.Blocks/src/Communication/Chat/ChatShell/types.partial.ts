@@ -542,6 +542,12 @@ export type TimelineMessage = {
      */
     sender_is_leader?: boolean;
 
+    /**
+     * The sender's badge keys, empty for someone whose badges do not show; left out by a platform
+     * from before messages carried them. Read as it arrives, by what draws badges beside names.
+     */
+    sender_badge_keys?: string[] | null;
+
     /** Whether the sender is a church's bot; sent only when it is, and withheld with the name from a reader who blocked it. */
     sender_is_bot?: boolean;
     message_type: string;
@@ -1193,6 +1199,12 @@ export type MessageCreatedEvent = {
 
     /** Whether the sender leads this channel now; false in a direct message and on a system line. */
     sender_is_leader?: boolean;
+
+    /**
+     * The sender's badge keys, empty for someone whose badges do not show; left out by a platform
+     * from before messages carried them. Read as it arrives, by what draws badges beside names.
+     */
+    sender_badge_keys?: string[] | null;
 
     /** The sender under their primary alias, as a page names them; none on a system line. */
     sender_nick_name?: string | null;

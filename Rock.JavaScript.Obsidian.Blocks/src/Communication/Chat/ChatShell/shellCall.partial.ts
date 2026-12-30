@@ -40,6 +40,9 @@ export type ShellCallDependencies = {
     /** A keyed message a page carried, which settles the person's send it answers. */
     landed: (message: TimelineMessage) => void;
 
+    /** Every message a page brings, as it arrives and before a view draws it. */
+    paged: (messages: TimelineMessage[]) => void;
+
     /** Whether the shell has stopped or its session ended, after which nothing a page carries is settled. */
     isStopped: () => boolean;
 
@@ -128,16 +131,18 @@ export function createShellCall(dependencies: ShellCallDependencies): ShellCall 
     }
 
     /**
-     * Tells the sender of every keyed message in a page, whether or not a view keeps the page: a
+     * Hands on every message of a page, and tells the sender of every keyed one, whether or not a view keeps the page: a
      * page dropped because its thread was left, or its channel was left, still shows the message
-     * was posted. It waits a turn, so a page a view does keep has already put the message in
+     * was posted. The sender waits a turn, so a page a view does keep has already put the message in
      * place, and the pending row is never taken out before the message that replaces it is in.
      */
     function reportPage(data: unknown): void {
-        const messages = (data as { messages?: unknown } | null)?.messages;
+        const page = data as { messages?: unknown, root?: TimelineMessage | null } | null;
+        const messages = page?.messages;
         if (!Array.isArray(messages)) {
             return;
         }
+        dependencies.paged(page?.root ? [page.root, ...messages] : messages);
 
         const keyed = (messages as TimelineMessage[]).filter(m => typeof m?.id === "number" && !!m.client_key);
         if (keyed.length > 0) {

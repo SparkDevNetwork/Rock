@@ -115,7 +115,7 @@ export const newMessageState = {
  */
 export const keptAsStated: readonly (keyof TimelineMessage)[] = [
     "id", "parent_id", "quoted_message_id", "quoted", "shown_in_channel", "person_alias_guid", "client_key", "is_own",
-    "sender_nick_name", "sender_last_name", "sender_avatar_url", "sender_listed", "sender_is_inactive", "sender_is_leader", "helped", "helped_by",
+    "sender_nick_name", "sender_last_name", "sender_avatar_url", "sender_listed", "sender_is_inactive", "sender_is_leader", "sender_badge_keys", "helped", "helped_by",
     "message_type", "system_kind", "body", "attachments", "pieces", "blocks", "metadata", "actions", "created_at"
 ];
 
@@ -311,7 +311,7 @@ export function blockedCopy<T extends Partial<TimelineMessage>>(message: T): T {
 }
 
 /** What a message by someone the reader blocked withholds, the one list every copy is read by. */
-const withheldFields = ["sender_is_inactive", "sender_nick_name", "sender_last_name", "sender_avatar_url", "body", "pieces", "blocks", "attachments", "metadata", "actions", "quoted", "helped"] as const;
+const withheldFields = ["sender_is_inactive", "sender_nick_name", "sender_last_name", "sender_avatar_url", "sender_badge_keys", "body", "pieces", "blocks", "attachments", "metadata", "actions", "quoted", "helped"] as const;
 
 /** Every field a mask can change on a message: what it withholds, its mark, and the faces it carries. */
 const maskedFields: readonly string[] = [...withheldFields, "blocked", "repliers", "helped_by", "reactions"];

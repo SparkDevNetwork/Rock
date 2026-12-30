@@ -1023,6 +1023,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
             // Thread counts depend on the reader's marks. All message changes go through
             // the timeline's shared revisions, including changes to replies only in a drawer.
+            if (event === "message.created") {
+                nameBadges.carried([payload as TimelineMessage]);
+            }
             if (event === "thread.updated" || event === "message.created") {
                 threads.applyEvent(channelId, event, payload);
             }

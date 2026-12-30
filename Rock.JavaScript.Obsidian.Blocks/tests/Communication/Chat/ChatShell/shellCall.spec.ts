@@ -29,7 +29,7 @@ function expired401(): Response {
     } as unknown as Response;
 }
 
-function shellCall(token: string | null, observed: string[] = [], refusal = expired401, ended: string[] = []): ReturnType<typeof createShellCall> {
+function shellCall(token: string | null, observed: string[] = [], refusal = expired401, ended: string[] = [], paged: number[][] = []): ReturnType<typeof createShellCall> {
     return createShellCall({
         observe: (result, kind) => observed.push(`${kind} ${result.ok ? "ok" : result.error.code}`),
         fetch: async () => refusal(),
@@ -45,6 +45,7 @@ function shellCall(token: string | null, observed: string[] = [], refusal = expi
         },
         showSettings: () => undefined,
         landed: () => undefined,
+        paged: messages => paged.push(messages.map(message => message.id)),
         isStopped: () => false
     });
 }
@@ -125,6 +126,7 @@ describe("a closed chat", () => {
             },
             showSettings: () => undefined,
             landed: () => undefined,
+            paged: () => undefined,
             isStopped: () => false
         });
 
@@ -133,4 +135,17 @@ describe("a closed chat", () => {
         expect(asked).toEqual([true]);
         expect(result).toMatchObject({ ok: false, error: { code: "rpc.unavailable" } });
     });
+});
+
+// Badges beside names come with the messages, so they are held before a view draws the page.
+test("a page's messages, a thread's root first, are handed on before its caller has it, and any other answer hands on nothing", async () => {
+    const paged: number[][] = [];
+    const answers = [{ messages: [{ id: 3 }, { id: 2 }] }, { root: { id: 1 }, messages: [{ id: 4 }] }, { rows: [] }];
+    const path = shellCall("token", [], () => ({ ok: true, status: 200, headers: new Map(), json: async () => answers.shift() }) as unknown as Response, [], paged);
+
+    await path.call("chat_get_history", {}).then(() => expect(paged).toEqual([[3, 2]]));
+    await path.call("chat_get_thread_history", {}).then(() => expect(paged).toEqual([[3, 2], [1, 4]]));
+    await path.call("chat_get_bootstrap", {});
+
+    expect(paged).toHaveLength(2);
 });

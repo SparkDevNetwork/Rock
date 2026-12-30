@@ -191,10 +191,10 @@ describe("live events", () => {
         const { blocks } = build();
         blocks.setAliases([sam]);
 
-        const shown = blocks.maskEvent("message.created", created()) as Record<string, unknown>;
+        const shown = blocks.maskEvent("message.created", created({ sender_badge_keys: ["key"] })) as Record<string, unknown>;
 
         expect(shown).toMatchObject({ id: 7, channel_id: channel, person_alias_guid: sam, created_at: "2026-11-03T10:00:00Z", blocked: true });
-        for (const field of ["body", "pieces", "blocks", "attachments", "metadata", "actions", "quoted", "sender_nick_name", "sender_last_name", "sender_avatar_url"]) {
+        for (const field of ["body", "pieces", "blocks", "attachments", "metadata", "actions", "quoted", "sender_nick_name", "sender_last_name", "sender_avatar_url", "sender_badge_keys"]) {
             expect(shown[field]).toBeNull();
         }
     });

@@ -760,6 +760,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         session,
         showSettings,
         landed: message => sender.landed(message),
+        paged: messages => nameBadges.carried(messages),
         isStopped: () => isStopped,
         observe: (result, kind) => observeCall(result, kind)
     });

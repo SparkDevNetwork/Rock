@@ -502,7 +502,7 @@
         return (isHead || state === "card") && authorGuid && message && !message.sender_is_bot
             ? authorGuid
             : null;
-    });
+    }, () => props.view.message?.sender_nick_name !== undefined);
 
     const gutterTime = computed((): string => gutterTimeLabel(props.view.at));
 

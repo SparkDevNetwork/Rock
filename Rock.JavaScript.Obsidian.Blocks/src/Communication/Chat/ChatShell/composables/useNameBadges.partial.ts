@@ -15,7 +15,7 @@
 // </copyright>
 
 import { computed, inject, InjectionKey, reactive, Ref, ref, shallowReactive, watch, watchEffect } from "vue";
-import type { ChatBadge } from "../types.partial";
+import type { ChatBadge, TimelineMessage } from "../types.partial";
 import type { ShellCall } from "../shellCall.partial";
 import { createSpreadWait, resyncWaitMs } from "../shellLive.partial";
 import type { RealtimeClientLike } from "./useRealtimeHub.partial";
@@ -36,11 +36,17 @@ type Reader = {
 
 export const nameBadgesKey: InjectionKey<Reader> = Symbol("nameBadges");
 
-/** Names in a feed and its thread share a registration for each distinct author. */
-export function useNameBadges(author: () => string | null): Readonly<Ref<ChatBadge[]>> {
+/**
+ * Names in a feed and its thread share a registration for each distinct author.
+ *
+ * @param author The author whose badges are drawn, if any are.
+ * @param isStated Whether the message came from the platform with its sender. The person's own send
+ * has not until its live copy brings it, so nothing is asked for it.
+ */
+export function useNameBadges(author: () => string | null, isStated: () => boolean): Readonly<Ref<ChatBadge[]>> {
     const reader = inject(nameBadgesKey, null);
     if (reader) {
-        watch(author, (alias, _, cleanup) => {
+        watch(() => isStated() ? author() : null, (alias, _, cleanup) => {
             if (alias) {
                 cleanup(reader.register(alias.toLowerCase()));
             }
@@ -54,6 +60,9 @@ export function useNameBadges(author: () => string | null): Readonly<Ref<ChatBad
 }
 
 export type NameBadges = Reader & {
+    /** Messages as they arrive, live or in a page, each with its writer's badges. One without them says nothing. */
+    carried: (messages: Pick<TimelineMessage, "person_alias_guid" | "sender_badge_keys" | "blocked">[]) => void;
+
     /**
      * Joins the organization's one topic, which every page hears whether or not it draws badges: a
      * badge changed, or chat was turned off, whose reason the last argument is handed.
@@ -64,7 +73,9 @@ export type NameBadges = Reader & {
 };
 
 /**
- * Read mounted authors in batches after the render, never on the history or send path.
+ * Keeps each person's badges as the newest message or read stated them. Only somebody on screen of
+ * whom nothing is known is asked for, in batches after the render: after a change, or with a
+ * platform that does not carry badges on a message yet.
  *
  * @param isHiddenHere Whether this person is the reader, who has turned their own profile details
  * off. Their own page does not wait for a read to show what they chose.
@@ -74,17 +85,23 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
     const authors = reactive(new Map<string, number>());
     const answers = shallowReactive(new Map<string, string[]>());
     const joined = ref(false);
+    let isDropped = false;
     let generation = 0;
     let detach: (() => void) | undefined;
 
     // Every page of the church hears of one person's change at once, so each reads after a wait of
-    // its own and shows what it has until then.
+    // its own and shows what it has until then. It names nobody, so what is known of anyone not on
+    // screen is dropped, and asked for if they are drawn before a message brings it.
     const changeWait = createSpreadWait(() => {
         const room = channel();
-        if (room && joined.value && catalog().length > 0) {
-            generation++;
-            readAll(room, Array.from(answers.keys()));
+        if (!room || !joined.value || catalog().length === 0) {
+            clear();
+            return;
         }
+        generation++;
+        const known = Array.from(answers.keys());
+        known.filter(alias => !authors.has(alias)).forEach(alias => answers.delete(alias));
+        readAll(room, known.filter(alias => authors.has(alias)));
     }, () => false);
 
     function clear(): void {
@@ -120,7 +137,6 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
         }
     }
 
-    const stopRoom = watch([channel, () => catalog().length > 0], clear, { flush: "sync" });
     const stopAuthors = watchEffect(() => {
         const room = channel();
         if (!room || !joined.value || catalog().length === 0) {
@@ -141,9 +157,18 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
                 }
                 else {
                     authors.delete(alias);
-                    answers.delete(alias);
                 }
             };
+        },
+        carried(messages) {
+            for (const { person_alias_guid: alias, sender_badge_keys: keys, blocked } of messages) {
+                if (alias && Array.isArray(keys) && !blocked) {
+                    const held = answers.get(alias.toLowerCase());
+                    if (held?.join() !== keys.join()) {
+                        answers.set(alias.toLowerCase(), keys);
+                    }
+                }
+            }
         },
         of: alias => isHiddenHere(alias) ? [] : badgesOf(catalog(), answers.get(alias)),
         start(client, rejoin, onClosed) {
@@ -168,7 +193,11 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
                 .subscribe(status => {
                     if (active) {
                         joined.value = status === "SUBSCRIBED";
-                        clear();
+                        // a change told while the topic was down never came, so what is held goes
+                        if (isDropped || !joined.value) {
+                            clear();
+                        }
+                        isDropped = !joined.value;
                         readProfileAgain();
                     }
                 });
@@ -181,7 +210,6 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
         resync: clear,
         stop() {
             stopAuthors();
-            stopRoom();
             detach?.();
             clear();
         }
