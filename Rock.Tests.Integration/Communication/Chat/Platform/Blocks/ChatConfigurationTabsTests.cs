@@ -19,6 +19,9 @@ using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
 using System.Net;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -255,6 +258,132 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// The screen has no words for every refusal, so the exception log names the code.
+        /// </summary>
+        [TestMethod]
+        public void ARefusalTheScreenHasNoWordsForIsLoggedByItsCode()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var code = "rpc.made_up_" + Guid.NewGuid().ToString( "N" );
+                scene.Platform.EraseRefusal = (HttpStatusCode.Conflict, code);
+
+                var result = ChatConfigurationSaveTests.CreateBlock( rockContext ).ErasePerson( scene.Alias( ada ) ).Result;
+
+                Assert.AreEqual( "Chat refused. Nothing was erased.", result.Error );
+                Assert.AreEqual( 0, EraseHistory( ada ).Count );
+                Assert.IsTrue( SpinWait.SpinUntil( () => IsLogged( code ), TimeSpan.FromSeconds( 20 ) ), "the reason was not logged" );
+            }
+        }
+
+        /// <summary>
+        /// Whoever presses while the answer to another press is still out is not told that nothing
+        /// was erased, because chat may have begun.
+        /// </summary>
+        [TestMethod]
+        public void APressStillWithoutAnAnswerIsInTheHistoryAndKnownToTheNext()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var one = new RockContext() )
+            using ( var two = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var answer = new TaskCompletionSource<bool>();
+                scene.Platform.EraseHold = answer.Task;
+
+                var first = Task.Run( () => ChatConfigurationSaveTests.CreateBlock( one ).ErasePerson( scene.Alias( ada ) ) );
+                try
+                {
+                    Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.EraseCalls.Count == 1, TimeSpan.FromSeconds( 20 ) ) );
+                    StringAssert.Contains( EraseHistory( ada ).SingleOrDefault()?.ValueName ?? "nothing", "did not confirm" );
+
+                    scene.Platform.Erasures = null;
+                    var second = ChatConfigurationSaveTests.CreateBlock( two ).ErasePerson( scene.Alias( ada ) ).Result;
+                    Assert.AreEqual( "Chat could not be reached. This press erased nothing, but Rock does not know whether an earlier one did.", second.Error );
+                }
+                finally
+                {
+                    answer.SetResult( true );
+                    first.Wait();
+                }
+
+                Assert.AreEqual( HttpStatusCode.OK, first.Result.StatusCode );
+                Assert.AreEqual( "Chat Data", EraseHistory( ada ).Single().ValueName, "chat has confirmed it" );
+            }
+        }
+
+        /// <summary>
+        /// A person merged into another while the list is read is erased as the person they are now,
+        /// with every alias of both.
+        /// </summary>
+        [TestMethod]
+        public void AMergeWhileTheListIsReadErasesUnderEveryAlias()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var ben = scene.AddChatPerson( "Ben" );
+                var picked = scene.Alias( ada );
+                scene.Platform.WhileErasuresAreRead = () => MoveAliases( ada, ben );
+
+                try
+                {
+                    var result = ChatConfigurationSaveTests.CreateBlock( rockContext ).ErasePerson( picked ).Result;
+
+                    Assert.AreEqual( HttpStatusCode.OK, result.StatusCode, result.Error );
+                    var call = scene.Platform.EraseCalls.Single();
+                    Assert.AreEqual( scene.Alias( ben ), ( Guid ) call["p_person"] );
+                    CollectionAssert.AreEquivalent( new[] { scene.Alias( ben ), picked }, call["p_aliases"].Select( a => ( Guid ) a ).ToArray() );
+                    Assert.AreEqual( 1, EraseHistory( ben ).Count );
+                }
+                finally
+                {
+                    rockContext.Database.ExecuteSqlCommand( "UPDATE [PersonAlias] SET [PersonId] = @p0 WHERE [Guid] = @p1", ada, picked );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Staff read a person's history, but not that their chat data was erased, by whom or when.
+        /// </summary>
+        [TestMethod]
+        public void OnlyRockAdministratorsFindAnErasureInAPersonsHistory()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var block = ChatConfigurationSaveTests.CreateBlock( rockContext );
+                Assert.AreEqual( HttpStatusCode.OK, block.ErasePerson( scene.Alias( ada ) ).Result.StatusCode );
+                var entryId = EraseHistory( ada ).Single().Id;
+
+                foreach ( var role in new[] { Rock.SystemGuid.Group.GROUP_STAFF_MEMBERS, Rock.SystemGuid.Group.GROUP_STAFF_LIKE_MEMBERS, Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS } )
+                {
+                    var reader = scene.AddChatPerson( "Reader" );
+                    var group = new GroupService( rockContext ).Get( role.AsGuid() );
+                    var member = new GroupMember { GroupId = group.Id, PersonId = reader, GroupRoleId = group.GroupType.DefaultGroupRoleId.Value, GroupMemberStatus = GroupMemberStatus.Active };
+                    new GroupMemberService( rockContext ).Add( member );
+                    rockContext.SaveChanges();
+
+                    try
+                    {
+                        Assert.IsFalse( FindsInHistory( reader, ada, entryId ), group.Name );
+                    }
+                    finally
+                    {
+                        new GroupMemberService( rockContext ).Delete( member );
+                        rockContext.SaveChanges();
+                    }
+                }
+
+                Assert.IsTrue( FindsInHistory( block.RequestContext.CurrentPerson.Id, ada, entryId ), "a Rock administrator" );
+            }
+        }
+
         [TestMethod]
         public void WhereChatCannotBeReachedNothingIsSentAndNothingWasErased()
         {
@@ -310,6 +439,51 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 ["requested_at"] = "2026-11-30T10:00:00.000000+00:00",
                 ["finished_at"] = finishedAt
             };
+        }
+
+        private static bool IsLogged( string words )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                return new ExceptionLogService( rockContext ).Queryable().Any( e => e.Description.Contains( words ) );
+            }
+        }
+
+        private static void MoveAliases( int fromPersonId, int toPersonId )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                rockContext.Database.ExecuteSqlCommand( "UPDATE [PersonAlias] SET [PersonId] = @p0 WHERE [PersonId] = @p1", toPersonId, fromPersonId );
+            }
+        }
+
+        /// <summary>
+        /// Whether somebody finds an entry of a person's history, both in Rock's own History Log and
+        /// as one entity, which is what the API and Lava ask.
+        /// </summary>
+        private static bool FindsInHistory( int readerId, int personId, int entryId )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var reader = new PersonService( rockContext ).Get( readerId );
+                var blockTypeId = BlockTypeCache.GetId( typeof( Rock.Blocks.Core.HistoryLog ).GetCustomAttribute<Rock.SystemGuid.BlockTypeGuidAttribute>().Guid );
+                var blockCache = BlockCache.Get( new BlockService( rockContext ).Queryable().Where( b => b.BlockTypeId == blockTypeId && b.PageId.HasValue ).Select( b => b.Id ).First() );
+                var log = new Rock.Blocks.Core.HistoryLog
+                {
+                    RockContext = rockContext,
+                    RequestContext = ChatSyncProjectionFixture.RequestFor( reader ),
+                    BlockCache = blockCache,
+                    PageCache = blockCache.Page
+                };
+
+                var query = typeof( Rock.Blocks.Core.HistoryLog ).GetMethod( "GetFilteredHistoryQuery", BindingFlags.Instance | BindingFlags.NonPublic );
+                var listed = ( IQueryable<History> ) query.Invoke( log, new object[] { rockContext, new PersonService( rockContext ).Get( personId ) } );
+                var isListed = listed.Any( h => h.Id == entryId );
+
+                Assert.AreEqual( isListed, new HistoryService( rockContext ).Get( entryId ).IsAuthorized( Authorization.VIEW, reader ), "the log and the entry itself disagree" );
+
+                return isListed;
+            }
         }
 
         private static List<History> EraseHistory( int personId )

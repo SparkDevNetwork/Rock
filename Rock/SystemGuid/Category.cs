@@ -131,6 +131,11 @@ namespace Rock.SystemGuid
         public const string HISTORY_PERSON_ACTIVITY = "0836845E-5ED8-4ABE-8787-3B61EF2F0FA5";
 
         /// <summary>
+        /// History of erasing a person's chat data, which only Rock administrators may view
+        /// </summary>
+        public const string HISTORY_PERSON_CHAT_DATA = "59A9AB6E-3B76-4DB3-82C1-65F3E9F3AA20";
+
+        /// <summary>
         /// History of person registering or being registered
         /// </summary>
         public const string HISTORY_PERSON_REGISTRATION = "DA9C0CC7-7B31-4E1E-BBA5-50405B2D9EFE";

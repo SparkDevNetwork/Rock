@@ -6,7 +6,7 @@
             <RockButton :btnType="BtnType.Default" @click="isErasing = true">Erase a Person's Chat Data</RockButton>
         </div>
 
-        <NotificationBox v-if="problem && !isErasing" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+        <NotificationBox v-if="problem && !isErasing" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem.name }}: {{ problem.words }}</NotificationBox>
         <NotificationBox v-if="listProblem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ listProblem }}</NotificationBox>
 
         <Grid v-if="isListRead"
@@ -21,7 +21,7 @@
         </Grid>
 
         <Modal v-model="isErasing" title="Erase a Person's Chat Data" @save="onErase">
-            <NotificationBox v-if="problem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem }}</NotificationBox>
+            <NotificationBox v-if="problem?.dialog === dialog" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem.words }}</NotificationBox>
             <PersonPicker v-model="picked" label="Person" rules="required" />
             <NotificationBox class="text-interface-stronger" :alertType="AlertType.Warning">
                 <p>This removes everything this person wrote and sent in chat: messages, files, reactions, drafts and scheduled messages, with the places where others quoted or forwarded their words. Their chat settings and devices go too.</p>
@@ -54,7 +54,7 @@
     import { reactive, ref, watch } from "vue";
 
     /** Said whenever no answer proves that nothing was erased. */
-    const unansweredSentence = "Rock did not hear back from chat, so the erasing may have begun. Look at the list, or press Erase Chat Data again, which does no harm.";
+    const unansweredSentence = "Rock does not know whether the erasing began. Look at the list, or press Erase Chat Data again, which does no harm.";
 
     const invokeBlockAction = useInvokeBlockAction();
 
@@ -65,11 +65,18 @@
     const isSending = ref(false);
     const isListRead = ref(false);
 
-    /** What became of the last attempt, where it did not work. It stays above the list once the dialog closes. */
-    const problem = ref("");
+    /** Counts the times the dialog was opened, since an answer may come after it was opened for somebody else. */
+    const dialog = ref(0);
+
+    /** What became of the last attempt, where it did not work, for whom and from which dialog. It stays above the list once the dialog closes. */
+    const problem = ref<{ dialog: number; name: string; words: string } | null>(null);
     const listProblem = ref("");
 
     const gridDefinition: GridDefinitionBag = { fields: [], attributeFields: [], actionUrls: {}, customColumns: [], enableLaunchWorkflow: false, enableStickyHeader: false };
+
+    /** The reads of the list asked for, and the one shown, so that a late answer never replaces a newer one. */
+    let lastAsked = 0;
+    let lastShown = 0;
 
     // The grid watches the rows of the object it was first given.
     const gridData = reactive<GridDataBag>({ rows: [] });
@@ -92,8 +99,13 @@
 
     /** Reads the list. One that cannot be read is not shown empty, since that would say nobody was erased. */
     async function readList(): Promise<void> {
+        const asked = ++lastAsked;
         const result = await invokeBlockAction<ChatConfigurationErasureBag[]>("GetErasedPeople").catch(() => null);
+        if (asked < lastShown) {
+            return;
+        }
 
+        lastShown = asked;
         if (result?.isSuccess && Array.isArray(result.data)) {
             showList(result.data);
             return;
@@ -109,9 +121,11 @@
      * @returns Nothing when it began, or else what is known of it.
      */
     async function erase(personAliasGuid: string): Promise<string> {
+        const asked = ++lastAsked;
         const result = await invokeBlockAction<ChatConfigurationErasureBag[]>("ErasePerson", { personAliasGuid }).catch(() => null);
 
         if (result?.isSuccess && Array.isArray(result.data)) {
+            lastShown = asked;
             showList(result.data);
             return "";
         }
@@ -135,11 +149,18 @@
             return;
         }
 
+        const askedFrom = dialog.value;
+        const name = picked.value.text ?? "";
+
         isSending.value = true;
-        problem.value = await erase(picked.value.value);
+        const words = await erase(picked.value.value);
         isSending.value = false;
 
-        if (!problem.value) {
+        if (words) {
+            problem.value = { dialog: askedFrom, name, words };
+        }
+        else if (askedFrom === dialog.value) {
+            problem.value = null;
             isErasing.value = false;
         }
     }
@@ -151,8 +172,9 @@
     // However the dialog was opened, it starts empty.
     watch(isErasing, isOpen => {
         if (isOpen) {
+            dialog.value++;
             picked.value = undefined;
-            problem.value = "";
+            problem.value = null;
         }
     });
 

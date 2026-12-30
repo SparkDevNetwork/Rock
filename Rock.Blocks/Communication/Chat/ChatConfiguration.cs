@@ -75,6 +75,11 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         private const string ErasedHistoryName = "Chat Data";
 
+        /// <summary>
+        /// What it is called until chat has answered, and for good where the answer never comes.
+        /// </summary>
+        private const string UnconfirmedErasedHistoryName = ErasedHistoryName + " (chat did not confirm it)";
+
         #endregion Keys
 
         #region RockBlockType Implementation
@@ -341,8 +346,8 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="personAliasGuid">The person.</param>
         /// <returns>
-        /// The people erased, this one first; a refusal, which says that nothing was erased; or a
-        /// gateway timeout where chat did not answer and the erasing may have begun.
+        /// The people erased, this one first; a refusal, which says that this press erased nothing; or
+        /// a gateway timeout where chat did not answer and the erasing may have begun.
         /// </returns>
         [BlockAction]
         public async Task<BlockActionResult> ErasePerson( Guid personAliasGuid )
@@ -352,19 +357,25 @@ namespace Rock.Blocks.Communication.Chat
                 return ActionForbidden( "Only a Rock administrator can erase a person's chat data." );
             }
 
-            var person = new PersonAliasService( RockContext ).GetPerson( personAliasGuid );
-            if ( person?.PrimaryAliasGuid == null )
-            {
-                return ActionBadRequest( "Rock could not find that person. Nothing was erased." );
-            }
-
             // Read first, because a chat that cannot be reached is then known before anything is asked of it.
             var configuration = ChatPlatformConfigurationService.Read();
             var erasures = await ReadErasuresAsync( configuration );
+
+            // Looked up only now, since somebody merged while the list was read is another person by now,
+            // with more aliases.
+            var person = new PersonAliasService( RockContext ).GetPerson( personAliasGuid );
+            if ( person?.PrimaryAliasGuid == null )
+            {
+                return ActionBadRequest( "Rock could not find that person." );
+            }
+
             if ( erasures == null )
             {
                 return ActionBadRequest( $"Chat could not be reached. {NothingWasErased( person.Id )}" );
             }
+
+            // Kept before chat is asked, so that a press whose answer never comes leaves a trace.
+            var entry = RecordErasing( person.Id );
 
             using ( var timeout = new CancellationTokenSource( TimeSpan.FromSeconds( 30 ) ) )
             {
@@ -373,15 +384,20 @@ namespace Rock.Blocks.Communication.Chat
 
                 if ( refusalCode != null )
                 {
+                    new HistoryService( RockContext ).Delete( entry );
+                    RockContext.SaveChanges();
+                    ExceptionLogService.LogException( new InvalidOperationException( "Chat refused to erase a person's chat data: " + refusalCode ) );
+
                     return ActionBadRequest( $"{WhyNotErased( refusalCode )} {NothingWasErased( person.Id )}" );
                 }
-
-                RecordErasing( person.Id, erasure != null );
 
                 if ( erasure == null )
                 {
                     return new BlockActionResult( HttpStatusCode.GatewayTimeout );
                 }
+
+                entry.ValueName = ErasedHistoryName;
+                RockContext.SaveChanges();
 
                 return ActionOk( ToErasureBags( erasures.Where( e => e.PersonAlias != erasure.PersonAlias ).Prepend( erasure ) ) );
             }
@@ -525,30 +541,46 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
-        /// What to say of an attempt that erased nothing. An earlier one may have begun without its
-        /// answer arriving, and then it would be wrong to say that nothing was erased.
+        /// What to say of a press that erased nothing. An earlier one may have begun, with or without
+        /// its answer arriving, and then it would be wrong to say that nothing was erased.
         /// </summary>
         private string NothingWasErased( int personId )
         {
             var personEntityTypeId = EntityTypeCache.GetId<Rock.Model.Person>();
-            var isAskedBefore = new HistoryService( RockContext ).Queryable()
-                .Any( h => h.EntityTypeId == personEntityTypeId && h.EntityId == personId && h.ValueName.StartsWith( ErasedHistoryName ) );
+            var categoryId = CategoryCache.GetId( Rock.SystemGuid.Category.HISTORY_PERSON_CHAT_DATA.AsGuid() );
+            var earlier = new HistoryService( RockContext ).Queryable()
+                .Where( h => h.EntityTypeId == personEntityTypeId && h.EntityId == personId && h.CategoryId == categoryId )
+                .Select( h => h.ValueName )
+                .ToList();
 
-            return isAskedBefore ? "This try erased nothing, but an earlier one may have." : "Nothing was erased.";
+            if ( !earlier.Any() )
+            {
+                return "Nothing was erased.";
+            }
+
+            return earlier.Contains( ErasedHistoryName )
+                ? "This press erased nothing, but chat took an earlier one."
+                : "This press erased nothing, but Rock does not know whether an earlier one did.";
         }
 
         /// <summary>
-        /// Keeps who had whose chat data erased, and when, in the person's history. A church that
-        /// restores a backup finds there whom to erase again.
+        /// Keeps who had whose chat data erased, and when, in the person's history, as not confirmed
+        /// yet. A church that restores a backup finds there whom to erase again.
         /// </summary>
-        /// <param name="personId">The person erased.</param>
-        /// <param name="isConfirmed">Whether chat answered that it began.</param>
-        private void RecordErasing( int personId, bool isConfirmed )
+        /// <param name="personId">The person to erase.</param>
+        /// <returns>The entry, saved, in a category that only Rock administrators may view.</returns>
+        private History RecordErasing( int personId )
         {
             var changes = new History.HistoryChangeList();
-            changes.AddChange( History.HistoryVerb.Delete, History.HistoryChangeType.Record, isConfirmed ? ErasedHistoryName : $"{ErasedHistoryName} (chat did not confirm it)" );
+            changes.AddChange( History.HistoryVerb.Delete, History.HistoryChangeType.Record, UnconfirmedErasedHistoryName );
 
-            HistoryService.SaveChanges( RockContext, typeof( Rock.Model.Person ), Rock.SystemGuid.Category.HISTORY_PERSON_ACTIVITY.AsGuid(), personId, changes, true, RequestContext.CurrentPerson.PrimaryAliasId );
+            // None where the category is missing, and then nothing may be erased either.
+            var entry = HistoryService.GetChanges( typeof( Rock.Model.Person ), Rock.SystemGuid.Category.HISTORY_PERSON_CHAT_DATA.AsGuid(), personId, changes, null, null, null, RequestContext.CurrentPerson.PrimaryAliasId ).Single();
+
+            new HistoryService( RockContext ).Add( entry );
+            RockContext.SaveChanges();
+
+            return entry;
         }
 
         /// <summary>

@@ -689,6 +689,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public (HttpStatusCode Status, string Message)? EraseRefusal { get; set; }
 
         /// <summary>
+        /// What the answer to a request to erase waits for once the request has arrived, or null.
+        /// </summary>
+        public Task EraseHold { get; set; }
+
+        /// <summary>
+        /// What happens while the list of erased people is being read, or null.
+        /// </summary>
+        public Action WhileErasuresAreRead { get; set; }
+
+        /// <summary>
         /// The conversation the platform names when asked which one some people have, or null for
         /// none. Until a test sets it, the one that holds exactly those people is named.
         /// </summary>
@@ -921,6 +931,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
             if ( path == ChatDoorScene.ErasedPeoplePath )
             {
+                WhileErasuresAreRead?.Invoke();
+
                 return Erasures == null
                     ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable )
                     : Answer( Erasures.ToString( Newtonsoft.Json.Formatting.None ) );
@@ -930,6 +942,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             {
                 var press = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
                 EraseCalls.Enqueue( press );
+
+                if ( EraseHold != null )
+                {
+                    await EraseHold;
+                }
 
                 if ( EraseRefusal.HasValue )
                 {
