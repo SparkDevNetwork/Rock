@@ -238,7 +238,7 @@ describe("the dialog", () => {
         // what this computer keeps says so once for the section, since every choice in it is kept here
         await openSection(w, "appearance");
         expect(help()).toEqual([]);
-        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting. Light or dark follows Rock.");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Light or dark follows Rock.");
 
         await openSection(w, "conversations");
         expect(help()).toEqual([
@@ -445,7 +445,7 @@ describe("on a phone", () => {
     test("says its choices are kept on this device, a phone being no computer", async () => {
         const w = mountSettings({ section: "appearance" }, true);
         await settle();
-        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this device. Auto follows its setting. Light or dark follows Rock.");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this device. Light or dark follows Rock.");
     });
 });
 
@@ -461,8 +461,8 @@ describe("what this computer keeps", () => {
         expect(computer.setTextSize).toHaveBeenCalledWith("large");
         expect(w.findAll("[data-testid='text-size-option']").map(size => size.attributes("aria-checked"))).toEqual(["false", "false", "true"]);
         expect(Object.keys(w.emitted()).filter(name => ["notify", "toggle", "sidebar"].includes(name))).toEqual([]);
-        // the message it is tried on is a picture, not something to read out
-        expect(w.get("[data-testid='text-size-sample']").attributes("aria-hidden")).toBe("true");
+        // every message in chat takes the choice, so none is drawn here to try it on
+        expect(w.find("[data-testid='text-size-sample']").exists()).toBe(false);
     });
 
     // Animations are this computer's, as Text size is: they match the computer until the person
@@ -624,7 +624,7 @@ describe("the desktop app", () => {
         const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
         expect(plain(w.get("[data-testid='settings-appearance'] .chat-sg-title").text())).toBe("Light or dark");
         expect(options()).toEqual([["Auto", "true"], ["Light", "false"], ["Dark", "false"]]);
-        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer.");
         expect(w.text()).not.toContain("Light or dark follows Rock.");
         expect(w.text()).not.toContain("For this app only");
 
@@ -640,7 +640,7 @@ describe("the desktop app", () => {
         await settle();
 
         expect(w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")])).toEqual([["Auto", "false"], ["Light", "true"], ["Dark", "false"]]);
-        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this device. Auto follows its setting.");
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this device.");
     });
 
     test("light or dark this computer could not keep says so under it, and Try again asks once more", async () => {
@@ -664,8 +664,8 @@ describe("the desktop app", () => {
 
         expect(w.findAll("[data-testid='settings-appearance']")).toHaveLength(1);
         expect(w.findAll("[data-testid='appearance-option']").map(option => option.attributes("aria-checked"))).toEqual(["true", "false", "false"]);
-        expect(plain(w.get("[data-testid='settings-appearance'] .chat-sg-sub").text())).toBe("For this app only.");
-        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
+        expect(w.find("[data-testid='settings-appearance'] .chat-sg-sub").exists()).toBe(false);
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer.");
         await w.findAll("[data-testid='appearance-option']")[1].trigger("click");
         await settle();
         expect(appearance).toBe("light");
@@ -673,7 +673,7 @@ describe("the desktop app", () => {
     });
 
     // Auto is one word wherever it is offered, and each thing is said once: the section's one line
-    // says where its choices are kept and what Auto follows, and no line repeats another's sentence.
+    // says where its choices are kept, and no line repeats another's sentence.
     test.each(["a Rock page", "chat's whole page", "the desktop app"])("in Appearance on %s, no line under a choice repeats another", async place => {
         if (place === "chat's whole page") {
             lightOrDark.value = "system";
@@ -734,8 +734,8 @@ describe("the desktop app", () => {
 
         const options = (): Array<[string, string | undefined]> => w.findAll("[data-testid='appearance-option']").map(option => [plain(option.text()), option.attributes("aria-checked")]);
         expect(options()).toEqual([["Auto", "true"], ["Light", "false"], ["Dark", "false"]]);
-        expect(plain(w.get("[data-testid='settings-appearance'] .chat-sg-sub").text())).toBe("For this app only.");
-        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer. Auto follows its setting.");
+        expect(w.find("[data-testid='settings-appearance'] .chat-sg-sub").exists()).toBe(false);
+        expect(plain(w.get("[data-testid='appearance-line']").text())).toBe("Kept on this computer.");
         expect(w.text()).not.toContain("Light or dark follows Rock.");
 
         await w.findAll("[data-testid='appearance-option']")[2].trigger("click");

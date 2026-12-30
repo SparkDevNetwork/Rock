@@ -1,28 +1,19 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <SettingGroup v-if="hasLightOrDark">
-        <LightOrDarkRow :sub="isApp ? 'For this app only.' : null" />
-    </SettingGroup>
-    <SettingGroup label="Messages">
-        <MessageSample />
+    <SettingGroup>
+        <LightOrDarkRow v-if="hasLightOrDark" />
         <TextSizeRow />
-    </SettingGroup>
-    <SettingGroup label="Motion">
         <AnimationsRow />
     </SettingGroup>
-    <p class="chat-ap-cap is-apart" data-testid="appearance-line">{{ sectionLine }}</p>
+    <p class="chat-ap-cap" data-testid="appearance-line">{{ sectionLine }}</p>
 </template>
 
 <style scoped>
-/* A caption under a control, or the section's last line, standing off its groups as one of them would. */
+/* The section's one line, under its choices as a caption stands under a control. */
 .chat-ap-cap {
     margin: 8px 0 0 2px;
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
-}
-
-.chat-ap-cap.is-apart {
-    margin-top: 24px;
 }
 </style>
 
@@ -34,15 +25,14 @@
     import SettingGroup from "../ui/settingGroup.partial.obs";
     import AnimationsRow from "./animationsRow.partial.obs";
     import LightOrDarkRow from "./lightOrDarkRow.partial.obs";
-    import MessageSample from "./messageSample.partial.obs";
     import TextSizeRow from "./textSizeRow.partial.obs";
 
     // How chat looks and moves here, each choice kept where it belongs: light or dark by the app
     // around the page where there is one, by this computer where chat is the whole page, and by
     // Rock's theme on a Rock page; text size and animations by this computer. Settings'
     // Appearance section is this part; each row is its own part, which the welcome guide draws too,
-    // so a choice is never offered twice in two ways. Its groups are drawn straight into what holds
-    // them, which spaces them as it spaces its own.
+    // so a choice is never offered twice in two ways. It draws no sample of a message, since every
+    // message in chat takes the choice at once.
 
     const { computer } = useChatSession();
 
@@ -56,12 +46,11 @@
     const hasLightOrDark = computed((): boolean => isApp ? !!desktop.appearance.value : !!computer?.lightOrDark.value);
 
     /**
-     * The section's one line under its choices, so each thing is said once rather than under every
-     * row: where they are kept, what Auto follows, and on a Rock page what decides light or dark.
+     * The section's one line under its choices, so it is said once rather than under every row:
+     * where they are kept, and on a Rock page, which has no such choice, what decides light or dark.
      */
     const sectionLine = computed((): string => [
         `Kept on ${here.value}.`,
-        "Auto follows its setting.",
         !hasLightOrDark.value && !isApp ? "Light or dark follows Rock." : ""
     ].filter(Boolean).join(" "));
 </script>
