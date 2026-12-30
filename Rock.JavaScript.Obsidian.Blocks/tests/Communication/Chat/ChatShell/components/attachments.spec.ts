@@ -21,6 +21,7 @@ import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick, reactive } from "vue";
 import Attachments from "../../../../../src/Communication/Chat/ChatShell/components/attachments.partial.obs";
+import { fileOpenerKey } from "../../../../../src/Communication/Chat/ChatReports/fileOpener.partial";
 import InlineNotice from "../../../../../src/Communication/Chat/ChatShell/ui/inlineNotice.partial.obs";
 import { AttachmentTray, attachmentViewsKey, createAttachments, TrayFile } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { AttachmentItem, FileItem, GifItem } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -67,6 +68,31 @@ async function mountFiles(items: AttachmentItem[], h: Harness = harness(), props
     await nextTick();
     return { wrapper, h };
 }
+
+describe("a page's own way to open files", () => {
+    const opener = { canOpen: () => true, open: jest.fn(), problems: {} };
+    const openers = "[data-testid='attachment-open']";
+
+    test("makes each name a button outside the chat, and the names stay plain without one", () => {
+        const items = [image(1), file(2, "list.pdf")];
+        wrapper = mount(Attachments, { props: { items }, global: { provide: { [fileOpenerKey as symbol]: opener } } });
+        expect(wrapper.findAll(openers).map(one => one.text())).toEqual(["photo-1.jpg", "list.pdf"]);
+        wrapper.unmount();
+
+        wrapper = mount(Attachments, { props: { items } });
+        expect(wrapper.findAll("[data-testid='attachment-summary']")).toHaveLength(2);
+        expect(wrapper.findAll("button, a")).toHaveLength(0);
+    });
+
+    test("changes nothing inside the chat, which has links of its own", async () => {
+        const { wrapper } = await mountFiles([image(1), file(2, "list.pdf")]);
+
+        expect(wrapper.find("[data-testid='attachment-summary']").exists()).toBe(false);
+        expect(wrapper.find(openers).exists()).toBe(false);
+        expect(wrapper.findAll("[data-testid='attachment-image']")).toHaveLength(1);
+        expect(wrapper.findAll("[data-testid='attachment-file']")).toHaveLength(1);
+    });
+});
 
 describe("a photo's blurred preview", () => {
     const preview = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4IAoAAAAwAQCdASoBAAEAAkA=";

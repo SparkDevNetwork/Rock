@@ -443,6 +443,64 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
+        /// A moderator opens the reported message's own file and one it forwards. Nobody who may not
+        /// read the case gets a link, nor does the person it is about, nor anybody to a file that is
+        /// not this case's: Storage is then never asked.
+        /// </summary>
+        [TestMethod]
+        public void AReportedFileOpensOnlyForWhoMayReadItsCase()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var reported = scene.AddChatAdministrator( "ReportedModerator" );
+                var stranger = scene.Fixture.AddPerson( "Stranger" );
+                Guid photo = Guid.NewGuid(), forwarded = Guid.NewGuid(), before = Guid.NewGuid(), another = Guid.NewGuid();
+                scene.Platform.Cases = new[]
+                {
+                    CaseWithFiles( scene, 1, reported, photo, forwarded, before ),
+                    CaseWithFiles( scene, 2, reported, another, Guid.NewGuid(), Guid.NewGuid() )
+                };
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( stranger ).GetFileLink( 1, photo ).StatusCode );
+                Assert.AreEqual( HttpStatusCode.NotFound, scene.CreateDetail( reported ).GetFileLink( 1, photo ).StatusCode, "the case is about them" );
+                Assert.AreEqual( HttpStatusCode.NotFound, scene.CreateDetail( moderator ).GetFileLink( 1, another ).StatusCode, "another case's file" );
+                Assert.AreEqual( HttpStatusCode.NotFound, scene.CreateDetail( moderator ).GetFileLink( 1, before ).StatusCode, "a message before the reported one keeps no file" );
+                Assert.AreEqual( 0, scene.Platform.Signed.Count );
+
+                var tenant = ChatPlatformConfigurationService.Read().TenantId;
+                var opened = scene.CreateDetail( moderator ).GetFileLink( 1, photo );
+                Assert.AreEqual( HttpStatusCode.OK, opened.StatusCode, opened.Error );
+                Assert.AreEqual( $"https://example.supabase.co/storage/v1/object/sign/chat-attachments/{tenant}/{photo}?token=made-up", opened.Content );
+
+                var downloaded = scene.CreateDetail( moderator ).GetFileLink( 1, forwarded );
+                StringAssert.EndsWith( ( string ) downloaded.Content, $"/{forwarded}?token=made-up&download=Plan%20%26%20map.pdf" );
+                CollectionAssert.AreEqual( new[] { 300, 300 }, scene.Platform.Signed.ToArray(), "a link outlives the press by minutes, no more" );
+            }
+        }
+
+        [TestMethod]
+        public void AReportedFileThatIsGoneSaysSo()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var photo = Guid.NewGuid();
+                scene.Platform.Cases = new[] { CaseWithFiles( scene, 1, scene.Fixture.AddPerson( "ReportedMember" ), photo, Guid.NewGuid(), Guid.NewGuid() ) };
+
+                scene.Platform.SignRefusal = (HttpStatusCode.BadRequest, "{\"statusCode\":\"404\",\"error\":\"not_found\",\"message\":\"Object not found\"}");
+                var gone = scene.CreateDetail( moderator ).GetFileLink( 1, photo );
+                Assert.AreEqual( HttpStatusCode.NotFound, gone.StatusCode );
+                Assert.AreEqual( "This file is no longer kept.", gone.Error );
+
+                scene.Platform.SignRefusal = (HttpStatusCode.BadGateway, string.Empty);
+                var failed = scene.CreateDetail( moderator ).GetFileLink( 1, photo );
+                Assert.AreEqual( HttpStatusCode.InternalServerError, failed.StatusCode );
+                Assert.IsFalse( failed.Error.Contains( "no longer" ), "a Storage that does not answer says nothing about the file" );
+            }
+        }
+
+        /// <summary>
         /// The case page's times are the organization's, as the Chat Reports list shows them, never
         /// the platform's UTC.
         /// </summary>
@@ -716,6 +774,31 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     }
                 }
             };
+        }
+
+        /// <summary>
+        /// A case on a message with a photo of its own and a file it forwards, and one message
+        /// before it with a file.
+        /// </summary>
+        private static JObject CaseWithFiles( ReportsScene scene, long id, int subject, Guid photo, Guid forwarded, Guid before )
+        {
+            JArray Files( Guid file, string kind, string name ) => new JArray { new JObject { ["id"] = file, ["kind"] = kind, ["name"] = name, ["size"] = 1024 } };
+
+            var theCase = Case( id, scene.Fixture.PrimaryAliasGuid( subject ), scene.Channel );
+            theCase["message_id"] = 101;
+            theCase["snapshot"] = new JArray
+            {
+                new JObject
+                {
+                    ["id"] = 101,
+                    ["visibility"] = "visible",
+                    ["attachments"] = Files( photo, "image", "Beach.jpg" ),
+                    ["quoted"] = new JObject { ["id"] = 40, ["kind"] = "forward", ["attachments"] = Files( forwarded, "file", "Plan & map.pdf" ) }
+                },
+                new JObject { ["id"] = 100, ["visibility"] = "visible", ["attachments"] = Files( before, "file", "Before.pdf" ) }
+            };
+
+            return theCase;
         }
 
         /// <summary>
@@ -996,6 +1079,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             public List<JObject> Acts { get; } = new List<JObject>();
 
             /// <summary>
+            /// How many seconds each file's link was asked for, in order.
+            /// </summary>
+            public List<int> Signed { get; } = new List<int>();
+
+            /// <summary>
+            /// What Storage refuses a link with, or null where it signs.
+            /// </summary>
+            public (HttpStatusCode Status, string Body)? SignRefusal { get; set; }
+
+            /// <summary>
             /// The calls about cases and events, the sign-in and the sync's own pushes not counted.
             /// </summary>
             public int Calls { get; private set; }
@@ -1014,6 +1107,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 lock ( _sync )
                 {
+                    if ( path.StartsWith( "/storage/v1/object/sign/" ) )
+                    {
+                        Signed.Add( ( int ) body["expiresIn"] );
+
+                        return SignRefusal.HasValue
+                            ? Respond( SignRefusal.Value.Body, SignRefusal.Value.Status )
+                            : Respond( new JObject { ["signedURL"] = path.Substring( "/storage/v1".Length ) + "?token=made-up" }.ToString( Formatting.None ) );
+                    }
+
                     if ( path.EndsWith( "/rpc/chat_rock_cases" ) )
                     {
                         Calls++;

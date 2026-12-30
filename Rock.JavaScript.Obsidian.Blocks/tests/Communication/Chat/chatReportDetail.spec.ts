@@ -193,6 +193,7 @@ afterEach(() => {
 async function draw(bag: Record<string, unknown>): Promise<VueWrapper> {
     mockInvoke.mockResolvedValue({ isSuccess: true, data: bag });
     wrapper = mount(ChatReportDetail, {
+        attachTo: document.body,
         global: {
             stubs: {
                 DetailBlock: detailBlock,
@@ -250,9 +251,8 @@ describe("an open message case", () => {
         expect(w.text()).toContain("The reported message and the 2 before it, as members saw them when it was reported.");
     });
 
-    // A moderator is given a file's summary, never its bytes, so a photo is its still preview with
-    // its name and size, and nothing in the conversation offers to open it.
-    test("draws a photo and a file in the conversation as their summaries, with nothing to open", async () => {
+    // The page holds no link to a file, so a photo is its still preview with its name and size.
+    test("draws a photo and a file in the conversation as their summaries", async () => {
         const preview = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4IAoAAAAwAQCdASoBAAEAAkA=";
         const bag = openCase();
         bag.snapshot = [{
@@ -269,7 +269,65 @@ describe("an open message case", () => {
         expect(summaries.map(s => s.text())).toEqual(["party.jpg2.3 MB", "list.pdf1.3 MB"]);
         expect(summaries[0].get("[data-testid='attachment-summary-preview']").attributes("src")).toBe(preview);
         expect(files.find(".chat-attach-blur").exists()).toBe(false);
-        expect(files.findAll("button, a")).toHaveLength(0);
+        expect(files.findAll("a")).toHaveLength(0);
+    });
+
+    describe("the reported message's files", () => {
+        const file = (id: string, name: string): Record<string, unknown> => ({ id, key: `t/${id}`, kind: "file", name, size: 1_400_000, type: "application/pdf", width: null, height: null });
+        const opener = "[data-testid='attachment-open']";
+        const problem = "[data-testid='attachment-open-problem']";
+
+        async function drawFiles(): Promise<VueWrapper> {
+            const bag = openCase();
+            bag.snapshot = [
+                { ...message(2, "Ted Decker", "58", "Before.", false), attachmentsJson: JSON.stringify([file("f2", "before.pdf")]) },
+                {
+                    ...message(3, "Cindy Decker", "59", "Look at this.", true),
+                    attachmentsJson: JSON.stringify([file("f3", "list.pdf")]),
+                    quotedJson: JSON.stringify({ id: 40, kind: "forward", sender_nick_name: "Ted", sender_last_name: "Decker", body: "Words", visibility: "visible", attachments: [file("f4", "plan.pdf")] })
+                }
+            ];
+
+            return draw(bag);
+        }
+
+        afterEach(() => jest.restoreAllMocks());
+
+        test("open from their names, its own and a forwarded one, and those of messages before it do not", async () => {
+            const w = await drawFiles();
+            expect(w.findAll(opener).map(one => [one.element.tagName, one.attributes("aria-label")])).toEqual([["BUTTON", "Open list.pdf"], ["BUTTON", "Open plan.pdf"]]);
+
+            const tab = { opener: window, location: { replace: jest.fn() }, close: jest.fn() };
+            jest.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+            mockInvoke.mockResolvedValueOnce({ isSuccess: true, statusCode: 200, data: "https://files.example/list?token=made-up" });
+            await w.get(opener).trigger("click");
+            await flushPromises();
+
+            expect(mockInvoke).toHaveBeenLastCalledWith("GetFileLink", { caseId: 123, fileId: "f3" });
+            expect(tab.location.replace).toHaveBeenCalledWith("https://files.example/list?token=made-up");
+            expect(tab.opener).toBeNull();
+            expect(w.html()).not.toContain("made-up");
+        });
+
+        test.each([
+            ["gone", (): Promise<unknown> => Promise.resolve({ isSuccess: false, statusCode: 404, errorMessage: "This file is no longer kept." }), "This file is no longer kept."],
+            ["unanswered", (): Promise<unknown> => Promise.reject(new Error("offline")), "This file could not be opened. Try again in a few minutes."]
+        ])("say beside the name when one is %s", async (_name, answer, words) => {
+            const w = await drawFiles();
+            // There before its words, or a screen reader may not hear them.
+            const spoken = w.get("[data-testid='announcer-assertive']");
+            expect(spoken.text()).toBe("");
+            const tab = { opener: window, location: { replace: jest.fn() }, close: jest.fn() };
+            jest.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+            mockInvoke.mockImplementationOnce(answer);
+            await w.get(opener).trigger("click");
+            await flushPromises();
+
+            expect(w.findAll(problem).map(one => one.text())).toEqual([words]);
+            expect(spoken.text()).toBe(words);
+            expect(tab.close).toHaveBeenCalled();
+            expect(tab.location.replace).not.toHaveBeenCalled();
+        });
     });
 
     // A forward's words are another message's, frozen in its card, so a forward reported with no

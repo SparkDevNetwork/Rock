@@ -56,11 +56,11 @@
 
         <template v-else>
             <!--
-                Outside the chat no link to a file's bytes is ever given, as on a moderator's case
+                Outside the chat no link to a file's bytes is at hand, as on a moderator's case
                 page, so each photo and file is its summary alone: a photo's stored preview, still
-                and plain, or the file's icon, with its name and size, and nothing offering to open
-                what cannot be opened. A preview drawn blurred in a tile would read as a photo
-                still loading.
+                and plain, or the file's icon, with its name and size. The name is a button only
+                where the page has its own way to open that file. A preview drawn blurred in a tile
+                would read as a photo still loading.
             -->
             <span v-for="item in summaries"
                   :key="item.id"
@@ -71,8 +71,15 @@
                     <Icon v-else name="file" />
                 </span>
                 <span class="chat-attach-file-main">
-                    <span class="chat-attach-file-name" data-testid="attachment-file-name">{{ item.name }}</span>
+                    <button v-if="opener?.canOpen(item.id)"
+                            type="button"
+                            class="chat-attach-file-name chat-attach-file-open"
+                            data-testid="attachment-open"
+                            :aria-label="`Open ${item.name}`"
+                            @click="opener.open(item.id)">{{ item.name }}</button>
+                    <span v-else class="chat-attach-file-name" data-testid="attachment-file-name">{{ item.name }}</span>
                     <span class="chat-attach-file-size" data-testid="attachment-file-size">{{ formatFileSize(item.size) }}</span>
+                    <span v-if="opener?.problems[item.id]" class="chat-attach-file-size" data-testid="attachment-open-problem">{{ opener.problems[item.id] }}</span>
                 </span>
             </span>
 
@@ -562,6 +569,24 @@ a.chat-attach-file:focus-visible {
     white-space: nowrap;
 }
 
+.chat-attach-file-open {
+    max-width: 100%;
+    padding: 0;
+    color: var(--chat-brand-ink);
+    text-align: start;
+    background: none;
+    border: 0;
+}
+
+.chat-attach-file-open:hover {
+    text-decoration: underline;
+}
+
+.chat-attach-file-open:focus-visible {
+    outline: var(--chat-focus-ring);
+    outline-offset: 1px;
+}
+
 .chat-attach-file-size {
     font-size: var(--chat-fs-small);
     color: var(--chat-muted);
@@ -575,6 +600,7 @@ a.chat-attach-file:focus-visible {
 
 <script setup lang="ts">
     import { computed, inject, nextTick, onBeforeUnmount, PropType, reactive, ref, watch } from "vue";
+    import { fileOpenerKey } from "../../ChatReports/fileOpener.partial";
     import { AttachmentLink, attachmentViewsKey, AttachmentTray, formatFileSize, isStoredPreview, photoSource, TrayFile, useFileDownloads } from "../composables/useAttachments.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { AttachmentItem, FileItem, GifItem, isGifItem } from "../types.partial";
@@ -627,6 +653,9 @@ a.chat-attach-file:focus-visible {
 
     /** The session's local copies and links, provided once by the chat; none outside it. */
     const views = inject(attachmentViewsKey, null);
+
+    /** The page's own way to open a file, where it is not the chat and has one. */
+    const opener = inject(fileOpenerKey, null);
 
     // One message's photos hide until decoded and reveal together. On the first load the page's
     // reveal waits for their previews, which the history page carries, and never for the photos.

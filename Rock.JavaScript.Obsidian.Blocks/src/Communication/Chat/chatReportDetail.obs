@@ -115,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-    import { computed, ComponentPublicInstance, ref } from "vue";
+    import { computed, ComponentPublicInstance, provide, reactive, ref } from "vue";
     import { useConfigurationValues, useInvokeBlockAction } from "@Obsidian/Utility/block";
     import { RockDateTime } from "@Obsidian/Utility/rockDateTime";
     import { escapeHtml } from "@Obsidian/Utility/stringUtils";
@@ -133,6 +133,8 @@
     import { PersonFieldBag } from "@Obsidian/ViewModels/Core/Grid/personFieldBag";
     import { ChatReportDetailInitializationBox } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportDetailInitializationBox";
     import { ChatReportCaseBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportCaseBag";
+    import { fileOpenerKey } from "./ChatReports/fileOpener.partial";
+    import { provideAnnouncer } from "./ChatShell/ui/announcer.partial";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import Attachments from "./ChatShell/components/attachments.partial.obs";
     import ForwardCard from "./ChatShell/components/forwardCard.partial.obs";
@@ -172,6 +174,13 @@
     const loadError = ref("");
     const actError = ref("");
     const isActing = ref(false);
+
+    /** The conversation as drawn, which holds what a screen reader is told. */
+    const conversationRoot = ref<HTMLElement>();
+    const { announce } = provideAnnouncer(conversationRoot);
+
+    /** Why a file did not open, by its id. */
+    const fileProblems = reactive<Record<string, string>>({});
 
     // #endregion Values
 
@@ -251,6 +260,12 @@
         attachments: parseList<AttachmentItem>(message.attachmentsJson) ?? [],
         forwarded: parseObject<QuotedMessage>(message.quotedJson)
     })));
+
+    /** The files kept with the case: the reported message's own and those it forwards. */
+    const keptFileIds = computed((): Set<string> => new Set(conversation.value
+        .filter(message => message.isSubject)
+        .flatMap(message => [...message.attachments, ...message.forwarded?.attachments ?? []])
+        .map(file => file.id)));
 
     /** Says whose eyes the conversation is kept through: the first reporter's, or a removal's. */
     const conversationDescription = computed((): string => {
@@ -432,9 +447,35 @@
      * root, so the chat's parts draw the messages as members saw them.
      */
     function onSnapshotRoot(element: Element | ComponentPublicInstance | null): void {
-        if (element instanceof HTMLElement) {
-            applyChatTheme(element);
+        conversationRoot.value = element instanceof HTMLElement ? element : undefined;
+        if (conversationRoot.value) {
+            applyChatTheme(conversationRoot.value);
         }
+    }
+
+    /** Opens a file of the case in a tab of its own, by a link Rock gives for this press alone. */
+    async function openFile(fileId: string): Promise<void> {
+        delete fileProblems[fileId];
+
+        // Opened while the press still counts as one, since a browser blocks a tab opened after the
+        // answer. The file's page gets no hold on this one.
+        const tab = window.open("", "_blank");
+        if (tab) {
+            tab.opener = null;
+        }
+
+        const result = await invokeBlockAction<string>("GetFileLink", { caseId: config.caseId, fileId }).catch(() => null);
+
+        if (tab && result?.isSuccess && result.data) {
+            tab.location.replace(result.data);
+            return;
+        }
+
+        tab?.close();
+        fileProblems[fileId] = !tab
+            ? "Your browser blocked the new tab."
+            : result?.errorMessage || "This file could not be opened. Try again in a few minutes.";
+        announce(fileProblems[fileId], "assertive");
     }
 
     async function loadCase(): Promise<void> {
@@ -450,6 +491,12 @@
     }
 
     // #endregion Functions
+
+    provide(fileOpenerKey, {
+        canOpen: fileId => keptFileIds.value.has(fileId),
+        open: fileId => void openFile(fileId),
+        problems: fileProblems
+    });
 
     // #region Event Handlers
 

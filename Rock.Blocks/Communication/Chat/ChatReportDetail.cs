@@ -80,6 +80,10 @@ namespace Rock.Blocks.Communication.Chat
 
         private const string ActFailedMessage = "The report could not be changed in chat. Try again in a few minutes.";
 
+        private const string FileGoneMessage = "This file is no longer kept.";
+
+        private const string FileFailedMessage = "This file could not be opened. Try again in a few minutes.";
+
         private const string NotRemovableMessage = "This can't be done to the message now: it was deleted by its author, or it is already removed or restored.";
 
         // One call each. An estimate: a case is read in well under a second.
@@ -192,15 +196,52 @@ namespace Rock.Blocks.Communication.Chat
         }
 
         /// <summary>
+        /// The one conversation a case shows: what the first reporter saw, so the case is judged as
+        /// it was first brought; a moderator's removal keeps its own where nobody reported.
+        /// </summary>
+        private static JArray ConversationOf( ChatPlatformSyncHelper.ModerationCase moderationCase )
+        {
+            return moderationCase.Reports.Select( r => r.Snapshot ).FirstOrDefault( s => s != null && s.Count > 0 )
+                ?? moderationCase.Snapshot;
+        }
+
+        /// <summary>
+        /// Whether a snapshot's message was there to be seen when it was kept.
+        /// </summary>
+        private static bool IsShown( JObject message )
+        {
+            return message["deleted_at"]?.Type != JTokenType.String && ( ( string ) message["visibility"] ?? "visible" ) == "visible";
+        }
+
+        /// <summary>
+        /// A file the page shows with the message a case is about, its own or one it forwards, or
+        /// null for any other: the messages before it keep only their files' names.
+        /// </summary>
+        private static JObject FileOf( ChatPlatformSyncHelper.ModerationCase moderationCase, Guid fileId )
+        {
+            var message = ( ConversationOf( moderationCase ) ?? new JArray() )
+                .OfType<JObject>()
+                .FirstOrDefault( row => moderationCase.MessageId.HasValue && row["id"]?.Type == JTokenType.Integer && ( long ) row["id"] == moderationCase.MessageId.Value );
+
+            if ( message == null || !IsShown( message ) )
+            {
+                return null;
+            }
+
+            var forwarded = message["quoted"] as JObject;
+            var files = ( message["attachments"] as JArray ?? new JArray() )
+                .Concat( ( string ) forwarded?["kind"] == "forward" ? forwarded["attachments"] as JArray ?? new JArray() : new JArray() );
+
+            return files.OfType<JObject>().FirstOrDefault( file => Guid.TryParse( ( string ) file["id"], out var id ) && id == fileId );
+        }
+
+        /// <summary>
         /// A case as its page shows it, every alias named by the person who holds it now and every
         /// time the organization's, as the Chat Reports list shows them.
         /// </summary>
         private ChatReportCaseBag ToBag( ChatPlatformSyncHelper.ModerationCase moderationCase )
         {
-            // One conversation per case: what the first reporter saw, so the case is judged as it
-            // was first brought; a moderator's removal keeps its own where nobody reported.
-            var conversation = moderationCase.Reports.Select( r => r.Snapshot ).FirstOrDefault( s => s != null && s.Count > 0 )
-                ?? moderationCase.Snapshot;
+            var conversation = ConversationOf( moderationCase );
             var bans = BansSince( moderationCase );
             var aliases = new[] { moderationCase.SubjectAlias }
                 .Concat( moderationCase.Reports.Select( r => r.Reporter ) )
@@ -414,7 +455,7 @@ namespace Rock.Blocks.Communication.Chat
                 .Select( row =>
                 {
                     var id = row["id"]?.Type == JTokenType.Integer ? ( long ) row["id"] : 0;
-                    var isShown = row["deleted_at"]?.Type != JTokenType.String && ( ( string ) row["visibility"] ?? "visible" ) == "visible";
+                    var isShown = IsShown( row );
                     var sender = Guid.TryParse( ( string ) row["person_alias_guid"], out var alias ) && people.TryGetValue( alias, out var person ) ? person : null;
 
                     return new ChatReportMessageBag
@@ -543,6 +584,60 @@ namespace Rock.Blocks.Communication.Chat
             var read = ReadVisibleCase( configuration, caseId );
 
             return read.Refusal ?? ActionOk( ToBag( read.Case ) );
+        }
+
+        /// <summary>
+        /// Gives a link to one file of a case, for the press that asked, to somebody who may read
+        /// the case now.
+        /// </summary>
+        /// <param name="caseId">The case.</param>
+        /// <param name="fileId">The file.</param>
+        /// <returns>The link, which opens a photo and downloads any other file, or a refusal or error.</returns>
+        [BlockAction]
+        public BlockActionResult GetFileLink( long caseId, Guid fileId )
+        {
+            if ( !IsViewer )
+            {
+                return ActionForbidden( ChatReports.RefusalFor( RequestContext ) );
+            }
+
+            var configuration = ChatPlatformConfigurationService.Read();
+            if ( !configuration.IsOpenToPeople )
+            {
+                return ActionBadRequest( NotConfiguredMessage );
+            }
+
+            var read = ReadVisibleCase( configuration, caseId );
+            if ( read.Refusal != null )
+            {
+                return read.Refusal;
+            }
+
+            var file = FileOf( read.Case, fileId );
+            if ( file == null )
+            {
+                return ActionNotFound( FileGoneMessage );
+            }
+
+            using ( var timeout = new CancellationTokenSource( CallTimeout ) )
+            {
+                var signed = ChatPlatformSyncHelper.TransportFor( configuration ).SignCaseFileAsync( fileId, timeout.Token ).ConfigureAwait( false ).GetAwaiter().GetResult();
+
+                if ( signed.IsGone )
+                {
+                    return ActionNotFound( FileGoneMessage );
+                }
+
+                if ( signed.Failure != null )
+                {
+                    ExceptionLogService.LogException( new InvalidOperationException( "A chat report's file could not be opened: " + signed.Failure ) );
+                    return ActionInternalServerError( FileFailedMessage );
+                }
+
+                return ActionOk( ( string ) file["kind"] == "image"
+                    ? signed.Link
+                    : $"{signed.Link}&download={Uri.EscapeDataString( ( string ) file["name"] ?? string.Empty )}" );
+            }
         }
 
         /// <summary>

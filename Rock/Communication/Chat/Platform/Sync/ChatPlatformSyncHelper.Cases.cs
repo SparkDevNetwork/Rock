@@ -48,6 +48,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             private const string CaseActPath = "/rest/v1/rpc/chat_rock_case_act";
 
             /// <summary>
+            /// How long a link to a case's file opens it: as long as the links chat gives its people,
+            /// so a video can be watched to its end.
+            /// </summary>
+            private const int CaseFileLinkSeconds = 300;
+
+            /// <summary>
             /// The most cases the platform answers in one page.
             /// </summary>
             internal const int CasesPage = 500;
@@ -177,6 +183,33 @@ namespace Rock.Communication.Chat.Platform.Sync
                 };
 
                 return ReadCaseAnswer( await PostAsync( CaseActPath, request, cancellationToken ).ConfigureAwait( false ) );
+            }
+
+            /// <summary>
+            /// Has Storage sign a link to a file that a case keeps. The link opens the file for
+            /// anybody who holds it, so it is made for one press and never stored or logged.
+            /// </summary>
+            /// <param name="fileId">The file, which the caller found in a case the person may read.</param>
+            /// <param name="cancellationToken">Ends the call when its time is up.</param>
+            /// <returns>The link; or that there is no such file any more; or why the call failed. Never an exception.</returns>
+            public async Task<(string Link, bool IsGone, string Failure)> SignCaseFileAsync( Guid fileId, CancellationToken cancellationToken )
+            {
+                var path = $"/object/sign/chat-attachments/{_configuration.TenantId:D}/{fileId:D}";
+                var answer = await PostAsync( "/storage/v1" + path, new JObject { ["expiresIn"] = CaseFileLinkSeconds }, cancellationToken ).ConfigureAwait( false );
+
+                // Storage's words for a file it does not have, or that no case keeps.
+                if ( answer.RefusalCode == "Object not found" )
+                {
+                    return (null, true, null);
+                }
+
+                var signed = ( string ) ( answer.Body as JObject )?["signedURL"];
+                if ( signed?.StartsWith( path + "?" ) != true )
+                {
+                    return (null, false, answer.Failure ?? "Storage answered a file's link with something that is not one");
+                }
+
+                return (Url( "/storage/v1" + signed ), false, null);
             }
 
             /// <summary>
