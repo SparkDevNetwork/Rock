@@ -21,6 +21,7 @@ using System.Linq.Dynamic.Core;
 
 using Rock.Attribute;
 using Rock.Data;
+using Rock.Security;
 using Rock.Web.Cache;
 
 namespace Rock.Model
@@ -67,6 +68,40 @@ namespace Rock.Model
             }
 
             return GetReminderTypesForEntityType( entityTypeId.Value, authorizedPerson );
+        }
+
+        /*
+            12/30/2026 - DSH
+
+            Every place that shows or saves a reminder for a specific entity must
+            use this method, so they all apply the same two checks. A PersonAlias
+            has no security of its own, so the Person is checked instead.
+
+            Reason: Use one authorization rule for reminders everywhere.
+        */
+        /// <summary>
+        /// Gets the reminder types that a person can use for a specific entity.
+        /// The person must be able to view both the entity and the reminder type.
+        /// </summary>
+        /// <param name="entity">The entity the reminder is about.</param>
+        /// <param name="authorizedPerson">The person whose access is checked.</param>
+        /// <returns>The reminder types, or an empty list if the person cannot use reminders for the entity.</returns>
+        [RockInternal( "17.15", true )]
+        public List<ReminderType> GetReminderTypesForEntity( IEntity entity, Person authorizedPerson )
+        {
+            var securedEntity = entity is PersonAlias personAlias
+                ? personAlias.Person
+                : entity as ISecured;
+
+            var isEntityViewable = entity != null
+                && ( securedEntity == null || securedEntity.IsAuthorized( Authorization.VIEW, authorizedPerson ) );
+
+            if ( !isEntityViewable )
+            {
+                return new List<ReminderType>();
+            }
+
+            return GetReminderTypesForEntityType( entity.TypeId, authorizedPerson );
         }
 
         /// <summary>
