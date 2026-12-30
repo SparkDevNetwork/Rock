@@ -28,7 +28,7 @@ import { computed, defineComponent, h as vueH, nextTick, ref, shallowRef, toRaw,
 import { mount, VueWrapper } from "@vue/test-utils";
 import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShell/composables/useFrameView.partial";
 import { crossingOf } from "../../../../src/Communication/Chat/ChatShell/composables/useForward.partial";
-import { HistoryPage, MentionRow, PersonRow, QuotedMessage, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
+import { GifResult, HistoryPage, MentionRow, PersonRow, QuotedMessage, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
 import { lockedReason, noKeySentence, sendFailure } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
@@ -4512,6 +4512,78 @@ describe("a direct message's first message", () => {
 
         expect(h.sent[1].body).toBe("Hello all");
         expect(h.sent[1].args).not.toHaveProperty("p_people");
+        await h.shell.stop();
+    });
+
+    /** A GIF as the picker gives it. */
+    const picked = (slug: string): GifResult => ({ slug, title: slug, url: `https://static.klipy.com/ii/md/${slug}.mp4`, still: `https://static.klipy.com/ii/md/${slug}.jpg`, width: 498, height: 280, token: slug });
+
+    test.each([
+        ["alone", ""],
+        ["with words typed after the refusal", "Look"]
+    ])("a GIF in the box as the first line is refused is for the same people when sent %s", async (_what, words) => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.trayOf(channelB).stageGif(picked("wave")));
+        h.shell.drafts.write(channelB, words);
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: "Changed." } }];
+
+        await h.shell.send(words);
+
+        expect(h.sent[1].args).toMatchObject({ p_gif: "wave", p_people: [other.person_alias_guid] });
+        expect(h.shell.sender.pending(channelB)).toMatchObject([{ status: "failed", reason: { alone: "Changed." } }]);
+
+        // told of it, she picks one for those who are in it now
+        h.shell.trayOf(channelB).stageGif(picked("hello"));
+        await h.shell.send("");
+        expect(h.sent[2].args).toMatchObject({ p_gif: "hello" });
+        expect(h.sent[2].args).not.toHaveProperty("p_people");
+        await h.shell.stop();
+    });
+
+    test("a photo alone in the box as the first line is refused is for the same people when sent", async () => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        await refusedWhileTyping(h, () => h.shell.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]));
+        await settle();
+        h.uploads[0].respond(200);
+        await settle();
+
+        await h.shell.send("");
+
+        expect(h.sent[1].args).toMatchObject({ p_attachments: [expect.any(String)], p_people: [other.person_alias_guid] });
+        await h.shell.stop();
+    });
+
+    test.each([
+        ["in the box as the first line is refused", true],
+        ["written while the first line is not sent", false]
+    ])("words %s are not scheduled, since whoever is there then would read them", async (_what, isRefused) => {
+        const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
+        h.listAnswers["chat_schedule_message"] = { id: "none" };
+        h.listAnswers["chat_scheduled_list"] = { messages: [] };
+        const asked = (): unknown[] => h.listCalls.filter(one => one.name === "chat_schedule_message").map(one => one.body.p_body);
+        const at = `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T12:00`;
+        if (isRefused) {
+            await refusedWhileTyping(h, () => h.shell.drafts.write(channelB, "And this"));
+        }
+        else {
+            h.sendRefusals.value = [{ status: 503, body: { code: "PT503", message: "rpc.unavailable" } }];
+            await h.shell.sender.send(channelB, "Only for you", { localId: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", isLast: true, people: [other] });
+            h.shell.drafts.write(channelB, "And this");
+        }
+        h.shell.scheduled.choose(channelB, at);
+
+        await h.shell.scheduled.schedule(channelB);
+
+        expect(asked()).toEqual([]);
+        expect(h.shell.drafts.of(channelB).text).toBe("And this");
+        expect(h.shell.scheduled.choice(channelB)).toMatchObject({ at, error: "These words are only for the people you chose, so they can't be scheduled." });
+
+        // words for everybody there may wait for their time
+        h.shell.sender.pending(channelB).forEach(row => h.shell.sender.discard(row.localId));
+        h.shell.drafts.write(channelB, "");
+        h.shell.drafts.write(channelB, "Hello all");
+        await h.shell.scheduled.schedule(channelB);
+        expect(asked()).toEqual(["Hello all"]);
         await h.shell.stop();
     });
 

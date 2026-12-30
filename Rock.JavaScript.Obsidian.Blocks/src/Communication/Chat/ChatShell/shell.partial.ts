@@ -1373,6 +1373,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const sender = createSender({
         drafts,
+        media: attachments,
         untilAgreed: terms.untilAgreed,
         send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind, people) => {
             // the page whose row her message marks active, as her typing names it; none once stopped
@@ -1668,7 +1669,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isStopped: () => isStopped
     });
 
-    const scheduled = createScheduled(call, drafts, terms.untilAgreed);
+    const scheduled = createScheduled(call, drafts, terms.untilAgreed, sender.peopleFor);
 
     const live = createShellLive({
         onScheduledArrival: channel => {

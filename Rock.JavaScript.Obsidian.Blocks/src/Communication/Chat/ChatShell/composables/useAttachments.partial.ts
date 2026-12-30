@@ -33,7 +33,7 @@ import { InjectionKey, markRaw, nextTick, reactive, ref } from "vue";
 import { failedWords, failureWords, finalWords, isConnectionCause } from "../errors.partial";
 import { CallResult, PlatformCall } from "../platformCall.partial";
 import { quoteGone, quoteWords } from "../heldMessage.partial";
-import { AttachmentItem, ChatError, FailureWords, FileItem, GifItem, GifResult, isFileItem, QuotedMessage } from "../types.partial";
+import { AttachmentItem, ChatError, FailureWords, FileItem, GifItem, GifResult, isFileItem, PersonRow, QuotedMessage } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
 import { AttachmentTypes, PlatformLimits } from "./useSession.partial";
 import { termsNeededCode } from "./useTerms.partial";
@@ -564,6 +564,12 @@ export type Attachments = {
     /** Return uploads without sending their bytes a second time. */
     restore: (placeKey: string, items: AttachmentItem[]) => void;
 
+    /** What waits in a conversation's trays was put there for these people, and stays theirs until it is sent or taken out. */
+    keepFor: (channelId: string, people: PersonRow[]) => void;
+
+    /** The people a send's files or GIF are for and nobody else, where they were kept so. */
+    peopleOf: (items: AttachmentItem[]) => PersonRow[] | undefined;
+
     /** Uploads files again from the copies kept, under new uploads; null when any cannot be. */
     reupload: (channelId: string, items: AttachmentItem[]) => Promise<AttachmentItem[] | null>;
 
@@ -771,6 +777,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
     // copy of each photo until its link draws it.
     const kept = new Map<string, KeptFile>();
     const localCopies = reactive(new Map<string, string>());
+
+    // The people a file or a GIF is for and nobody else, by its own id in the tray.
+    const keptFor = new Map<string, PersonRow[]>();
     let localIds = 0;
 
     // #region Uploading
@@ -1389,6 +1398,18 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                 }
             }
         },
+
+        keepFor: (channelId, people) => {
+            for (const [place, tray] of trays) {
+                if (place === channelId || place.startsWith(`${channelId}/`)) {
+                    const ids = tray.files.map(file => file.localId).concat(tray.gif?.id ?? []);
+                    // the first people stand, as they do for words
+                    ids.filter(id => !keptFor.has(id)).forEach(id => keptFor.set(id, people));
+                }
+            }
+        },
+
+        peopleOf: items => items.map(item => keptFor.get(kept.get(item.id)?.file.localId ?? item.id)).find(people => people),
 
         reupload: async (channelId: string, carried: AttachmentItem[]): Promise<AttachmentItem[] | null> => {
             // only files are uploaded, so only a send of files has anything to upload again

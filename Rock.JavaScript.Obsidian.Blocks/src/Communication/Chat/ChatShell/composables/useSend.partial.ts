@@ -44,6 +44,7 @@ import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
 import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
+import type { Attachments } from "./useAttachments.partial";
 import { Drafts, draftWords, joined } from "./useDrafts.partial";
 import { Terms, termsNeededCode } from "./useTerms.partial";
 import { KeptEdit, quoteKey } from "./useMessageActions.partial";
@@ -489,6 +490,9 @@ export type QuoteCrossing = {
 export type SenderDependencies = {
     drafts?: Drafts;
 
+    /** The files and GIFs in the boxes, which are for the same people as the words beside them. */
+    media?: Pick<Attachments, "keepFor" | "peopleOf">;
+
     /**
      * Sends a text message to a channel, with the key that makes a retry safe, as a reply when one
      * is named, quoting a message when one is named, carrying the files uploaded for it, and
@@ -640,6 +644,9 @@ export type Sender = {
 
     /** The failed rows asked for, oldest first. A forward's note stays the forward dialog's. */
     failedRows: (isAsked: (row: PendingMessage) => boolean) => PendingMessage[];
+
+    /** The people the words in a conversation's box are for and nobody else, or undefined where they are for whoever is there. */
+    peopleFor: (channelId: string) => PersonRow[] | undefined;
 
     /** A guest who joined a room is leaving it: what they wrote there before never puts them back. */
     endGuest: (channelId: string) => void;
@@ -798,6 +805,15 @@ export function createSender(dependencies: SenderDependencies): Sender {
         return typeof row.quotedMessageId === "number"
             ? dependencies.send(row.channelId, row.body, row.localId, reply, row.quotedMessageId)
             : dependencies.send(row.channelId, row.body, row.localId, reply);
+    }
+
+    /**
+     * The people a send is for and nobody else. What stood in the box as such a send was refused is
+     * for its people, and while a row that names its people is unsent, so is what is written after it.
+     */
+    function peopleFor(channelId: string, parentId?: number, attachments: AttachmentItem[] = [], attempt?: SendTry): PersonRow[] | undefined {
+        const own = attempt ? attempt.people : dependencies.drafts?.of(quoteKey(channelId, parentId)).people ?? dependencies.media?.peopleOf(attachments);
+        return own ?? rows.find(row => row.channelId === channelId && row.people && !row.refusal)?.people;
     }
 
     /** The person was in the room since: nothing written there before joins them again. */
@@ -1010,6 +1026,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             if (result.error.code === peopleChangedCode && row.people) {
                 // What she wrote meanwhile was for the same people: she has yet to be told of the others.
                 dependencies.drafts?.keepFor(row.channelId, row.people);
+                dependencies.media?.keepFor(row.channelId, row.people);
             }
             // The forward dialog owns its note and keeps it on refusal.
             // New message takes words alone, so a file, a quote or a reply for people since joined stays a row.
@@ -1143,6 +1160,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         failedRows: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row)),
 
+        peopleFor: channelId => peopleFor(channelId),
+
         endGuest,
 
         send: async (channelId: string, body: string, attempt?: SendTry, reply?: ReplyTarget, quotedMessageId?: number, attachments?: AttachmentItem[], crossing?: QuoteCrossing, onQueued?: () => void): Promise<boolean> => {
@@ -1183,9 +1202,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const quoted = preview && dependencies.mask(layOnQuote(revisions.ledger, preview));
             const mentions = dependencies.mentionsTyped?.(channelId, reply?.parentId) ?? [];
 
-            // Words that stood in the box as such a send was refused are for its people, and while a
-            // row that names its people is unsent, so are those written after it.
-            const people = (attempt ? attempt.people : dependencies.drafts?.of(quoteKey(channelId, reply?.parentId)).people) ?? rows.find(r => r.channelId === channelId && r.people && !r.refusal)?.people;
+            const people = peopleFor(channelId, reply?.parentId, attachments, attempt);
 
             rows.push(reactive({
                 localId,

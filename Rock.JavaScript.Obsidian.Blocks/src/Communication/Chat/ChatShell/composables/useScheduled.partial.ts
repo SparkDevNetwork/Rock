@@ -20,7 +20,7 @@ import type { CallResult } from "../platformCall.partial";
 import type { ShellCall } from "../shellCall.partial";
 import type { ChatError, ScheduledRow } from "../types.partial";
 import { cancelUnconfirmed, useQueuedEdit } from "./useQueuedEdit.partial";
-import { newLocalId } from "./useSend.partial";
+import { newLocalId, Sender } from "./useSend.partial";
 import type { ComposerDraft, Drafts } from "./useDrafts.partial";
 import { Terms, termsNeededCode } from "./useTerms.partial";
 
@@ -28,6 +28,7 @@ export type { ScheduledRow } from "../types.partial";
 
 type Receipt = Pick<ScheduledRow, "id" | "revision" | "send_at" | "pieces">;
 type Choice = { error?: string, savingId?: string };
+const namedPeople = "These words are only for the people you chose, so they can't be scheduled.";
 const missingTime = "That time doesn't exist on this day. Choose another time.";
 
 function unanswered(result: Extract<CallResult, { ok: false }>): boolean {
@@ -63,7 +64,7 @@ export function scheduledLine(rows: ScheduledRow[], channel: string, now: string
 export type Scheduled = ReturnType<typeof createScheduled>;
 
 /** One queue per signed-in shell. Neither the queue nor its failure markers go to browser storage. */
-export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilAgreed?: Terms["untilAgreed"]) {
+export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilAgreed?: Terms["untilAgreed"], peopleFor?: Sender["peopleFor"]) {
     const state = reactive({
         rows: [] as ScheduledRow[],
         loading: false,
@@ -183,6 +184,12 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilA
         const later = draft?.later;
         const chosen = choice(channel);
         if (stopped || !drafts || !draft || !later?.sendAt || chosen.saving || !draft.text.trim()) {
+            return;
+        }
+
+        // A scheduled message goes to whoever is there at its time, and cannot name who it is for.
+        if (peopleFor?.(channel)) {
+            choices.set(channel, { error: namedPeople });
             return;
         }
 
