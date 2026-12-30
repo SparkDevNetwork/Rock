@@ -19,6 +19,9 @@
 // that has been in front for a moment, so a key or a press meant for something else never sends
 // words they have not looked at. Only the person sends it, once, under its own id.
 //
+// Once open it never leaves without a word: it is sent, the person discards it or turns their switch
+// off, here or in another window, or it ends, and says why.
+//
 // The words live here alone: never in a draft, never in the browser's storage. The platform holds
 // the AI's own, so a reload brings those back, held again. Words the person changed are nowhere else,
 // so they never leave the box by themselves: when the message can't be sent any more it says why, and
@@ -222,20 +225,30 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         state.ended = why;
     }
 
-    /** Ends the message the platform let go of, by what its own record says became of it. */
-    async function endByRecord(message: AiMessage): Promise<void> {
+    /**
+     * Ends the message the platform let go of, by what its own record says became of it. One the
+     * person sent or discarded elsewhere, with no words of theirs here, makes way for the one the
+     * platform holds open now.
+     */
+    async function endByRecord(message: AiMessage, next: AiMessage | null): Promise<void> {
         // the same words sent again are answered with whether they were the ones posted
-        if (unanswered.get(message.id) === state.text) {
+        if (isChanged() && unanswered.get(message.id) === state.text) {
             return;
         }
         const answer = await calls.activity(null);
-        if (isStopped || state.opened?.id !== message.id || state.ended || state.isSending) {
+        if (isStopped || state.opened?.id !== message.id || state.ended || state.isSending || state.isDiscarding) {
             return;
         }
         // offline, the next read asks again
-        if (answer.ok || !isConnectionCause(answer.error)) {
-            end(answer.ok && answer.data.rows.some(row => row.id === message.id && row.outcome === "sent") ? "sent" : "gone");
+        if (!answer.ok && isConnectionCause(answer.error)) {
+            return;
         }
+        const outcome = answer.ok ? answer.data.rows.find(row => row.id === message.id)?.outcome : undefined;
+        if (!isChanged() && (outcome === "sent" || outcome === "discarded")) {
+            setOpened(next);
+            return;
+        }
+        end(outcome === "sent" ? "sent" : "gone");
     }
 
     /** Takes what the platform holds. Words the person changed stay as they are, whatever it holds. */
@@ -251,13 +264,13 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
         if (opened?.id === state.opened?.id) {
             return;
         }
-        if (state.opened && isChanged()) {
-            if (!state.ended) {
-                void endByRecord(state.opened);
-            }
+        // turned off, only words the person changed are kept to say so
+        if (state.opened && !state.ended && (state.isOn || isChanged())) {
+            void endByRecord(state.opened, opened);
             return;
         }
-        if (opened || !state.ended) {
+        // one that has ended stays until it is closed, or another is opened and it holds no words
+        if (!state.ended || opened && !isChanged()) {
             setOpened(opened);
         }
     }

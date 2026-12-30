@@ -18,6 +18,8 @@
 import { flushPromises } from "@vue/test-utils";
 import { effectScope, reactive, ref, shallowRef } from "vue";
 import { AiViewDependencies, useAiView } from "../../../../../src/Communication/Chat/ChatShell/composables/useAiView.partial";
+import { AiActivityOutcome, AiMessages } from "../../../../../src/Communication/Chat/ChatShell/aiCalls.partial";
+import { AiMessageDependencies, createAiMessage } from "../../../../../src/Communication/Chat/ChatShell/composables/useAiMessage.partial";
 import { PersonRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { fakeAi, preparedMessage } from "../aiShapes";
 
@@ -341,6 +343,155 @@ test("a message shown and then left goes when its room closes", async () => {
     await flushPromises();
 
     expect(h.ai.message.discard).toHaveBeenCalledTimes(1);
+});
+
+// The view over the real holder, as the platform's read takes out a message whose room refuses the person.
+describe("a message is sent, discarded by the person, or says why once before it goes", () => {
+    const words = preparedMessage({ channelId: room });
+    const nothing: AiMessages = { isOn: true, opened: null, waiting: null };
+
+    async function pressed(activeChannelId: string | null) {
+        const h = build(room);
+        let held: AiMessages = { ...nothing, waiting: { ...words, text: null } };
+        let became: AiActivityOutcome = "expired";
+        let isGone = false;
+        let land = (): void => undefined;
+        const listeners: Record<string, () => void> = {};
+        const page = {
+            visibilityState: "visible",
+            hasFocus: () => true,
+            addEventListener: (type: string, listener: () => void) => listeners[type] = listener,
+            removeEventListener: () => undefined
+        };
+        const holder = createAiMessage({
+            calls: {
+                messages: async () => ({ ok: true, data: held }),
+                open: () => new Promise(resolve => land = () => {
+                    held = isGone ? nothing : { ...nothing, opened: words };
+                    resolve(isGone ? { ok: false, error: { code: "rpc.ai_message_gone", severity: "failed" } } : { ok: true, data: held });
+                }),
+                discard: async () => ({ ok: true, data: held = nothing }),
+                activity: async () => ({ ok: true, data: { rows: [{ id: words.id, outcome: became }], hasMore: false } })
+            },
+            isAllowed: true,
+            isFramed: false,
+            page: { document: page, window: page },
+            now: () => Date.now(),
+            notify: h.showNotice
+        } as unknown as AiMessageDependencies);
+        await holder.refresh();
+        h.shell.value = { ...h.shell.value, ai: { ...h.ai, message: holder } } as unknown as typeof h.shell.value;
+        h.shell.value.reloadChannel.mockResolvedValue("opened");
+        h.activeChannelId.value = activeChannelId;
+        h.row.value = { can_post: true };
+        void h.view.onLine();
+        return {
+            ...h,
+            holder,
+            goOn: () => h.isHere.value = false,
+            goneByNow: () => isGone = true,
+            land: async () => {
+                land();
+                await flushPromises();
+            },
+            close: async () => {
+                h.row.value = leadersOnly;
+                await flushPromises();
+            },
+            /** The person comes back to the tab, and the platform holds the message no more. */
+            comeBack: async (outcome: AiActivityOutcome = "expired") => {
+                held = nothing;
+                became = outcome;
+                listeners.visibilitychange();
+                await flushPromises();
+            },
+            /** What tells the person why now: the strip, the line, and every notice so far. */
+            told: () => [h.view.box.value?.ended?.title ?? null, h.view.line.value ? h.view.lineTitle.value : null, h.showNotice.mock.calls.map(([notice]) => notice.text)]
+        };
+    }
+
+    const cantBeSent = "This message can't be sent";
+    const closedNotice = `${cantBeSent}. Only leaders and chat admins can post here.`;
+    const goneNotice = "This message is no longer available. Ask your AI to prepare it again.";
+
+    test("the strip still says why after the tab was behind another", async () => {
+        const h = await pressed(room);
+        h.goOn();
+        await h.land();
+        await h.close();
+        expect(h.told()).toEqual([cantBeSent, null, []]);
+        await h.comeBack();
+        expect(h.told()).toEqual([cantBeSent, null, []]);
+        expect(h.view.box.value?.ended?.detail).toBe("Only leaders and chat admins can post here.");
+    });
+
+    test("one the line kept for a person in another room is told in a notice as the platform lets it go", async () => {
+        const h = await pressed(null);
+        h.goOn();
+        await h.land();
+        await h.close();
+        expect(h.told()).toEqual([null, cantBeSent, []]);
+        await h.comeBack();
+        expect(h.told()).toEqual([null, null, [closedNotice]]);
+        expect(h.holder.state.opened).toBeNull();
+    });
+
+    test("one the platform let go before the room's change was heard is told in a notice, once", async () => {
+        const h = await pressed(room);
+        h.goOn();
+        await h.land();
+        await h.comeBack();
+        await h.close();
+        expect(h.told()).toEqual([null, null, [goneNotice]]);
+    });
+
+    test("one seen and left is told in a notice when its room closes out of sight, and only then goes", async () => {
+        const h = await pressed(room);
+        await h.land();
+        expect(h.view.place.value).toBe("conversation");
+        h.activeChannelId.value = null;
+        await flushPromises();
+        await h.close();
+        expect(h.told()).toEqual([null, null, [closedNotice]]);
+        expect(h.holder.state.opened).toBeNull();
+    });
+
+    test("one gone by the time it is pressed is told in one place: a strip where the closed room is on screen, else a notice", async () => {
+        const closed = await pressed(room);
+        closed.goneByNow();
+        await closed.close();
+        closed.goOn();
+        await closed.land();
+        expect(closed.told()).toEqual([cantBeSent, null, []]);
+
+        const open = await pressed(room);
+        open.goneByNow();
+        open.goOn();
+        await open.land();
+        expect(open.told()).toEqual([null, null, [goneNotice]]);
+
+        const stayed = await pressed(room);
+        stayed.goneByNow();
+        await stayed.land();
+        expect(stayed.told()).toEqual(["This message is no longer available", null, []]);
+    });
+
+    test("one gone when pressed from another room is told in a notice to a person who left before it was shown", async () => {
+        const h = await pressed(null);
+        h.goneByNow();
+        await h.land();
+        expect(h.onSelect).toHaveBeenCalledWith(room);
+        expect(h.told()).toEqual([null, null, [goneNotice]]);
+        expect(h.holder.state.opened).toBeNull();
+    });
+
+    test.each([["sent"], ["discarded"]] as const)("one %s in another window goes quietly, as the person's own act", async outcome => {
+        const h = await pressed(room);
+        await h.land();
+        await h.comeBack(outcome);
+        expect(h.told()).toEqual([null, null, []]);
+        expect(h.holder.state.opened).toBeNull();
+    });
 });
 
 test("a room only paused keeps the message as it is", () => {

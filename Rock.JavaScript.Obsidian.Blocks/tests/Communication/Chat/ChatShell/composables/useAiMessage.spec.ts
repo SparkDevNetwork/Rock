@@ -175,6 +175,30 @@ describe("finding it", () => {
         expect(h.ai.state.text).toBe("");
     });
 
+    test("one the platform let go by itself says so though its words are the AI's own, once a read can tell", async () => {
+        const h = await openedOne();
+        h.held.value = { isOn: true, opened: null, waiting: null };
+        h.became.value = "expired";
+        h.refusals.activity = "rpc.transport";
+        await h.ai.refresh();
+        await flushPromises();
+        expect(h.ai.state).toMatchObject({ ended: null, text: "Sign-up closes Friday." });
+
+        delete h.refusals.activity;
+        await h.ai.refresh();
+        await flushPromises();
+        expect(h.ai.state).toMatchObject({ opened: { id: prepared().id }, ended: "gone", text: "", isHeld: true });
+    });
+
+    test("one sent in another window makes way for the one opened there since", async () => {
+        const h = await openedOne();
+        h.held.value = { isOn: true, opened: opened({ id: newer.id, text: "New request" }), waiting: null };
+        h.became.value = "sent";
+        await h.ai.refresh();
+        await flushPromises();
+        expect(h.ai.state).toMatchObject({ opened: { id: newer.id }, ended: null, text: "New request" });
+    });
+
     test.each([
         ["discarded", "discarded", "gone"],
         ["sent", "sent", "sent"],

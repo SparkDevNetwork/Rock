@@ -115,7 +115,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
      */
     const askedId = ref<string | null>(null);
 
-    /** The message the line was pressed for, until it has been on screen: only one the person has seen may go without a word. */
+    /** The message the line was pressed for, until it has been on screen: while it is only closed, the line keeps it and says why. */
     let unseenId: string | null = null;
 
     /** Whether the person is still where they last pressed the line. */
@@ -229,6 +229,16 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         dependencies.showNotice({ code: "ai-message-ended", text: endedSentence(ended.value ?? goneWords), icon: "alert" });
     }
 
+    /** Lets go of an ended message with none of the person's own words, which nothing on screen leads to, saying why. */
+    function letGo(): void {
+        if (isInView.value || held.value.isChanged || state.value.isSending || state.value.isDiscarding) {
+            return;
+        }
+        tellEnded();
+        held.value.lose();
+        void held.value.discard();
+    }
+
     async function send(body: string): Promise<void> {
         if (ended.value) {
             return;
@@ -241,7 +251,7 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         }
         await sending;
         // sent from here, then left: its strip is in a place that is not on screen
-        if (state.value.ended && !isInView.value) {
+        if (state.value.ended && held.value.isChanged && !isInView.value) {
             tellEnded();
         }
         if (from === "new" || opened.value) {
@@ -322,15 +332,15 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         // words kept in one that has ended are gone back to, since nothing takes their box
         const target = isOpened ? message : await held.value.open() ?? (state.value.ended ? opened.value : null);
         if (target && !isHere()) {
-            // no line leads to one with no words
-            if (state.value.ended && !held.value.isChanged) {
-                tellEnded();
-            }
             return;
         }
         askedId.value = null;
         if (target) {
             await show(target, isHere);
+            // the person left before its strip was on screen
+            if (state.value.ended && opened.value?.id === unseenId) {
+                letGo();
+            }
         }
     }
 
@@ -342,12 +352,14 @@ export function useAiView(dependencies: AiViewDependencies): AiView {
         }
     });
 
-    // Closed out of sight, a message with none of the person's own words goes: nothing is lost that
-    // they wrote, and there is no strip to say why. One they pressed the line for and were not shown
-    // yet stays, and the line says why.
-    watch(() => !!opened.value && isClosed.value, isLost => {
-        if (isLost && !isInView.value && opened.value?.id !== unseenId && !state.value.isSending && !held.value.isChanged) {
-            void held.value.discard();
+    // Ended or closed out of sight, a message with none of the person's own words goes with a notice:
+    // nothing is lost that they wrote, and there is no strip to say why. One they pressed the line for
+    // and were not shown yet stays while it is only closed, and the line says why. One whose press is
+    // being answered to a person still there is about to be shown.
+    watch(() => !opened.value ? null : state.value.ended ?? (isClosed.value ? "closed" : null), why => {
+        const id = opened.value?.id;
+        if (why && !(id === askedId.value && isHere()) && !(why === "closed" && id === unseenId)) {
+            letGo();
         }
     });
 
