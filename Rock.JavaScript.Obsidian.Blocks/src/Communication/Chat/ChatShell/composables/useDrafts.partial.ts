@@ -178,6 +178,9 @@ export type Drafts = {
     /** Keep the choice with the draft before a request can leave the page. */
     setLater: (place: string, later: ComposerDraft["later"]) => void;
 
+    /** Takes as its own the request another tab has out for the same words, which a storage event may still be bringing. */
+    joinLater: (place: string) => void;
+
     /** Resolve only the request still held here and on this device. */
     finishLater(place: string, id: string, outcome: "accepted" | "refused" | "stop"): void;
 
@@ -938,6 +941,14 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             draftOf(place).later = later;
             scheduleWrite(place);
             writeWaiting();
+        },
+
+        joinLater: place => {
+            const draft = draftOf(place);
+            const saved = storage && !unkept.has(place) ? read(place).later : undefined;
+            if (saved?.asked && saved.asked.body === draft.text) {
+                draft.later = saved;
+            }
         },
 
         write: (place: string, text: string): void => {

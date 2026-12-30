@@ -101,6 +101,35 @@ test("a lost answer repeats only the frozen create and keeps a correction from a
     queue.stop();
 });
 
+test.each([
+    ["the same words go under the first tab's id", "hello", 1],
+    ["other words are another message", "hello again", 2]
+])("scheduled in a second tab before it hears of the first tab's unanswered request, %s", async (_what, text, ids) => {
+    window.localStorage.clear();
+    const device = { storage: window.localStorage, signInMark: () => ({ owner: "author", kept: true }), tenantId: "tenant", personAliasGuid: "author" };
+    const asked: unknown[] = [];
+    const tabs = [createDrafts(device), createDrafts(device)];
+    const [first, second] = tabs.map(drafts => createScheduled(async (name, args) => {
+        if (name === "chat_schedule_message") {
+            asked.push(args.p_id);
+        }
+        return { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" }, retryAfterSeconds: null };
+    }, drafts));
+    tabs.forEach((drafts, index) => drafts.write("room", index ? text : "hello"));
+    second.choose("room", at);
+    first.choose("room", at);
+
+    await first.schedule("room");
+    await second.schedule("room");
+
+    expect(asked).toHaveLength(2);
+    expect(new Set(asked).size).toBe(ids);
+    first.stop();
+    second.stop();
+    tabs.forEach(drafts => drafts.stop());
+    window.localStorage.clear();
+});
+
 test("another message with identical words and time cannot confirm a lost answer", async () => {
     const drafts = roomDrafts();
     drafts.write("room", row.body);

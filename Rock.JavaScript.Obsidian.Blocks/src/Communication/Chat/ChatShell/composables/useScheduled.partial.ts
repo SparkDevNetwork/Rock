@@ -177,6 +177,8 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilA
     }
 
     async function schedule(channel: string): Promise<void> {
+        // pressed again in another tab, an unanswered request goes under its own id
+        drafts?.joinLater(channel);
         const draft = drafts?.of(channel);
         const later = draft?.later;
         const chosen = choice(channel);
