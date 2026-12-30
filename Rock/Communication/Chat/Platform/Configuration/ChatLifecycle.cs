@@ -128,7 +128,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 return "This Rock is marked as a copy for testing, so chat cannot be enabled on it.";
             }
 
-            return GlobalAttributesCache.Value( "PublicApplicationRoot" ).IsNullOrWhiteSpace()
+            return ChatAddress.PublicRoot() == null
                 ? "Rock has no public web address, so chat could not be opened. Set it in Global Attributes first."
                 : null;
         }

@@ -706,6 +706,7 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
                 ChatAddress.Page( new ChatPlatformConfiguration { ChatPageGuid = Guid.NewGuid() }, out isGone );
                 Assert.IsTrue( isGone, "a chosen page that was deleted is told apart" );
 
+                GlobalAttributesCache.Get().SetValue( "PublicApplicationRoot", "https://rock.example.org/", true );
                 var email = ChatPlatformEventHelper.ReadMissedEmailSwitch( new ChatPlatformConfiguration { IsMissedEmailEnabled = true } );
                 Assert.AreEqual( ChatPlatformEventHelper.MissedEmailState.On, email.State );
                 StringAssert.EndsWith( email.ChatPageUrl, "/chat", "an email leads to the page chat ships" );

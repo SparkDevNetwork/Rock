@@ -36,11 +36,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
     internal static class ChatAttention
     {
         /// <summary>
-        /// The public address Rock ships as its setting's default, which is no organization's own.
-        /// </summary>
-        private const string ShippedPublicAddress = "http://www.organization.com/";
-
-        /// <summary>
         /// The database compatibility level the full copy's queries need.
         /// </summary>
         private const int LowestCompatibilityLevel = 130;
@@ -109,7 +104,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 IsJobEngineOff = pulse?.IsActive == true && !( pulse.LastRunDateTime > now - JobEngineIsOffAfter ),
                 IsDatabaseTooOld = ReadCompatibilityLevel( rockContext ) < LowestCompatibilityLevel,
 
-                IsPublicAddressMissing = IsPublicAddressMissing(),
+                IsPublicAddressMissing = ChatAddress.PublicRoot() == null,
                 PublicAddressUrl = UrlOf( SystemGuid.Page.GLOBAL_ATTRIBUTES, person ),
 
                 PeopleKeptOutByPageCount = configuration.PeopleKeptOutByPageCount > 0 ? configuration.PeopleKeptOutByPageCount : null,
@@ -133,18 +128,6 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 || attention.PeopleKeptOutByPageCount != null
                 || ChatAddress.Read( configuration, rockContext ).IsNullOrWhiteSpace()
                 || !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == administrators && m.GroupMemberStatus == GroupMemberStatus.Active );
-        }
-
-        /// <summary>
-        /// Whether nobody gave Rock its public address. It is read as every link is written: the value
-        /// stored, else the setting's default, where an organization may have put its own.
-        /// </summary>
-        /// <returns>True where links in emails and notifications cannot work.</returns>
-        private static bool IsPublicAddressMissing()
-        {
-            var address = GlobalAttributesCache.Value( "PublicApplicationRoot" );
-
-            return address.IsNullOrWhiteSpace() || address == ShippedPublicAddress;
         }
 
         /// <summary>

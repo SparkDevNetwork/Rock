@@ -63,14 +63,17 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         {
             WithSettings( () =>
             {
-                SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
+                using ( new ChatSyncProjectionFixture() )
+                {
+                    SystemSettings.SetValue( SystemSetting.CHAT_PLATFORM_CONFIGURATION, string.Empty );
 
-                var card = Read();
+                    var card = Read();
 
-                Assert.AreEqual( "NotSetUp", card.State );
-                Assert.IsNull( card.CannotSetUpReason );
-                Assert.IsFalse( card.IsStreamChatUsed );
-                Assert.IsNull( card.ChatUrl );
+                    Assert.AreEqual( "NotSetUp", card.State );
+                    Assert.IsNull( card.CannotSetUpReason );
+                    Assert.IsFalse( card.IsStreamChatUsed );
+                    Assert.IsNull( card.ChatUrl );
+                }
             } );
         }
 

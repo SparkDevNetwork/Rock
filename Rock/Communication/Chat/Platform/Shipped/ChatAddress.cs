@@ -46,6 +46,11 @@ namespace Rock.Communication.Chat.Platform.Shipped
         internal const string LoginRouteGuid = "2470CB0E-3D72-44B4-BEFE-A995B84AD175";
 
         /// <summary>
+        /// The public address Rock ships as its setting's default, which is no organization's own.
+        /// </summary>
+        private const string ShippedPublicRoot = "http://www.organization.com/";
+
+        /// <summary>
         /// The addresses chat asks for, best first.
         /// </summary>
         private static readonly ChatAddressPair[] _choices =
@@ -468,6 +473,18 @@ namespace Rock.Communication.Chat.Platform.Shipped
         }
 
         /// <summary>
+        /// The organization's public address: the value stored, else the setting's default, where an
+        /// organization may have put its own.
+        /// </summary>
+        /// <returns>The address, or null where nobody gave Rock one, so no link to chat can work away from Rock.</returns>
+        internal static string PublicRoot()
+        {
+            var root = GlobalAttributesCache.Value( "PublicApplicationRoot" );
+
+            return root.IsNullOrWhiteSpace() || root == ShippedPublicRoot ? null : root;
+        }
+
+        /// <summary>
         /// The address a link opens.
         /// </summary>
         /// <param name="link">The link.</param>
@@ -481,7 +498,7 @@ namespace Rock.Communication.Chat.Platform.Shipped
 
             var url = new PageReference( link.Page.Id, 0, link.Parameters ?? new Dictionary<string, string>() ).BuildUrl();
 
-            return link.IsPublic ? ChatSessionHelper.ToPublicUrl( GlobalAttributesCache.Value( "PublicApplicationRoot" ), url ) : url;
+            return link.IsPublic ? ChatSessionHelper.ToPublicUrl( PublicRoot(), url ) : url;
         }
     }
 

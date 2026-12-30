@@ -656,6 +656,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 }
 
                 Assert.AreEqual( isMissing, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsPublicAddressMissing );
+                Assert.AreEqual( isMissing, ChatLifecycle.CannotEnableReason() != null, "setup needs the address" );
+                Assert.AreEqual( isMissing, ChatCard.Read( rockContext, true ).ChatUrl == null, "a link to it would lead nobody to this church" );
             }
         }
 

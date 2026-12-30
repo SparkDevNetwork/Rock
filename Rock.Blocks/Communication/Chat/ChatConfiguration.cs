@@ -642,9 +642,8 @@ namespace Rock.Blocks.Communication.Chat
         private ChatConfigurationBag ToScreenBag( ChatPlatformConfiguration configuration )
         {
             var bag = WithDataViewNames( ChatPlatformConfigurationService.ToConfigurationBag( configuration ) );
-            var publicRoot = GlobalAttributesCache.Value( "PublicApplicationRoot" );
             bag.ChatAddress = ChatAddress.Read( configuration, RockContext );
-            bag.ChatAddressRoot = ( publicRoot.IsNotNullOrWhiteSpace() ? publicRoot : RequestContext.RootUrlPath ?? string.Empty ).TrimEnd( '/' ) + "/";
+            bag.ChatAddressRoot = ( ChatAddress.PublicRoot() ?? RequestContext.RootUrlPath ?? string.Empty ).TrimEnd( '/' ) + "/";
             bag.IsChatAddressFree = ChatAddress.IsFirstChoiceFree( configuration, RockContext );
             bag.Attention = ChatAttention.Read( configuration, RequestContext.CurrentPerson, RockContext );
 

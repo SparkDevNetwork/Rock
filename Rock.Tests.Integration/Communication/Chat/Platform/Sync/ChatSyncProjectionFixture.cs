@@ -87,6 +87,18 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     DirectMessageGroupTypeId = directMessage.Id;
                 }
             }
+
+            // Chat is offered only to a church that gave Rock its public address, and the test
+            // database holds the one Rock ships.
+            if ( ChatAddress.PublicRoot() == null )
+            {
+                GlobalAttributesCache.Get().SetValue( "PublicApplicationRoot", "https://rock.example.org/", true );
+                _restores.Add( context =>
+                {
+                    context.Database.ExecuteSqlCommand( "DELETE v FROM [AttributeValue] v JOIN [Attribute] a ON a.[Id] = v.[AttributeId] WHERE a.[Key] = 'PublicApplicationRoot' AND a.[EntityTypeId] IS NULL" );
+                    GlobalAttributesCache.Remove();
+                } );
+            }
         }
 
         #endregion Constructors

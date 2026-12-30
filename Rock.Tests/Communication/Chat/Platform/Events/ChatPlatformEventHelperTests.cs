@@ -1007,11 +1007,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         [TestMethod]
-        public void MissedEmailSwitch_WithNoPublicAddress_IsOff()
+        [DataRow( " " )]
+        [DataRow( "http://www.organization.com/", DisplayName = "the sample one Rock ships" )]
+        public void MissedEmailSwitch_WithNoPublicAddress_IsOff( string address )
         {
             using ( TestHelper.CreateScopedRockApp() )
             {
-                var configuration = new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = ChatPageFixture.AddChatPage( publicApplicationRoot: " " ) };
+                var configuration = new ChatPlatformConfiguration { IsMissedEmailEnabled = true, ChatPageGuid = ChatPageFixture.AddChatPage( publicApplicationRoot: address ) };
 
                 var read = ChatPlatformEventHelper.ReadMissedEmailSwitch( configuration );
 
