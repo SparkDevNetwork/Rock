@@ -138,7 +138,8 @@
                         @click.prevent="onRunNowClick(row, $event)"
                         class="btn btn-default btn-sm"
                         type="button"
-                        title="Run Now">
+                        title="Run Now"
+                        :disabled="isRunNowPending">
                     <i class="ti ti-player-play"></i>
                 </button>
             </template>
@@ -189,6 +190,9 @@
 
     const gridDataSource = ref<Promise<GridDataBag>>();
     let gridData: GridDataBag | undefined;
+
+    /** True while a Run Now request is being sent, so a double-click only sends one. */
+    const isRunNowPending = ref(false);
 
     // #endregion
 
@@ -335,19 +339,27 @@
     async function onRunNowClick(row: Record<string, unknown>, event: Event): Promise<void> {
         event.stopPropagation();
 
+        if (isRunNowPending.value) {
+            return;
+        }
+
         const key = row["idKey"] as string;
         const jobName = row["name"] as string;
         if (key) {
+            isRunNowPending.value = true;
+
             const result = await invokeBlockAction<string>("RunNow", {
                 key
             });
+
+            isRunNowPending.value = false;
 
             if (result.isSuccess) {
                 await alert(`The '${jobName}' job has been started.`);
                 gridDataSource.value = loadGridData();
             }
             else {
-                await alert(result.errorMessage ?? "Unknown error while trying to delete service job.");
+                await alert(result.errorMessage ?? "Unknown error while trying to run service job.");
             }
         }
     }

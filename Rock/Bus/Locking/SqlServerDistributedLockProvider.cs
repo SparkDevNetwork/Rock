@@ -256,6 +256,42 @@ internal sealed class SqlServerDistributedLockProvider : IDistributedLockProvide
     #region Internal Helpers
 
     /// <summary>
+    /// Checks if any Rock instance currently holds the lock, without taking
+    /// the lock. This makes it safe to call at any time, because it can never
+    /// cause another caller's attempt to acquire the lock to fail. The answer
+    /// can be out of date as soon as it is returned, so only use it to inform
+    /// a person and never to decide that protected work is safe to do.
+    /// </summary>
+    /// <param name="markerType">See <see cref="TryAcquire(Type, string, TimeSpan)"/>.</param>
+    /// <param name="resourceId">See <see cref="TryAcquire(Type, string, TimeSpan)"/>.</param>
+    /// <returns><c>true</c> if the lock is held; <c>false</c> if it is free or if the check failed.</returns>
+    internal bool IsLockHeld( Type markerType, string resourceId )
+    {
+        var lockKey = ValidateAndBuildKey( markerType, resourceId );
+
+        try
+        {
+            using ( var connection = new SqlConnection( _connectionString ) )
+            using ( var command = connection.CreateCommand() )
+            {
+                // Returns 1 if the lock could be granted right now, otherwise 0.
+                command.CommandText = "SELECT APPLOCK_TEST( 'public', @LockKey, 'Exclusive', 'Session' )";
+                command.Parameters.AddWithValue( "@LockKey", lockKey );
+
+                connection.Open();
+
+                return Convert.ToInt32( command.ExecuteScalar() ) == 0;
+            }
+        }
+        catch ( Exception ex )
+        {
+            // A failed check says nothing about the lock, so do not report it as held.
+            Logger.LogError( ex, "Distributed lock check failed for key {lockKey} due to an infrastructure error. Reporting as not held.", lockKey );
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Validates the caller's inputs and builds the full
     /// <c>sp_getapplock</c> resource name. Shared with the no-op provider
     /// so validation is enforced identically whether the kill switch is
