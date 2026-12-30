@@ -22,6 +22,7 @@ using System.Linq;
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Rock.Attribute;
 using Rock.Configuration;
 using Rock.Configuration.ConnectedServices;
 using Rock.Extension;
@@ -78,6 +79,15 @@ namespace Rock.AI.Agent
         /// the Rock IQ service it uses is enabled.
         /// </summary>
         /// <returns><c>true</c> if an agent could answer; otherwise <c>false</c>.</returns>
+        /// <remarks>
+        ///     <para>
+        ///         <strong>This is an internal API</strong> that supports the Rock
+        ///         infrastructure and not subject to the same compatibility standards
+        ///         as public APIs. It may be changed or removed without notice in any
+        ///         release and should therefore not be directly used in any plug-ins.
+        ///     </para>
+        /// </remarks>
+        [RockInternal( "21.0" )]
         public static bool IsReady()
         {
             return GetActiveComponent() != null

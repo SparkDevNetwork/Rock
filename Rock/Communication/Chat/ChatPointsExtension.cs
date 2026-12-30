@@ -18,6 +18,7 @@ using System;
 using System.Linq;
 using System.Text.RegularExpressions;
 
+using Rock.Attribute;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Configuration;
@@ -31,6 +32,15 @@ namespace Rock.Communication.Chat
     /// <summary>
     /// Optional artwork, page and Person attribute supplied by installed code when Rock starts.
     /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <strong>This is an internal API</strong> that supports the Rock
+    ///         infrastructure and not subject to the same compatibility standards
+    ///         as public APIs. It may be changed or removed without notice in any
+    ///         release and should therefore not be directly used in any plug-ins.
+    ///     </para>
+    /// </remarks>
+    [RockInternal( "21.0" )]
     public static class ChatPointsExtension
     {
         internal static ChatPointImageBag Image { get; private set; }

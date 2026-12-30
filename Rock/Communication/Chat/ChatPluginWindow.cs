@@ -16,6 +16,7 @@
 //
 using System;
 
+using Rock.Attribute;
 using Rock.Configuration;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.Web;
@@ -25,6 +26,15 @@ namespace Rock.Communication.Chat
     /// <summary>
     /// The one optional window supplied by installed code when Rock starts. With none, chat shows nothing of it.
     /// </summary>
+    /// <remarks>
+    ///     <para>
+    ///         <strong>This is an internal API</strong> that supports the Rock
+    ///         infrastructure and not subject to the same compatibility standards
+    ///         as public APIs. It may be changed or removed without notice in any
+    ///         release and should therefore not be directly used in any plug-ins.
+    ///     </para>
+    /// </remarks>
+    [RockInternal( "21.0" )]
     public static class ChatPluginWindow
     {
         internal static ChatPluginWindowBag Window { get; private set; }
