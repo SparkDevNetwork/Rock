@@ -393,7 +393,7 @@ namespace Rock.Blocks.Reminders
             {
                 Reminders = bags,
                 Options = options,
-                SelectedEntity = ResolveSelectedEntity(),
+                SelectedEntity = ResolveSelectedEntity( currentPerson ),
                 HasNoReminders = entityTypesWithRemindersCount == 0
             };
         }
@@ -534,14 +534,17 @@ namespace Rock.Blocks.Reminders
         /// Resolves the stored entity drilldown id to a <see cref="ListItemBag"/>
         /// so the View Options modal can render the picker with the correct text.
         /// </summary>
-        /// <returns>The resolved selection or null when no drilldown is active.</returns>
-        private ListItemBag ResolveSelectedEntity()
+        /// <param name="currentPerson">The logged-in person.</param>
+        /// <returns>The resolved selection or null when no drilldown is active or the person cannot use reminders for the entity.</returns>
+        private ListItemBag ResolveSelectedEntity( Person currentPerson )
         {
             var entityId = Filters.EntityId;
             if ( !entityId.HasValue )
             {
                 return null;
             }
+
+            var reminderTypeService = new ReminderTypeService( RockContext );
 
             if ( Filters.EntityType == FilterValue.EntityTypePeople )
             {
@@ -550,7 +553,7 @@ namespace Rock.Blocks.Reminders
                     .Include( a => a.Person )
                     .FirstOrDefault( a => a.Id == entityId.Value );
 
-                if ( personAlias?.Person != null )
+                if ( personAlias?.Person != null && reminderTypeService.GetReminderTypesForEntity( personAlias, currentPerson ).Any() )
                 {
                     return new ListItemBag
                     {
@@ -562,7 +565,7 @@ namespace Rock.Blocks.Reminders
             else if ( Filters.EntityType == FilterValue.EntityTypeGroups )
             {
                 var group = new GroupService( RockContext ).Get( entityId.Value );
-                if ( group != null )
+                if ( group != null && reminderTypeService.GetReminderTypesForEntity( group, currentPerson ).Any() )
                 {
                     return new ListItemBag
                     {

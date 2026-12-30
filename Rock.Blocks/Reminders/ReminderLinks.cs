@@ -196,7 +196,7 @@ namespace Rock.Blocks.Reminders
                 // Pre-computed so the Add Reminder menu item renders correctly
                 // on the first dropdown open without an extra round trip.
                 box.CanAddReminder = new ReminderTypeService( RockContext )
-                    .GetReminderTypesForEntityType( contextEntity.TypeId, currentPerson )
+                    .GetReminderTypesForEntity( contextEntity, currentPerson )
                     .Any();
             }
 
@@ -279,9 +279,9 @@ namespace Rock.Blocks.Reminders
 
             // Guard against a forged ReminderTypeId — validate against the set
             // of reminder types the current person is actually authorized to use
-            // for this entity type.
+            // for this entity.
             var allowedReminderTypeIds = new ReminderTypeService( RockContext )
-                .GetReminderTypesForEntityType( contextEntity.TypeId, currentPerson )
+                .GetReminderTypesForEntity( contextEntity, currentPerson )
                 .Select( t => t.Id )
                 .ToList();
 
@@ -530,6 +530,16 @@ namespace Rock.Blocks.Reminders
                 return bag;
             }
 
+            var reminderTypes = new ReminderTypeService( RockContext )
+                .GetReminderTypesForEntity( contextEntity, currentPerson );
+
+            if ( !reminderTypes.Any() )
+            {
+                // The person can't use reminders for this entity, so don't
+                // return anything about it.
+                return bag;
+            }
+
             var contextEntityType = EntityTypeCache.Get( contextEntity.TypeId );
             var displayEntityType = contextEntityType?.Id == EntityTypeCache.GetId<PersonAlias>()
                 ? EntityTypeCache.Get<Person>()
@@ -537,9 +547,6 @@ namespace Rock.Blocks.Reminders
             var entityTypeFriendlyName = displayEntityType?.FriendlyName;
 
             bag.EntityDescription = contextEntity.ToString();
-
-            var reminderTypes = new ReminderTypeService( RockContext )
-                .GetReminderTypesForEntityType( contextEntity.TypeId, currentPerson );
 
             bag.ReminderTypes = reminderTypes
                 .Select( t => new ListItemBag
@@ -549,7 +556,7 @@ namespace Rock.Blocks.Reminders
                 } )
                 .ToList();
 
-            bag.CanAddReminder = reminderTypes.Any();
+            bag.CanAddReminder = true;
 
             var existingReminders = GetExistingReminders( contextEntity, currentPerson );
 
