@@ -1526,6 +1526,23 @@ describe("the open's first read", () => {
         expect((stage as Stage).played).toEqual([]);
     });
 
+    // A link opens a conversation at a message. The landing puts its row in place once the rows are
+    // drawn, after the tail read where the reader stood, and a reader it moved is never taken back.
+    test("a landing that takes the reader from the newest while the change is drawn keeps them", async () => {
+        const motion = createMessageMotion();
+        const v = view(motion, { rows: [{ key: "k:1", sender: ted }], isLanded: false });
+
+        v.landed.value = true;
+        v.typing.value = tedTyping;
+        void nextTick(() => {
+            v.following.value = false;
+        });
+        await settle();
+
+        expect(v.follows.count).toBe(0);
+        expect((stage as Stage).played).toEqual([]);
+    });
+
     test("under reduced motion, the typist it names is simply there", async () => {
         setReducedMotion(true);
         const motion = createMessageMotion();

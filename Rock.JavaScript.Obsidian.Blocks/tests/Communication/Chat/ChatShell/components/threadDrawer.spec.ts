@@ -418,6 +418,23 @@ describe("a reader at the newest reply", () => {
             expect(w.findAll("[data-reply-id='42']").length).toBe(1);
         });
 
+        // The reply lands in the render that puts the landing's ring on, after the drawer read that
+        // the reader was at the newest and before the row is put in place.
+        test("is kept there by a reply arriving as the thread opens at it", async () => {
+            const w = draw({ isChannel: false, root: null, replies: replies(20), landOnId: 42 });
+            const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+            layOut(w, sizes);
+
+            await w.setProps({ root: rootWith(20) });
+            landing(w, sizes);
+            await w.setProps({ replies: replies(21) });
+            await nextTick();
+            await nextTick();
+
+            expect(sizes.scrollTop).toBe(centred);
+            expect((w.get(".chat-panel-body").element as HTMLElement).style.overflowAnchor).toBe("none");
+        });
+
         test("is held there as replies above and below settle, and the person's own scroll ends the hold", async () => {
             const w = draw({ isChannel: false, replies: replies(20) });
             await afterOpen();

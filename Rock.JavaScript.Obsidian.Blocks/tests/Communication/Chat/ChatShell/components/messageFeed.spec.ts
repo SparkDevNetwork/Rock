@@ -2831,6 +2831,20 @@ describe("a feed holding its reader at the newest message", () => {
             }
         });
 
+        // The message lands in the render that puts the landing's ring on, after the feed read that
+        // the reader was at the newest and before the row is put in place.
+        test("a message arriving as a find is put in place leaves the reader at the find, and is counted for Jump to latest", async () => {
+            const { state, wrapper, sizes } = findRoom();
+
+            await wrapper.setProps({ landOnId: 13 });
+            state.messages.push(message(16, anna, at(14, 16)));
+            await ticks();
+
+            expect(sizes.scrollTop).toBe(centred);
+            expect(scrollerOf(wrapper).style.overflowAnchor).toBe("none");
+            expect(wrapper.get("[data-testid='jump-latest']").text()).toContain("1 new message");
+        });
+
         test("a feed drawn afresh at a landing keeps it there as rows settle above after its paint", async () => {
             const state = timeline([1, 2, 3, 4, 5].map(id => message(id, anna, at(14, id))));
             layRows({ "3": { top: 800, height: 40 } });
