@@ -197,8 +197,9 @@ export type Search = {
      * What is listed may be out of date in a way no event describes. While shown, it is read again in
      * place, and so is a search or files list the connection failed, as its waiting line promised.
      * With rooms named, only results found in them are; Files hears its own room's events.
+     * Answers false when the read of the results failed.
      */
-    resync: (rooms?: ReadonlySet<string>) => void;
+    resync: (rooms?: ReadonlySet<string>) => Promise<boolean>;
     stop: () => void;
 };
 
@@ -1033,20 +1034,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
             state.files.isLoadingMore = false;
         },
 
-        resync: (rooms): void => {
+        resync: async (rooms): Promise<boolean> => {
             if (isStopped) {
-                return;
-            }
-            // rows kept under a failure are as old as any, so the search that failed runs again for them too
-            const isHeld = isShown && state.rows.some(row => !rooms || rooms.has(row.channel_id));
-            if (state.error && state.ranQuery !== null) {
-                if (isHeld || (!rooms && isConnectionCause(state.error))) {
-                    void runQuery(state.ranQuery);
-                }
-            }
-            // a search on its way brings the newer answer
-            else if (isHeld && shownAsk && !state.isLoading) {
-                void rereadRows(shownAsk);
+                return true;
             }
             if (!rooms && state.files.error && isConnectionCause(state.files.error)) {
                 void readFiles(true);
@@ -1054,6 +1044,19 @@ export function createSearch(dependencies: SearchDependencies): Search {
             else if (!rooms) {
                 rereadFiles(true);
             }
+            // rows kept under a failure are as old as any, so the search that failed runs again for them too
+            const isHeld = isShown && state.rows.some(row => !rooms || rooms.has(row.channel_id));
+            if (state.error && state.ranQuery !== null && (isHeld || (!rooms && isConnectionCause(state.error)))) {
+                await runQuery(state.ranQuery);
+            }
+            // a search on its way brings the newer answer
+            else if (!state.error && isHeld && shownAsk && !state.isLoading) {
+                await rereadRows(shownAsk);
+            }
+            else {
+                return true;
+            }
+            return !state.error;
         },
 
         stop: (): void => {

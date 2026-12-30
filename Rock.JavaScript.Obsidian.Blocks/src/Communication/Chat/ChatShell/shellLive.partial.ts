@@ -50,8 +50,12 @@ const channelChangedWaitMs = 5_000;
  */
 const resyncWaitMs = 20_000;
 
-/** The least wait before the original of a quote, whose read failed, is read again with the list. An estimate. */
-const originalsRetryMs = 60_000;
+/**
+ * The least wait after a read of rereadHeld failed before the list brings another, an estimate. A
+ * failed call has the connection's owner read the list at once, and in a busy room that list would
+ * ask for the failed read again at once too, on a platform that is already failing.
+ */
+const heldRetryMs = 60_000;
 
 /**
  * The longest wait after words from Realtime this client does not know, an estimate. Each new
@@ -379,8 +383,11 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** The resyncs whose list is still on its way, each of which reads what the panels hold once it is in. */
     let resyncsOut = 0;
 
-    /** The originals whose read failed, by id, and when, which a later list read asks for again. */
-    const originalsOwed = new Map<number, number>();
+    /** The rooms rereadHeld owes a read of, those a read failed for among them; undefined for every room. */
+    let heldOwed: ReadonlySet<string> | undefined = new Set();
+
+    /** When a read of rereadHeld's last round failed. */
+    let heldFailedAt = Number.NEGATIVE_INFINITY;
 
     // The room whose facts were asked for and never came, which the next sidebar read asks for again.
     let factsOwed: string | null = null;
@@ -463,8 +470,8 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     function rereadMissed(): void {
         isScreenOwed = false;
         members.rejoined();
-        mentions.resync();
-        threads.rereadList();
+        void mentions.resync();
+        void threads.rereadList();
         rereadFacts(state.activeChannelId);
     }
 
@@ -735,7 +742,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         }
 
         if (resyncsOut === 0) {
-            rereadHeld(moved);
+            oweHeld(moved);
+            if (Date.now() - heldFailedAt >= heldRetryMs) {
+                rereadHeld(heldOwed);
+            }
         }
 
         // The rooms past 100 members the person is in ring a bell each; the newest first, so the
@@ -855,11 +865,23 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * @param rooms The rooms whose messages are read again; every room when left out.
      */
     function rereadHeld(rooms?: ReadonlySet<string>): void {
-        threads.rereadList(rooms);
-        mentions.resync(rooms);
-        search.resync(rooms);
+        // nothing is owed and nothing waits, unless a read of this round fails
+        heldOwed = new Set();
+        heldFailedAt = Number.NEGATIVE_INFINITY;
         directMessages.resync(rooms);
-        rereadOriginals(rooms);
+        for (const read of [threads.rereadList(rooms), mentions.resync(rooms), search.resync(rooms), ...rereadOriginals(rooms)]) {
+            void read.then(isRead => {
+                if (!isRead) {
+                    heldFailedAt = Date.now();
+                    oweHeld(rooms);
+                }
+            });
+        }
+    }
+
+    /** Adds rooms, or every room, to those rereadHeld owes a read of. */
+    function oweHeld(rooms: ReadonlySet<string> | undefined): void {
+        heldOwed = rooms && heldOwed && new Set([...heldOwed, ...rooms]);
     }
 
     /**
@@ -868,41 +890,38 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      * a hide found there reaches every view that holds it.
      *
      * @param rooms The rooms whose originals are read again; every room when left out.
+     *
+     * @returns Each read, false once it failed.
      */
-    function rereadOriginals(rooms?: ReadonlySet<string>): void {
+    function rereadOriginals(rooms?: ReadonlySet<string>): Promise<boolean>[] {
         const { quotes, crossings } = messageActions.state;
         const held = [
             ...Object.entries(quotes).map(([key, quote]) => ({ channelId: crossings[key] ? crossings[key].channelId : key.split("/")[0], quote })),
             ...sender.quoting().map(row => ({ channelId: row.quoteKind ? row.quoteChannelId : row.channelId, quote: row.quoted! }))
         ];
-        // A failed call has the connection's owner read the list at once, which would otherwise ask
-        // again at round-trip speed for as long as the read fails.
-        const isDue = (id: number): boolean => Date.now() - (originalsOwed.get(id) ?? Number.POSITIVE_INFINITY) >= originalsRetryMs;
         // several unsent messages can quote one original
         const originals = new Map(held.filter(({ channelId, quote }) => channelId && !quote.deleted_at).map(original => [original.quote.id, original]));
-        originals.forEach(({ channelId, quote }, id) => {
-            if (!channelId || (rooms && !rooms.has(channelId) && !isDue(id))) {
-                return;
+        return [...originals.values()].map(async ({ channelId, quote }) => {
+            if (!channelId || (rooms && !rooms.has(channelId))) {
+                return true;
             }
             const asked = timelines.revisions.sequence;
             // the platform's own argument names
             /* eslint-disable @typescript-eslint/naming-convention */
-            const page = { p_before_id: id + 1, p_limit: 1 };
-            void (typeof quote.parent_id === "number"
+            const page = { p_before_id: quote.id + 1, p_limit: 1 };
+            const result = await (typeof quote.parent_id === "number"
                 ? call("chat_get_thread_history", { p_root_id: quote.parent_id, ...page })
                 : call("chat_get_history", { p_channel_id: channelId, p_after_id: null, ...page })
-            ).then(result => {
-                /* eslint-enable @typescript-eslint/naming-convention */
-                if (!result.ok) {
-                    originalsOwed.set(id, Date.now());
-                    return;
-                }
-                originalsOwed.delete(id);
-                const read = (result.data as Partial<HistoryPage> | null)?.messages?.find(message => message.id === id);
-                if (read && !isStopped()) {
-                    timelines.revisions.read(channelId, read, revOf(result.data), asked);
-                }
-            });
+            );
+            /* eslint-enable @typescript-eslint/naming-convention */
+            if (!result.ok) {
+                return false;
+            }
+            const read = (result.data as Partial<HistoryPage> | null)?.messages?.find(message => message.id === quote.id);
+            if (read && !isStopped()) {
+                timelines.revisions.read(channelId, read, revOf(result.data), asked);
+            }
+            return true;
         });
     }
 

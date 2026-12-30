@@ -253,9 +253,9 @@ export type Threads = {
     /**
      * The person's topic was joined again, so replies in any room may have been missed: the list,
      * while shown, is read again. The open thread is read by its own room's catch-up. With rooms
-     * named, the list is read only if it holds a thread of one.
+     * named, the list is read only if it holds a thread of one. Answers false when the read failed.
      */
-    rereadList: (rooms?: ReadonlySet<string>) => void;
+    rereadList: (rooms?: ReadonlySet<string>) => Promise<boolean>;
 
     /**
      * The open thread may be out of date in a way no event describes, as when the people the person
@@ -1076,10 +1076,12 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     });
 
     /** Reads the list again, in place, while it is shown. */
-    function rereadList(rooms?: ReadonlySet<string>): void {
-        if (isListShown && (!rooms || state.list.rows.some(row => rooms.has(row.channel_id)))) {
-            void fetchList("refresh");
+    async function rereadList(rooms?: ReadonlySet<string>): Promise<boolean> {
+        if (!isListShown || (rooms && !state.list.rows.some(row => rooms.has(row.channel_id)))) {
+            return true;
         }
+        await fetchList("refresh");
+        return !state.list.error;
     }
 
     return {

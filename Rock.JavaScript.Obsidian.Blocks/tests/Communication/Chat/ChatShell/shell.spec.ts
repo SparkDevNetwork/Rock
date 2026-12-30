@@ -7118,6 +7118,83 @@ describe("the live sidebar", () => {
             await h.shell.stop();
         });
 
+        test.each([...tabs, "a waiting quote"] as const)("%s whose read keeps timing out in a busy room is asked again once a minute at most, and comes when it can", async what => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const h = await startedLive();
+            await listAgain(h, 4);
+            const timedOut = (): Response => fakeResponse(500, { code: "57014", message: "canceling statement due to statement timeout" });
+            if (what === "a waiting quote") {
+                const original = page(5).messages[0] as TimelineMessage;
+                h.shell.messageActions.startQuote(quoteKey(channelA), original, { kind: "reply", quoted: { ...original } as unknown as QuotedMessage, channelId: channelB });
+            }
+            else {
+                h.listAnswers[calls[what]] = () => across(what, 20);
+                await openTab(h, what);
+                h.listAnswers[calls[what]] = () => new Promise(resolve => setTimeout(() => resolve(timedOut()), 8_000));
+            }
+            const readsOf = (): number => what === "a waiting quote" ? h.historyCalls.filter(call => call.p_channel_id === channelB).length : h.listCalls.filter(call => call.name === calls[what]).length;
+            const before = { reads: readsOf(), lists: h.counts.bootstraps };
+
+            // each list says the room moved again
+            const list = snapshot();
+            let rev = 4;
+            Object.defineProperty(h.bootstrap, "value", { configurable: true, get: () => ({ ...list, channels: list.channels.map(row => row.channel_id === channelB ? { ...row, rev: ++rev } : row) }) });
+            personal(h, "membership.changed", { channel_id: channelB });
+            for (let second = 0; second < 300; second++) {
+                await jest.advanceTimersByTimeAsync(1_000);
+                for (const asked of (h.history[channelB] ?? []).splice(0)) {
+                    setTimeout(() => asked.resolve(timedOut()), 8_000);
+                }
+            }
+            expect(readsOf() - before.reads).toBeGreaterThan(1);
+            expect(readsOf() - before.reads).toBeLessThanOrEqual(5);
+            expect(h.counts.bootstraps - before.lists).toBeLessThanOrEqual(6);
+
+            // the platform is well again and the room still: the read it owes comes with a list
+            Object.defineProperty(h.bootstrap, "value", { configurable: true, writable: true, value: h.bootstrap.value });
+            if (what !== "a waiting quote") {
+                h.listAnswers[calls[what]] = () => ({ [what === "search" ? "results" : what]: [], has_more: false });
+            }
+            const owed = readsOf();
+            for (let second = 0; second < 300 && readsOf() === owed; second++) {
+                await jest.advanceTimersByTimeAsync(1_000);
+            }
+            await settle();
+            expect(readsOf()).toBe(owed + 1);
+            if (what !== "a waiting quote") {
+                expect(wordsOf(h, what)).toEqual([]);
+            }
+            await h.shell.stop();
+        });
+
+        test("a read that comes after one failed ends the minute's wait, so the next words deleted leave at once", async () => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const h = await startedLive();
+            await listAgain(h, 4);
+            h.listAnswers[calls.threads] = () => across("threads", 20);
+            await openTab(h, "threads");
+            const moved = async (rev: number, seconds: number): Promise<void> => {
+                const list = snapshot();
+                h.bootstrap.value = { ...list, channels: list.channels.map(row => row.channel_id === channelB ? { ...row, rev } : row) };
+                personal(h, "membership.changed", { channel_id: channelB });
+                await jest.advanceTimersByTimeAsync(seconds * 1_000);
+            };
+            h.listAnswers[calls.threads] = () => fakeResponse(500, { code: "57014", message: "canceling statement due to statement timeout" });
+            await moved(5, 5);
+            expect(errorOf(h, "threads")).not.toBeNull();
+
+            h.listAnswers[calls.threads] = () => across("threads", 20);
+            personal(h, "resync", {});
+            await jest.advanceTimersByTimeAsync(25_000);
+            expect(errorOf(h, "threads")).toBeNull();
+            expect(wordsOf(h, "threads")).not.toEqual([]);
+
+            h.listAnswers[calls.threads] = () => ({ threads: [], has_more: false });
+            await moved(6, 5);
+            expect(wordsOf(h, "threads")).toEqual([]);
+            await h.shell.stop();
+        });
+
         test("an unsent forward of a message in another room, and a waiting quote whose read failed, empty with a later list", async () => {
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
             const h = await startedLive();

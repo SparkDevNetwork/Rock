@@ -165,8 +165,9 @@ export type Mentions = {
      * What the mentions hold may be out of date in a way no event describes, as when the people
      * the person blocked change: the @ picker's held people are forgotten and the inbox, while
      * shown, is read again. With rooms named, the inbox alone is, and only if it holds a mention there.
+     * Answers false when the read failed.
      */
-    resync: (rooms?: ReadonlySet<string>) => void;
+    resync: (rooms?: ReadonlySet<string>) => Promise<boolean>;
 
     jump: (row: MentionRow) => Promise<void>;
     setUnread: (entries: UnreadMention[]) => void;
@@ -726,13 +727,15 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
 
         closeInbox,
 
-        resync: (rooms): void => {
+        resync: async (rooms): Promise<boolean> => {
             if (!rooms) {
                 forgetPeople();
             }
-            if (isInboxShown && (!rooms || state.inbox.rows.some(row => rooms.has(row.channel_id)))) {
-                void refreshInbox();
+            if (!isInboxShown || (rooms && !state.inbox.rows.some(row => rooms.has(row.channel_id)))) {
+                return true;
             }
+            await refreshInbox();
+            return !state.inbox.error;
         },
 
         applyMessageEvent: revisions.apply,
