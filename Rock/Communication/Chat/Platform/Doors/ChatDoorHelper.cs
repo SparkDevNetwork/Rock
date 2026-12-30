@@ -887,6 +887,12 @@ namespace Rock.Communication.Chat.Platform.Doors
                 return Membership( "door.bad_request", $"A name is at most {MaxNameLength} characters." );
             }
 
+            // Typed, it would be announced as the new name and then read as none.
+            if ( trimmed == DirectMessageName )
+            {
+                return Membership( "door.bad_request", $"\"{DirectMessageName}\" is the name of a conversation without one. Choose another name." );
+            }
+
             // Rock requires a name, and chat reads its placeholder as none, showing the members' names.
             var group = new GroupService( rockContext ).Get( room.GroupId );
             group.Name = trimmed.Length == 0 ? DirectMessageName : trimmed;

@@ -1727,6 +1727,31 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
         }
 
+        /// <summary>
+        /// Chat reads this name as none, so a conversation given it would show its members' names
+        /// again at the next reload.
+        /// </summary>
+        [TestMethod]
+        public void TheNameRockGivesAConversationWithoutOneIsRefused()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
+                var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+                var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+                var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+                Assert.AreEqual( "ok", scene.Rename( ada, group, "Trip planning" ).Code );
+                var posts = scene.Platform.Posts;
+
+                var refused = scene.Rename( ada, group, " Chat Direct Message " );
+
+                Assert.AreEqual( "door.bad_request", refused.Code );
+                Assert.AreEqual( "\"Chat Direct Message\" is the name of a conversation without one. Choose another name.", refused.Message );
+                Assert.AreEqual( "Trip planning", scene.Group( group ).Name );
+                Assert.AreEqual( posts, scene.Platform.Posts, "nothing is announced" );
+            }
+        }
+
         [TestMethod]
         public void ARenameIsRefusedForATooLongNameAConversationOfTwoAChannelAndANonMember()
         {
