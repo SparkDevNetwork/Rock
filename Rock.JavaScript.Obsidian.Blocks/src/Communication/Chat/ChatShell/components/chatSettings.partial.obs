@@ -339,23 +339,15 @@
                               @empty="onListEmpty">
                     <SettingRow v-for="person in blocked.people"
                                 :key="keyOf(person)"
-                                :title="askingGuid === keyOf(person) ? askTitle(person) : blockedName(person)"
-                                :sub="askingGuid === keyOf(person) ? unblockSentence : null"
+                                :title="blockedName(person)"
                                 :note="blocked.notes[keyOf(person)] ?? null"
-                                :isAsking="askingGuid === keyOf(person)"
                                 :data-person="keyOf(person)"
                                 data-testid="blocked-row"
-                                @keydown.esc="onRowEscape($event, person)"
                                 @retry="holdUnblocking(person)">
                         <template #lead>
                             <Avatar :people="[personFace(person)]" :size="32" />
                         </template>
-                        <template v-if="askingGuid === keyOf(person)">
-                            <Button size="sm" data-focus-stop="blocked-ask-no" data-testid="blocked-ask-no" @click="onAskCancel(person)">Cancel</Button>
-                            <Button kind="brand" size="sm" data-testid="blocked-ask-yes" @click="onUnblock(person)">Unblock</Button>
-                        </template>
-                        <Button v-else
-                                size="sm"
+                        <Button size="sm"
                                 :busy="!!blocked.busy[keyOf(person)]"
                                 :aria-label="`Unblock ${blockedName(person)}`"
                                 data-focus-stop="blocked-unblock"
@@ -374,6 +366,14 @@
             </SurfacePage>
         </template>
     </Dialog>
+
+    <Dialog :isOpen="isUnblockAsked"
+            :title="unblockTitle"
+            body="They can message you, and you'll see their messages."
+            confirmLabel="Unblock"
+            :returnFocus="unblockReturnTarget"
+            @close="isUnblockAsked = false"
+            @confirm="onUnblock" />
 </template>
 
 <style scoped>
@@ -657,7 +657,7 @@
         (e: "pushOn"): void;
         (e: "pushOff"): void;
 
-        /** Unblock on a blocked person's row, once the row has asked and had its yes; and Try again on a list that failed to load. */
+        /** Unblock on a blocked person's row, once it has asked and had its yes; and Try again on a list that failed to load. */
         (e: "unblock", person: ChatPerson): void;
         (e: "retryBlocked"): void;
 
@@ -676,7 +676,7 @@
     // The person's own settings in one window that never changes size: its sections down its side, the
     // one picked beside them, and what a row leads to as a page in the same place. On a phone it is
     // a screen of the chat: the list of sections, then a section. Blocked people is one such page,
-    // where Unblock asks in the person's row, naming what changes, and only its yes unblocks.
+    // where Unblock asks in a dialog over the window, as Block does, and only its yes unblocks.
 
     // #region Values
 
@@ -789,11 +789,10 @@
     }
     const enterSendsNote = computed((): Note | null => unkeptNote(computer?.unkept.value.enterSending, () => computer?.setEnterSending(computer.isEnterSending.value)));
 
-    /** The one row asking whether to unblock its person, by alias guid in lower case; null for none. */
-    const askingGuid = ref<string | null>(null);
-
-    /** What the row's question names as the change, the one that surprises people. */
-    const unblockSentence = "They can message you, and you'll see their messages.";
+    // Unblock asks as Block does, in a dialog over the window; it starts on Cancel, so a stray Enter keeps them blocked.
+    /** Whether Unblock has asked its question, and of whom, who stays named while the dialog goes. */
+    const isUnblockAsked = ref(false);
+    const unblockAsked = ref<ChatPerson | null>(null);
 
     /** The viewer's clock as the status line last read it, moved on when the line's words would change. */
     const statusNow = ref(Date.now());
@@ -1004,58 +1003,49 @@
         return nameOf(person) || unnamedBlocked;
     }
 
-    /** The row's question, by the first name it knows: "Unblock Sam?". */
-    function askTitle(person: ChatPerson): string {
-        const called = person.nick_name || `${unnamedBlocked.charAt(0).toLowerCase()}${unnamedBlocked.slice(1)}`;
-        return `Unblock ${called}?`;
-    }
+    /** The question, by the full name, as Block asks it. */
+    const unblockTitle = computed((): string => {
+        const name = unblockAsked.value ? nameOf(unblockAsked.value) : "";
+        return `Unblock ${name || `${unnamedBlocked.charAt(0).toLowerCase()}${unnamedBlocked.slice(1)}`}?`;
+    });
 
     function keyOf(person: ChatPerson): string {
         return person.person_alias_guid.toLowerCase();
     }
 
-    /** A control in a person's row by its focus mark, focused once the row is drawn as it now stands. */
-    function focusInRow(guid: string, stop: string): void {
-        void nextTick(() => {
-            const list = blockedList.value?.$el as HTMLElement | undefined;
-            list?.querySelector<HTMLElement>(`[data-person='${guid}'] [data-focus-stop='${stop}']`)?.focus();
-        });
+    /** A person's Unblock in the list, or null once the row has gone. */
+    function unblockButton(guid: string): HTMLElement | null {
+        const list = blockedList.value?.$el as HTMLElement | undefined;
+        return list?.querySelector<HTMLElement>(`[data-person='${guid}'] [data-focus-stop='blocked-unblock']`) ?? null;
     }
 
-    /** Unblock asks in the row first, on Cancel, so a stray Enter keeps them blocked; one row asks at a time. */
+    function unblockReturnTarget(): HTMLElement | null {
+        return unblockAsked.value ? unblockButton(keyOf(unblockAsked.value)) : null;
+    }
+
     function onAsk(person: ChatPerson): void {
-        askingGuid.value = keyOf(person);
-        focusInRow(keyOf(person), "blocked-ask-no");
+        unblockAsked.value = person;
+        isUnblockAsked.value = true;
     }
 
-    function onAskCancel(person: ChatPerson): void {
-        askingGuid.value = null;
-        focusInRow(keyOf(person), "blocked-unblock");
-    }
-
-    /** Escape in an asking row answers no; anywhere else it is the dialog's, which goes back. */
-    function onRowEscape(event: KeyboardEvent, person: ChatPerson): void {
-        if (askingGuid.value === keyOf(person)) {
-            event.stopPropagation();
-            onAskCancel(person);
+    /** The question's yes: the unblock is asked. */
+    function onUnblock(): void {
+        const person = unblockAsked.value;
+        isUnblockAsked.value = false;
+        if (person) {
+            holdUnblocking(person);
+            emit("unblock", person);
         }
     }
 
-    /** The row's yes: the unblock is asked. */
-    function onUnblock(person: ChatPerson): void {
-        askingGuid.value = null;
-        holdUnblocking(person);
-        emit("unblock", person);
-    }
-
     /**
-     * A person's unblock is out, from the row's yes or from Try again under its refusal, which asks
+     * A person's unblock is out, from the question's yes or from Try again under its refusal, which asks
      * it again itself: the row's Unblock is held with focus until it lands, which is said, or is refused.
      */
     function holdUnblocking(person: ChatPerson): void {
         const guid = keyOf(person);
         unblocking.value = [...unblocking.value.filter(pressed => pressed.guid !== guid), { guid, name: blockedName(person) }];
-        focusInRow(guid, "blocked-unblock");
+        void nextTick(() => unblockButton(guid)?.focus());
     }
 
     /** Whether focus has nowhere to be, having gone with what held it. */
@@ -1154,7 +1144,7 @@
 
     // Leaving the page, or the section, drops its question.
     watch(isBlockedOpen, () => {
-        askingGuid.value = null;
+        isUnblockAsked.value = false;
     });
     watch(shownSection, section => {
         isSignOutAsked.value = false;

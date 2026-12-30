@@ -1131,13 +1131,18 @@ describe("Blocked people", () => {
         await settle();
     }
 
-    /** Presses a row's Unblock, which asks in the row, then the row's own Unblock, which is the yes. */
+    /** The dialog Unblock asks in, over the window, or null while it asks nothing. */
+    function askDialog(): HTMLElement | null {
+        return document.querySelector<HTMLElement>("[data-testid='dialog-confirm']")?.closest<HTMLElement>("[role='dialog']") ?? null;
+    }
+
+    /** Presses a row's Unblock, which asks in a dialog, then the dialog's own Unblock, which is the yes. */
     async function unblockRow(w: VueWrapper, index: number): Promise<void> {
         const button = w.findAll<HTMLButtonElement>("[data-testid='blocked-unblock']")[index];
         button.element.focus();
         await button.trigger("click");
         await settle();
-        const yes = w.get<HTMLButtonElement>("[data-testid='blocked-ask-yes']");
+        const yes = w.get<HTMLButtonElement>("[data-testid='dialog-confirm']");
         yes.element.focus();
         await yes.trigger("click");
         await settle();
@@ -1196,7 +1201,7 @@ describe("Blocked people", () => {
         expect(w.findAllComponents(Button).filter(b => !!b.element.closest("[data-testid='blocked-row']")).every(b => b.props("size") === "sm")).toBe(true);
     });
 
-    test("Unblock asks inside the row first, naming what changes, and tells the block nothing until its yes", async () => {
+    test("Unblock asks in a dialog over the window, by full name, naming what changes, and tells the block nothing until its yes", async () => {
         const w = mountSettings({ blocked: list() });
         await openPage(w);
 
@@ -1204,57 +1209,51 @@ describe("Blocked people", () => {
         await settle();
 
         expect(w.emitted("unblock")).toBeUndefined();
-        const asking = w.findAll("[data-testid='blocked-row']")[0];
-        expect(plain(asking.get(".chat-sg-title").text())).toBe("Unblock Sam?");
-        expect(plain(asking.get(".chat-sg-sub").text())).toBe("They can message you, and you'll see their messages.");
-        expect(plain(asking.get("[data-testid='blocked-ask-no']").text())).toBe("Cancel");
-        expect(plain(asking.get("[data-testid='blocked-ask-yes']").text())).toBe("Unblock");
+        expect(askDialog()!.querySelector(".chat-dialog-title")?.textContent).toBe("Unblock Sam Ortiz?");
+        expect(askDialog()!.querySelector(".chat-dialog-body")?.textContent).toBe("They can message you, and you'll see their messages.");
         // a stray Enter keeps them blocked
-        expect(document.activeElement).toBe(asking.get("[data-testid='blocked-ask-no']").element);
-        // no dialog over the dialog
-        expect(document.querySelectorAll("[role='dialog'], [role='alertdialog']")).toHaveLength(1);
+        expect(document.activeElement).toBe(w.get("[data-testid='dialog-cancel']").element);
+        // the row stays a row under the question
+        expect(plain(w.findAll("[data-testid='blocked-row']")[0].get(".chat-sg-title").text())).toBe("Sam Ortiz");
 
-        await asking.get("[data-testid='blocked-ask-yes']").trigger("click");
+        await w.get("[data-testid='dialog-confirm']").trigger("click");
         expect(w.emitted("unblock")).toEqual([[sam]]);
     });
 
-    test("Cancel, or Escape in the row, keeps them blocked and gives focus back to the row's Unblock", async () => {
+    test("Cancel, or Escape, keeps them blocked and gives focus back to the row's Unblock", async () => {
         const w = mountSettings({ blocked: list() });
         await openPage(w);
 
         await w.findAll("[data-testid='blocked-unblock']")[0].trigger("click");
         await settle();
-        await w.get("[data-testid='blocked-ask-no']").trigger("click");
+        await w.get("[data-testid='dialog-cancel']").trigger("click");
         await settle();
-        expect(w.find("[data-testid='blocked-ask-yes']").exists()).toBe(false);
+        expect(askDialog()).toBeNull();
         expect(document.activeElement).toBe(w.findAll("[data-testid='blocked-unblock']")[0].element);
 
         await w.findAll("[data-testid='blocked-unblock']")[1].trigger("click");
         await settle();
-        await w.get("[data-testid='blocked-ask-no']").trigger("keydown", { key: "Escape" });
+        expect(askDialog()!.querySelector(".chat-dialog-title")?.textContent).toBe("Unblock someone no longer in chat?");
+        await w.get("[data-testid='dialog-cancel']").trigger("keydown", { key: "Escape" });
         await settle();
-        expect(w.find("[data-testid='blocked-ask-yes']").exists()).toBe(false);
-        // the page stays: Escape was the row's
+        expect(askDialog()).toBeNull();
+        // the page stays: Escape was the question's
         expect(w.get("[data-testid='page-title']").text()).toBe("Blocked people");
         expect(document.activeElement).toBe(w.findAll("[data-testid='blocked-unblock']")[1].element);
         expect(w.emitted("unblock")).toBeUndefined();
     });
 
-    test("one row asks at a time, and leaving the page drops the question", async () => {
+    test("closing the window drops the question", async () => {
         const w = mountSettings({ blocked: list() });
         await openPage(w);
-
         await w.findAll("[data-testid='blocked-unblock']")[0].trigger("click");
         await settle();
-        await w.findAll("[data-testid='blocked-unblock']")[0].trigger("click");
-        await settle();
-        expect(w.findAll("[data-testid='blocked-ask-yes']")).toHaveLength(1);
-        expect(plain(w.findAll("[data-testid='blocked-row']")[1].get(".chat-sg-title").text())).toBe("Unblock someone no longer in chat?");
 
-        await w.get("[data-testid='page-back']").trigger("click");
+        await w.setProps({ isOpen: false });
         await settle();
-        await openPage(w);
-        expect(w.find("[data-testid='blocked-ask-yes']").exists()).toBe(false);
+        await w.setProps({ isOpen: true });
+        await settle();
+        expect(askDialog()).toBeNull();
     });
 
     test("after its yes the row's Unblock is held while the unblock is out, with focus on it", async () => {
@@ -1262,14 +1261,14 @@ describe("Blocked people", () => {
         await openPage(w);
         await unblockRow(w, 0);
 
-        expect(w.find("[data-testid='blocked-ask-yes']").exists()).toBe(false);
+        expect(w.find("[data-testid='dialog-confirm']").exists()).toBe(false);
         expect(document.activeElement).toBe(w.findAll("[data-testid='blocked-unblock']")[0].element);
         await w.setProps({ blocked: list({ busy: { [sam.person_alias_guid]: true } }) });
         const held = w.findAll("[data-testid='blocked-unblock']")[0];
         expect(held.attributes("aria-busy")).toBe("true");
         await held.trigger("click");
         await settle();
-        expect(w.find("[data-testid='blocked-ask-yes']").exists()).toBe(false);
+        expect(w.find("[data-testid='dialog-confirm']").exists()).toBe(false);
         expect(w.emitted("unblock")).toHaveLength(1);
     });
 
@@ -1363,7 +1362,7 @@ describe("Blocked people", () => {
         await settle();
 
         expect(said()).toBe("");
-        expect(w.find("[data-testid='blocked-ask-yes']").exists()).toBe(false);
+        expect(w.find("[data-testid='dialog-confirm']").exists()).toBe(false);
         expect(w.findAll("[data-testid='blocked-row']")[0].text()).toContain("Couldn't save.");
         expect(document.activeElement).toBe(w.findAll("[data-testid='blocked-unblock']")[0].element);
     });
