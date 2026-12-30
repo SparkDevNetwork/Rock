@@ -800,11 +800,17 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /**
      * Reads the sidebar again after the personal topic was joined again, which may have missed a
      * change to a room's rights too. A drop found as the page was shown again is this page's
-     * alone, so it reads at once.
+     * alone, so it reads at once. While the page load's own list is on its way, that list lands and
+     * shows first: a read beside it would throw its answer away.
      *
      * @param isShown Whether the drop was found as the page was shown again.
      */
     function reloadAfterRejoin(isShown = false): void {
+        if (isPageLoadRead && sidebarRead !== null) {
+            const again = (): void => reloadAfterRejoin(isShown);
+            void sidebarAnswer.then(again, again);
+            return;
+        }
         reloadAfterWait();
         if (isShown && !isStopped()) {
             reloadSidebar();

@@ -7889,6 +7889,71 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(before);
         });
 
+        /** A page whose first list is still on its way, with half the longest wait before a read. */
+        async function listOut(): Promise<ReturnType<typeof build>> {
+            const h = build();
+            h.bootstrap.value = snapshot();
+            h.heldBootstraps.value = [];
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            jest.spyOn(Math, "random").mockReturnValue(0.5);
+            void h.shell.start();
+            await settle();
+            return h;
+        }
+
+        /** The first join fails, then is made, and the open room's too, so the page does not poll as one cut off. */
+        async function joinLate(h: ReturnType<typeof build>): Promise<void> {
+            personalStatus(h, "CHANNEL_ERROR");
+            personalStatus(h, "SUBSCRIBED");
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            answerHistory(h, channelA, 10);
+            await settle();
+            jest.advanceTimersByTime(5_000);
+            await settle();
+        }
+
+        test("a first join that failed before and comes while the first list is on its way lets that list land and show, with no read beside it", async () => {
+            const h = await listOut();
+            await joinLate(h);
+            expect(h.counts.bootstraps).toBe(1);
+
+            h.heldBootstraps.value?.[0].resolve(fakeResponse(200, snapshot()));
+            await settle();
+
+            expect(h.shell.channels.rows.length).toBeGreaterThan(0);
+            expect(h.counts.bootstraps).toBe(1);
+        });
+
+        test("the list is read once more after it, by a random wait, for what was sent before that join", async () => {
+            const h = await listOut();
+            await joinLate(h);
+            h.heldBootstraps.value?.[0].resolve(fakeResponse(200, snapshot()));
+            await settle();
+
+            jest.advanceTimersByTime(2_400);
+            await settle();
+            expect(h.counts.bootstraps).toBe(1);
+            jest.advanceTimersByTime(200);
+            await settle();
+            expect(h.counts.bootstraps).toBe(2);
+            h.heldBootstraps.value?.[1].resolve(fakeResponse(200, snapshot()));
+            // as long as another wait could be
+            jest.advanceTimersByTime(5_000);
+            await settle();
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
+        test("a first join that works at once while the first list is on its way reads nothing more", async () => {
+            const h = await listOut();
+            personalStatus(h, "SUBSCRIBED");
+            h.heldBootstraps.value?.[0].resolve(fakeResponse(200, snapshot()));
+            await settle();
+            jest.advanceTimersByTime(10_000);
+            await settle();
+
+            expect(h.counts.bootstraps).toBe(1);
+        });
+
         test("a rejoin heard after the shell stops, while its last save is still out, waits for nothing and reads nothing", async () => {
             const h = await startedLive();
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
