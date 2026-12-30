@@ -793,7 +793,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
             var receivePoints = PreparePoints( rockContext, client, options, report );
             var kinds = new[] { MissedMessagesKind, ReportedKind, PointsKind };
-            var seenThisRun = new HashSet<Guid>();
+            var handledThisRun = new HashSet<Guid>();
             var isRecalled = false;
 
             ForgetOldHandledIds( options.Clock() );
@@ -847,7 +847,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     // acknowledged again and nothing more.
                     // Points are snapshots taken at claim time, even when the id is repeated.
                     if ( platformEvent.Kind != PointsKind
-                        && ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || !seenThisRun.Add( platformEvent.EventId ) ) )
+                        && ( _handledUnacknowledged.ContainsKey( platformEvent.EventId ) || handledThisRun.Contains( platformEvent.EventId ) ) )
                     {
                         report.Repeated++;
                         done.Add( platformEvent.EventId );
@@ -885,6 +885,7 @@ namespace Rock.Communication.Chat.Platform.Events
 
                     // Remembered before the acknowledgement is sent, so a lost one is still known.
                     _handledUnacknowledged[platformEvent.EventId] = (options.Clock(), false);
+                    handledThisRun.Add( platformEvent.EventId );
                     done.Add( platformEvent.EventId );
                 }
 

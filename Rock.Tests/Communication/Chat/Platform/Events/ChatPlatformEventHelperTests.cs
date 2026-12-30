@@ -1166,6 +1166,29 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// A run of full pages can outlast an event's lease, so an alert that failed on one page is
+        /// offered again on a later one. It is tried again there, not acknowledged as done.
+        /// </summary>
+        [TestMethod]
+        public void Alert_ThatFailedAndIsOfferedAgainInTheSameRun_IsSentBeforeItIsAcknowledged()
+        {
+            var alertId = Guid.NewGuid();
+            var alert = Event( alertId, ReportedPayload(), kind: "chat.reported" );
+            var others = Enumerable.Range( 1, PlatformClient.MaximumClaim - 1 ).Select( _ => Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) );
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.CaseReadsThatFail = 1;
+            world.Platform.ClaimsInTurn( Claim( new[] { alert }.Concat( others ).ToArray() ), Claim( alert ) );
+
+            var report = world.Run();
+
+            Assert.AreEqual( 1, report.Failed );
+            Assert.AreEqual( 1, world.SentTo( "ann@example.org" ), "staff never got the alert" );
+            Assert.AreEqual( 1, world.Platform.AckedIds().Count( id => id == alertId.ToString() ) );
+        }
+
+        /// <summary>
         /// Missed chat emails off is the missed email's switch alone: a report's alert still goes.
         /// </summary>
         [TestMethod]
@@ -1736,6 +1759,16 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
 
             public bool SendSucceeds { get; set; } = true;
 
+            /// <summary>
+            /// The one address the mail server refuses, or null for none.
+            /// </summary>
+            public string RefusedAddress { get; set; }
+
+            public int SentTo( string address )
+            {
+                return Sent.Count( m => m.GetRecipients().Single().To == address );
+            }
+
             public bool SendThrows { get; set; }
 
             public string SendFailureText { get; set; } = "the mail server refused";
@@ -1812,12 +1845,13 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                                 throw new InvalidOperationException( SendFailureText );
                             }
 
-                            if ( SendSucceeds )
+                            var isTaken = SendSucceeds && message.GetRecipients().Single().To != RefusedAddress;
+                            if ( isTaken )
                             {
                                 Sent.Add( message );
                             }
 
-                            return SendSucceeds;
+                            return isTaken;
                         }
                     } );
                 }
@@ -1869,6 +1903,11 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             /// What a read of a case answers, or null for a call that fails.
             /// </summary>
             public string CaseAnswer { get; set; }
+
+            /// <summary>
+            /// How many reads of a case fail before the rest are answered.
+            /// </summary>
+            public int CaseReadsThatFail { get; set; }
 
             public List<string> CaseReads { get; } = new List<string>();
 
@@ -1931,7 +1970,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
                     _steps.Add( "case" );
                     CaseReads.Add( body );
 
-                    return Task.FromResult( CaseAnswer == null ? Answer( HttpStatusCode.BadGateway, "bad gateway" ) : Answer( HttpStatusCode.OK, CaseAnswer ) );
+                    return Task.FromResult( CaseAnswer == null || CaseReads.Count <= CaseReadsThatFail ? Answer( HttpStatusCode.BadGateway, "bad gateway" ) : Answer( HttpStatusCode.OK, CaseAnswer ) );
                 }
 
                 return Task.FromResult( Answer( HttpStatusCode.NotFound, "{}" ) );
