@@ -1,0 +1,182 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <NotificationBox v-if="view.kind === 'notice'" class="chat-leaderboard-notice" alertType="info">{{ view.text }}</NotificationBox>
+    <div v-else class="chat-leaderboard" :class="{ 'is-waiting': isWaiting }" :aria-busy="isWaiting || view.kind === 'loading' ? 'true' : undefined">
+        <div :ref="onRoot" class="chat-shell chat-leaderboard-chrome" :class="{ 'is-alone': view.kind !== 'board' }" :data-motion="motion">
+            <Segmented aria-label="Period" :options="periods" :modelValue="period" optionTestId="leaderboard-period" @update:modelValue="onPeriod" />
+            <div v-if="view.kind === 'loading'" data-testid="leaderboard-loading">
+                <Skeleton v-for="row in 6" :key="row" shape="person" />
+            </div>
+            <EmptyState v-else-if="view.kind === 'empty'"
+                        :title="emptyTitles[view.period]"
+                        text="Thank someone who helped you. Type @name ++ in any channel in chat to give them one." />
+            <EmptyState v-else-if="view.kind === 'failed'"
+                        tone="error"
+                        title="Couldn't load the points"
+                        text="Chat did not answer. Try again in a moment."
+                        actionLabel="Try again"
+                        :actionAttrs="{ 'data-testid': 'leaderboard-retry' }"
+                        @action="load" />
+        </div>
+        <Transition name="chat-leaderboard-board" mode="out-in">
+            <div v-if="view.kind === 'board'" :key="view.period" data-testid="leaderboard-board" v-html="view.html"></div>
+        </Transition>
+    </div>
+</template>
+
+<style scoped>
+.chat-leaderboard,
+.chat-leaderboard-notice {
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+.chat-leaderboard {
+    container-type: inline-size;
+}
+
+/* Chat's own look around the period alone. The list below it is the organization's to style. */
+.chat-shell.chat-leaderboard-chrome {
+    position: relative;
+    z-index: 1;
+    display: block;
+    float: right;
+    width: auto;
+    height: auto;
+    margin: 3px 0 0 16px;
+    background: transparent;
+}
+
+.chat-shell.chat-leaderboard-chrome.is-alone {
+    float: none;
+    margin: 0 0 16px;
+}
+
+.is-alone > .chat-seg {
+    width: max-content;
+    margin-bottom: 16px;
+    margin-left: auto;
+}
+
+@container (max-width: 560px) {
+    .chat-shell.chat-leaderboard-chrome {
+        float: none;
+        margin: 0 0 16px;
+    }
+
+    .is-alone > .chat-seg {
+        width: auto;
+    }
+}
+
+/* The old list fades, and the new one comes in by its template's own motion. */
+@media (prefers-reduced-motion: no-preference) {
+    .chat-leaderboard-board-leave-active {
+        transition: opacity .12s;
+    }
+
+    .chat-leaderboard-board-leave-to {
+        opacity: 0;
+    }
+}
+
+/* An answer that takes longer than a moment dims the list that no longer matches the period. */
+.is-waiting > [data-testid="leaderboard-board"] {
+    opacity: .5;
+    transition: opacity .15s .3s;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, ComponentPublicInstance, onMounted, ref } from "vue";
+    import NotificationBox from "@Obsidian/Controls/notificationBox.obs";
+    import { useInvokeBlockAction } from "@Obsidian/Utility/block";
+    import { ChatLeaderboardBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatLeaderboard/chatLeaderboardBag";
+    import { applyChatTheme } from "./ChatShell/ui/brand.partial";
+    import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
+    import Segmented from "./ChatShell/ui/segmented.partial.obs";
+    import Skeleton from "./ChatShell/ui/skeleton.partial.obs";
+    import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
+
+    // Who has points, for a page of the organization's own. The server draws the list from the
+    // block's template; everything around it, and every state without a list, is drawn here.
+
+    /** What is shown, with the period it is of: the pill moves at once, and the list follows its answer. */
+    type View =
+        | { kind: "loading" }
+        | { kind: "board", period: string, html: string }
+        | { kind: "empty", period: string }
+        | { kind: "notice", text: string }
+        | { kind: "failed" };
+
+    const periods = [
+        { value: "week", label: "Last 7 days" },
+        { value: "month", label: "Last 30 days" },
+        { value: "all", label: "All time" }
+    ];
+
+    const emptyTitles: Record<string, string> = {
+        week: "Nobody has a point in the last 7 days",
+        month: "Nobody has a point in the last 30 days",
+        all: "Nobody has a point yet"
+    };
+
+    const invokeBlockAction = useInvokeBlockAction();
+    const motion = useMotionAttribute();
+
+    const period = ref("week");
+    const view = ref<View>({ kind: "loading" });
+
+    /** The period last asked for and not answered, which an answer to an earlier one leaves alone. */
+    const asked = ref<symbol | null>(null);
+
+    const isWaiting = computed((): boolean => asked.value !== null && view.value.kind !== "loading");
+
+    function onRoot(element: Element | ComponentPublicInstance | null): void {
+        if (element instanceof HTMLElement) {
+            applyChatTheme(element);
+        }
+    }
+
+    function toView(bag: ChatLeaderboardBag, of: string): View {
+        if (bag.notice) {
+            return { kind: "notice", text: bag.notice };
+        }
+
+        return bag.html ? { kind: "board", period: of, html: bag.html } : { kind: "empty", period: of };
+    }
+
+    /** Asks for the period chosen, and shows whatever came of it unless another was chosen since. */
+    async function load(): Promise<void> {
+        const mine = Symbol();
+        const of = period.value;
+        asked.value = mine;
+        if (view.value.kind === "failed") {
+            view.value = { kind: "loading" };
+        }
+
+        let next: View = { kind: "failed" };
+        try {
+            const result = await invokeBlockAction<ChatLeaderboardBag>("GetLeaderboard", { period: of });
+            // A page in the answer's place, as a proxy's or a sign-in's, comes back as a success too.
+            if (result.isSuccess && result.data && typeof result.data === "object") {
+                next = toView(result.data, of);
+            }
+        }
+        catch {
+            // Shown as failed, with a way to ask again.
+        }
+
+        if (asked.value === mine) {
+            asked.value = null;
+            view.value = next;
+        }
+    }
+
+    function onPeriod(value: string): void {
+        period.value = value;
+        void load();
+    }
+
+    onMounted(load);
+</script>

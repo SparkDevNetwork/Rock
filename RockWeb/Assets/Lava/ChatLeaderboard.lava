@@ -1,0 +1,105 @@
+{%- comment -%}
+    The Chat Leaderboard as it ships. To change it, write your own in the block's settings.
+    Period: week (the last 7 days), month (the last 30) or all. People: Place, Name, PhotoUrl, Points, and ProfileUrl where the viewer may use it.
+    Mine: Place, Points, IsTied. PeopleCount: everyone with a point. PointsIconUrl: the church's icon, or blank.
+{%- endcomment -%}
+<style>
+.lb { --lb-ink: var(--color-interface-strongest, #1c1c28); --lb-muted: var(--color-interface-strong, #5d5d75); --lb-line: var(--color-interface-soft, #d9d9e3); --lb-page: var(--color-interface-softest, #fff); color: var(--lb-ink); }
+.lb-head { display: flex; gap: 12px; align-items: center; min-height: 44px; margin-bottom: 20px; }
+.lb-head img { width: 40px; height: 40px; }
+.lb-head h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; color: inherit; }
+.lb-head p, .lb-teach, .lb-more { margin: 0; font-size: 14px; color: var(--lb-muted); }
+.lb-teach { margin-bottom: 16px; }
+.lb-teach b, .lb-heads { font-weight: 600; }
+.lb-teach b { color: var(--lb-ink); white-space: nowrap; }
+.lb ol { padding: 0; margin: 0; list-style: none; }
+.lb li { position: relative; display: flex; gap: 14px; align-items: center; height: 60px; padding: 0 14px; border-top: 1px solid var(--lb-line); }
+.lb-photo { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.lb-name { flex: 1; min-width: 0; overflow: hidden; font-size: 15px; font-weight: 600; color: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.lb em { min-width: 20px; font-size: 15px; font-style: normal; font-weight: 700; text-align: right; }
+.lb li.is-top { --medal: #e9a400; height: 72px; margin-bottom: 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--medal) 17%, transparent), color-mix(in srgb, var(--medal) 5%, transparent) 70%); border: 1px solid color-mix(in srgb, var(--medal) 34%, transparent); border-radius: 14px; }
+.lb li:has(a):hover { background-color: color-mix(in srgb, var(--lb-ink) 5%, transparent); }
+.lb a.lb-name:hover { color: inherit; text-decoration: none; }
+.lb a.lb-name::after { position: absolute; inset: 0; content: ""; }
+.lb li.is-2 { --medal: #8c97a8; }
+.lb li.is-3 { --medal: #bd7440; }
+.lb li.is-top + li:not(.is-top) { border-top: 0; }
+.lb .is-top .lb-photo { width: 48px; height: 48px; }
+.lb .is-top :is(.lb-name, em) { font-size: 17px; font-weight: 700; }
+.lb-medal { position: absolute; bottom: 7px; left: 46px; width: 22px; font-size: 12px; font-weight: 800; line-height: 18px; color: #fff; text-align: center; background: color-mix(in srgb, var(--medal) 82%, #000); border: 2px solid var(--lb-page); border-radius: 50%; }
+.lb-run { display: flex; gap: 3px; }
+.lb-run img { width: 20px; max-width: none; height: 20px; }
+.lb-deck { display: flex; margin-right: -3px; mask-image: linear-gradient(90deg, rgba(0, 0, 0, .25), #000); }
+.lb-deck img { width: 5px; object-fit: cover; object-position: left; }
+.lb-heads { display: flex; gap: 14px; padding: 0 14px 8px; font-size: 13px; color: var(--lb-muted); border-bottom: 1px solid var(--lb-line); }
+.lb-heads :first-child { width: 78px; }
+.lb-heads :nth-child(2) { flex: 1; }
+.lb .is-all li { height: 46px; border: 0; border-radius: 8px; }
+.lb .is-all li::before { position: absolute; inset: 3px auto 3px 0; width: var(--share); min-width: 4px; content: ""; background: color-mix(in srgb, var(--color-primary, #ee7725) 11%, transparent); border-radius: 8px; }
+.lb .is-all li > :not(a) { position: relative; }
+.lb .is-all .lb-photo { width: 32px; height: 32px; }
+.lb-place { width: 32px; font-size: 15px; font-weight: 700; color: var(--lb-muted); }
+.lb-more { padding: 12px 14px; }
+@media (max-width: 600px) {
+    .lb-run img { width: 17px; height: 17px; }
+    .lb-deck img, .lb-run > img:nth-last-child(n+4) { width: 2px; object-fit: cover; object-position: left; }
+    .lb-run > img:nth-last-child(n+4) { margin-right: -3px; opacity: .7; }
+    .lb-deck > :nth-child(n+9) { display: none; }
+}
+/* Rows rise in one after another, the deck and the bars open out, and the medals settle last. Nothing moves for someone who asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+    .lb li { transition: background-color .15s; animation: lb-rise .3s cubic-bezier(.1, .9, .2, 1) calc(min(var(--row), 12) * 30ms) backwards; }
+    .lb-deck { animation: lb-open .5s cubic-bezier(.1, .9, .2, 1) calc(min(var(--row), 12) * 30ms + 150ms) backwards; }
+    .lb .is-all li::before { animation: lb-grow .5s cubic-bezier(.1, .9, .2, 1) calc(min(var(--row), 12) * 30ms) backwards; }
+    .lb-medal { animation: lb-pop .3s cubic-bezier(.3, 1.45, .55, 1) calc(var(--row) * 30ms + 200ms) backwards; }
+}
+@keyframes lb-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes lb-open { from { clip-path: inset(0 0 0 100%); } }
+@keyframes lb-grow { from { clip-path: inset(0 100% 0 0); } }
+@keyframes lb-pop { from { opacity: 0; transform: scale(.55); } }
+</style>
+<div class="lb">
+    <div class="lb-head">
+        {% if PointsIconUrl != '' %}<img src="{{ PointsIconUrl | Escape }}" alt="">{% endif %}
+        <div>
+            <h2>Chat Points</h2>
+            <p>{% if Mine.Points > 0 %}You have {{ Mine.Points | Format:'N0' }} {% if Mine.Points == 1 %}point{% else %}points{% endif %}. {% if Mine.IsTied %}Tied for {{ Mine.Place | NumberToOrdinal }}.{% else %}{{ Mine.Place | NumberToOrdinal }} place.{% endif %}{% else %}You have no points yet.{% endif %}</p>
+        </div>
+    </div>
+    {% if Period == 'all' %}
+    {% assign most = People[0].Points %}
+    <div class="lb-heads"><span>Place</span><span>Person</span><span>Points</span></div>
+    <ol class="is-all">
+        {% for person in People %}
+        <li style="--row: {{ forloop.index0 }}; --share: {{ person.Points | Times:100 | DividedBy:most }}%">
+            <span class="lb-place">{{ person.Place }}</span>
+            <img class="lb-photo" src="{{ person.PhotoUrl | Escape }}" alt="">
+            {% if person.ProfileUrl != '' %}<a class="lb-name" href="{{ person.ProfileUrl | Escape }}">{{ person.Name | Escape }}</a>{% else %}<span class="lb-name">{{ person.Name | Escape }}</span>{% endif %}
+            <em>{{ person.Points | Format:'N0' }}</em>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    {%- comment -%} First, second and third stand out while they are at most four people together. {%- endcomment -%}
+    {% assign top = 0 %}{% for person in People %}{% if person.Place <= 3 and forloop.index <= 4 %}{% assign top = person.Place %}{% elseif person.Place <= top %}{% assign top = person.Place | Minus:1 %}{% endif %}{% endfor %}
+    <p class="lb-teach">A point is a thank you. Type <b>@name ++</b> in a channel in chat to give one.</p>
+    <ol>
+        {% for person in People %}
+        <li{% if person.Place <= top %} class="is-top is-{{ person.Place }}"{% endif %} style="--row: {{ forloop.index0 }}">
+            <img class="lb-photo" src="{{ person.PhotoUrl | Escape }}" alt="">
+            {% if person.Place <= top %}<span class="lb-medal">{{ person.Place }}</span>{% endif %}
+            {% if person.ProfileUrl != '' %}<a class="lb-name" href="{{ person.ProfileUrl | Escape }}">{{ person.Name | Escape }}</a>{% else %}<span class="lb-name">{{ person.Name | Escape }}</span>{% endif %}
+            {% if PointsIconUrl != '' %}
+            <span class="lb-run" aria-hidden="true">
+                {% if person.Points > 10 %}<span class="lb-deck">{% for i in (11..person.Points) limit:16 %}<img src="{{ PointsIconUrl | Escape }}" alt="">{% endfor %}</span>{% endif %}
+                {% for i in (1..person.Points) limit:10 %}<img src="{{ PointsIconUrl | Escape }}" alt="">{% endfor %}
+            </span>
+            {% endif %}
+            <em>{{ person.Points | Format:'N0' }}</em>
+        </li>
+        {% endfor %}
+    </ol>
+    {% endif %}
+    {% assign rest = PeopleCount | Minus:People.size %}
+    {% if rest > 0 %}<p class="lb-more">and {{ rest | Format:'N0' }} more</p>{% endif %}
+</div>
