@@ -309,11 +309,11 @@ export function textFilterMatches(needle: unknown, haystack: unknown): boolean {
 
     // Allow undefined values and number values, but everything else is
     // considered a non-match.
-    if (haystack !== undefined && typeof haystack !== "string") {
+    if (haystack !== undefined && typeof haystack !== "string" && typeof haystack !== "number") {
         return false;
     }
 
-    const haystackValue = haystack?.toLowerCase()?.trim() ?? "";
+    const haystackValue = haystack?.toString().toLowerCase().trim() ?? "";
     const needleValue = needle["value"].toLowerCase()?.trim();
 
     if (needle["method"] === TextFilterMethod.Equals) {
@@ -332,7 +332,7 @@ export function textFilterMatches(needle: unknown, haystack: unknown): boolean {
         return haystackValue.indexOf(needleValue) === 0;
     }
     else if (needle["method"] === TextFilterMethod.EndsWith) {
-        return haystackValue.lastIndexOf(needleValue) === haystackValue.length - needleValue.length;
+        return haystackValue.endsWith(needleValue);
     }
     else {
         return false;
