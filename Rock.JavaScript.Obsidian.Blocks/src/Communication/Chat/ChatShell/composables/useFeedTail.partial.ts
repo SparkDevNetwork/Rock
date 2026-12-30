@@ -408,7 +408,9 @@ export function useFeedTail(options: FeedTailOptions): FeedTail {
         // A change of state alone is the open's while the entrance plays or as the open's first read
         // lands, however late; any other is simply there.
         const isOpen = !isMotion && (entrance > 0 || was.isLanding);
-        if (!was.isFollowing || (!isMotion && !isOpen)) {
+        // Asked again now the change is drawn: a landing may have put its row in place since the read,
+        // and a reader it took from the newest end is never taken back there.
+        if (!was.isFollowing || (!isMotion && !isOpen) || !options.isFollowing()) {
             // Scrolled up nothing moves, and a change of state outside the open is simply there.
             release();
             return;

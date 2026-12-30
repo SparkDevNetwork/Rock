@@ -1645,14 +1645,19 @@
         // already held stays the one held.
         const keepTop = !shouldFollow && (isJoin || (first !== oldFirst && newest === oldNewest)) ? reader.keepTop("data-message-id") : null;
         // a window's arrivals are counted from the live timeline as they come
-        if (!props.feedWindow) {
-            noteArrivals(!shouldFollow);
+        if (!shouldFollow && !props.feedWindow) {
+            noteArrivals(true);
         }
         await nextTick();
         observeRows();
 
         if (shouldFollow) {
-            reader.toNewest();
+            // a landing may have put its row in place as the change was drawn: its reader stays there,
+            // and what arrived is news to them
+            noteArrivals(!isAtNewest.value);
+            if (isAtNewest.value) {
+                reader.toNewest();
+            }
         }
         else {
             keepTop?.();

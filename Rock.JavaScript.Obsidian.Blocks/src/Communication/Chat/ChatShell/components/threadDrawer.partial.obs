@@ -849,7 +849,7 @@
         // the tail reads the reader too, before the same render, and either may run first; a
         // second read with no scroll between changes nothing
         reader.read();
-        const shouldFollow = reader.isAtNewest.value || pendingCount > oldPendingCount;
+        const wasAtNewest = reader.isAtNewest.value;
 
         await nextTick();
         observeRows();
@@ -860,7 +860,8 @@
         if (isOlderAbove) {
             keepTop?.();
         }
-        else if (shouldFollow) {
+        // a landing may have put its reply in place as the change was drawn, and its reader stays there
+        else if (pendingCount > oldPendingCount || (wasAtNewest && reader.isAtNewest.value)) {
             reader.toNewest();
         }
     });
