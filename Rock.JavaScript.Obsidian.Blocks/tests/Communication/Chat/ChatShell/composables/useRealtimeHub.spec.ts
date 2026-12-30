@@ -607,8 +607,8 @@ describe("a Realtime error the client cannot classify", () => {
 });
 
 // A dropped personal topic loses whatever signals were sent while it was down, so the hub tells
-// the shell when it is joined again, and the shell reads the sidebar again. The first join is the
-// page load's own, which has just read it.
+// the shell when it is joined again, and the shell reads the sidebar again. A first join that did not
+// fail is the page load's own, which has just read it.
 describe("the personal topic joined again", () => {
     function hubCounting(client: RealtimeClientLike): { hub: ReturnType<typeof createRealtimeHub>, rejoins: () => number } {
         let rejoins = 0;
@@ -640,6 +640,22 @@ describe("the personal topic joined again", () => {
 
         // a second confirmation of the same join is not another rejoin
         personalChannel.status?.("SUBSCRIBED");
+        expect(rejoins()).toBe(1);
+    });
+
+    // The page may have read the sidebar long before the join that ends the failure, and what was
+    // sent in between came to nobody.
+    test.each(["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"])("a first join that comes only after %s tells the shell once", async drop => {
+        const f = fakeClient();
+        const { hub, rejoins } = hubCounting(f.client);
+        await hub.start();
+        const personalChannel = f.channels[0];
+
+        personalChannel.status?.(drop);
+        expect(rejoins()).toBe(0);
+        personalChannel.status?.("SUBSCRIBED");
+        personalChannel.status?.("SUBSCRIBED");
+
         expect(rejoins()).toBe(1);
     });
 

@@ -519,9 +519,10 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             const channel = client.channel(personalTopic(dependencies.tenantId, dependencies.personAliasGuid), { config: { private: true } });
             spreadRejoins(channel);
             // Signals sent while the topic was down are lost, so a join after a drop is told to the
-            // shell, which reads the sidebar again. The first join is the page load's, which has
-            // just read it, and a second confirmation of the same join is not a rejoin.
-            let hasJoined = false;
+            // shell, which reads the sidebar again. A failure before the first join is a drop too:
+            // the page load may have read the sidebar long before the join that ends it. A first
+            // join that did not fail has just been read for, and a second confirmation of the same
+            // join is not a rejoin.
             let isDropped = false;
             personal = channel
                 .on("broadcast", { event: "*" }, message => dependencies.onPersonalEvent(message.event ?? "", message.payload))
@@ -530,7 +531,7 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     dependencies.onPersonalStatus?.(!isStopped && status === "SUBSCRIBED");
                     report(channel, status, error);
                     if (status !== "SUBSCRIBED") {
-                        isDropped = hasJoined;
+                        isDropped = true;
                         isPersonalJoined = false;
                         // the library would rejoin every bell the moment the socket opens
                         dropBells();
@@ -538,7 +539,6 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     }
 
                     const isRejoin = isDropped && !isStopped;
-                    hasJoined = true;
                     isDropped = false;
                     isPersonalJoined = true;
                     if (isRejoin) {
