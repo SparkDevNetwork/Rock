@@ -785,6 +785,21 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public (string Code, string Sentence)? PostRefusal { get; set; }
 
         /// <summary>
+        /// Whether a system post is taken and its answer then lost, as by a gateway that stopped waiting.
+        /// </summary>
+        public bool IsPostAnswerLost { get; set; }
+
+        /// <summary>
+        /// The key of every post asked for, a system one or a bot's, in order; null for one without.
+        /// </summary>
+        public ConcurrentQueue<Guid?> PostKeys { get; } = new ConcurrentQueue<Guid?>();
+
+        /// <summary>
+        /// Whether a bot nobody has told the platform of is refused as one it does not know.
+        /// </summary>
+        public bool IsUnknownBotRefused { get; set; }
+
+        /// <summary>
         /// How long a post that was taken goes unanswered.
         /// </summary>
         public TimeSpan PostDelay { get; set; } = TimeSpan.Zero;
@@ -808,6 +823,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             lock ( _sync )
             {
                 return _people.Contains( aliasGuid );
+            }
+        }
+
+        /// <summary>
+        /// The words of each bot post made, in order.
+        /// </summary>
+        public List<string> BotPosts
+        {
+            get
+            {
+                lock ( _sync )
+                {
+                    return _botPosts.Select( p => ( string ) p["message"]["body"] ).ToList();
+                }
             }
         }
 
@@ -858,16 +887,25 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 }
 
                 var post = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
+                var isNew = IsNewPost( post );
                 lock ( _sync )
                 {
                     Posts++;
-                    _lines.Add( new PostedLine
+                    if ( isNew )
                     {
-                        ChannelGuid = ( Guid ) post["p_channel_id"],
-                        Body = ( string ) post["p_body"],
-                        SenderAliasGuid = ( Guid? ) post["p_sender_alias"],
-                        SystemKind = ( string ) post["p_system_kind"]
-                    } );
+                        _lines.Add( new PostedLine
+                        {
+                            ChannelGuid = ( Guid ) post["p_channel_id"],
+                            Body = ( string ) post["p_body"],
+                            SenderAliasGuid = ( Guid? ) post["p_sender_alias"],
+                            SystemKind = ( string ) post["p_system_kind"]
+                        } );
+                    }
+                }
+
+                if ( IsPostAnswerLost )
+                {
+                    return new HttpResponseMessage( HttpStatusCode.GatewayTimeout );
                 }
 
                 await Task.Delay( PostDelay, cancellationToken );
@@ -982,17 +1020,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                     _botCalls.Add( (path.Substring( "/rest/v1/rpc/".Length ), call) );
                 }
 
-                if ( IsBotAnswerLost )
-                {
-                    return new HttpResponseMessage( HttpStatusCode.GatewayTimeout );
-                }
-
-                if ( BotRefusal.HasValue )
+                if ( BotRefusal.HasValue && !IsBotAnswerLost )
                 {
                     return Refusal( BotRefusal.Value );
                 }
 
-                return Answer( BotAnswer( path, call ) );
+                if ( IsUnknownBotRefused && !HasTaken( ( Guid ) call["p_bot_alias"] ) )
+                {
+                    return Refusal( ("authz.sender_not_allowed", "There is no such bot.") );
+                }
+
+                var isPost = path.EndsWith( "/chat_bot_post" );
+                var answer = isPost && !IsNewPost( call ) ? "{\"id\":1,\"created_at\":\"2026-12-14T09:00:00.000000+00:00\"}" : BotAnswer( path, call );
+
+                return IsBotAnswerLost ? new HttpResponseMessage( HttpStatusCode.GatewayTimeout ) : Answer( answer );
             }
 
             if ( path != ChatDoorScene.PushPath )
@@ -1037,6 +1078,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             var counters = "{\"inserted\":0,\"updated\":0,\"suppressed\":0,\"skipped_stale\":" + ( isPassedOver ? 1 : 0 ) + ",\"absent\":0}";
 
             return Answer( "{\"aliases\":" + counters + ",\"channels\":" + counters + ",\"members\":" + counters + "}" );
+        }
+
+        /// <summary>
+        /// Notes a post's key, and says whether the post is a new one: without a key, or under one
+        /// nothing was posted under before.
+        /// </summary>
+        private bool IsNewPost( Newtonsoft.Json.Linq.JObject post )
+        {
+            var key = ( Guid? ) post["p_client_key"];
+            var isNew = !key.HasValue || !PostKeys.Contains( key );
+            PostKeys.Enqueue( key );
+
+            return isNew;
         }
 
         /// <summary>

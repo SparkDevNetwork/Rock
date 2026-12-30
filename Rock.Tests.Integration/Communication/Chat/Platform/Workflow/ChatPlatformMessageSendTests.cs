@@ -258,16 +258,15 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
         }
 
         /// <summary>
-        /// No message is tried without end: a day after its turn came it is out of its time. The
-        /// turn comes with the activity, or with the end of the step before it, such as a delay,
-        /// and a first try is never the last.
+        /// No message is tried without end: a day after chat first refused it, it is out of its time.
+        /// However long the step waited before that, for its condition or a step before it, it is
+        /// tried for the whole day.
         /// </summary>
         [TestMethod]
-        [DataRow( 25, null, true )]
-        [DataRow( 23, null, false )]
-        [DataRow( 72, 1, false )]
-        [DataRow( 72, 25, true )]
-        public void ARefusalThatDoesNotPassIsGivenUpAfterADay( int hoursSinceActivity, int? hoursSinceStepBefore, bool isGivenUp )
+        [DataRow( 25, true )]
+        [DataRow( 23, false )]
+        [DataRow( 0, false )]
+        public void ARefusalThatDoesNotPassIsGivenUpADayAfterTheFirst( int hoursSinceRefusal, bool isGivenUp )
         {
             using ( var scene = new ChatDoorScene() )
             using ( var rockContext = new RockContext() )
@@ -276,15 +275,20 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
                 var workflow = Start( rockContext, ChannelAction( Guid.NewGuid() ), "Hello" );
                 var activity = workflow.Activities.Single( a => a.ActivityTypeCache.Name == "Start" );
                 var step = activity.Actions.Single();
-                activity.ActivatedDateTime = RockDateTime.Now.AddHours( -hoursSinceActivity );
-                if ( hoursSinceStepBefore.HasValue )
-                {
-                    activity.Actions.Add( new WorkflowAction { ActionTypeId = step.ActionTypeId, Activity = activity, CompletedDateTime = RockDateTime.Now.AddHours( -hoursSinceStepBefore.Value ) } );
-                }
+                activity.ActivatedDateTime = RockDateTime.Now.AddDays( -3 );
 
                 AssertWaits( rockContext, workflow );
-                WaitForAnotherRun( workflow );
 
+                if ( hoursSinceRefusal > 0 )
+                {
+                    // As if that first refusal had been so long ago.
+                    var key = step.ActionTypeCache.Guid.ToString();
+                    var run = Newtonsoft.Json.Linq.JObject.Parse( activity.GetAttributeValue( key ) );
+                    run["RefusedDateTime"] = RockDateTime.Now.AddHours( -hoursSinceRefusal );
+                    activity.SetAttributeValue( key, run.ToString() );
+                }
+
+                WaitForAnotherRun( workflow );
                 if ( isGivenUp )
                 {
                     AssertWentOn( rockContext, workflow, "rpc.maintenance" );
@@ -318,6 +322,32 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
                 {
                     AssertWentOn( rockContext, workflow, code );
                 }
+            }
+        }
+
+        /// <summary>
+        /// A bot just made or turned on is told to chat by a push of its own. Where that push did not
+        /// land, the platform not knowing the bot says nothing of what it may do: it is introduced
+        /// again, and the message waits for that.
+        /// </summary>
+        [TestMethod]
+        public void ABotChatHasNotTakenInYetIsIntroducedAndTriedAgain()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                scene.Platform.IsUnknownBotRefused = true;
+                scene.Platform.IsPushFailing = true;
+                var workflow = Start( rockContext, ChannelAction( room, AddBot( scene ) ), "Hello" );
+
+                AssertWaits( rockContext, workflow );
+
+                scene.Platform.IsPushFailing = false;
+                WaitForAnotherRun( workflow );
+
+                AssertWentOn( rockContext, workflow, null );
+                CollectionAssert.AreEqual( new[] { "Hello" }, scene.Platform.BotPosts );
             }
         }
 
@@ -370,9 +400,337 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
 
         #endregion A message that cannot be posted
 
+        #region A message posted once
+
+        /// <summary>
+        /// Chat took the message and its answer was lost, so Rock has to ask again. It asks under the
+        /// same key, and the room is shown the message once.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "channel" )]
+        [DataRow( "direct" )]
+        [DataRow( "bot" )]
+        public void AMessageWhoseAnswerWasLostIsPostedOnce( string kind )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var workflow = StartOf( scene, rockContext, kind, out var posted );
+                var before = posted().Count;
+                scene.Platform.IsPostAnswerLost = true;
+                scene.Platform.IsBotAnswerLost = true;
+
+                AssertWaits( rockContext, workflow );
+                WaitForAnotherRun( workflow );
+                AssertWaits( rockContext, workflow );
+
+                scene.Platform.IsPostAnswerLost = false;
+                scene.Platform.IsBotAnswerLost = false;
+                WaitForAnotherRun( workflow );
+                AssertWentOn( rockContext, workflow, null );
+
+                CollectionAssert.AreEqual( new[] { "Hello" }, posted().Skip( before ).ToList() );
+            }
+        }
+
+        /// <summary>
+        /// A step run again on purpose is a new message, whether its activity was started once more,
+        /// its own row was made active again, or it never ends and runs each time; and so it is after
+        /// a run that was refused at first.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "activity", false )]
+        [DataRow( "activity", true )]
+        [DataRow( "step", false )]
+        [DataRow( "step", true )]
+        public void AStepRunAgainOnPurposePostsAgain( string again, bool isRefusedFirst )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var workflow = StartOf( scene, rockContext, "channel", out var posted );
+                var activity = workflow.Activities.Single( a => a.ActivityTypeCache.Name == "Start" );
+                var step = activity.Actions.Single();
+
+                for ( var run = 1; run <= 3; run++ )
+                {
+                    if ( isRefusedFirst )
+                    {
+                        scene.Platform.PostRefusal = ("rpc.maintenance", "Not now.");
+                        Assert.IsFalse( step.Process( rockContext, null, out _ ) );
+                        scene.Platform.PostRefusal = null;
+                    }
+
+                    Assert.IsTrue( step.Process( rockContext, null, out var errorMessages ), string.Join( "; ", errorMessages ) );
+                    Assert.AreEqual( run, posted().Count );
+
+                    if ( again == "activity" )
+                    {
+                        activity = WorkflowActivity.Activate( activity.ActivityTypeCache, workflow, rockContext );
+                        step = activity.Actions.Single();
+                    }
+                    else
+                    {
+                        step.CompletedDateTime = null;
+                    }
+                }
+
+                Assert.AreEqual( 3, scene.Platform.PostKeys.Distinct().Count() );
+                CollectionAssert.DoesNotContain( scene.Platform.PostKeys, null );
+            }
+        }
+
+        /// <summary>
+        /// The next try is another run of Rock's job, which reads the workflow back from the database:
+        /// after a try that was saved, and after a stop of Rock that saved nothing of it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void AWorkflowReadBackFromTheDatabasePostsOnce( bool isTrySaved )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                int workflowId;
+                using ( var rockContext = new RockContext() )
+                {
+                    var workflow = StartOf( scene, rockContext, "channel", out _ );
+                    new WorkflowService( rockContext ).PersistImmediately( workflow.Activities.First().Actions.First() );
+                    workflowId = workflow.Id;
+                }
+
+                scene.Platform.IsPostAnswerLost = true;
+                using ( var rockContext = new RockContext() )
+                {
+                    var workflow = new WorkflowService( rockContext ).Get( workflowId );
+                    if ( isTrySaved )
+                    {
+                        AssertWaits( rockContext, workflow );
+                    }
+                    else
+                    {
+                        var activity = workflow.Activities.Single( a => a.ActivityTypeCache.Name == "Start" );
+                        workflow.LoadAttributes( rockContext );
+                        activity.LoadAttributes( rockContext );
+                        Assert.IsFalse( activity.Actions.Single().Process( rockContext, null, out _ ) );
+                    }
+                }
+
+                scene.Platform.IsPostAnswerLost = false;
+                using ( var rockContext = new RockContext() )
+                {
+                    AssertWentOn( rockContext, new WorkflowService( rockContext ).Get( workflowId ), null );
+                }
+
+                Assert.AreEqual( 2, scene.Platform.Posts, "asked twice" );
+                Assert.AreEqual( "Hello", scene.Platform.Lines.Single().Body );
+            }
+        }
+
+        /// <summary>
+        /// A message for another room, with other words or by another sender is another message, however
+        /// soon after a try whose answer was lost.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "room" )]
+        [DataRow( "words" )]
+        [DataRow( "sender" )]
+        public void AnotherMessageIsPostedThoughTheFirstWasNotHeardOf( string changed )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var type = ChannelAction( scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" ) );
+                var workflow = Start( rockContext, type, "Hello" );
+                scene.Platform.IsPostAnswerLost = true;
+                AssertWaits( rockContext, workflow );
+                scene.Platform.IsPostAnswerLost = false;
+
+                if ( changed == "room" )
+                {
+                    ChangeSetting( type, "Channel", scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Youth" ) );
+                }
+                else if ( changed == "sender" )
+                {
+                    ChangeSetting( type, "Sender", scene.Alias( scene.AddChatPerson( "Ada" ) ) );
+                }
+                else
+                {
+                    workflow.SetAttributeValue( MessageAttributeKey, "Good evening" );
+                }
+
+                WaitForAnotherRun( workflow );
+                AssertWentOn( rockContext, workflow, null );
+
+                Assert.AreEqual( 2, scene.Platform.Lines.Count(), "posted" );
+            }
+        }
+
+        /// <summary>
+        /// A step in a loop posts its next message, with the same words or others, however the turn
+        /// before it ended: chat took the first message and its answer was lost, and then the message
+        /// was blank or the step's condition unmet; or the message was posted at the second try and a
+        /// later step threw, which keeps Rock from saving that it was.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "heard", "First" )]
+        [DataRow( "heard", "Second" )]
+        [DataRow( "blank", "First" )]
+        [DataRow( "blank", "Second" )]
+        [DataRow( "unmet", "First" )]
+        [DataRow( "unmet", "Second" )]
+        [DataRow( "unmet and left open", "Second" )]
+        [DataRow( "threw", "First" )]
+        [DataRow( "threw", "Second" )]
+        public void TheNextMessageOfALoopIsPosted( string ending, string next )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var type = ChannelAction( scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" ) );
+                MakeLoop( type, isDoneWhenUnmet: ending != "unmet and left open", isThrowing: ending == "threw" );
+
+                int workflowId;
+                using ( var rockContext = new RockContext() )
+                {
+                    var workflow = Start( rockContext, type, "First" );
+                    new WorkflowService( rockContext ).PersistImmediately( workflow.Activities.First().Actions.First() );
+                    workflowId = workflow.Id;
+                }
+
+                if ( ending == "threw" )
+                {
+                    scene.Platform.PostRefusal = ("rpc.maintenance", "Not now.");
+                    RunLoop( workflowId, "First" );
+                    scene.Platform.PostRefusal = null;
+                    Assert.ThrowsExactly<SystemException>( () => RunLoop( workflowId, "First" ) );
+                    RepairLoop( type );
+                    RunLoop( workflowId, SkippedMessage );
+                }
+                else
+                {
+                    scene.Platform.IsPostAnswerLost = ending != "heard";
+                    RunLoop( workflowId, "First" );
+                    scene.Platform.IsPostAnswerLost = false;
+                    RunLoop( workflowId, ending == "blank" ? string.Empty : SkippedMessage );
+                }
+
+                RunLoop( workflowId, next );
+
+                CollectionAssert.AreEqual( new[] { "First", next }, scene.Platform.Lines.Select( l => l.Body ).ToList() );
+            }
+        }
+
+        #endregion A message posted once
+
         #region Support
 
         private const string LastStatus = "The last step ran";
+
+        /// <summary>
+        /// The message a loop's chat step has a condition against.
+        /// </summary>
+        private const string SkippedMessage = "skip";
+
+        /// <summary>
+        /// Makes the chat step's activity a loop: Activate Actions, its last step, makes every step of it
+        /// active again. The chat step runs unless the message is the skipped one. A step that throws may
+        /// stand between them while the message is "First".
+        /// </summary>
+        private static void MakeLoop( MessageActionType type, bool isDoneWhenUnmet, bool isThrowing )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var workflowType = new WorkflowTypeService( rockContext ).Get( type.WorkflowTypeId );
+                var typeId = workflowType.Id.ToString();
+                var messageGuid = new AttributeService( rockContext ).Queryable().Single( a => a.EntityTypeQualifierColumn == "WorkflowTypeId" && a.EntityTypeQualifierValue == typeId ).Guid;
+                workflowType.ActivityTypes.Single( a => a.Name == "Finish" ).IsActivatedWithWorkflow = false;
+
+                var start = workflowType.ActivityTypes.Single( a => a.Name == "Start" );
+                var send = start.ActionTypes.Single();
+                send.CriteriaAttributeGuid = messageGuid;
+                send.CriteriaComparisonType = ComparisonType.NotEqualTo;
+                send.CriteriaValue = SkippedMessage;
+                send.IsActionCompletedIfCriteriaUnmet = isDoneWhenUnmet;
+
+                if ( isThrowing )
+                {
+                    // Not an action at all, so the engine throws, as for an action whose plugin is gone.
+                    start.ActionTypes.Add( new WorkflowActionType
+                    {
+                        Name = "Throws",
+                        Order = 1,
+                        IsActionCompletedOnSuccess = true,
+                        EntityTypeId = EntityTypeCache.Get<Person>().Id,
+                        CriteriaAttributeGuid = messageGuid,
+                        CriteriaComparisonType = ComparisonType.EqualTo,
+                        CriteriaValue = "First"
+                    } );
+                }
+
+                start.ActionTypes.Add( new WorkflowActionType { Name = "Again", Order = 2, EntityTypeId = EntityTypeCache.Get( typeof( Rock.Workflow.Action.ActivateActions ), true, rockContext ).Id } );
+                rockContext.SaveChanges();
+            }
+
+            ClearWorkflowTypes();
+        }
+
+        /// <summary>
+        /// Puts a real action in the place of the one that throws.
+        /// </summary>
+        private static void RepairLoop( MessageActionType type )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                new WorkflowActionTypeService( rockContext ).Queryable()
+                    .Single( a => a.Name == "Throws" && a.ActivityType.WorkflowTypeId == type.WorkflowTypeId )
+                    .EntityTypeId = EntityTypeCache.Get( typeof( Rock.Workflow.Action.ActivateActions ), true, rockContext ).Id;
+                rockContext.SaveChanges();
+            }
+
+            ClearWorkflowTypes();
+        }
+
+        /// <summary>
+        /// Runs a loop once with the message, reading the workflow back from the database as Rock's job
+        /// does, whose runs are never within a second of each other.
+        /// </summary>
+        private static void RunLoop( int workflowId, string message )
+        {
+            Thread.Sleep( 1100 );
+
+            using ( var rockContext = new RockContext() )
+            {
+                var workflow = new WorkflowService( rockContext ).Get( workflowId );
+                workflow.LoadAttributes( rockContext );
+                workflow.SetAttributeValue( MessageAttributeKey, message );
+                workflow.SaveAttributeValues( rockContext );
+
+                new WorkflowService( rockContext ).Process( workflow, out _ );
+            }
+        }
+
+        /// <summary>
+        /// Changes a setting of the chat action, as an administrator does while workflows wait.
+        /// </summary>
+        private static void ChangeSetting( MessageActionType type, string key, Guid value )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                var actionType = new WorkflowActionTypeService( rockContext ).Queryable().Single( a => a.Name == "Send" && a.ActivityType.WorkflowTypeId == type.WorkflowTypeId );
+                actionType.LoadAttributes( rockContext );
+                actionType.SetAttributeValue( key, value.ToString() );
+                actionType.SaveAttributeValues( rockContext );
+            }
+
+            ClearWorkflowTypes();
+        }
+
+        private static void ClearWorkflowTypes()
+        {
+            WorkflowTypeCache.Clear();
+            WorkflowActivityTypeCache.Clear();
+            WorkflowActionTypeCache.Clear();
+        }
 
         private static MessageActionType ChannelAction( Guid room, Guid? bot = null )
         {
@@ -394,6 +752,23 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
 
                 return bot.Guid;
             }
+        }
+
+        /// <summary>
+        /// A workflow that says Hello in a channel, in a direct message or as a bot, and what has been
+        /// posted that way so far.
+        /// </summary>
+        private static Rock.Model.Workflow StartOf( ChatDoorScene scene, RockContext rockContext, string kind, out Func<List<string>> posted )
+        {
+            var isBot = kind == "bot";
+            posted = () => isBot ? scene.Platform.BotPosts : scene.Platform.Lines.Select( l => l.Body ).ToList();
+
+            return Start(
+                rockContext,
+                kind == "direct"
+                    ? DirectMessageAction( scene, fromAttribute: true )
+                    : ChannelAction( scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" ), isBot ? AddBot( scene ) : ( Guid? ) null ),
+                "Hello" );
         }
 
         private static Rock.Model.Workflow Start( RockContext rockContext, MessageActionType actionType, string attributeValue )
