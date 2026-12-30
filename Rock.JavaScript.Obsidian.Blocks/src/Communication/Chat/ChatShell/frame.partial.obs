@@ -807,6 +807,7 @@
                           :limits="shell.state.limits"
                           :blocked="shell.blocks.state"
                           :appSignOut="shell.state.appSignOut"
+                          :terms="shell.terms"
                           @close="closeSettings"
                           @signOutApps="shell.signOutApps"
                           @unblock="onSettingsUnblock"
@@ -834,6 +835,9 @@
                          :state="shell.state.connection"
                          @retry="shell.connection.retry" />
 
+        <!-- Over whatever asked for it: the box, the forward dialog, Settings. -->
+        <TermsDialog :terms="shell.terms" />
+
         <!-- The welcome guide, once for the person and once for each desktop app, over the chat once their list is read. -->
         <WelcomeGuide v-if="isWelcomeShown"
                       :firstName="personNickName"
@@ -846,6 +850,7 @@
                       :channels="ownChannels"
                       :isNewMessageShown="shell.isNewMessageShown"
                       :push="shell.state.push"
+                      :terms="shell.terms"
                       @toggle="shell.prefs.setSwitch"
                       @countChannels="onCountChannels"
                       @done="onWelcomeDone"
@@ -1279,6 +1284,7 @@
     import ThreadSplitter from "./components/threadSplitter.partial.obs";
     import ThreadDrawer from "./components/threadDrawer.partial.obs";
     import ThreadsPanel from "./components/threadsPanel.partial.obs";
+    import TermsDialog from "./components/termsDialog.partial.obs";
     import WelcomeGuide from "./components/welcomeGuide.partial.obs";
     import type { ReloadLoss } from "./shell.partial";
     import { provideShellReaders } from "./shellReaders.partial";
@@ -1918,6 +1924,7 @@
     const { pluginWindow, isPluginWindowOpen, pluginWindowCalls } = usePluginWindow({ window: config.pluginWindow, isSettingsOpen, closeSettings, showNotice });
 
     provideChatSession({
+        terms: computed(() => shell.value.terms),
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
         pointImage: config.pointImage,
         pointPage,

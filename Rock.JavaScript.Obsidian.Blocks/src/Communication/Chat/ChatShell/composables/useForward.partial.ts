@@ -36,6 +36,7 @@ import { Reached } from "./useDirectMessage.partial";
 import { searchPause as defaultSearchPause, useLatestSearch } from "./useLatestSearch.partial";
 import { ActionNotice } from "./useMessageActions.partial";
 import { ForwardSendResult, QuoteCrossing, quotePreview } from "./useSend.partial";
+import { termsNeededCode } from "./useTerms.partial";
 
 /** The most conversations one forward reaches, people and channels together. */
 export const forwardMax = 5;
@@ -585,6 +586,11 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             const failure: Refused = { name: target.name, reason: answer.text ?? messageForError(error ?? { code: "rpc.transport", severity: "failed" }), error };
             if (!isUnconfirmed) {
                 refused.push(failure);
+                // The rest would be refused the same: whoever has yet to agree keeps them all chosen.
+                if (error?.code === termsNeededCode) {
+                    isDropped = isStillAsked();
+                    break;
+                }
                 continue;
             }
             if (isStillAsked()) {

@@ -36,6 +36,7 @@ import { quoteGone, quoteWords } from "../heldMessage.partial";
 import { AttachmentItem, ChatError, FailureWords, FileItem, GifItem, GifResult, isFileItem, QuotedMessage } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
 import { AttachmentTypes, PlatformLimits } from "./useSession.partial";
+import { termsNeededCode } from "./useTerms.partial";
 
 /* eslint-disable @typescript-eslint/naming-convention */
 /** The platform's limits on files, as the token exchange answers them. */
@@ -589,6 +590,9 @@ export type AttachmentDependencies = {
 
     /** Files were picked for a room the person cannot write in, and none was taken. */
     onRefused?: (why: string) => void;
+
+    /** Asks a person who has not agreed to the chat terms; whether they are asked, so nothing is uploaded and the file waits for Try again. */
+    asksTerms?: () => boolean;
     fetch: (url: string, init: RequestInit) => Promise<Response>;
     onDownloadFailed: () => void;
     onPostingClosed?: (channelId: string, error: ChatError) => void;
@@ -717,6 +721,9 @@ function signAnswerOf(data: unknown): { expiresInSeconds: number, links: SignedL
     return { expiresInSeconds: body.expires_in, links: body.links as SignedLink[] };
 }
 
+/** A file held back until the person has agreed to the chat terms and presses Try again. */
+const notUploaded = failedWords("Not uploaded.");
+
 /** A file kept for the session once uploaded: its bytes, so it can be uploaded again. */
 type KeptFile = { blob: Blob, item: FileItem, file: TrayFile, channelId: string };
 
@@ -780,6 +787,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
         if (!result.ok) {
             if (result.error.code === "authz.leaders_only") {
                 dependencies.onPostingClosed?.(channelId, result.error);
+            }
+            if (result.error.code === termsNeededCode) {
+                return { ok: false, failure: notUploaded };
             }
             return { ok: false, failure: isConnectionCause(result.error) ? failedWords("Couldn't upload.") : failureWords(result.error) };
         }
@@ -904,8 +914,8 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
         file.status = "uploaded";
     }
 
-    /** Readies a picked file in its tray row, then sends it. */
-    async function start(tray: AttachmentTray, file: TrayFile, picked: File, channelId: string): Promise<void> {
+    /** Readies a picked file in its tray row, then sends it, unless the person was asked for the terms as they picked it. */
+    async function start(tray: AttachmentTray, file: TrayFile, picked: File, channelId: string, isAsked: boolean): Promise<void> {
         const limits = dependencies.limits();
         const prepared = await prepare(picked, limits, codec);
         if (isStopped || !tray.files.includes(file)) {
@@ -934,6 +944,11 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             file.localCopyUrl = objectUrls.create(prepared.blob);
         }
         pending.set(file.localId, { blob: markRaw(prepared.blob), preview: prepared.preview, channelId, begunAt: 0, request: null });
+        if (isAsked) {
+            file.status = "failed";
+            file.failure = notUploaded;
+            return;
+        }
         await send(tray, file);
     }
 
@@ -956,6 +971,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                     return;
                 }
 
+                const isAsked = dependencies.asksTerms?.() ?? false;
                 const room = Math.max(0, dependencies.limits().attachment_max_files - tray.files.length);
                 tray.notice = picked.length > room ? `A message can carry up to ${dependencies.limits().attachment_max_files} files.` : null;
 
@@ -976,7 +992,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                         key: null
                     });
                     // the row read back is the reactive one, so the strip follows every change
-                    void start(tray, tray.files[tray.files.length - 1], one, channelId);
+                    void start(tray, tray.files[tray.files.length - 1], one, channelId, isAsked);
                 }
             },
             remove: (localId: string): void => {
@@ -994,7 +1010,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             },
             retry: (localId: string): void => {
                 const file = tray.files.find(f => f.localId === localId);
-                if (file?.status === "failed" && file.failure?.canRetry && !dependencies.isPostingLocked?.(channelId)) {
+                if (file?.status === "failed" && file.failure?.canRetry && !dependencies.isPostingLocked?.(channelId) && !dependencies.asksTerms?.()) {
                     void send(tray, file);
                 }
             },

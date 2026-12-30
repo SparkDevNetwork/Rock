@@ -1,0 +1,46 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Dialog :isOpen="state.isOpen"
+            :title="state.isReading ? 'Chat terms' : 'Before you write'"
+            :body="state.isReading ? '' : termsReason"
+            sheet="phone"
+            @close="terms.close">
+        <p v-if="state.isInterrupting" class="chat-terms-unsent" data-testid="terms-unsent">Nothing has been sent yet. After you agree, try again.</p>
+        <TermsText :terms="terms" />
+        <template #actions>
+            <Button v-if="state.isReading" kind="line" size="lg" data-testid="terms-close" @click="terms.close">Close</Button>
+            <template v-else>
+                <Button kind="line" size="lg" data-testid="terms-not-now" @click="terms.close">Not now</Button>
+                <Button kind="brand" size="lg" :disabled="!state.text" :busy="state.isAgreeing" data-testid="terms-agree" @click="terms.agree">I agree</Button>
+            </template>
+        </template>
+    </Dialog>
+</template>
+
+<style scoped>
+/* A second line of the dialog's reason, drawn up under it. */
+.chat-terms-unsent {
+    margin: -8px 0 14px;
+    color: var(--chat-muted);
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType } from "vue";
+    import { Terms, termsReason } from "../composables/useTerms.partial";
+    import Button from "../ui/button.partial.obs";
+    import Dialog from "../ui/dialog.partial.obs";
+    import TermsText from "./termsText.partial.obs";
+
+    // The terms over the chat: to agree to before the first words go, for who skipped the welcome
+    // guide or was welcomed before there were terms, and from Settings only to read.
+    const props = defineProps({
+        terms: {
+            type: Object as PropType<Terms>,
+            required: true
+        }
+    });
+
+    // a saved birthdate puts another shell, with its own terms, under this dialog
+    const state = computed(() => props.terms.state);
+</script>

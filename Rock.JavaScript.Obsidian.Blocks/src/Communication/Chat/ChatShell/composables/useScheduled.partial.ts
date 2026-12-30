@@ -22,6 +22,7 @@ import type { ChatError, ScheduledRow } from "../types.partial";
 import { cancelUnconfirmed, useQueuedEdit } from "./useQueuedEdit.partial";
 import { newLocalId } from "./useSend.partial";
 import type { ComposerDraft, Drafts } from "./useDrafts.partial";
+import { Terms, termsNeededCode } from "./useTerms.partial";
 
 export type { ScheduledRow } from "../types.partial";
 
@@ -62,7 +63,7 @@ export function scheduledLine(rows: ScheduledRow[], channel: string, now: string
 export type Scheduled = ReturnType<typeof createScheduled>;
 
 /** One queue per signed-in shell. Neither the queue nor its failure markers go to browser storage. */
-export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
+export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilAgreed?: Terms["untilAgreed"]) {
     const state = reactive({
         rows: [] as ScheduledRow[],
         loading: false,
@@ -203,7 +204,15 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts) {
 
         choices.delete(channel);
         if (!result.ok && !unanswered(result)) {
-            choices.set(channel, { error: messageForError(result.error) });
+            const error = messageForError(result.error);
+            choices.set(channel, { error });
+            if (result.error.code === termsNeededCode) {
+                untilAgreed?.(() => {
+                    if (choices.get(channel)?.error === error) {
+                        choices.delete(channel);
+                    }
+                });
+            }
             if (!isRepeat) {
                 drafts.finishLater(channel, id, "refused");
                 return;

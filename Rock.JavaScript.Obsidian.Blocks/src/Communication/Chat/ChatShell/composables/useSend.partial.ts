@@ -45,6 +45,7 @@ import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
 import { Drafts, draftWords, joined } from "./useDrafts.partial";
+import { Terms, termsNeededCode } from "./useTerms.partial";
 import { KeptEdit, quoteKey } from "./useMessageActions.partial";
 
 /** What Rock's Join door answers. */
@@ -167,7 +168,7 @@ export type SendFailure = {
 
 /**
  * The latest send to fail: its key, how many failures the sender has had, so each is news once,
- * its row's words, and whether it was refused for good. A refusal draws no strip, so the box whose
+ * its row's words, and whether its row says them. Such a one draws no strip, so the box whose
  * place holds it says it from here, in the words its row shows.
  */
 export type SendFailureNews = {
@@ -177,7 +178,7 @@ export type SendFailureNews = {
     /** The row's own words for why, where any were said. */
     reason: string | null;
 
-    /** Whether the send can never pass, so it is said from its row's words rather than the strip's. */
+    /** Whether its row says it, so it is said aloud from the row's words rather than the strip's. */
     isRefused: boolean;
 };
 
@@ -193,16 +194,28 @@ export function failedSends(rows: PendingMessage[]): PendingMessage[] {
 }
 
 /**
- * The sends a strip speaks for: every failed one not refused for good, oldest first, so Try again
- * lands them in the order they were written and Delete drops only those. A refused one keeps its
- * row and sentence until its own marker deletes it.
+ * Whether a failed send says why on its own row, so nothing else repeats it: one refused for good,
+ * and one refused for the chat terms, whose row offers to read them.
+ *
+ * @param row The failed send.
+ *
+ * @returns True when its row draws the sentence.
+ */
+export function isSaidOnRow(row: PendingMessage): boolean {
+    return !!row.refusal || row.errorCode === termsNeededCode;
+}
+
+/**
+ * The sends a strip speaks for: every failed one whose own row does not, oldest first, so Try again
+ * lands them in the order they were written and Delete drops only those. The others keep their
+ * row and sentence until their own marker sends or deletes them.
  *
  * @param rows The pending and failed sends in one place, oldest first.
  *
  * @returns The ones to send again or drop.
  */
 export function retryableSends(rows: PendingMessage[]): PendingMessage[] {
-    return failedSends(rows).filter(row => !row.refusal);
+    return failedSends(rows).filter(row => !isSaidOnRow(row));
 }
 
 /**
@@ -542,6 +555,9 @@ export type SenderDependencies = {
      * a group or a channel. Without it, or for a room it does not know, the server's words stand.
      */
     roomKind?: (channelId: string) => RoomKind | null | undefined;
+
+    /** Lets go of what a refusal for the chat terms says, once the person has agreed to them. */
+    untilAgreed?: Terms["untilAgreed"];
 
     /**
      * A send was refused by something about the room itself, one of the contract's room refusals,
@@ -924,7 +940,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 }
             }
         }
-        failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: !!row.refusal };
+        failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: isSaidOnRow(row) };
     }
 
     /** Sends a row's text and settles the row by the platform's answer. */
@@ -1009,6 +1025,13 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const reason = failureReason(error, isFinal);
             if (reason) {
                 row.reason = reason;
+            }
+            if (error.code === termsNeededCode) {
+                // from then on it stands as any other not sent
+                dependencies.untilAgreed?.(() => {
+                    row.errorCode = null;
+                    delete row.reason;
+                });
             }
             tellFailure(row);
             return false;

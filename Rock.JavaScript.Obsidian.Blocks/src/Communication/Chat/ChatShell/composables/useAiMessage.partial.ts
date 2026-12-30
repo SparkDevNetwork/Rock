@@ -35,6 +35,7 @@ import { ChatError } from "../types.partial";
 import { PageEventTargets } from "./useMarkRead.partial";
 import { ActionNotice } from "./useMessageActions.partial";
 import { PreparedSendResult } from "./useSend.partial";
+import { Terms, termsNeededCode } from "./useTerms.partial";
 
 /** How long the page has to have been in front before the box can send, in ms. */
 export const frontForMs = 1000;
@@ -62,6 +63,9 @@ export type AiMessageDependencies = {
     isFramed: boolean;
 
     page: PageEventTargets;
+
+    /** Lets go of what a refusal for the chat terms says, once the person has agreed to them. */
+    untilAgreed?: Terms["untilAgreed"];
 
     /** The platform's time in epoch ms, which its expiry is on. */
     now: () => number;
@@ -392,6 +396,13 @@ export function createAiMessage(dependencies: AiMessageDependencies): AiMessageH
                     return;
                 }
                 state.refusal = messageForError(result.error);
+                if (result.error.code === termsNeededCode) {
+                    dependencies.untilAgreed?.(() => {
+                        if (state.opened?.id === message.id) {
+                            state.refusal = null;
+                        }
+                    });
+                }
                 isEngaged = false;
                 hold();
             }

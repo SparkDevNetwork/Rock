@@ -66,7 +66,7 @@
             <!-- Pinned leads the meta line, before the time; a bubble mid-group draws its line for it alone. -->
             <span v-if="isPinShown" class="chat-meta-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" />Pinned</span>
             <template v-if="view.state === 'failed'">
-                <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" @retry="on.retry" @discard="on.discard" />
+                <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" :isReasonShown="!!view.refusalNote" @retry="on.retry" @discard="on.discard" />
             </template>
             <template v-else-if="view.isSendingShown">
                 <Icon name="clock" size="xs" />
@@ -83,6 +83,7 @@
         </div>
         <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
         <div v-if="view.refusalNote" class="chat-notice is-refusal" :class="{ 'is-arriving': view.isRefusalArriving }" aria-hidden="true" data-testid="message-refusal">{{ view.refusalNote }}</div>
+        <div v-if="view.isTermsNeeded" class="chat-notice is-refusal"><Button class="chat-bub-act" kind="ghost" size="sm" data-testid="message-terms" @click="view.readTerms">Read the terms</Button></div>
     </template>
 </template>
 
@@ -479,6 +480,11 @@
     text-align: end;
 }
 
+/* A ghost button's words end where the sentence over it does, its own padding outside the text. */
+.chat-bub-act {
+    margin-right: -11px;
+}
+
 /*
     The chips' row, seated by the bubble on its single root: it sits exactly half over the
     bubble's lower edge and never widens the bubble. A chip in a bubble is 26px and the thread pill
@@ -570,6 +576,7 @@
     import ThreadSummary from "./threadSummary.partial.obs";
     import Avatar from "../ui/avatar.partial.obs";
     import Icon from "../ui/icon.partial.obs";
+    import Button from "../ui/button.partial.obs";
     import FailedMarker from "./failedMarker.partial.obs";
     import { MessageRowHandlers, MessageRowView } from "../composables/useMessageRowView.partial";
     import { RowPosition } from "../feedLayout.partial";

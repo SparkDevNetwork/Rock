@@ -26,6 +26,7 @@ import { SidebarRow, TimelineMessage } from "./types.partial";
 import { BackStack, noBackStack } from "./composables/useBackStack.partial";
 import type { ConnectionState } from "./connection.partial";
 import type { ComputerChoices } from "./composables/useComputerChoices.partial";
+import type { Terms } from "./composables/useTerms.partial";
 
 export type ChatMe = {
     personAliasGuid: string;
@@ -134,6 +135,9 @@ export type SessionContext = {
      * draws no picture.
      */
     projectUrl?: string;
+
+    /** The chat terms, asked for before anything is written; absent, as for a part drawn alone, nobody is asked. */
+    terms?: Readonly<Ref<Terms>>;
 };
 
 /** Exported so a spec can mount a part under a session. */

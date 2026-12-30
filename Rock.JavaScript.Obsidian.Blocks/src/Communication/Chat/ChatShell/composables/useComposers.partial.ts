@@ -254,7 +254,9 @@ export function useComposers(dependencies: ComposersDependencies) {
 
     /** A strip's failed sends, oldest first, which the sender sends one at a time in that order. */
     function onRetry(localIds: string[]): void {
-        void shell.value.sender.retryAll(localIds);
+        if (!shell.value.terms.asks()) {
+            void shell.value.sender.retryAll(localIds);
+        }
     }
 
     function onRetryFailed(sends: PendingMessage[]): void {

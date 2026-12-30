@@ -49,6 +49,7 @@ import { MessageRevisions } from "../revisions.partial";
 import { isFinalRefusal, newLocalId, noKeySentence, PreparedSendResult, SendTry } from "./useSend.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { joinNames } from "../stores/channelStore.partial";
+import { termsNeededCode } from "./useTerms.partial";
 
 export type { PersonRow };
 
@@ -593,7 +594,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             return drop(message);
         }
         const error = { code: "door.first_message_failed", severity: "failed" } as const;
-        if (isFinalRefusal(result.error, true)) {
+        // Another try on its own would pass as they agree, unasked for.
+        if (isFinalRefusal(result.error, true) || result.error.code === termsNeededCode) {
             return fail(message, error, messageForError(result.error), messageElsewhere(result.error));
         }
         if (isLast) {

@@ -471,6 +471,7 @@
       "rpc.rate_limited",
       "rpc.read_only",
       "rpc.system_author_missing",
+      "rpc.terms_needed",
       "rpc.typing_not_here",
       "rpc.typing_off",
       "rpc.word_not_allowed",

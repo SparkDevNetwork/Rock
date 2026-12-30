@@ -302,6 +302,7 @@ const troubleSentence = "Chat is having trouble right now.";
  */
 const besideRetryWords: Record<string, string> = {
     "rpc.rate_limited": "You're sending messages too quickly.",
+    "rpc.terms_needed": "Agree to the chat terms before you write.",
     "rpc.system_author_missing": "Chat is still being set up for this organization.",
     "authz.join_required": "Join this channel to post."
 };

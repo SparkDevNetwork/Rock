@@ -29,6 +29,12 @@
                         <p class="chat-welcome-sub">{{ greeting }}</p>
                     </template>
 
+                    <template v-else-if="name === 'terms' && terms">
+                        <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Before you write</h2>
+                        <p class="chat-welcome-sub">{{ termsReason }}</p>
+                        <TermsText class="chat-welcome-box" :terms="terms" isStep />
+                    </template>
+
                     <template v-else-if="name === 'reach'">
                         <h2 :id="headingId(name)" class="chat-welcome-title" tabindex="-1">Who can see and reach you</h2>
                         <p class="chat-welcome-sub">{{ reachLine }}</p>
@@ -142,7 +148,7 @@
                 </span>
                 <span class="chat-welcome-go">
                     <Button :class="{ 'is-unneeded': step === 0 }" data-testid="welcome-back" @click="goTo(step - 1)">Back</Button>
-                    <Button kind="brand" data-testid="welcome-next" @click="next">{{ nextLabel }}</Button>
+                    <Button kind="brand" :disabled="isAgreeStep && !terms?.state.text" :busy="terms?.state.isAgreeing" data-testid="welcome-next" @click="next">{{ nextLabel }}</Button>
                 </span>
             </div>
         </div>
@@ -589,6 +595,7 @@
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
     import { MeKey, MeSettings, meTitles, PersonSettingKey } from "../composables/usePrefs.partial";
     import { PushState } from "../composables/usePush.partial";
+    import { Terms, termsReason } from "../composables/useTerms.partial";
     import { isApple } from "../shortcuts.partial";
     import { useAnnouncer, useAnnouncerModal } from "../ui/announcer.partial";
     import Avatar from "../ui/avatar.partial.obs";
@@ -607,6 +614,7 @@
     import MessageSample from "./messageSample.partial.obs";
     import PushSwitch from "./pushSwitch.partial.obs";
     import StartupSwitch from "./startupSwitch.partial.obs";
+    import TermsText from "./termsText.partial.obs";
     import TextSizeRow from "./textSizeRow.partial.obs";
 
     // The welcome guide, shown once over the chat: the steps about the person, the first time they
@@ -675,6 +683,12 @@
         push: {
             type: String as PropType<PushState>,
             required: true
+        },
+
+        /** The chat terms, a step of their own for who has not agreed to them. */
+        terms: {
+            type: Object as PropType<Terms | null>,
+            default: null
         }
     });
 
@@ -709,6 +723,7 @@
      */
     const steps = [
         "hello",
+        ...(props.terms?.state.isNeeded ? ["terms"] : []),
         ...(props.isNewPerson ? ["reach", "channels"] : []),
         ...(props.isNewDevice ? ["look", "motion", "alerts", ...(desktop.canWelcome ? ["ready"] : [])] : [])
     ];
@@ -745,7 +760,10 @@
 
     // #region Computed Values
 
-    const nextLabel = computed((): string => step.value === 0 ? "Set up" : step.value === steps.length - 1 ? "Open Rock Chat" : "Next");
+    /** The step that asks the person to agree, until they have. */
+    const isAgreeStep = computed((): boolean => steps[step.value] === "terms" && !!props.terms?.state.isNeeded);
+
+    const nextLabel = computed((): string => isAgreeStep.value ? "I agree" : step.value === 0 ? "Set up" : step.value === steps.length - 1 ? "Open Rock Chat" : "Next");
 
     /** One channel too many takes the place of the line that would count it. */
     const shownChannels = computed((): GuideChannel[] => props.channels.slice(0, props.channels.length === maxChannels + 1 ? maxChannels + 1 : maxChannels));
@@ -784,7 +802,11 @@
         step.value = Math.min(Math.max(to, 0), steps.length - 1);
     }
 
-    function next(): void {
+    async function next(): Promise<void> {
+        // left by Back while the agreement was on its way, the step they are on stays
+        if (isAgreeStep.value && (!await props.terms?.agree() || steps[step.value] !== "terms")) {
+            return;
+        }
         if (step.value === steps.length - 1) {
             finish();
         }
@@ -802,7 +824,8 @@
     // #region Event Handlers
 
     /**
-     * Enter goes on from anywhere but a control Enter presses itself; Escape does nothing, since the
+     * Enter goes on from anywhere but a control Enter presses itself, and never agrees to the terms,
+     * which a second Enter would do unread; Escape does nothing, since the
      * guide is left by Skip or by finishing, and the chat behind never sees it.
      */
     function onKeydown(event: KeyboardEvent): void {
@@ -815,7 +838,9 @@
         const target = event.target as HTMLElement | null;
         if (event.key === "Enter" && !event.isComposing && !target?.closest("button, a, [role='switch'], [role='button']")) {
             event.preventDefault();
-            next();
+            if (!isAgreeStep.value) {
+                void next();
+            }
         }
     }
 
@@ -877,6 +902,11 @@
     // Asked for once, as the guide opens: two steps before they show, and after the chat behind has loaded.
     if (props.isNewPerson && shownChannels.value.length > 0) {
         emit("countChannels", shownChannels.value.map(channel => channel.id));
+    }
+
+    // Read as the guide opens too, so the step has its words when it comes.
+    if (props.terms?.state.isNeeded) {
+        void props.terms.load();
     }
 
     // The app's choices as they stand now, since its tray changes them too.

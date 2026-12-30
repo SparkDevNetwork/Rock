@@ -462,6 +462,26 @@ describe("a first message the platform has not taken yet", () => {
         expect(backoff.list.length).toBe(0);
     });
 
+    // Tried again on its own it would go the moment they agree, with nobody pressing Send.
+    test("ends at once when the platform asks for the chat terms, with the words back and why", async () => {
+        const backoff = waits();
+        const { calls, dependencies } = setup({
+            ...backoff,
+            post: async (channelId, body) => {
+                calls.push(`send ${channelId} ${body}`);
+                return { ok: false, error: { code: "rpc.terms_needed", severity: "refused", text: "Agree to the chat terms before you write." } };
+            }
+        });
+        dependencies.startConversation = pendingDoor(calls);
+        const dm = await pendingDraft(dependencies);
+        await settle();
+        backoff.list.shift()?.resolve();
+        await settle();
+
+        expect([sends(calls).length, backoff.list.length, dm.boxText]).toEqual([1, 0, "hello"]);
+        expect(dm.error).toContain("Agree to the chat terms before you write.");
+    });
+
     test("stops after five retried sends fail, with no sixth, and gives the words back", async () => {
         const backoff = waits();
         const { calls, dependencies } = setup({

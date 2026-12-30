@@ -166,6 +166,7 @@
     import { editTextsKey, messageText } from "../composables/useMessageActions.partial";
     import { draftWords } from "../composables/useDrafts.partial";
     import { copyWords, EditDraft } from "../composables/useQueuedEdit.partial";
+    import { termsNeededCode } from "../composables/useTerms.partial";
     import Button from "../ui/button.partial.obs";
     import LinkRow, { EditingLink } from "../ui/linkRow.partial.obs";
     import ChipEditor, { FormatKind } from "../ui/chipEditor.partial.obs";
@@ -245,7 +246,7 @@
         link.value = current;
     }
 
-    const { isPhone, connection } = useChatSession();
+    const { isPhone, connection, terms } = useChatSession();
 
     /** The keys the hint under the box names. */
     const sendKeys = useSendKeys();
@@ -298,8 +299,11 @@
 
     // #region Computed Values
 
+    /** Whether the save was refused for the chat terms, which the person has agreed to since. */
+    const isTermsOver = computed((): boolean => props.error?.code === termsNeededCode && terms?.value.state.isNeeded === false);
+
     /** Why the save failed, or cannot be made; nothing while the whole chat's connection state explains it. */
-    const errorSentence = computed((): string => timeRefusal.value ? timeRefusal.value : props.error && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
+    const errorSentence = computed((): string => timeRefusal.value ? timeRefusal.value : props.error && !isTermsOver.value && !isHeldByConnection(props.error, connection?.value) ? messageForError(props.error) : "");
 
     const status = computed(() => props.gone ? props.gone : props.canRetry ? errorSentence.value || "Couldn't confirm this change." : conflict.value);
     watch(status, sentence => {
@@ -352,6 +356,10 @@
 
         if (body === (props.later ? props.message.body ?? "" : originalText).trim() && !chosenTime.value) {
             emit("cancel");
+            return;
+        }
+
+        if (terms?.value.asks()) {
             return;
         }
 

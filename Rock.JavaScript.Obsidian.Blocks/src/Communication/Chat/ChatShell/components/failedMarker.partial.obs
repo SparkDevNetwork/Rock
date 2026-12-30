@@ -31,12 +31,18 @@
 
         /**
          * Why the send failed, where anything was said: the marker's description for a screen
-         * reader, and its tooltip only where the message can go again, since a message refused
-         * for good says it on the line under it.
+         * reader, and its tooltip only where the message can go again and the line under it does
+         * not say it.
          */
         reason: {
             type: String as PropType<string | null>,
             default: null
+        },
+
+        /** Whether the line under a message that can go again says why. */
+        isReasonShown: {
+            type: Boolean as PropType<boolean>,
+            default: false
         }
     });
 
@@ -64,14 +70,14 @@
     /**
      * The button's attributes: the icon button's failure tone, which draws the red mark and the
      * words with no button look, the test id, the reason as its description where there is one,
-     * and as its one tooltip (so no title doubles it) where the message can go again. A message
-     * refused for good shows its reason on the line under it, so hovering would only repeat it.
+     * and as its one tooltip (so no title doubles it) where the message can go again. A reason on
+     * the line under the message has none, since hovering would only repeat it.
      */
     const anchorAttrs = computed((): Record<string, unknown> => ({
         tone: "failure",
         "data-testid": "message-failed-actions",
         ...(props.reason ? { "aria-describedby": reasonId } : {}),
-        ...(props.reason && props.canRetry ? { tooltip: props.reason } : {})
+        ...(props.reason && props.canRetry && !props.isReasonShown ? { tooltip: props.reason } : {})
     }));
 
     function onSelect(key: string): void {

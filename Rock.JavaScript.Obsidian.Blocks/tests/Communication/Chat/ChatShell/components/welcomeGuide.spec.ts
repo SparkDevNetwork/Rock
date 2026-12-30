@@ -19,6 +19,7 @@
 // moves here, or stands finished where motion is off.
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import WelcomeGuide from "../../../../../src/Communication/Chat/ChatShell/components/welcomeGuide.partial.obs";
+import { createTerms, Terms } from "../../../../../src/Communication/Chat/ChatShell/composables/useTerms.partial";
 import { setAnimationsChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 import { computerOf, providedSession } from "../sessionShapes";
 import { reducedMotionTokens, ruleOf, styleOf } from "../ui/partStyle";
@@ -75,6 +76,59 @@ afterEach(() => {
     delete window.rockChatDesktop;
     setAnimationsChoice("system");
     jest.useRealTimers();
+});
+
+describe("the chat terms", () => {
+    const text = { version: 1, body: "**Be kind.** No <b>threats</b>.\n\nReach us.", url: "https://example.org/terms" };
+
+    /** The guide at its second step for somebody who has not agreed, over a server that takes the agreement as told. */
+    async function mountAsking(accepts: boolean[] = [true]): Promise<{ w: VueWrapper, terms: Terms }> {
+        const terms = createTerms(async name => name === "chat_get_terms" || accepts.shift()
+            ? { ok: true, status: 200, data: name === "chat_get_terms" ? text : {} }
+            : { ok: false, status: 0, error: { code: "rpc.transport", severity: "failed" } });
+        terms.setNeeded(true);
+        const w = mountInBrowser({ terms });
+        await flushPromises();
+        await w.get("[data-testid='welcome-next']").trigger("click");
+        await flushPromises();
+        return { w, terms };
+    }
+
+    test("stand second, drawn as words and never as markup; I agree goes on, and Enter elsewhere does not agree", async () => {
+        const { w, terms } = await mountAsking([false, true]);
+        expect(stepNames().slice(0, 3)).toEqual(["hello", "terms", "reach"]);
+        const drawn = w.get("[data-testid='terms-text']");
+        expect(drawn.find("strong").text()).toBe("Be kind.");
+        expect(drawn.find("b").exists()).toBe(false);
+        expect(drawn.findAll("[data-testid='message-body']").length).toBe(2);
+
+        key(document.activeElement!, "Enter");
+        await flushPromises();
+        expect(terms.state.isNeeded).toBe(true);
+
+        const next = w.get("[data-testid='welcome-next']");
+        expect(next.text()).toBe("I agree");
+        await next.trigger("click");
+        await flushPromises();
+        expect(w.get("[data-testid='terms-agree-failed']").text()).toBe("That did not go through. Try again.");
+        expect(current().dataset.testid).toBe("welcome-step-terms");
+
+        await next.trigger("click");
+        await flushPromises();
+        expect(current().dataset.testid).toBe("welcome-step-reach");
+        expect(terms.state.isNeeded).toBe(false);
+    });
+
+    test("Skip leaves and agrees to nothing, and who has agreed has no such step", async () => {
+        const { w, terms } = await mountAsking();
+        await w.get("[data-testid='welcome-skip']").trigger("click");
+        expect([w.emitted("done")?.length, terms.state.isNeeded]).toEqual([1, true]);
+        w.unmount();
+
+        await terms.agree();
+        mountInBrowser({ terms });
+        expect(stepNames()).not.toContain("terms");
+    });
 });
 
 test("greets the person by name, labelled by the step's heading, which has focus", async () => {

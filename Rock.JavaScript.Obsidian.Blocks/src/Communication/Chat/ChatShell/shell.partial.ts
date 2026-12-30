@@ -40,6 +40,7 @@ import { createPrefs, PersonSettingKey, PersonSettingResult, Prefs } from "./com
 import { StatusChannel, StatusLocks } from "./composables/statusTabs.partial";
 import { Blocks, createBlocks } from "./composables/useBlocks.partial";
 import { createForwards, crossingOf, Forwards } from "./composables/useForward.partial";
+import { createTerms, Terms, termsNeededCode } from "./composables/useTerms.partial";
 import { createReports, Reports } from "./composables/useReports.partial";
 import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, lockedReason, mediaArgs, newLocalId, noKeySentence, OwnWords, peopleChangedCode, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
@@ -361,6 +362,7 @@ export type ChatShell = {
 
     /** Forwarding a message: the dialog's choices and one ordinary send per conversation chosen. */
     forwards: Forwards;
+    terms: Terms;
 
     /**
      * Reply in direct message: opens the reader's direct message with a channel message's author,
@@ -733,6 +735,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         blocks.stop();
         reports.stop();
         forwards.stop();
+        terms.stop();
         presence.stop();
         connection.stop();
         session.stop();
@@ -759,6 +762,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         observe: (result, kind) => observeCall(result, kind)
     });
 
+    const terms = createTerms(call);
+
     /**
      * Every call's answer, from every call path, reaches the connection owner: a failure that may
      * be the connection starts its check, and a database read answered while the state shows ends it.
@@ -769,6 +774,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 connection.answered();
             }
             return;
+        }
+        if (result.error.code === termsNeededCode) {
+            terms.refused();
         }
         connection.note(result.error);
     }
@@ -1307,6 +1315,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
     });
 
     const attachments = createAttachments({
+        asksTerms: terms.asks,
         fetch: options.fetch,
         onDownloadFailed: () => options.notify?.({ code: "download", text: "Couldn't download this file. Try again.", tone: "failure", icon: "alert" }),
         isPostingLocked: channelId => channels.rowOf(channelId)?.can_post_code === "authz.leaders_only",
@@ -1363,6 +1372,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const sender = createSender({
         drafts,
+        untilAgreed: terms.untilAgreed,
         send: async (channelId, body, key, reply, quotedMessageId, files, quoteKind, people) => {
             // the page whose row her message marks active, as her typing names it; none once stopped
             const client = presence.status.clientId();
@@ -1654,7 +1664,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         isStopped: () => isStopped
     });
 
-    const scheduled = createScheduled(call, drafts);
+    const scheduled = createScheduled(call, drafts, terms.untilAgreed);
 
     const live = createShellLive({
         onScheduledArrival: channel => {
@@ -1663,7 +1673,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
         state,
-        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges },
+        modules: { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms },
         call,
         report,
         thrown,
@@ -1796,7 +1806,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         post: async ({ id, rootId }, channelId, body) => posted(
             await call(aiSendCall, aiSendArgs(id, channelId, body, rootId, presence.status.clientId())), channelId, rootId === null),
         sent: () => shellPush.noteSend(),
-        announce: text => options.announce?.(text, "assertive")
+        announce: text => options.announce?.(text, "assertive"),
+        untilAgreed: terms.untilAgreed
     });
 
     return {
@@ -1839,6 +1850,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         blocks,
         reports,
         forwards,
+        terms,
         drafts,
         attachments,
         gifs,
@@ -2147,6 +2159,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             motion.stop();
             problems.stop();
             sender.stop();
+            terms.stop();
             directMessages.stop();
 
             // The thread's save leaves before the threads stop, so it still goes out; nothing it

@@ -66,6 +66,7 @@ function build(isBoxTaken = false) {
             typingIn: (place: string | null) => (place ? typing[place] : null) ?? null
         },
         sender,
+        terms: { asks: () => false },
         sendReply: async (rootId: number, body: string, isShownInChannel: boolean) => {
             sent.push([rootId, body, isShownInChannel]);
         }

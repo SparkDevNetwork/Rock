@@ -79,7 +79,7 @@ export type ShellLiveDependencies = {
     onScheduledArrival?: (channel: string) => void;
 
     /** The shell's modules, each made before this. */
-    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges">;
+    modules: Pick<ChatShell, "reveal" | "channels" | "timelines" | "threads" | "messageActions" | "pins" | "reactions" | "mentions" | "search" | "rooms" | "roomKindOf" | "members" | "prefs" | "blocks" | "sender" | "directMessages" | "problems" | "presence" | "profile" | "nameBadges" | "terms">;
 
     /** The shell's one call path. */
     call: (name: string, args: Record<string, unknown>) => Promise<CallResult>;
@@ -208,7 +208,7 @@ const recentSidebarMs = 5_000;
  */
 export function createShellLive(dependencies: ShellLiveDependencies): ShellLive {
     const { state, modules, call, report, thrown, applySave, favorites, connection, recheck, mendMs, personAliasGuid, closeActive, mark, marks, isStopped } = dependencies;
-    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges } = modules;
+    const { reveal, channels, timelines, threads, messageActions, pins, reactions, mentions, search, rooms, roomKindOf, members, prefs, blocks, sender, directMessages, problems, presence, profile, nameBadges, terms } = modules;
 
     /** The pending wait before a recheck, so a stopped or ended shell can cancel it. */
     let recheckTimer: ReturnType<typeof setTimeout> | null = null;
@@ -610,7 +610,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
         // the bootstrap's own key names
         /* eslint-disable-next-line @typescript-eslint/naming-convention */
-        const answer = result.data as { chat_points_enabled?: boolean, channels?: SidebarRow[], reactions?: ReactionFavorite[], badges?: ChatBadge[], me?: Partial<MeSettings> & { is_welcomed?: boolean, unread_mentions?: UnreadMention[], blocked_aliases?: string[] }, status?: Record<string, unknown> } | null;
+        const answer = result.data as { chat_points_enabled?: boolean, channels?: SidebarRow[], reactions?: ReactionFavorite[], badges?: ChatBadge[], me?: Partial<MeSettings> & { is_welcomed?: boolean, terms_needed?: boolean, unread_mentions?: UnreadMention[], blocked_aliases?: string[] }, status?: Record<string, unknown> } | null;
         channels.pointsEnabled = answer?.chat_points_enabled === true;
         const rows = answer?.channels ?? [];
         // The two-person rows' people, told before the rows are held so none draws before its
@@ -659,6 +659,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             mentions.setUnread(unreadMentions);
             // the person's own switches, as another device may have changed them since
             prefs.setMe(answer?.me, saved);
+            terms.setNeeded(answer?.me?.terms_needed === true);
             // Only the sidebar call names whom they blocked: chat_set_prefs answers its own part of me
             // and never this, so the set is the blocks' own.
             blocks.setAliases(answer?.me?.blocked_aliases);

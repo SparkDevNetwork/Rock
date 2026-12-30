@@ -35,6 +35,7 @@ import { join } from "path";
 import { ruleOf, styleOf } from "../ui/partStyle";
 import { badgesIn, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, viewer } from "../statusStore";
 import { providedSession, SessionShape } from "../sessionShapes";
+import { createTerms } from "../../../../../src/Communication/Chat/ChatShell/composables/useTerms.partial";
 import { ComputerChoices, LightOrDark, TextSize } from "../../../../../src/Communication/Chat/ChatShell/composables/useComputerChoices.partial";
 import { AnimationsChoice } from "../../../../../src/Communication/Chat/ChatShell/ui/viewport.partial";
 
@@ -521,6 +522,22 @@ describe("what this computer keeps", () => {
 
         await row.trigger("click");
         expect(open).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([["with chat terms", { version: 1, body: "Be kind.", url: "https://example.org/terms" }, true], ["with none", null, false]])("About, in a church %s, reads them as it is shown, and its row opens them only to read", async (_church, text, isShown) => {
+        const call = jest.fn(async () => ({ ok: true as const, status: 200, data: text }));
+        const terms = createTerms(call);
+        const w = mountSettings({ isOpen: false, section: "about", terms });
+        await w.setProps({ isOpen: true });
+        await settle();
+
+        expect(call.mock.calls).toEqual([["chat_get_terms", {}]]);
+        const row = w.find("[data-testid='terms-row']");
+        expect(row.exists()).toBe(isShown);
+        if (isShown) {
+            await row.trigger("click");
+            expect(terms.state).toMatchObject({ isOpen: true, isReading: true });
+        }
     });
 
     test("the shortcuts page names the keys as they send now", async () => {

@@ -43,6 +43,7 @@ import ThreadsPanelComponent from "../../../../src/Communication/Chat/ChatShell/
 import { createRooms } from "../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { createScheduled } from "../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
+import { createTerms } from "../../../../src/Communication/Chat/ChatShell/composables/useTerms.partial";
 import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
 import { createChannelStore } from "../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
 import { Gifs, gifsKey } from "../../../../src/Communication/Chat/ChatShell/composables/useGifs.partial";
@@ -112,6 +113,7 @@ let mockThreadPages: { newest: number[], older: number[][] } | null = null;
 const mockOlderAnswers: Array<() => void> = [];
 
 /** The shell the test mounted last, so a test can open a draft on it. */
+let mockTermsText: { version: number, body: string, url: string } | null = null;
 let mockShell: Record<string, unknown> | null = null;
 
 /** Set by a test about the start, so the next shell is still signing in when the block mounts. */
@@ -396,6 +398,8 @@ function fakeShell(): Record<string, unknown> {
         blocks: fakeBlocks(),
         reports: fakeReports(),
         forwards: fakeForwards(),
+        // a church with no terms: nobody is asked
+        terms: createTerms(async () => ({ ok: true, status: 200, data: mockTermsText })),
         replyInDm: jest.fn(async () => true),
         // no one else typing, and the person's own typing asked of nothing
         presence: { state: reactive({ typists: {} }), typed: jest.fn(), typingIn: () => null, status: (mockStatus = createStatusStore({ isSeeded: false })).store },
@@ -1032,6 +1036,7 @@ afterEach(() => {
     mockStatus?.store.stop();
     mockStatus = null;
     mockShell = null;
+    mockTermsText = null;
     mockShellOptions = null;
     mockStarting = false;
     mockOpenRefused = false;
@@ -10203,6 +10208,16 @@ describe("a shell rebuilt by a birthdate save", () => {
 
         expect(mockInvoke).toHaveBeenCalledWith("SaveBirthdate", expect.objectContaining({ callerPersonAliasGuid: "page-owner" }));
         expect(mockShell!.personChanged).toHaveBeenCalledTimes(1);
+    });
+
+    test("the chat terms are asked for in the new shell", async () => {
+        mockTermsText = { version: 1, body: "Be kind.", url: "https://example.org/terms" };
+        await mountRebuilt();
+        (mockShell!.terms as ReturnType<typeof createTerms>).refused();
+        await settle();
+
+        const dialog = Array.from(document.querySelectorAll("[role='dialog']")).find(one => one.textContent?.includes("Before you write"));
+        expect(dialog?.textContent).toContain("Be kind.");
     });
 
     test("a composer's focus warms the new shell's @ picker", async () => {

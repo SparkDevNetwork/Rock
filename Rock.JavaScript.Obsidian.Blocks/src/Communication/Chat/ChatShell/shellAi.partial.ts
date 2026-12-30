@@ -45,7 +45,7 @@ export type AiSession = {
 };
 
 /** What the AI part reaches in the rest of the shell. */
-export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "notify"> & {
+export type ShellAiDependencies = Pick<AiMessageDependencies, "page" | "now" | "notify" | "untilAgreed"> & {
     session: AiSession;
     call: ShellCall["call"];
     modules: {
@@ -133,6 +133,7 @@ export function createShellAi(dependencies: ShellAiDependencies): ShellAi {
         page: dependencies.page,
         now: dependencies.now,
         notify: dependencies.notify,
+        untilAgreed: dependencies.untilAgreed,
         reach: async (prepared, isHere) => {
             const person = await personOf(prepared);
             if (!person) {

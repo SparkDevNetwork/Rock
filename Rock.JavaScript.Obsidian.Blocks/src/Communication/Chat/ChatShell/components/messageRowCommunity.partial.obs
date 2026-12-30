@@ -73,7 +73,7 @@
                 <span v-if="view.isSendingShown && !isStateAtTime" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="view.state === 'sent' && !isStateAtTime" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
                 <span v-else-if="view.state === 'failed'" class="chat-cm-state is-failed">
-                    <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" @retry="on.retry" @discard="on.discard" />
+                    <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" :isReasonShown="!!view.refusalNote" @retry="on.retry" @discard="on.discard" />
                 </span>
                 <!-- A row with no head has no name line, so the words ride at the text's end, as (edited) does. -->
                 <span v-if="isPinShown && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="isPinShown && !view.isHead" class="chat-cm-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-pin-words">Pinned</span></span>
@@ -84,6 +84,7 @@
             <div v-if="view.isOwn && view.message?.notice" class="chat-notice" data-testid="message-notice">{{ view.message.notice }}</div>
             <!-- Why a send refused for good was refused, for the eye; the marker is where a screen reader hears it. -->
             <div v-if="view.refusalNote" class="chat-notice is-refusal" :class="{ 'is-arriving': view.isRefusalArriving }" aria-hidden="true" data-testid="message-refusal">{{ view.refusalNote }}</div>
+            <div v-if="view.isTermsNeeded" class="chat-notice is-refusal"><Button class="chat-cm-act" kind="ghost" size="sm" data-testid="message-terms" @click="view.readTerms">Read the terms</Button></div>
             <!-- A line of the page's own under the words, as the Chat Bots page names each post's channel and poster. -->
             <slot name="foot" />
             <!-- The same pill and chips as a direct message's, under the text at the text column's left edge. -->
@@ -171,6 +172,11 @@
 /* A refusal's sentence lands as state where it stands, faded in as a card arriving on a drawn row is. */
 .chat-notice.is-refusal.is-arriving {
     animation: chat-fade-in var(--chat-t-base) var(--chat-ease-in);
+}
+
+/* A ghost button's words start where the sentence over it does, its own padding outside the text. */
+.chat-cm-act {
+    margin-left: -11px;
 }
 
 /* A channel does not mirror the reader's own messages, so its row starts at the text's left edge, 4px below it. */
@@ -455,6 +461,7 @@
     import Avatar from "../ui/avatar.partial.obs";
     import Badge from "../ui/badge.partial.obs";
     import Icon from "../ui/icon.partial.obs";
+    import Button from "../ui/button.partial.obs";
     import FailedMarker from "./failedMarker.partial.obs";
     import { useNameBadges } from "../composables/useNameBadges.partial";
     import { MessageRowHandlers, MessageRowView } from "../composables/useMessageRowView.partial";

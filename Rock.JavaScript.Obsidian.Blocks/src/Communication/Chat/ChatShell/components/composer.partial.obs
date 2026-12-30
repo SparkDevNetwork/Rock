@@ -1212,9 +1212,17 @@
         // No row in the feed holds a scheduled message's words if it is refused, so the box does.
         if (props.later?.at) {
             timeError.value = laterRefusal(props.later.at, props.later.now());
-            if (!timeError.value) {
-                emit("schedule", body, props.later.at);
+            if (timeError.value) {
+                return;
             }
+        }
+
+        if (chatSession.terms?.value.asks()) {
+            return;
+        }
+
+        if (props.later?.at) {
+            emit("schedule", body, props.later.at);
             return;
         }
 
@@ -1282,9 +1290,9 @@
         void moveFocusOn();
     }
 
-    /** Opens the browser's file chooser for the place the box is in now. */
+    /** Opens the browser's file chooser for the place the box is in now, once the person may write, so no file is chosen in vain. */
     function chooseFiles(): void {
-        if (props.tray) {
+        if (props.tray && !chatSession.terms?.value.asks()) {
             choosing = { place: props.conversationKey, tray: props.tray };
             fileInput.value?.click();
         }

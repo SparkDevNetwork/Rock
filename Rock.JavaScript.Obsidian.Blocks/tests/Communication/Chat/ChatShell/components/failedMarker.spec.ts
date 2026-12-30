@@ -116,6 +116,13 @@ describe("the Not sent marker", () => {
         expect(wrapper.findComponent(IconButton).props("tooltip")).toBe("");
     });
 
+    test("shows no tooltip where the line under a message that can go again says why", () => {
+        const wrapper = mount(FailedMarker, { props: { reason: "Agree to the chat terms before you write.", isReasonShown: true }, attachTo: document.body, global: { provide: providedSession() } });
+
+        expect(button(wrapper).getAttribute("aria-describedby")).toBeTruthy();
+        expect(wrapper.findComponent(IconButton).props("tooltip")).toBe("");
+    });
+
     test("has no description or tooltip of its own where nothing was said", () => {
         const wrapper = draw();
 

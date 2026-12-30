@@ -264,7 +264,7 @@
 
     // #region Values
 
-    const { me, connection } = useChatSession();
+    const { me, connection, terms } = useChatSession();
 
     /** The message last asked about, kept while the dialog plays its close. */
     const shown = ref<TimelineMessage | null>(props.message);
@@ -368,7 +368,7 @@
 
     /** A press before a choice, while chat cannot reach its server, or while the forwards are out, asks nothing. */
     function onConfirm(): void {
-        if (canForward.value && !props.isSending) {
+        if (canForward.value && !props.isSending && !terms?.value.asks()) {
             emit("confirm");
         }
     }

@@ -231,7 +231,7 @@
                             <span class="chat-ms-meta">{{ isApp ? "Desktop app" : "In your browser" }}</span>
                         </span>
                     </div>
-                    <SettingGroup v-if="pluginWindow || !isPhone">
+                    <SettingGroup v-if="pluginWindow || !isPhone || isTermsShown">
                         <SettingRow v-if="pluginWindow"
                                     :title="pluginWindow.title"
                                     :sub="pluginWindow.description"
@@ -243,6 +243,7 @@
                                     isLink
                                     data-testid="shortcuts-row"
                                     @click="isShortcutsOpen = true" />
+                        <SettingRow v-if="isTermsShown" title="Chat terms" isLink data-testid="terms-row" @click="terms?.read()" />
                     </SettingGroup>
                 </template>
             </SurfacePage>
@@ -479,6 +480,7 @@
     import { useListKeys } from "../composables/useListKeys.partial";
     import { formatShortcuts, modifierKey, useSendKeys } from "../shortcuts.partial";
     import Field from "../ui/field.partial.obs";
+    import type { Terms } from "../composables/useTerms.partial";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
     import Keys from "../ui/keys.partial.obs";
     import Segmented, { SegmentedOption } from "../ui/segmented.partial.obs";
@@ -599,6 +601,12 @@
         sidebarNotes: {
             type: Object as PropType<Partial<Record<SidebarKey, Note>>>,
             default: () => ({})
+        },
+
+        /** The chat terms, which About opens to read; read as About is shown, and no row where there are none. */
+        terms: {
+            type: Object as PropType<Terms | null>,
+            default: null
         },
 
         /**
@@ -731,6 +739,10 @@
     const isSoundsOpen = ref(false);
     const isWordsOpen = ref(false);
     const isShortcutsOpen = ref(false);
+    const isTermsShown = computed((): boolean => {
+        const terms = props.terms?.state;
+        return !!terms && (!!terms.text || !!terms.failed || terms.isOpen);
+    });
 
     /** Whether the window is turned to how an app is connected, or to what the person's AI did. */
     const isAiConnectOpen = ref(false);
@@ -1151,8 +1163,11 @@
     watch(isBlockedOpen, () => {
         askingGuid.value = null;
     });
-    watch(shownSection, () => {
+    watch(shownSection, section => {
         isSignOutAsked.value = false;
+        if (section === "about") {
+            void props.terms?.load();
+        }
     });
 
     // A failure the window draws is said once, as it happens, and not again each time it is opened on.

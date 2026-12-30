@@ -243,6 +243,20 @@ describe("a tray's files", () => {
 
     // A begin that may have met the connection says the chip's own words, as an upload cut short
     // does, never the whole chat's, which a chip has no room for and the strip already says.
+    test("a begin refused for want of the chat terms leaves the file not uploaded, with Try again for once they agree", async () => {
+        const h = harness();
+        h.beginAnswers.push({ ok: false, status: 403, error: { code: "rpc.terms_needed", severity: "failed", hint: "Agree to the chat terms before you write." }, retryAfterSeconds: null });
+        const tray = createAttachments(h.dependencies).trayFor(channel, channel);
+
+        tray.add([picked("a.pdf", "application/pdf")]);
+        await settle();
+        expect(tray.files[0]).toMatchObject({ status: "failed", failure: { besideRetry: "Not uploaded.", canRetry: true } });
+
+        tray.retry(tray.files[0].localId);
+        await settle();
+        expect(h.requests).toHaveLength(1);
+    });
+
     test.each(["rpc.transport", "rpc.timeout", "rpc.server_error", "rpc.unavailable"])("a begin that failed for %s says \"Couldn't upload.\" with Try again", async code => {
         const h = harness();
         h.beginAnswers.push({ ok: false, status: 0, error: { code, severity: "failed" }, retryAfterSeconds: null });

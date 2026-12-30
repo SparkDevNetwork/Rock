@@ -1,0 +1,112 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-terms" :class="{ 'is-step': isStep }" tabindex="-1" data-autofocus>
+        <InlineNotice v-if="state.failed === 'load'" :note="loadFailed" data-testid="terms-load-failed" />
+        <template v-else>
+            <div class="chat-terms-text" tabindex="0" role="region" aria-label="Chat terms" data-testid="terms-text">
+                <MessageBody v-for="(paragraph, index) in paragraphs" :key="index" :pieces="paragraph" />
+            </div>
+            <InlineNotice v-if="state.failed === 'agree'" :note="agreeFailed" data-testid="terms-agree-failed" />
+            <Button v-if="state.text" class="chat-terms-web" kind="ghost" size="sm" data-testid="terms-web" @click="openWeb">Open the terms on the web</Button>
+        </template>
+    </div>
+</template>
+
+<style scoped>
+/* Focus starts here in a dialog, on nothing a key presses, so it draws no ring; Tab goes on to the text. */
+.chat-terms {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    margin: 10px 0 16px;
+    outline: none;
+}
+
+/* The text scrolls in its box, so the words above it and the buttons below stay in view. */
+.chat-terms-text {
+    min-height: 96px;
+    max-height: 240px;
+    padding: 12px 14px;
+    overflow-y: auto;
+    font-size: var(--chat-fs-ui);
+    line-height: 1.5;
+    color: var(--chat-text-2);
+    scrollbar-width: thin;
+    background: var(--chat-sidebar);
+    border: 1px solid var(--chat-line);
+    border-radius: var(--chat-r-surface);
+}
+
+.chat-terms-text > * + * {
+    margin-top: 10px;
+}
+
+/* A ghost button's words start where the text's box does, its own padding outside. */
+.chat-terms-web {
+    align-self: flex-start;
+    margin-left: -11px;
+}
+
+/* In the welcome guide the text takes what the step has left, on the card's own surface, and the way to the web is centred as the step is. */
+.chat-terms.is-step {
+    flex: 0 1 auto;
+    margin: 0;
+}
+
+.is-step .chat-terms-text {
+    max-height: none;
+    background: var(--chat-surface);
+}
+
+.is-step .chat-terms-web {
+    align-self: center;
+    margin-left: 0;
+}
+</style>
+
+<script setup lang="ts">
+    import { computed, PropType, watch } from "vue";
+    import type { Terms } from "../composables/useTerms.partial";
+    import { pendingPieces } from "../heldMessage.partial";
+    import type { DisplayPiece } from "../types.partial";
+    import { useAnnouncer } from "../ui/announcer.partial";
+    import Button from "../ui/button.partial.obs";
+    import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
+    import MessageBody from "./messageBody.partial.obs";
+
+    // The terms' text with what can fail about it, the same in the dialog, in the welcome guide and
+    // from Settings. It is drawn as a message's words are, so nothing in it is ever read as markup.
+    const props = defineProps({
+        terms: {
+            type: Object as PropType<Terms>,
+            required: true
+        },
+
+        /** Whether it stands in the welcome guide's step rather than in the dialog. */
+        isStep: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const { state } = props.terms;
+    const announcer = useAnnouncer();
+
+    const loadFailed: Note = { kind: "error", text: "The terms could not load. Check your connection.", retry: () => void props.terms.load() };
+    const agreeFailed: Note = { kind: "error", text: "That did not go through. Try again." };
+
+    const paragraphs = computed((): DisplayPiece[][] => (state.text?.body ?? "").split(/\n\s*\n/)
+        .filter(words => words.trim())
+        .map(words => pendingPieces(words.trim(), new Map())));
+
+    watch(() => state.failed, failed => {
+        if (failed) {
+            announcer.announce((failed === "load" ? loadFailed : agreeFailed).text, "assertive");
+        }
+    });
+
+    function openWeb(): void {
+        window.open(state.text?.url ?? "", "_blank", "noopener");
+    }
+</script>

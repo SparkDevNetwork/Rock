@@ -27,6 +27,8 @@ import type { ReactionMotion } from "../messageMotion.partial";
 import { datedTime, isOwnMessage, RowPosition, timeLabel } from "../feedLayout.partial";
 import { ReactionReader } from "./useReactions.partial";
 import { useChatSession } from "../chatSession.partial";
+import { isSaidOnRow } from "./useSend.partial";
+import { termsNeededCode } from "./useTerms.partial";
 import { problemReportKey } from "../problemReport.partial";
 import { AttachmentItem, ChatError, DisplayPiece, LinkPreview, PendingMessage, QuotedMessage, ReactorsAnswer, ReactorsCursor, TimelineMessage } from "../types.partial";
 
@@ -229,11 +231,14 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     const canRetryFailed = computed((): boolean => !props.pending?.refusal);
 
     /**
-     * The sentence of a send refused for good, shown on the line under its row, or null. It can
-     * only be deleted, so the person reads why on the message itself, each refused row its own,
-     * and the box below stays clean.
+     * The sentence of a send refused for good, or for the chat terms, shown on the line under its
+     * row, or null. The person reads why on the message itself, each refused row its own, and the
+     * box below stays clean.
      */
-    const refusalNote = computed((): string | null => props.pending?.status === "failed" && props.pending.refusal ? props.pending.reason?.alone ?? null : null);
+    const refusalNote = computed((): string | null => props.pending?.status === "failed" && isSaidOnRow(props.pending) ? props.pending.reason?.alone ?? null : null);
+
+    /** The send waits for the person to agree to the chat terms, which its row offers to read. */
+    const isTermsNeeded = computed((): boolean => !!refusalNote.value && props.pending?.errorCode === termsNeededCode);
 
     /**
      * A refusal that lands on a row already drawn fades its line in; a row drawn already refused,
@@ -518,6 +523,8 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         failedReason,
         canRetryFailed,
         refusalNote,
+        isTermsNeeded,
+        readTerms: () => session.terms?.value.read(true),
         isRefusalArriving,
         preview,
         isPreviewMounted,

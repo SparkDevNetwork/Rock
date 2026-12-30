@@ -30,7 +30,7 @@ import { Frame, useFrameView } from "../../../../src/Communication/Chat/ChatShel
 import { HistoryPage, MentionRow, PersonRow, RoomPick, SidebarRow, TimelineMessage, UnreadMention } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 import { DoorResult } from "../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
 import type { StatusChannel } from "../../../../src/Communication/Chat/ChatShell/composables/statusTabs.partial";
-import { lockedReason, noKeySentence } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
+import { lockedReason, noKeySentence, sendFailure } from "../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { ActionNotice, quoteKey } from "../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { messageForError } from "../../../../src/Communication/Chat/ChatShell/errors.partial";
 import { typeOver, typeText } from "../messageBox";
@@ -10046,6 +10046,210 @@ describe("the header's push offer", () => {
     });
 });
 
+// Nobody writes before agreeing to the chat terms. What a page did not know the server refuses, and
+// that ends what was begun as any refusal does: the page asks once, and agreeing sends nothing by itself.
+const termsRefusal = { status: 403, body: { code: "PT403", message: "rpc.terms_needed", hint: "Agree to the chat terms before you write." } };
+
+/** A church that asks for the terms, and what its server answers to them. */
+function asksForTerms(h: ReturnType<typeof build>): void {
+    h.listAnswers["chat_get_terms"] = { version: 1, body: "Be kind.", url: "https://example.org/terms", published_on: "2026-12-29" };
+    h.listAnswers["chat_accept_terms"] = { terms_needed: false };
+}
+
+describe("the chat terms", () => {
+    /** Chat for a person the first read says has not agreed, or one this page still thinks has. */
+    async function asking(isKnown: boolean, options: Parameters<typeof build>[0] = {}): Promise<ReturnType<typeof build>> {
+        const h = build(options);
+        h.bootstrap.value = { channels: [], me: isKnown ? { terms_needed: true } : {} };
+        asksForTerms(h);
+        const starting = h.shell.start();
+        await settle();
+        answerHistory(h, channelA, 10);
+        await starting;
+        await settle();
+        return h;
+    }
+
+    test("files picked before they agree are asked about once and wait in the tray, where Try again uploads one alone", async () => {
+        const h = await asking(true);
+        const tray = h.shell.trayOf(channelA);
+        tray.add(["a.pdf", "b.pdf"].map(name => new File(["x"], name, { type: "application/pdf" })));
+        expect(h.shell.terms.state.isOpen).toBe(true);
+        // put off before the files are readied, the question does not come back for them
+        h.shell.terms.close();
+        await settle();
+        expect([h.shell.terms.state.isOpen, tray.files.map(file => [file.name, file.status, file.failure?.besideRetry]), h.begins.length])
+            .toEqual([false, [["a.pdf", "failed", "Not uploaded."], ["b.pdf", "failed", "Not uploaded."]], 0]);
+
+        tray.retry(tray.files[0].localId);
+        await settle();
+        expect([h.shell.terms.state.isOpen, h.begins.length]).toEqual([true, 0]);
+
+        await h.shell.terms.agree();
+        await settle();
+        expect(h.begins.length).toBe(0);
+
+        tray.retry(tray.files[0].localId);
+        await settle();
+        expect([tray.files.map(file => file.status), h.begins.length]).toEqual([["uploading", "failed"], 1]);
+        await h.shell.stop();
+    });
+
+    test("a stopped shell stops the terms: the question closes and nothing opens it again", async () => {
+        const h = await asking(true);
+        expect(h.shell.terms.asks()).toBe(true);
+
+        await h.shell.stop();
+        expect(h.shell.terms.state.isOpen).toBe(false);
+        h.shell.terms.read();
+        expect(h.shell.terms.state.isOpen).toBe(false);
+    });
+
+    test("a refused message stands as Not sent and says why until they agree, which sends nothing; Try again then sends it under its key", async () => {
+        const h = await asking(false);
+        h.sendRefusals.value = [termsRefusal];
+        const sending = h.shell.send("Hello");
+        await settle();
+        expect(h.shell.terms.state.isOpen).toBe(true);
+        const [row] = h.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ body: "Hello", status: "failed", errorCode: "rpc.terms_needed", reason: { alone: "Agree to the chat terms before you write." } });
+        expect(row.refusal).toBeUndefined();
+        // its row says why, so the strip over the box draws nothing
+        expect(sendFailure([row])).toMatchObject({ count: 0, reason: null });
+
+        await h.shell.terms.agree();
+        await sending;
+        await settle();
+        expect(h.sent.length).toBe(1);
+        expect([row.status, sendFailure([row])]).toMatchObject(["failed", { count: 1, canRetry: true, reason: null }]);
+
+        expect(await h.shell.sender.retryAll([row.localId])).toBe(true);
+        expect(h.sent.map(one => one.args.p_client_key)).toEqual([row.localId, row.localId]);
+        await h.shell.stop();
+    });
+
+    test("the line lost between agreeing and the send keeps the message, and Try again sends it once under its key", async () => {
+        const h = await asking(true);
+        h.heldSends.value = [];
+        expect(h.shell.terms.asks()).toBe(true);
+        await settle();
+        await h.shell.terms.agree();
+        expect(h.shell.terms.asks()).toBe(false);
+        const sending = h.shell.send("See you there.");
+        await settle();
+        h.heldSends.value[0].reject(new TypeError("Failed to fetch"));
+        h.heldSends.value = null;
+        await sending;
+        const [row] = h.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ body: "See you there.", status: "failed" });
+        expect(sendFailure([row])).toMatchObject({ count: 1, canRetry: true });
+
+        expect(await h.shell.sender.retryAll([row.localId])).toBe(true);
+        expect(h.shell.terms.state.isOpen).toBe(false);
+        expect(h.sent.map(one => [one.body, one.args.p_client_key])).toEqual([["See you there.", row.localId], ["See you there.", row.localId]]);
+        expect(h.shell.sender.hasPending).toBe(false);
+        await h.shell.stop();
+    });
+
+    test("chat that stops while they are asked closes the question, and nothing is sent", async () => {
+        const h = await asking(false);
+        h.sendRefusals.value = [termsRefusal];
+        const sending = h.shell.send("Hello");
+        await settle();
+        expect(h.shell.terms.state.isOpen).toBe(true);
+
+        const agreeing = h.shell.terms.agree();
+        await h.shell.stop();
+        await Promise.all([agreeing, sending]);
+        await settle();
+        expect([h.shell.terms.state.isOpen, h.sent.length]).toEqual([false, 1]);
+    });
+
+    test("agreed to on another device, a refused message stops asking for it at the next read of the list", async () => {
+        const h = await asking(false);
+        h.sendRefusals.value = [termsRefusal];
+        const sending = h.shell.send("Hello");
+        await settle();
+        h.shell.terms.close();
+        await sending;
+        h.shell.terms.setNeeded(false);
+        expect(sendFailure(h.shell.sender.pending(channelA))).toMatchObject({ count: 1, canRetry: true, reason: null });
+        await h.shell.stop();
+    });
+
+    test("a refusal that was on its way as they agreed asks nothing more", async () => {
+        const h = await asking(false);
+        const held = deferred<Response>();
+        h.listAnswers["chat_schedule_message"] = () => held.promise;
+        h.sendRefusals.value = [termsRefusal];
+        h.shell.drafts.write(channelB, "Later");
+        h.shell.drafts.setLater(channelB, { sendAt: "2099-01-01T12:00:00.000Z" });
+        const scheduling = h.shell.scheduled.schedule(channelB);
+        const sending = h.shell.send("Hello");
+        await settle();
+        await h.shell.terms.agree();
+        held.resolve(fakeResponse(termsRefusal.status, termsRefusal.body));
+        await settle();
+        expect([h.shell.terms.state.isOpen, h.shell.drafts.of(channelB).text, h.shell.scheduled.choice(channelB).error]).toEqual([false, "Later", null]);
+        await h.shell.stop();
+        await Promise.all([sending, scheduling]);
+    });
+
+    test("a refused forward asks once, stops, and keeps everybody it has not reached", async () => {
+        const h = await asking(false);
+        const rooms = [channelB, channelC, "c000000d-0000-4000-8000-000000000000"];
+        h.sendRefusals.value = rooms.map(() => termsRefusal);
+        h.shell.forwards.ask(channelA, page(10).messages[0]);
+        rooms.forEach((id, i) => h.shell.forwards.chooseRoom({ channel_id: id, room_kind: "channel", name: `Room ${i}`, title: `Room ${i}` } as unknown as RoomPick));
+        const forwarding = h.shell.forwards.confirm();
+        await settle();
+        expect(h.shell.terms.state.isOpen).toBe(true);
+        h.shell.terms.close();
+        await settle();
+        expect([h.shell.terms.state.isOpen, h.sent.length]).toEqual([false, 1]);
+        await forwarding;
+        expect(h.shell.forwards.state).toMatchObject({ isSending: false, refusal: "Couldn't forward to Room 0: Agree to the chat terms before you write." });
+        expect(h.shell.forwards.state.chosenRooms.map(room => room.channel_id)).toEqual(rooms);
+
+        h.sendRefusals.value = [];
+        await h.shell.forwards.confirm();
+        expect(h.sent.map(one => one.channelId)).toEqual([channelB, ...rooms]);
+        expect(h.sent[1].args.p_client_key).toBe(h.sent[0].args.p_client_key);
+        await h.shell.stop();
+    });
+
+    test("a refused message their AI prepared for somebody new stays, and goes when they send it again", async () => {
+        const startDirectMessage = jest.fn(async (): Promise<DoorResult> => ({ code: "ok", channelGuid: channelB, isPending: false, message: null, personAliasGuid: null }));
+        const h = await asking(false, { aiState: "allowed", startDirectMessage });
+        h.sendRefusals.value = [termsRefusal];
+        h.listAnswers["chat_ai_get_message"] = {
+            is_on: true,
+            waiting: null,
+            opened: {
+                id: "a1000001-0000-4000-8000-000000000001", app_name: "Claude Code", name: "Lee", person_alias_guid: "a0000009-0000-4000-8000-000000000000",
+                audience: { kind: "person" }, prepared_at: "2026-12-21T15:00:00Z", expires_at: null, body: "From my AI"
+            }
+        };
+        const { message } = h.shell.ai;
+        const release = (): void => void ((message.state as { isHeld: boolean }).isHeld = false);
+        await message.refresh();
+        release();
+        const sending = message.send("From my AI", () => false);
+        while (!h.shell.terms.state.isOpen) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        await h.shell.terms.agree();
+        await sending;
+        await message.refresh();
+        expect([h.sent.length, message.state.text, message.state.refusal, message.state.ended]).toEqual([1, "From my AI", null, null]);
+
+        release();
+        await message.send("From my AI", () => false);
+        expect([startDirectMessage.mock.calls.length, h.sent.length, message.state.opened]).toEqual([1, 2, null]);
+        await h.shell.stop();
+    });
+});
+
 // A place's files are uploaded before its send and handed over with its text, as the ids of their
 // uploads; text left blank goes as none, so a message of files alone is stored with no body.
 describe("a send with files", () => {
@@ -15594,6 +15798,377 @@ describe("an answer that arrives after the person has gone on", () => {
         await flush();
         await enter();
         expect(sentBy(h)).toEqual([[channelB, "my sister", null]]);
+    });
+
+    // What the page knows is asked before anything of the press has happened. Agreeing and Not now both
+    // send nothing and leave everything where it was, and the person presses again.
+    describe("asked for the chat terms", () => {
+        const button = (name: string): HTMLElement | null => document.querySelector<HTMLElement>(target(name));
+        const isAsked = (): boolean => button("terms-agree") !== null;
+
+        async function press(name: string): Promise<void> {
+            button(name)!.focus();
+            button(name)!.click();
+            await flush(400);
+        }
+
+        async function write(text: string): Promise<void> {
+            box().focus();
+            type(text);
+            await flush();
+        }
+
+        async function mountAsking(options: Parameters<typeof build>[0] = {}, setUp?: (h: ReturnType<typeof build>) => void): Promise<ReturnType<typeof build>> {
+            return mountChat(options, h => {
+                Object.assign(h.bootstrap.value as object, { me: { terms_needed: true } });
+                asksForTerms(h);
+                setUp?.(h);
+            });
+        }
+
+        test("Send leaves the words in the box, lost line and all, and once they agree the next press sends them once", async () => {
+            const h = await mountAsking();
+            const accepted = h.listAnswers["chat_accept_terms"];
+            await write("I can be there at 8.");
+            await enter();
+            expect(isAsked()).toBe(true);
+            await press("terms-not-now");
+            expect([isAsked(), box().textContent, h.sent.length, h.shell.sender.hasPending]).toEqual([false, "I can be there at 8.", 0, false]);
+
+            box().focus();
+            await enter();
+            h.listAnswers["chat_accept_terms"] = () => Promise.reject(new TypeError("Failed to fetch"));
+            await press("terms-agree");
+            expect([button("terms-agree-failed") !== null, box().textContent, h.sent.length]).toEqual([true, "I can be there at 8.", 0]);
+
+            h.listAnswers["chat_accept_terms"] = accepted;
+            await press("terms-agree");
+            expect([isAsked(), box().textContent, h.sent.length, h.shell.sender.hasPending]).toEqual([false, "I can be there at 8.", 0, false]);
+            expect(document.activeElement).toBe(box());
+
+            await enter();
+            expect([isAsked(), sentBy(h), h.shell.drafts.of(channelA).text]).toEqual([false, [[channelA, "I can be there at 8.", null]], ""]);
+        });
+
+        test("agreeing keeps the quote and the files with the words, and the next press sends them together once", async () => {
+            const h = await mountChat({}, asksForTerms);
+            const tray = h.shell.trayOf(channelA);
+            tray.add([new File(["x"], "a.pdf", { type: "application/pdf" })]);
+            await flush();
+            h.uploads[0].respond(200);
+            await choose("quote");
+            await write("As agreed");
+            h.shell.terms.setNeeded(true);
+
+            await enter();
+            await press("terms-agree");
+            expect([box().textContent, tray.files.map(file => file.name), h.shell.messageActions.state.quotes[quoteKey(channelA)]?.id, h.sent.length]).toEqual(["As agreed", ["a.pdf"], original.id, 0]);
+            expect(document.activeElement).toBe(box());
+
+            await enter();
+            expect(h.sent.map(one => one.args)).toEqual([expect.objectContaining({ p_body: "As agreed", p_quoted_message_id: original.id, p_attachments: [h.uploads[0].url.split("/").pop()] })]);
+            expect(tray.files).toEqual([]);
+        });
+
+        test("agreeing keeps the time chosen, and the next press schedules once", async () => {
+            const h = await mountAsking({}, h => h.listAnswers["chat_schedule_message"] = { id: "none" });
+            const asked = (): unknown[] => h.listCalls.filter(one => one.name === "chat_schedule_message").map(one => one.body.p_body);
+            const at = `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T12:00`;
+            h.shell.scheduled.choose(channelA, at);
+            await write("Later");
+            await enter();
+            await press("terms-agree");
+            expect([asked(), h.sent.length, box().textContent, h.shell.scheduled.choice(channelA).at]).toEqual([[], 0, "Later", at]);
+            expect(document.activeElement).toBe(box());
+
+            await enter();
+            expect([asked(), h.sent.length]).toEqual([["Later"], 0]);
+        });
+
+        test("where there is no text to agree to, the dialog closes the same way and the next press sends", async () => {
+            const h = await mountAsking({}, h => h.listAnswers["chat_get_terms"] = null);
+            await write("Hello");
+            await enter();
+            await flush(400);
+            expect([isAsked(), box().textContent, h.sent.length]).toEqual([false, "Hello", 0]);
+            expect(document.activeElement).toBe(box());
+
+            await enter();
+            expect(sentBy(h)).toEqual([[channelA, "Hello", null]]);
+        });
+
+        test("Attach asks before the browser's file chooser opens, so nobody chooses a file in vain", async () => {
+            await mountAsking();
+            const chooser = jest.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => undefined);
+            const attach = wrapper.findAll("button").find(one => one.attributes("aria-label") === "Attach files")!.element;
+            attach.focus();
+            attach.click();
+            await flush(400);
+            expect([isAsked(), chooser.mock.calls.length]).toEqual([true, 0]);
+
+            await press("terms-agree");
+            expect([document.activeElement === attach, chooser.mock.calls.length]).toEqual([true, 0]);
+
+            attach.click();
+            expect(chooser).toHaveBeenCalledTimes(1);
+            chooser.mockRestore();
+        });
+
+        test("agreeing sends nothing of words another tab sent while the dialog was up, before this one has heard of it", async () => {
+            const h = await mountAsking({ signInMark: () => ({ owner: person, kept: true }) as never });
+            await write("Only once.");
+            h.shell.drafts.flush();
+            await enter();
+            const key = Object.keys(h.stored).find(one => h.stored[one].includes("Only once."))!;
+            delete h.stored[key];
+
+            await press("terms-agree");
+
+            expect([isAsked(), h.sent]).toEqual([false, []]);
+        });
+
+        test.each([
+            ["the page loads again for another person", async (h: ReturnType<typeof build>): Promise<void> => h.shell.personChanged()],
+            ["they are in another room", async (h: ReturnType<typeof build>): Promise<void> => {
+                void h.shell.selectChannel(channelB);
+                await flush();
+                answerHistory(h, channelB, 20);
+            }],
+            ["they put it off as it was on its way", async (): Promise<void> => button("terms-not-now")!.click()]
+        ])("an agreement answered once %s sends nothing", async (_when, leave) => {
+            const h = await mountAsking();
+            const held = deferred<unknown>();
+            h.listAnswers["chat_accept_terms"] = () => held.promise;
+            await write("Mine");
+            await enter();
+            await press("terms-agree");
+            await leave(h);
+            await flush();
+            held.resolve({ terms_needed: false });
+            await flush(400);
+            expect([h.sent, h.shell.drafts.of(channelA).text]).toEqual([[], "Mine"]);
+        });
+
+        test("Read the terms on a message not sent opens them and sends nothing, however the server would answer now", async () => {
+            const h = await mountChat({}, asksForTerms);
+            h.sendRefusals.value = [termsRefusal];
+            await write("Hello");
+            await enter();
+            await press("terms-not-now");
+
+            await press("message-terms");
+            expect([isAsked(), h.sent.length]).toEqual([true, 1]);
+
+            await press("terms-agree");
+            expect([button("message-terms"), button("message-refusal"), h.sent.length]).toEqual([null, null, 1]);
+            wrapper.findAll("button").find(one => one.text() === "Try again")!.element.click();
+            await flush(400);
+            expect(new Set(h.sent.map(one => one.args.p_client_key)).size).toBe(1);
+            expect([h.sent.length, h.shell.sender.hasPending]).toEqual([2, false]);
+        });
+
+        test.each([
+            ["has a conversation", channelB, 0],
+            ["is new", null, 1]
+        ])("New message to somebody who %s keeps its words and starts nothing until they agree", async (_who, found, started) => {
+            const startDirectMessage = jest.fn(async (): Promise<DoorResult> => ({ code: "ok", channelGuid: channelB, isPending: false, message: null, personAliasGuid: null }));
+            const h = await mountAsking({ canStartDm: true, startDirectMessage }, h => h.foundDm.value = found);
+            wrapper.findAll("button").find(one => one.attributes("aria-label") === "New message")!.element.click();
+            await flush(400);
+            h.shell.directMessages.choose({ person_alias_guid: "a0000009-0000-4000-8000-000000000000", nick_name: "Lee", last_name: "Vale", avatar_url: null });
+            await flush(400);
+            const words = (): HTMLElement => wrapper.get(`${target("new-message-view")} ${target("composer-input")}`).element as HTMLElement;
+            h.history[channelB]?.splice(0).forEach(read => read.resolve(fakeResponse(200, page(20))));
+            await flush();
+            words().focus();
+            type("Can you call me?");
+            await flush();
+            await enter();
+            await press("terms-not-now");
+            expect([words().textContent, h.sent.length, startDirectMessage.mock.calls.length]).toEqual(["Can you call me?", 0, 0]);
+
+            words().focus();
+            await enter();
+            await press("terms-agree");
+            expect([words().textContent, h.shell.directMessages.chosen.length, h.sent.length, startDirectMessage.mock.calls.length]).toEqual(["Can you call me?", 1, 0, 0]);
+            expect(document.activeElement).toBe(words());
+
+            await enter();
+            h.history[channelB]?.splice(0).forEach(read => read.resolve(fakeResponse(200, page(20))));
+            await flush(400);
+            expect([sentBy(h), startDirectMessage.mock.calls.length]).toEqual([[[channelB, "Can you call me?", null]], started]);
+        });
+
+        test("a New message another tab sent while the dialog was up is not sent again", async () => {
+            const startDirectMessage = jest.fn(async (): Promise<DoorResult> => ({ code: "ok", channelGuid: channelB, isPending: false, message: null, personAliasGuid: null }));
+            const h = await mountAsking({ canStartDm: true, startDirectMessage, signInMark: () => ({ owner: person, kept: true }) as never });
+            wrapper.findAll("button").find(one => one.attributes("aria-label") === "New message")!.element.click();
+            await flush(400);
+            h.shell.directMessages.choose({ person_alias_guid: "a0000009-0000-4000-8000-000000000000", nick_name: "Lee", last_name: "Vale", avatar_url: null });
+            await flush(400);
+            (wrapper.get(`${target("new-message-view")} ${target("composer-input")}`).element as HTMLElement).focus();
+            type("Only once.");
+            await flush();
+            h.shell.drafts.flush();
+            await enter();
+            expect(isAsked()).toBe(true);
+            delete h.stored[Object.keys(h.stored).find(one => h.stored[one].includes("Only once."))!];
+
+            await press("terms-agree");
+            expect([isAsked(), startDirectMessage.mock.calls.length, h.sent.length]).toEqual([false, 0, 0]);
+        });
+
+        test("Forward starts no conversation until they agree", async () => {
+            const startDirectMessage = jest.fn(async (): Promise<DoorResult> => ({ code: "ok", channelGuid: channelB, isPending: false, message: null, personAliasGuid: null }));
+            const h = await mountAsking({ canStartDm: true, startDirectMessage });
+            await choose("forward");
+            h.shell.forwards.choose({ person_alias_guid: "a0000009-0000-4000-8000-000000000000", nick_name: "Lee", last_name: "Vale", avatar_url: null } as PersonRow);
+            await flush();
+            await press("fw-confirm");
+            await press("terms-not-now");
+            expect([startDirectMessage.mock.calls.length, h.sent.length, h.shell.forwards.state.chosen.length]).toEqual([0, 0, 1]);
+
+            await press("fw-confirm");
+            await press("terms-agree");
+            expect([startDirectMessage.mock.calls.length, h.sent.length, h.shell.forwards.state.chosen.length]).toEqual([0, 0, 1]);
+            expect(document.activeElement).toBe(button("fw-confirm"));
+
+            await press("fw-confirm");
+            expect([startDirectMessage.mock.calls.length, h.sent.length, h.shell.forwards.state.message]).toEqual([1, 1, null]);
+        });
+
+        test("Save asks nothing of the server until they agree, then saves the edit once", async () => {
+            const h = await mountAsking({}, h => h.listAnswers["chat_edit_message"] = { edited_at: "2026-12-29T10:00:00Z", pieces: null });
+            const saves = (): unknown[] => h.listCalls.filter(one => one.name === "chat_edit_message").map(one => one.body.p_body);
+            h.shell.messageActions.startEdit(channelA, 10);
+            await flush();
+            const editor = wrapper.get(`.chat-editor [contenteditable]`).element;
+            typeOver(editor, "Meet at 9");
+            await flush();
+            await press("edit-save");
+            await press("terms-not-now");
+            expect([saves(), editor.textContent]).toEqual([[], "Meet at 9"]);
+
+            await press("edit-save");
+            await press("terms-agree");
+            expect([saves(), editor.textContent, document.activeElement === button("edit-save")]).toEqual([[], "Meet at 9", true]);
+
+            await press("edit-save");
+            expect([saves(), h.shell.messageActions.state.editing]).toEqual([["Meet at 9"], null]);
+        });
+
+        const asksFirst = "Agree to the chat terms before you write.";
+
+        test("a refused edit keeps its words and says why until they agree, which saves nothing by itself", async () => {
+            const h = await mountChat({}, h => {
+                asksForTerms(h);
+                h.listAnswers["chat_edit_message"] = () => fakeResponse(termsRefusal.status, termsRefusal.body);
+            });
+            const saves = (): unknown[] => h.listCalls.filter(one => one.name === "chat_edit_message").map(one => one.body.p_body);
+            h.shell.messageActions.startEdit(channelA, 10);
+            await flush();
+            const editor = wrapper.get(`.chat-editor [contenteditable]`).element;
+            typeOver(editor, "Meet at 9");
+            await flush();
+            await press("edit-save");
+            await press("terms-not-now");
+            expect([button("edit-error")?.textContent?.trim(), editor.textContent]).toEqual([asksFirst, "Meet at 9"]);
+
+            await press("edit-save");
+            await press("terms-not-now");
+            h.shell.terms.read(true);
+            await flush(400);
+            await press("terms-agree");
+            expect([button("edit-error"), editor.textContent, saves()]).toEqual([null, "Meet at 9", ["Meet at 9"]]);
+
+            h.listAnswers["chat_edit_message"] = { edited_at: "2026-12-29T10:00:00Z", pieces: null };
+            await press("edit-save");
+            expect([saves(), h.shell.messageActions.state.editing]).toEqual([["Meet at 9", "Meet at 9"], null]);
+        });
+
+        test("a refused schedule keeps its words and time and says why until they agree, which schedules nothing by itself", async () => {
+            const h = await mountChat({}, h => {
+                asksForTerms(h);
+                h.listAnswers["chat_schedule_message"] = () => fakeResponse(termsRefusal.status, termsRefusal.body);
+            });
+            const asked = (): number => h.listCalls.filter(one => one.name === "chat_schedule_message").length;
+            const at = `${new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10)}T12:00`;
+            h.shell.scheduled.choose(channelA, at);
+            await write("Later");
+            await enter();
+            const said = (): boolean => wrapper.get(target("frame-main")).text().includes(asksFirst);
+            expect([isAsked(), said(), asked()]).toEqual([true, true, 1]);
+
+            await press("terms-agree");
+            expect([said(), box().textContent, h.shell.scheduled.choice(channelA).at, asked()]).toEqual([false, "Later", at, 1]);
+
+            box().focus();
+            await enter();
+            expect(asked()).toBe(2);
+        });
+
+        test("a file dropped before they agree waits in its own room's tray, agreeing uploads nothing, and Try again uploads it once", async () => {
+            const h = await mountAsking();
+            const drop = new Event("drop", { bubbles: true, cancelable: true });
+            Object.defineProperty(drop, "dataTransfer", { value: { files: [new File(["x"], "a.pdf", { type: "application/pdf" })], types: ["Files"] } });
+            box().dispatchEvent(drop);
+            await flush(400);
+            expect([isAsked(), button("terms-unsent")?.textContent]).toEqual([true, "Nothing has been sent yet. After you agree, try again."]);
+
+            await press("terms-agree");
+            expect([button("attachment-tray-name")?.textContent, button("attachment-tray-failure")?.textContent, h.begins.length, h.uploads.length]).toEqual(["a.pdf", "Not uploaded.", 0, 0]);
+            expect(h.shell.trayOf(channelB).files).toEqual([]);
+
+            await press("attachment-tray-retry");
+            h.uploads[0].respond(200);
+            await flush();
+            expect([h.shell.trayOf(channelA).files.map(file => [file.name, file.status]), h.begins.length, h.uploads.length]).toEqual([[["a.pdf", "uploaded"]], 1, 1]);
+        });
+
+        test("Try again sends nothing as they agree, and pressed again sends the message once under its key", async () => {
+            const h = await mountChat({}, asksForTerms);
+            h.sendRefusals.value = [termsRefusal];
+            await write("Hello");
+            await enter();
+            await press("terms-not-now");
+            wrapper.findAll("button").find(one => one.attributes("aria-label") === "Not sent. Try again or delete")!.element.click();
+            await flush(400);
+            Array.from(document.querySelectorAll<HTMLElement>("[role=menuitem]")).find(one => one.textContent?.trim() === "Try again")!.click();
+            await flush(400);
+            expect([isAsked(), h.sent.length]).toEqual([true, 1]);
+
+            await press("terms-agree");
+            expect([h.sent.length, h.shell.sender.pending(channelA).map(row => [row.body, row.status])]).toEqual([1, [["Hello", "failed"]]]);
+            expect(document.activeElement).toBe(box());
+
+            wrapper.findAll("button").find(one => one.text() === "Try again")!.element.click();
+            await flush(400);
+            expect(h.sent.map(one => [one.channelId, one.body])).toEqual([[channelA, "Hello"], [channelA, "Hello"]]);
+            expect(new Set(h.sent.map(one => one.args.p_client_key)).size).toBe(1);
+        });
+
+        test("a message their AI prepared for somebody new starts nothing and stays until they agree", async () => {
+            const startDirectMessage = jest.fn(async (): Promise<DoorResult> => ({ code: "ok", channelGuid: channelB, isPending: false, message: null, personAliasGuid: null }));
+            const h = await mountAsking({ canStartDm: true, startDirectMessage }, h => prepare(h, forBo));
+            await openPrepared();
+            await enter();
+            await press("terms-not-now");
+            expect([startDirectMessage.mock.calls.length, h.sent.length, h.shell.ai.message.state.text, h.shell.ai.message.state.refusal]).toEqual([0, 0, "From my AI", null]);
+
+            const editor = wrapper.get(`.chat-ai-box ${target("composer-input")}`).element as HTMLElement;
+            editor.focus();
+            editor.click();
+            await flush();
+            await enter();
+            await press("terms-agree");
+            expect([startDirectMessage.mock.calls.length, h.sent.length, h.shell.ai.message.state.text]).toEqual([0, 0, "From my AI"]);
+            expect(document.activeElement).toBe(editor);
+
+            await enter();
+            h.history[channelB]?.splice(0).forEach(read => read.resolve(fakeResponse(200, page(20))));
+            await flush(400);
+            expect([startDirectMessage.mock.calls.length, sentBy(h), h.shell.ai.message.state.opened]).toEqual([1, [[channelB, "From my AI", null]], null]);
+        });
     });
 });
 
