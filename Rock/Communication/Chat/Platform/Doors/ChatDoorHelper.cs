@@ -438,6 +438,53 @@ namespace Rock.Communication.Chat.Platform.Doors
             };
         }
 
+        /// <summary>
+        /// Records the birthdate chat asked the caller for, as the web's page does, and answers
+        /// whether chat is open to them now.
+        /// </summary>
+        /// <param name="caller">The person signed in to the app.</param>
+        /// <param name="birthdate">The date given, as "yyyy-MM-dd".</param>
+        /// <param name="rockContext">The context the person is read and saved in.</param>
+        /// <returns>Ok when chat is open to them, or why it is not.</returns>
+        internal static ChatMobileBirthdateBag SaveBirthdate( Person caller, string birthdate, RockContext rockContext )
+        {
+            // Anything else leaves year 1, which the save refuses as no date.
+            DateTime.TryParseExact( birthdate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date );
+
+            var result = ChatSessionHelper.SaveBirthdate( caller, date.Year, date.Month, date.Day, rockContext );
+
+            // A save a workflow stopped leaves its change unsaved, and the session was read from that change.
+            if ( result.Code == ChatBirthdateCode.Saved && rockContext.ChangeTracker.HasChanges() )
+            {
+                return new ChatMobileBirthdateBag { Code = "door.not_allowed", Message = "Your birthdate can't be saved. Ask your organization to add it to your profile." };
+            }
+
+            // As on the web, the session decides once chat no longer asks: staff or another device may
+            // have given the birthdate first, and a repeat of a lost answer finds it there.
+            var gate = result.Session.Gate;
+            if ( gate == ChatSessionHelper.ToGateCode( ChatMintGate.Ok ) )
+            {
+                return new ChatMobileBirthdateBag { Code = OkCode };
+            }
+
+            if ( gate != ChatSessionHelper.ToGateCode( ChatMintGate.AgeVerificationRequired ) )
+            {
+                return new ChatMobileBirthdateBag
+                {
+                    Code = gate,
+                    Message = gate == ChatSessionHelper.ToGateCode( ChatMintGate.AgeRestricted ) ? "Chat is not available at your age." : "Chat is not available to you right now."
+                };
+            }
+
+            return new ChatMobileBirthdateBag
+            {
+                Code = result.Code,
+                Message = result.Code == ChatBirthdateCode.BirthdateRecorded
+                    ? "Rock already has part of your birthdate, and this date does not match it. Ask your organization to correct it on your profile."
+                    : "That date is incomplete, does not exist, or is after today. Check it and try again."
+            };
+        }
+
         #endregion The door
 
         #region The membership doors

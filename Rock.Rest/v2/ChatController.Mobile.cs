@@ -213,6 +213,28 @@ namespace Rock.Rest.v2
         }
 
         /// <summary>
+        /// Records the birthdate chat asked the person for, where Rock holds none, so that chat can
+        /// open. It is asked before the person has a chat session.
+        /// </summary>
+        /// <param name="options">The intended caller, and the date they gave.</param>
+        /// <returns>Whether chat is open to them now, or why not.</returns>
+        [HttpPost]
+        [Route( "mobile/birthdate" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMobileBirthdateBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "3106FECC-5E22-4E0F-9325-B1BEE9C387C2" )]
+        public Task<IActionResult> MobileBirthdate( [FromBody] ChatMobileBirthdateOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => Task.FromResult( ChatDoorHelper.SaveBirthdate( caller, options.Birthdate, rockContext ) ),
+                ( code, message ) => new ChatMobileBirthdateBag { Code = code, Message = message } );
+        }
+
+        /// <summary>
         /// Reads the changes the caller may make and any last leader they must replace.
         /// </summary>
         /// <param name="options">The intended caller and the room.</param>

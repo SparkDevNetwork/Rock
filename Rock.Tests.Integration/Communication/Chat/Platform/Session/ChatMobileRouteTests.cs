@@ -252,6 +252,135 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void TheAppGivesTheBirthdateChatAskedForAndChatOpens()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.Fixture.AddPerson( "Ada" );
+                var birthdate = RockDateTime.Today.AddYears( -40 );
+
+                // The first call comes from somebody with no chat session, who is not in chat yet.
+                Assert.AreEqual( "age_verification_required", ( string ) app.Post( ada, "session", new { CallerPersonAliasGuid = scene.Alias( ada ) } )["session"]["gate"] );
+
+                var saved = GiveBirthdate( app, scene, ada, birthdate );
+                Assert.AreEqual( "ok", ( string ) saved["code"], ( string ) saved["message"] );
+                Assert.AreEqual( birthdate, scene.Person( ada ).BirthDate );
+                Assert.AreEqual( "ok", ( string ) app.Post( ada, "session", new { CallerPersonAliasGuid = scene.Alias( ada ) } )["session"]["gate"] );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var change = new HistoryService( rockContext ).Queryable().Single( h => h.EntityId == ada && h.ValueName == "Birth Date" );
+                    Assert.AreEqual( scene.Alias( ada ), change.CreatedByPersonAlias.Guid, "their profile's history says that they gave it themselves" );
+                }
+
+                // Bob signs in on Ada's phone while her request waits.
+                var bob = scene.Fixture.AddPerson( "Bob" );
+                Assert.AreEqual( "person_changed", ( string ) app.Post( bob, "birthdate", new { CallerPersonAliasGuid = scene.Alias( ada ), Birthdate = "1980-04-12" } )["code"] );
+                Assert.IsNull( scene.Person( bob ).BirthDate, "he was asked too, and hers is not his" );
+
+                // The phone asks again when the first answer was lost, and may not use that to change it.
+                foreach ( var again in new[] { birthdate, birthdate.AddYears( 5 ) } )
+                {
+                    Assert.AreEqual( "ok", ( string ) GiveBirthdate( app, scene, ada, again )["code"], "chat is open, whatever they give now" );
+                    Assert.AreEqual( birthdate, scene.Person( ada ).BirthDate, "Rock had one, and it stands" );
+                }
+            }
+        }
+
+        [TestMethod]
+        public void SomebodyTooYoungCannotTryAnotherBirthdateFromTheApp()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var app = new MobileApp() )
+            {
+                var child = scene.Fixture.AddPerson( "Child" );
+                var birthdate = RockDateTime.Today.AddYears( -13 ).AddDays( 1 );
+
+                foreach ( var given in new[] { birthdate, RockDateTime.Today.AddYears( -13 ), RockDateTime.Today.AddYears( -40 ) } )
+                {
+                    var refused = GiveBirthdate( app, scene, child, given );
+                    Assert.AreEqual( "age_restricted", ( string ) refused["code"] );
+                    Assert.AreEqual( "Chat is not available at your age.", ( string ) refused["message"] );
+                    Assert.AreEqual( birthdate, scene.Person( child ).BirthDate, "the first one stands" );
+                }
+
+                CollectionAssert.DoesNotContain( scene.ActiveMembers( Rock.SystemGuid.Group.GROUP_CHAT_PEOPLE.AsGuid() ), child );
+            }
+        }
+
+        [TestMethod]
+        public void TheAppIsToldWhyABirthdateWasNotTaken()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.Fixture.AddPerson( "Ada" );
+                var year = RockDateTime.Now.Year - 40;
+
+                void Refused( int person, object birthdate, string code )
+                {
+                    var answer = app.Post( person, "birthdate", new { CallerPersonAliasGuid = scene.Alias( person ), Birthdate = birthdate } );
+                    Assert.AreEqual( code, ( string ) answer["code"], "given " + birthdate );
+                    Assert.IsFalse( ( ( string ) answer["message"] ).IsNullOrWhiteSpace(), "a sentence to show" );
+                    Assert.IsFalse( answer.ToString().Contains( year.ToString() ), "the answer repeats the date: " + answer );
+                    Assert.IsNull( scene.Person( person ).BirthYear );
+                }
+
+                foreach ( var bad in new object[] { null, "", "soon", $"{year}-02-30", $"{year}-13-01", $"{year}-4-12", $"{year}-04-12T00:00:00", $"04/12/{year}", "0001-04-12", year, RockDateTime.Today.AddDays( 1 ).ToString( "yyyy-MM-dd" ) } )
+                {
+                    Refused( ada, bad, "invalid_date" );
+                }
+
+                // Rock often holds a birthday whose year nobody gave. Only a date that agrees completes it.
+                var partly = scene.Fixture.AddPerson( "Partly" );
+                using ( var rockContext = new RockContext() )
+                {
+                    var person = new PersonService( rockContext ).Get( partly );
+                    person.BirthMonth = 4;
+                    person.BirthDay = 12;
+                    rockContext.SaveChanges();
+                }
+
+                Refused( partly, $"{year}-05-12", "birthdate_recorded" );
+                Assert.AreEqual( "ok", ( string ) GiveBirthdate( app, scene, partly, new DateTime( year, 4, 12 ) )["code"] );
+                Assert.AreEqual( new DateTime( year, 4, 12 ), scene.Person( partly ).BirthDate );
+
+                var banned = scene.Fixture.AddPerson( "Banned" );
+                scene.AddToBanList( banned );
+                Refused( banned, $"{year}-04-12", "banned" );
+
+                var barred = scene.Fixture.AddPerson( "Barred" );
+                scene.Fixture.BarFromChatPage( barred );
+                Refused( barred, $"{year}-04-12", "no_page_access" );
+
+                // A church's own workflow may stop the save, and then nobody may be told that chat is open.
+                scene.Fixture.StopSaves<Person>( "Id", ada );
+                Refused( ada, $"{year}-04-12", "door.not_allowed" );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatPlatformConfigurationService.Change( rockContext, stored => stored.IsWanted = stored.IsDoorOpen = false );
+                }
+
+                Refused( ada, $"{year}-04-12", "chat_off" );
+            }
+        }
+
+        [TestMethod]
+        public void AChurchWithNoMinimumAgeTakesNoBirthdateFromTheApp()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.Fixture.AddPerson( "Ada" );
+
+                Assert.AreEqual( "ok", ( string ) GiveBirthdate( app, scene, ada, RockDateTime.Today.AddYears( -40 ) )["code"] );
+                Assert.IsNull( scene.Person( ada ).BirthDate, "chat did not ask, so nothing is written" );
+            }
+        }
+
+        [TestMethod]
         public void TheAppReadsRightsAddsPeopleAndNamesAGroupConversation()
         {
             using ( var scene = new ChatDoorScene() )
@@ -373,6 +502,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     ("join", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = open }),
                     ("profile-details", new { CallerPersonAliasGuid = scene.Alias( ada ), PersonAliasGuid = scene.Alias( bo ) }),
                     ("person-settings", new { CallerPersonAliasGuid = scene.Alias( ada ), Setting = "open_dm", Value = true }),
+                    ("birthdate", new { CallerPersonAliasGuid = scene.Alias( ada ), Birthdate = "1980-04-12" }),
                     ("member-rights", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers }),
                     ("add-members", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, PersonAliasGuids = new[] { scene.Alias( bo ) } }),
                     ("remove-member", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, PersonAliasGuid = scene.Alias( bo ) }),
@@ -427,6 +557,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     ("profile-details", new Dictionary<string, object> { ["PersonAliasGuid"] = scene.Alias( cy ) }),
                     ("person-settings", new Dictionary<string, object>()),
                     ("person-settings", new Dictionary<string, object> { ["Setting"] = "open_dm", ["Value"] = true }),
+                    ("birthdate", new Dictionary<string, object> { ["Birthdate"] = "1980-04-12" }),
                     ("member-rights", new Dictionary<string, object> { ["ChannelGuid"] = theirs }),
                     ("add-members", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["PersonAliasGuids"] = new[] { scene.Alias( cy ) } }),
                     ("remove-member", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["PersonAliasGuid"] = scene.Alias( banned ) }),
@@ -668,6 +799,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         [DataRow( "join", "{ \"ChannelGuid\": \"not a guid\" }" )]
         [DataRow( "leave", "{ \"ChannelGuid\": " )]
         [DataRow( "direct-message", "{ \"PersonAliasGuids\": [ \"not a guid\" ] }" )]
+        [DataRow( "birthdate", "{ \"Birthdate\": { \"Year\": 1980 } }" )]
         public void ABodyThatCannotBeReadIsABadRequest( string route, string body )
         {
             using ( var scene = new ChatDoorScene() )
@@ -696,6 +828,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         #region Support
+
+        private static JObject GiveBirthdate( MobileApp app, ChatDoorScene scene, int personId, DateTime birthdate )
+        {
+            return app.Post( personId, "birthdate", new { CallerPersonAliasGuid = scene.Alias( personId ), Birthdate = birthdate.ToString( "yyyy-MM-dd" ) } );
+        }
 
         /// <summary>
         /// Sets the setting on the chat block of the page chat ships, as staff do in its settings.
