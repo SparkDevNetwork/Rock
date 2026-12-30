@@ -121,15 +121,15 @@ export function isConnectionCause(error: ChatError): boolean {
 }
 
 /**
- * Whether one of Rock's doors decided nothing: it never answered, or answered without its
- * result. Either may be asked again, and neither is a refusal with words of its own.
+ * Whether one of Rock's doors decided nothing: it never answered, answered without its result, or
+ * said it could not be done now. Each may be asked again, and none is a refusal.
  *
  * @param code The door's answer code.
  *
- * @returns True for door.unreachable and door.unavailable.
+ * @returns True for door.unreachable, door.unavailable and rpc.unavailable.
  */
 export function isDoorUndecided(code: string | null | undefined): boolean {
-    return code === "door.unreachable" || code === "door.unavailable";
+    return code === "door.unreachable" || code === "door.unavailable" || code === "rpc.unavailable";
 }
 
 /**

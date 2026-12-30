@@ -928,6 +928,19 @@ describe("Join", () => {
         expect(s.joinCalls).toHaveLength(2);
     });
 
+    // Rock answers so where another join of the same person held it up, with no sentence of its own.
+    test("a join Rock could not do now is a failure to press Join again after, not a refusal", async () => {
+        const s = await previewing();
+        void s.rooms.join(volunteers);
+        s.joinCalls[0].answer.resolve(door("rpc.unavailable"));
+        await settle();
+
+        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "failed", text: "Couldn't join. Try again in a moment." });
+
+        void s.rooms.join(volunteers);
+        expect(s.joinCalls).toHaveLength(2);
+    });
+
     // Moved from the join bar, which spoke a join's news itself before the chat had one voice.
     test("the same failure again is said again, each time it happens, whichever view is open", async () => {
         const s = await previewing();
