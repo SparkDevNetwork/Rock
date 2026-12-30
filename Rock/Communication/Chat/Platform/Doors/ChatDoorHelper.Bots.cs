@@ -794,7 +794,7 @@ WHERE av.[AttributeId] = @AttributeId
                             // failure, which is for whoever reads the workflow's log.
                             var message = answer.Code != null ? BotRefusalSentence( answer.Code, answer.Sentence ) ?? "The post could not be made." : answer.Failure;
 
-                            return new ChatDoorOutcome { Code = answer.Code ?? "rpc.unavailable", Message = message, ChannelGuid = groupGuid };
+                            return new ChatDoorOutcome { Code = answer.Code ?? ( answer.IsTurnedAway ? "rpc.bad_request" : UnavailableCode ), Message = message, ChannelGuid = groupGuid };
                         }
 
                         return new ChatDoorOutcome { Code = OkCode, ChannelGuid = groupGuid, MessageId = answer.Value };

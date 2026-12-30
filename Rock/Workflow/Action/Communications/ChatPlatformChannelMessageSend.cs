@@ -34,8 +34,9 @@ namespace Rock.Workflow.Action.Communications
     /// enrolled in chat first if they have never opened it. Without a sender the post is a system
     /// line. A post as a bot names the bot in the action's own settings, never in a workflow
     /// attribute, so nothing that starts a workflow can choose which bot speaks. The action waits
-    /// for the message to land and fails with the chat platform's reason when it does not, such as
-    /// a group chat has not seen yet.
+    /// for the message to land. When chat is out of reach, not ready or asks to wait, such as for a
+    /// group it has not seen yet, the action fails and is tried again when the workflow
+    /// next runs, for a day. Any other refusal is written to the workflow's log and the workflow goes on.
     /// </remarks>
     [ActionCategory( "Communications" )]
     [Description( "Posts a message into a chat channel, under a person's name, as a bot, or as a system line." )]
@@ -101,7 +102,10 @@ ORDER BY p.[LastName]",
         /// <param name="action">The action.</param>
         /// <param name="entity">The entity.</param>
         /// <param name="errorMessages">The error messages.</param>
-        /// <returns><see langword="true"/> if the message was posted; <see langword="false"/> otherwise.</returns>
+        /// <returns>
+        /// <see langword="false"/> if the message was not posted and trying again can help;
+        /// <see langword="true"/> otherwise.
+        /// </returns>
         public override bool Execute( RockContext rockContext, WorkflowAction action, object entity, out List<string> errorMessages )
         {
             errorMessages = new List<string>();
@@ -109,8 +113,8 @@ ORDER BY p.[LastName]",
             var groupGuid = GetAttributeValue( action, AttributeKey.Channel, true ).AsGuidOrNull();
             if ( !groupGuid.HasValue )
             {
-                errorMessages.Add( "A valid channel group was not provided." );
-                return false;
+                action.AddLogEntry( "A valid channel group was not provided.", true );
+                return true;
             }
 
             // A sender is optional, so a blank one is a system line rather than an error.
@@ -120,8 +124,8 @@ ORDER BY p.[LastName]",
 
             if ( message.IsNullOrWhiteSpace() )
             {
-                errorMessages.Add( "A message was not provided." );
-                return false;
+                action.AddLogEntry( "A message was not provided.", true );
+                return true;
             }
 
             // The bot is read from the action's settings alone: never from a workflow attribute, so
@@ -131,20 +135,15 @@ ORDER BY p.[LastName]",
             var refusal = ChatDoorHelper.RefusalOfSenderAndBot( sender != null, botGuid.HasValue );
             if ( refusal != null )
             {
-                errorMessages.Add( refusal );
-                return false;
+                action.AddLogEntry( refusal, true );
+                return true;
             }
 
             var outcome = botGuid.HasValue
                 ? ChatDoorHelper.SendWorkflowBotMessage( groupGuid.Value, botGuid.Value, message, action.Activity?.Workflow?.WorkflowTypeId, action.Activity?.Workflow?.Id, ChatPlatformConfigurationService.Read() )
                 : ChatDoorHelper.SendWorkflowChannelMessage( groupGuid.Value, sender?.Id, message, ChatPlatformConfigurationService.Read() );
-            if ( outcome.Code != ChatDoorHelper.OkCode )
-            {
-                errorMessages.Add( string.Format( "The chat message was not posted: {0}: {1}", outcome.Code, outcome.Message ) );
-                return false;
-            }
 
-            return true;
+            return ChatDoorHelper.IsWorkflowStepDone( action, outcome, errorMessages );
         }
     }
 }

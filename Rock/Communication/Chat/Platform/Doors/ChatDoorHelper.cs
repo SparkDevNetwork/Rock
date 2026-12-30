@@ -66,6 +66,11 @@ namespace Rock.Communication.Chat.Platform.Doors
         // The contract's code for a platform that gave no usable answer, so asking again is worth it.
         private const string UnavailableCode = "rpc.unavailable";
 
+        private const string ChannelNotFoundCode = "rpc.channel_not_found";
+
+        // How long a workflow's post is tried again. A message a day late is out of its time.
+        private static readonly TimeSpan WorkflowPostPatience = TimeSpan.FromDays( 1 );
+
         // The platform's names for the kinds of channel a door tells apart.
         private const string SharedChannelType = "shared";
 
@@ -1076,9 +1081,14 @@ namespace Rock.Communication.Chat.Platform.Doors
                     // A sender who has never opened chat has no row on the platform to post under.
                     ChatPlatformSyncHelper.RecordPersonChange( rockContext, sender.Id );
                     rockContext.SaveChanges();
-                    await ChatPlatformSyncHelper.FlushAsync( rockContext, Remaining( stopwatch ) ).ConfigureAwait( false );
+                    var introduced = await ChatPlatformSyncHelper.FlushAsync( rockContext, Remaining( stopwatch ) ).ConfigureAwait( false );
 
-                    return await PostAsync( configuration, groupGuid, body, sender.PrimaryAliasGuid, stopwatch ).ConfigureAwait( false );
+                    var outcome = await PostAsync( configuration, groupGuid, body, sender.PrimaryAliasGuid, stopwatch ).ConfigureAwait( false );
+
+                    // Refused under a name chat may not have heard of yet says nothing of the sender.
+                    return outcome.Code == "authz.sender_not_allowed" && introduced != ChatPlatformSyncHelper.PushOutcome.Applied
+                        ? Outcome( UnavailableCode, "Chat has not taken in the sender yet. Nothing was sent; try again later." )
+                        : outcome;
                 }
             } );
         }
@@ -1099,12 +1109,79 @@ namespace Rock.Communication.Chat.Platform.Doors
                     : configuration.IsAwake ? "Chat is not open right now."
                     : "Chat is turned off.";
 
-                return Outcome( ChatSessionHelper.ToGateCode( ChatMintGate.NotConfigured ), reason );
+                var closed = Outcome( ChatSessionHelper.ToGateCode( ChatMintGate.NotConfigured ), reason );
+
+                // Wanted and this Rock's own, chat is only opening or waiting for the database's
+                // name, and both come right without anybody.
+                closed.IsWorthRetrying = configuration != null && configuration.IsAwake && configuration.IsSyncKept;
+
+                return closed;
             }
 
             // A workflow runs on a thread of its own with no request around it, so the awaits run on
             // the pool rather than deadlocking on a context nobody pumps.
-            return Task.Run( () => post( Stopwatch.StartNew() ) ).GetAwaiter().GetResult();
+            var outcome = Task.Run( () => post( Stopwatch.StartNew() ) ).GetAwaiter().GetResult();
+            outcome.IsWorthRetrying = !ChatWireContract.IsFinalRefusal( outcome.Code )
+                || ( outcome.Code == ChannelNotFoundCode && outcome.ChannelGuid.HasValue && IsLiveChannel( configuration, outcome.ChannelGuid.Value ) );
+
+            return outcome;
+        }
+
+        /// <summary>
+        /// Ends a workflow's step with what came of its post. A refusal that can pass leaves the
+        /// step to be tried again, for a day. Any other is written to the workflow's log and the
+        /// step is done.
+        /// </summary>
+        /// <param name="action">The step.</param>
+        /// <param name="outcome">What came of its post.</param>
+        /// <param name="errorMessages">Told why the step is to be tried again.</param>
+        /// <returns>True where the step is done.</returns>
+        internal static bool IsWorkflowStepDone( WorkflowAction action, ChatDoorOutcome outcome, List<string> errorMessages )
+        {
+            if ( outcome.Code == OkCode )
+            {
+                return true;
+            }
+
+            var problem = string.Format( "The chat message was not sent: {0}: {1}", outcome.Code, outcome.Message );
+
+            if ( outcome.IsWorthRetrying && !IsOutOfTime( action ) )
+            {
+                errorMessages.Add( problem );
+                return false;
+            }
+
+            // Logged rather than returned: an error a step returns holds back the activities after
+            // it, though the step itself is done.
+            action.AddLogEntry( outcome.IsWorthRetrying ? problem + " It was tried for a day and is given up." : problem, true );
+
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a step that was tried before has had its turn for longer than a post is tried
+        /// again. Its turn came with its activity, or when the step before it ended, such as a delay.
+        /// </summary>
+        private static bool IsOutOfTime( WorkflowAction action )
+        {
+            var turn = action.Activity.Actions.Select( a => a.CompletedDateTime ).Concat( new[] { action.Activity.ActivatedDateTime } ).Max();
+
+            return action.LastProcessedDateTime.HasValue && turn < RockDateTime.Now - WorkflowPostPatience;
+        }
+
+        /// <summary>
+        /// Whether Rock holds a group as a chat channel now. The platform not knowing one Rock does
+        /// has only not been told of it yet.
+        /// </summary>
+        private static bool IsLiveChannel( ChatPlatformConfiguration configuration, Guid channelGuid )
+        {
+            var changes = new ChatPlatformSyncHelper.ImmediateChanges();
+            changes.ChannelGuids.Add( channelGuid );
+
+            using ( var rockContext = new RockContext() )
+            {
+                return ChatPlatformSyncHelper.ReadScopedProjection( rockContext, configuration, changes ).Channels.ContainsKey( channelGuid );
+            }
         }
 
         /// <summary>
@@ -2235,5 +2312,10 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// The message's id on the platform, when it was posted.
         /// </summary>
         public long? MessageId { get; set; }
+
+        /// <summary>
+        /// Whether the refusal can pass by itself, so the same post is worth making again later.
+        /// </summary>
+        public bool IsWorthRetrying { get; set; }
     }
 }

@@ -779,6 +779,12 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsPostFailing { get; set; }
 
         /// <summary>
+        /// The code and sentence the system post is refused with, as the data API reports a raise;
+        /// null where it is taken.
+        /// </summary>
+        public (string Code, string Sentence)? PostRefusal { get; set; }
+
+        /// <summary>
         /// How long a post that was taken goes unanswered.
         /// </summary>
         public TimeSpan PostDelay { get; set; } = TimeSpan.Zero;
@@ -844,6 +850,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 if ( IsPostFailing )
                 {
                     return new HttpResponseMessage( HttpStatusCode.ServiceUnavailable );
+                }
+
+                if ( PostRefusal.HasValue )
+                {
+                    return Refusal( PostRefusal.Value );
                 }
 
                 var post = Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() );
@@ -978,9 +989,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                 if ( BotRefusal.HasValue )
                 {
-                    var refusal = new Newtonsoft.Json.Linq.JObject { ["code"] = "P0001", ["message"] = BotRefusal.Value.Code, ["hint"] = BotRefusal.Value.Sentence };
-
-                    return new HttpResponseMessage( HttpStatusCode.BadRequest ) { Content = new StringContent( refusal.ToString( Newtonsoft.Json.Formatting.None ), Encoding.UTF8, "application/json" ) };
+                    return Refusal( BotRefusal.Value );
                 }
 
                 return Answer( BotAnswer( path, call ) );
@@ -1125,6 +1134,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
             }
 
             return path.EndsWith( "/chat_bot_channels" ) ? "{\"channels\":[]}" : "{\"posts\":[]}";
+        }
+
+        private static HttpResponseMessage Refusal( (string Code, string Sentence) refusal )
+        {
+            var body = new Newtonsoft.Json.Linq.JObject { ["code"] = "P0001", ["message"] = refusal.Code, ["hint"] = refusal.Sentence };
+
+            return new HttpResponseMessage( HttpStatusCode.BadRequest ) { Content = new StringContent( body.ToString( Newtonsoft.Json.Formatting.None ), Encoding.UTF8, "application/json" ) };
         }
 
         private static HttpResponseMessage Answer( string json )

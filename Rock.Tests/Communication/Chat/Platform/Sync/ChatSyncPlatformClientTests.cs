@@ -1027,6 +1027,52 @@ namespace Rock.Tests.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// A post answered by a gateway, or by a database that ran out of time, is no refusal of the
+        /// post: the platform is out of reach, so asking again is worth it. A refusal of what the
+        /// post holds is one, whoever words it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( HttpStatusCode.BadGateway, "<html>Bad gateway</html>", true )]
+        [DataRow( HttpStatusCode.InternalServerError, "{\"code\":\"57014\",\"message\":\"canceling statement due to statement timeout\"}", true )]
+        [DataRow( HttpStatusCode.Unauthorized, "{\"code\":\"PGRST303\",\"message\":\"JWT expired\"}", true )]
+        [DataRow( ( HttpStatusCode ) 429, "slow down", true )]
+        [DataRow( HttpStatusCode.OK, "<html>Back soon</html>", true )]
+        [DataRow( HttpStatusCode.ServiceUnavailable, "{\"code\":\"PT503\",\"message\":\"rpc.system_author_missing\"}", false )]
+        [DataRow( HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"authz.sender_not_allowed\"}", false )]
+        [DataRow( HttpStatusCode.Forbidden, "<html>Blocked</html>", false )]
+        [DataRow( HttpStatusCode.BadRequest, "{\"code\":\"22P05\",\"message\":\"unsupported Unicode escape sequence\"}", false )]
+        public void SystemMessage_AnsweredByAnythingButThePlatform_SaysWhetherItIsOutOfReach( HttpStatusCode status, string answer, bool isOutOfReach )
+        {
+            using ( var client = Client( StubHandler.Returning( status, answer ) ) )
+            {
+                var post = client.SendSystemMessageAsync( Guid.NewGuid(), "Hello", null, null, CancellationToken.None ).GetAwaiter().GetResult();
+
+                Assert.IsNull( post.Id );
+                Assert.AreEqual( isOutOfReach, post.Code == "rpc.unavailable", post.Code );
+            }
+        }
+
+        /// <summary>
+        /// A bot's post tells the two apart as well, beside whether it may have been made.
+        /// </summary>
+        [TestMethod]
+        [DataRow( HttpStatusCode.BadGateway, false )]
+        [DataRow( HttpStatusCode.Unauthorized, false )]
+        [DataRow( ( HttpStatusCode ) 429, false )]
+        [DataRow( HttpStatusCode.Forbidden, true )]
+        [DataRow( HttpStatusCode.BadRequest, true )]
+        public void BotPost_AnsweredByAnythingButThePlatform_SaysWhetherItWasTurnedAway( HttpStatusCode status, bool isTurnedAway )
+        {
+            using ( var client = Client( StubHandler.Returning( status, "<html>Not here</html>" ) ) )
+            {
+                var post = client.PostAsBotAsync( Guid.NewGuid(), Guid.NewGuid(), "Hello", null, 1, 1, CancellationToken.None ).GetAwaiter().GetResult();
+
+                Assert.IsNull( post.Code );
+                Assert.AreEqual( isTurnedAway, post.IsTurnedAway, post.Failure );
+            }
+        }
+
+        /// <summary>
         /// None deleted is an answer: the acknowledgement before landed and its answer was lost.
         /// </summary>
         [TestMethod]

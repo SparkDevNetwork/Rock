@@ -15,6 +15,7 @@
 // </copyright>
 //
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -84,6 +85,11 @@ namespace Rock.Communication.Chat.Platform.Contract
         /// </summary>
         private static readonly JObject _limits;
 
+        /// <summary>
+        /// The codes that refuse a call for good.
+        /// </summary>
+        private static readonly HashSet<string> _finalRefusals;
+
         #endregion
 
         #region Constructors
@@ -100,6 +106,7 @@ namespace Rock.Communication.Chat.Platform.Contract
             _publishedHash = contract["wire_hash"].Value<string>();
             _computedHash = HashColumnLists( contract );
             _limits = contract["limits"] as JObject;
+            _finalRefusals = new HashSet<string>( contract["final_refusals"]["codes"].Values<string>() );
         }
 
         #endregion
@@ -156,6 +163,17 @@ namespace Rock.Communication.Chat.Platform.Contract
             }
 
             return value.Value<int>();
+        }
+
+        /// <summary>
+        /// Whether the same call would only be refused again. A code the artifact does not list,
+        /// one added after it was made included, can pass.
+        /// </summary>
+        /// <param name="code">The refusal's code.</param>
+        /// <returns>True where trying again is of no use.</returns>
+        internal static bool IsFinalRefusal( string code )
+        {
+            return _finalRefusals.Contains( code );
         }
 
         /// <summary>

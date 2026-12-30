@@ -517,7 +517,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                             var failure = "the chat platform refused the call: HTTP " + ( int ) response.StatusCode;
 
                             // A gateway that gave up waiting says nothing of what the platform behind it did.
-                            return ReadBotRefusal( body ) ?? ( ( int ) response.StatusCode >= 500 ? BotCall<JToken>.Lost( failure ) : BotCall<JToken>.Failed( failure ) );
+                            return ReadBotRefusal( body ) ?? ( ( int ) response.StatusCode >= 500 ? BotCall<JToken>.Lost( failure ) : BotCall<JToken>.Failed( failure, IsTurnedAway( response.StatusCode ) ) );
                         }
                     }
                 }
@@ -665,6 +665,12 @@ namespace Rock.Communication.Chat.Platform.Sync
             public bool IsLost { get; private set; }
 
             /// <summary>
+            /// Whether the call itself was turned away in words that are not the platform's, so the
+            /// same call would be again.
+            /// </summary>
+            public bool IsTurnedAway { get; private set; }
+
+            /// <summary>
             /// Whether the call was answered.
             /// </summary>
             public bool IsOk => Code == null && Failure == null;
@@ -682,7 +688,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// No answer to read.
             /// </summary>
-            public static BotCall<T> Failed( string failure ) => new BotCall<T> { Failure = failure };
+            public static BotCall<T> Failed( string failure, bool isTurnedAway = false ) => new BotCall<T> { Failure = failure, IsTurnedAway = isTurnedAway };
 
             /// <summary>
             /// No answer to read, from a call that went out.
@@ -692,7 +698,7 @@ namespace Rock.Communication.Chat.Platform.Sync
             /// <summary>
             /// Another call's refusal or failure, carried over.
             /// </summary>
-            public static BotCall<T> From<TOther>( BotCall<TOther> other ) => new BotCall<T> { Code = other.Code, Sentence = other.Sentence, Failure = other.Failure, IsLost = other.IsLost };
+            public static BotCall<T> From<TOther>( BotCall<TOther> other ) => new BotCall<T> { Code = other.Code, Sentence = other.Sentence, Failure = other.Failure, IsLost = other.IsLost, IsTurnedAway = other.IsTurnedAway };
         }
 
         /// <summary>

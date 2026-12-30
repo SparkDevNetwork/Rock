@@ -17,9 +17,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
@@ -43,8 +45,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
     ///         shown to everyone in the room.
     ///     </para>
     ///     <para>
-    ///         Each test builds a one-action workflow type and runs the action the way the workflow
-    ///         engine does, against a stand-in for the chat platform that records every line.
+    ///         Each test builds a workflow type of the action and a last step, and runs the action the way
+    ///         the workflow engine does, or the whole workflow through the engine, against a stand-in
+    ///         for the chat platform that records every line.
     ///     </para>
     /// </remarks>
     [TestClass]
@@ -126,7 +129,324 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
 
         #endregion A direct message
 
+        #region A message that cannot be posted
+
+        /// <summary>
+        /// Refused for good, a post is not tried again: the workflow's log says why and the rest of
+        /// the workflow runs, as after a text message that could not be sent.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "authz.sender_not_allowed", "Only leaders can post here." )]
+        [DataRow( "rpc.bad_body", "This message is too long." )]
+        [DataRow( "rpc.channel_not_found", "This channel could not be found." )]
+        public void ALastingRefusalIsLoggedAndTheWorkflowGoesOn( string code, string sentence )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                scene.Platform.PostRefusal = (code, sentence);
+                var workflow = Start( rockContext, ChannelAction( Guid.NewGuid() ), "Hello" );
+
+                AssertWentOn( rockContext, workflow, code );
+                StringAssert.Contains( LogOf( workflow ), sentence );
+            }
+        }
+
+        /// <summary>
+        /// Refused by a platform that is out of reach, not ready or asks to wait, the same post is
+        /// made the next time the workflow runs, and what comes after it waits.
+        /// </summary>
+        [TestMethod]
+        [DataRow( null )]
+        [DataRow( "rpc.system_author_missing" )]
+        [DataRow( "rpc.rate_limited" )]
+        [DataRow( "rpc.maintenance" )]
+        [DataRow( "rpc.read_only" )]
+        [DataRow( "rpc.a_code_added_later" )]
+        public void ARefusalThatCanPassIsTriedAgain( string code )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                scene.Platform.IsPostFailing = code == null;
+                scene.Platform.PostRefusal = code == null ? ( (string, string)? ) null : (code, "Not now.");
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                var workflow = Start( rockContext, ChannelAction( room ), "Hello" );
+
+                AssertWaits( rockContext, workflow );
+
+                scene.Platform.IsPostFailing = false;
+                scene.Platform.PostRefusal = null;
+
+                WaitForAnotherRun( workflow );
+                AssertWentOn( rockContext, workflow, null );
+                Assert.AreEqual( "Hello", scene.Platform.Lines.Single().Body );
+            }
+        }
+
+        /// <summary>
+        /// A chat channel the platform has not heard of yet is one Rock is about to tell it of.
+        /// </summary>
+        [TestMethod]
+        public void AChannelChatHasNotTakenInYetIsTriedAgain()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                scene.Platform.PostRefusal = ("rpc.channel_not_found", "This channel could not be found.");
+                var workflow = Start( rockContext, ChannelAction( room ), "Hello" );
+
+                AssertWaits( rockContext, workflow );
+            }
+        }
+
+        /// <summary>
+        /// A sender chat has never heard of is introduced first. Where that push did not land, the
+        /// platform not knowing them says nothing of what they may do.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true )]
+        [DataRow( false )]
+        public void ASenderChatHasNotTakenInYetIsTriedAgain( bool isPushFailing )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                var sender = scene.AddChatPerson( "Ada" );
+                scene.Platform.IsPushFailing = isPushFailing;
+                scene.Platform.PostRefusal = ("authz.sender_not_allowed", "You can't post here.");
+                var settings = new Dictionary<string, string> { ["Channel"] = room.ToString(), ["Sender"] = scene.Alias( sender ).ToString() };
+                var workflow = Start( rockContext, MessageAction<ChatPlatformChannelMessageSend>( settings, true ), "Hello" );
+
+                if ( isPushFailing )
+                {
+                    AssertWaits( rockContext, workflow );
+                }
+                else
+                {
+                    AssertWentOn( rockContext, workflow, "authz.sender_not_allowed" );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Chat that is opening, or whose settings wait for the database's name, comes right without
+        /// anybody doing anything.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "opening" )]
+        [DataRow( "unreadable" )]
+        public void ChatThatIsNotReadyYetIsTriedAgain( string state )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                var workflow = Start( rockContext, ChannelAction( room ), "Hello" );
+                if ( state == "opening" )
+                {
+                    ChatPlatformConfigurationService.Change( rockContext, saved => saved.IsDoorOpen = false );
+                }
+
+                using ( state == "unreadable" ? ChatPlatformConfigurationService.OverrideDatabaseIdentity( string.Empty ) : null )
+                {
+                    AssertWaits( rockContext, workflow );
+                }
+            }
+        }
+
+        /// <summary>
+        /// No message is tried without end: a day after its turn came it is out of its time. The
+        /// turn comes with the activity, or with the end of the step before it, such as a delay,
+        /// and a first try is never the last.
+        /// </summary>
+        [TestMethod]
+        [DataRow( 25, null, true )]
+        [DataRow( 23, null, false )]
+        [DataRow( 72, 1, false )]
+        [DataRow( 72, 25, true )]
+        public void ARefusalThatDoesNotPassIsGivenUpAfterADay( int hoursSinceActivity, int? hoursSinceStepBefore, bool isGivenUp )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                scene.Platform.PostRefusal = ("rpc.maintenance", "Not now.");
+                var workflow = Start( rockContext, ChannelAction( Guid.NewGuid() ), "Hello" );
+                var activity = workflow.Activities.Single( a => a.ActivityTypeCache.Name == "Start" );
+                var step = activity.Actions.Single();
+                activity.ActivatedDateTime = RockDateTime.Now.AddHours( -hoursSinceActivity );
+                if ( hoursSinceStepBefore.HasValue )
+                {
+                    activity.Actions.Add( new WorkflowAction { ActionTypeId = step.ActionTypeId, Activity = activity, CompletedDateTime = RockDateTime.Now.AddHours( -hoursSinceStepBefore.Value ) } );
+                }
+
+                AssertWaits( rockContext, workflow );
+                WaitForAnotherRun( workflow );
+
+                if ( isGivenUp )
+                {
+                    AssertWentOn( rockContext, workflow, "rpc.maintenance" );
+                    StringAssert.Contains( LogOf( workflow ), "given up" );
+                }
+                else
+                {
+                    AssertWaits( rockContext, workflow );
+                }
+            }
+        }
+
+        [TestMethod]
+        [DataRow( "rpc.rate_limited", true )]
+        [DataRow( "authz.sender_not_allowed", false )]
+        public void ABotsRefusalFollowsTheSameRule( string code, bool isWaiting )
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var room = scene.Fixture.AddChannel( scene.Fixture.SharedGroupTypeId, "Announcements" );
+                scene.Platform.BotRefusal = (code, "Not like this.");
+                var bot = AddBot( scene );
+                var workflow = Start( rockContext, ChannelAction( room, bot ), "Hello" );
+
+                if ( isWaiting )
+                {
+                    AssertWaits( rockContext, workflow );
+                }
+                else
+                {
+                    AssertWentOn( rockContext, workflow, code );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Chat turned off may stay off for good, and a message posted when somebody turns it on
+        /// again months later would be out of its time.
+        /// </summary>
+        [TestMethod]
+        public void WithChatOffTheWorkflowGoesOn()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( rockContext, saved => saved.IsWanted = false );
+                var workflow = Start( rockContext, ChannelAction( Guid.NewGuid() ), "Hello" );
+
+                AssertWentOn( rockContext, workflow, "Chat is turned off." );
+            }
+        }
+
+        [TestMethod]
+        public void SettingsThatNameNothingAreLoggedAndTheWorkflowGoesOn()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                AssertWentOn( rockContext, Start( rockContext, MessageAction<ChatPlatformChannelMessageSend>( new Dictionary<string, string>(), true ), "Hello" ), "A valid channel group was not provided." );
+                AssertWentOn( rockContext, Start( rockContext, ChannelAction( Guid.NewGuid() ), " " ), "A message was not provided." );
+                AssertWentOn( rockContext, Start( rockContext, MessageAction<ChatPlatformDirectMessageSend>( new Dictionary<string, string>(), true ), "Hello" ), "A valid recipient person was not provided." );
+            }
+        }
+
+        /// <summary>
+        /// A person chat keeps out stays out, whoever writes to them.
+        /// </summary>
+        [TestMethod]
+        public void ADirectMessageToSomeoneChatKeepsOutIsLoggedAndTheWorkflowGoesOn()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo" );
+                scene.AddToBanList( bo );
+                var settings = new Dictionary<string, string> { ["Sender"] = scene.Alias( ada ).ToString(), ["Recipient"] = scene.Alias( bo ).ToString() };
+
+                AssertWentOn( rockContext, Start( rockContext, MessageAction<ChatPlatformDirectMessageSend>( settings, true ), "Hello" ), "door.target_not_eligible" );
+            }
+        }
+
+        #endregion A message that cannot be posted
+
         #region Support
+
+        private const string LastStatus = "The last step ran";
+
+        private static MessageActionType ChannelAction( Guid room, Guid? bot = null )
+        {
+            return MessageAction<ChatPlatformChannelMessageSend>( new Dictionary<string, string> { ["Channel"] = room.ToString(), ["Bot"] = bot?.ToString() }, fromAttribute: true );
+        }
+
+        /// <summary>
+        /// A bot that is on, made under the fixture's mark so its person goes with the fixture.
+        /// </summary>
+        private static Guid AddBot( ChatDoorScene scene )
+        {
+            var personId = scene.Fixture.AddPerson( "Herald" );
+
+            using ( var rockContext = new RockContext() )
+            {
+                var bot = new ChatBot { Guid = Guid.NewGuid(), PersonId = personId, IsActive = true };
+                new ChatBotService( rockContext ).Add( bot );
+                rockContext.SaveChanges();
+
+                return bot.Guid;
+            }
+        }
+
+        private static Rock.Model.Workflow Start( RockContext rockContext, MessageActionType actionType, string attributeValue )
+        {
+            var workflow = Rock.Model.Workflow.Activate( WorkflowTypeCache.Get( actionType.WorkflowTypeId ), "Chat message", rockContext );
+            workflow.SetAttributeValue( MessageAttributeKey, attributeValue );
+
+            return workflow;
+        }
+
+        private static string LogOf( Rock.Model.Workflow workflow )
+        {
+            return string.Join( Environment.NewLine, workflow.GetUnsavedLogEntries().Select( e => e.LogText ) );
+        }
+
+        /// <summary>
+        /// Runs the workflow as Rock does and checks that it ended, its log saying why the message
+        /// did not go where one is given.
+        /// </summary>
+        private static void AssertWentOn( RockContext rockContext, Rock.Model.Workflow workflow, string logged )
+        {
+            new WorkflowService( rockContext ).Process( workflow, out var errorMessages );
+
+            Assert.AreEqual( LastStatus, workflow.Status, string.Join( "; ", errorMessages ) );
+            Assert.IsFalse( workflow.IsActive );
+            if ( logged != null )
+            {
+                StringAssert.Contains( LogOf( workflow ), logged );
+            }
+        }
+
+        /// <summary>
+        /// The engine passes over an activity it processed at this very moment, which two runs of
+        /// its job never are.
+        /// </summary>
+        private static void WaitForAnotherRun( Rock.Model.Workflow workflow )
+        {
+            var last = workflow.Activities.Max( a => a.LastProcessedDateTime );
+            Assert.IsTrue( SpinWait.SpinUntil( () => RockDateTime.Now > last, 1000 ) );
+        }
+
+        /// <summary>
+        /// Runs the workflow as Rock does and checks that its chat step is still to be done.
+        /// </summary>
+        private static void AssertWaits( RockContext rockContext, Rock.Model.Workflow workflow )
+        {
+            Assert.IsFalse( new WorkflowService( rockContext ).Process( workflow, out var errorMessages ) );
+
+            Assert.IsTrue( errorMessages.Any() );
+            Assert.IsTrue( workflow.IsActive );
+            Assert.AreNotEqual( LastStatus, workflow.Status );
+            Assert.IsNull( workflow.Activities.Single( a => a.ActivityTypeCache.Name == "Start" ).Actions.First().CompletedDateTime );
+        }
 
         /// <summary>
         /// A direct message action between two people who already share a conversation, so the
@@ -173,6 +493,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
                 };
                 activityType.ActionTypes.Add( actionType );
 
+                // Another activity rather than another action: an error an action reports holds back
+                // every later activity, though the action itself is done.
+                var finishEntityTypeId = EntityTypeCache.Get( typeof( Rock.Workflow.Action.CompleteWorkflow ), true, rockContext ).Id;
+                Rock.Attribute.Helper.UpdateAttributes( typeof( Rock.Workflow.Action.CompleteWorkflow ), EntityTypeCache.Get<WorkflowActionType>().Id, "EntityTypeId", finishEntityTypeId.ToString(), rockContext );
+                var finish = new WorkflowActionType { Name = "Finish", IsActionCompletedOnSuccess = true, EntityTypeId = finishEntityTypeId };
+                var finishActivity = new WorkflowActivityType { Name = "Finish", IsActive = true, IsActivatedWithWorkflow = true, Order = 1 };
+                finishActivity.ActionTypes.Add( finish );
+
                 var workflowType = new WorkflowType
                 {
                     Guid = Guid.NewGuid(),
@@ -182,6 +510,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
                     WorkTerm = "Message"
                 };
                 workflowType.ActivityTypes.Add( activityType );
+                workflowType.ActivityTypes.Add( finishActivity );
 
                 new WorkflowTypeService( rockContext ).Add( workflowType );
                 rockContext.SaveChanges();
@@ -208,6 +537,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
                 actionType.SetAttributeValue( "Message", fromAttribute ? messageAttribute.Guid.ToString() : typed );
                 actionType.SaveAttributeValues( rockContext );
 
+                finish.LoadAttributes( rockContext );
+                finish.SetAttributeValue( "Status", LastStatus );
+                finish.SaveAttributeValues( rockContext );
+
                 return new MessageActionType
                 {
                     Component = ( ActionComponent ) Activator.CreateInstance( typeof( T ) ),
@@ -227,7 +560,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Workflow
                 var workflow = Rock.Model.Workflow.Activate( WorkflowTypeCache.Get( actionType.WorkflowTypeId ), "Chat message", rockContext );
                 workflow.SetAttributeValue( MessageAttributeKey, attributeValue );
 
-                var action = workflow.Activities.Single().Actions.Single();
+                var action = workflow.Activities.Single( a => a.ActivityTypeCache.Name == "Start" ).Actions.Single();
                 var isPosted = actionType.Component.Execute( rockContext, action, null, out var errorMessages );
 
                 Assert.IsTrue( isPosted, string.Join( "; ", errorMessages ) );

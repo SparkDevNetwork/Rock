@@ -753,6 +753,21 @@ namespace Rock.Communication.Chat.Platform.Sync
             }
 
             /// <summary>
+            /// Whether an answer without a code of the platform's own still turns the call itself
+            /// away, so the same call would be again. A server's error, a time that ran out, a limit
+            /// and a sign-in no longer good are about no call and pass.
+            /// </summary>
+            /// <param name="status">The response's status.</param>
+            /// <returns>True where making the same call again is of no use.</returns>
+            private static bool IsTurnedAway( HttpStatusCode status )
+            {
+                return ( int ) status >= 400 && ( int ) status < 500
+                    && status != HttpStatusCode.Unauthorized
+                    && status != HttpStatusCode.RequestTimeout
+                    && ( int ) status != 429;
+            }
+
+            /// <summary>
             /// Whether a refusal is the platform's own word about the rows a push carries. A gateway
             /// can answer with the same status and nothing said, which is about no row and comes
             /// right without one changing.
@@ -832,6 +847,13 @@ namespace Rock.Communication.Chat.Platform.Sync
                         // text for a log in the details, as the data API reports a raise.
                         var code = ( string ) answer?["message"] ?? "HTTP " + ( int ) response.StatusCode;
                         NoteRefusal( code );
+
+                        // Any other words are a gateway's or the database's own.
+                        if ( !PlatformCodeShape.IsMatch( code ) )
+                        {
+                            return (null, IsTurnedAway( response.StatusCode ) ? "rpc.bad_request" : "rpc.unavailable", "the chat platform could not take the post: " + code);
+                        }
+
                         var sentence = ( string ) answer?["hint"] ?? ( string ) answer?["details"] ?? "the chat platform refused the post";
 
                         return (null, code, sentence);

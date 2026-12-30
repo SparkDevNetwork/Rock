@@ -34,8 +34,9 @@ namespace Rock.Workflow.Action.Communications
     /// The administrator who built the workflow is the one acting, so the recipient's Open DM
     /// setting and the sender's right to start conversations are not asked; anyone chat itself
     /// keeps out, such as someone on the Ban List, inactive or under the minimum age, is still
-    /// refused. The action waits for the message to land and fails with the chat platform's
-    /// reason when it does not.
+    /// refused. The action waits for the message to land. When chat is out of reach, not ready or asks
+    /// to wait, the action fails and is tried again when the workflow next runs, for a day. Any other
+    /// refusal is written to the workflow's log and the workflow goes on.
     /// </remarks>
     [ActionCategory( "Communications" )]
     [Description( "Sends a direct message in chat from one person to another, making the conversation when they have none." )]
@@ -88,7 +89,10 @@ namespace Rock.Workflow.Action.Communications
         /// <param name="action">The action.</param>
         /// <param name="entity">The entity.</param>
         /// <param name="errorMessages">The error messages.</param>
-        /// <returns><see langword="true"/> if the message was posted; <see langword="false"/> otherwise.</returns>
+        /// <returns>
+        /// <see langword="false"/> if the message was not posted and trying again can help;
+        /// <see langword="true"/> otherwise.
+        /// </returns>
         public override bool Execute( RockContext rockContext, WorkflowAction action, object entity, out List<string> errorMessages )
         {
             errorMessages = new List<string>();
@@ -96,33 +100,28 @@ namespace Rock.Workflow.Action.Communications
             var recipient = GetPersonFromAttributeValue( action, AttributeKey.Recipient, true, rockContext );
             if ( recipient == null )
             {
-                errorMessages.Add( "A valid recipient person was not provided." );
-                return false;
+                action.AddLogEntry( "A valid recipient person was not provided.", true );
+                return true;
             }
 
             var sender = GetPersonFromAttributeValue( action, AttributeKey.Sender, true, rockContext );
             if ( sender == null )
             {
-                errorMessages.Add( "A valid sender person was not provided." );
-                return false;
+                action.AddLogEntry( "A valid sender person was not provided.", true );
+                return true;
             }
 
             var message = GetTextOrAttributeValueWithLavaInTextOnly( action, AttributeKey.Message, GetMergeFields( action ) );
 
             if ( message.IsNullOrWhiteSpace() )
             {
-                errorMessages.Add( "A message was not provided." );
-                return false;
+                action.AddLogEntry( "A message was not provided.", true );
+                return true;
             }
 
             var outcome = ChatDoorHelper.SendWorkflowDirectMessage( sender.Id, recipient.Id, message, ChatPlatformConfigurationService.Read() );
-            if ( outcome.Code != ChatDoorHelper.OkCode )
-            {
-                errorMessages.Add( string.Format( "The chat message was not sent: {0}: {1}", outcome.Code, outcome.Message ) );
-                return false;
-            }
 
-            return true;
+            return ChatDoorHelper.IsWorkflowStepDone( action, outcome, errorMessages );
         }
     }
 }
