@@ -73,6 +73,8 @@ error exists. It reads the framework through its built declarations, so `npm run
 counting inherited members and Rock's camelCase as the declaration generator does: a member that
 exists only in C# is read by nothing typed, so the type check alone cannot see it.
 
+`built-files.test.mjs`, one of the gates' own tests, holds the blocks build to what the chat asks of it: it builds a chat file and fails unless it is minified with its source map beside it, and fails when any other block is minified or the build writes other files than Rock's shared command would. The folders minified are the `minify` list in `Rock.JavaScript.Obsidian.Blocks/obsidian.config.json`. Build with `npm run build` there: `npx obsidian-build` does not know that list and writes the chat unminified.
+
 `check-contract.mjs` fails when Rock's vendored wire contract differs by a byte from the platform's, read from `CHAT_PLATFORM_CONTRACT` or else a platform checkout beside this repository; with neither, it says it skipped and passes.
 
 `ci.mjs` builds the unit test project and what it depends on, rather than the solution: the point is

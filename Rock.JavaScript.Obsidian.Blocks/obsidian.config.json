@@ -2,6 +2,9 @@
     "source": "src",
     "destination": "../RockWeb/Obsidian/Blocks",
     "copy": true,
+    "minify": [
+        "Communication/Chat"
+    ],
     "staticFiles": {
         "includeExtensions": [
         ]
