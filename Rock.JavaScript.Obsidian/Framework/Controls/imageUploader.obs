@@ -168,6 +168,8 @@
     const emit = defineEmits<{
         (e: "update:modelValue", value: ListItemBag | null | undefined): void;
         (e: "imageUploaded"): void;
+        /** An upload began, or ended with or without an image. */
+        (e: "update:isUploading", value: boolean): void;
         (e: "imageRemoved"): void;
         (e: "cropped", /** The local URL of cropped image */value: string): void;
     }>();
@@ -547,8 +549,7 @@
             emit("imageUploaded");
         }
         catch (e) {
-            // Show any error message we got.
-            resetFileSelection();
+            // Show any error message we got. The image chosen before stays, since nothing replaced it.
             handleError(e);
         }
         finally {
@@ -724,6 +725,10 @@
     // Watch for changes to our internal values and update the model value.
     watch(internalValue, () => {
         emit("update:modelValue", internalValue.value ?? undefined);
+    });
+
+    watch(isUploading, () => {
+        emit("update:isUploading", isUploading.value);
     });
 
     /**

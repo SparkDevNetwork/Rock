@@ -15,6 +15,7 @@
         <template #innerLabel>
             <span v-if="useCustom" class="selected-icon custom-icon"><i :class="customIcon"></i></span>
             <span v-else-if="icon?.IconSvg" class="selected-icon svg-icon" v-html="icon?.IconSvg"></span>
+            <span v-else-if="emptyIconCssClass" class="selected-icon custom-icon"><i :class="emptyIconCssClass"></i></span>
             <span v-else class="selected-icon svg-icon"><svg height=16 width=16 viewbox="0 0 16 16"><!-- Empty Icon --></svg></span>
         </template>
 
@@ -100,6 +101,18 @@
             type: String as PropType<string>,
             default: ""
         },
+
+        /** The libraries to offer, each by the address Rock lists it with, or none to offer them all. */
+        onlyLibraries: {
+            type: Array as PropType<string[]>,
+            required: false
+        },
+
+        /** The icon to show while none is chosen, for something that then has one of its own. */
+        emptyIconCssClass: {
+            type: String as PropType<string>,
+            required: false
+        }
     });
 
     const emit = defineEmits<{
@@ -324,7 +337,7 @@
             const response = await http.post<ListItemBag[]>("/api/v2/Controls/IconPickerGetIconLibraries", undefined, options);
 
             if (response.isSuccess && response.data) {
-                libraries.value = response.data;
+                libraries.value = response.data.filter(l => !props.onlyLibraries || props.onlyLibraries.includes(l.value ?? ""));
 
                 if (library.value === "") {
                     library.value = libraries.value[0]?.value ?? "";
