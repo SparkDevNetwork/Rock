@@ -384,7 +384,7 @@ export function notifyOptionsFor(kind: string | null, hasHighlightWords = false)
 export const meTitles: Record<MeKey, string> = {
     profile_details: "Show public profile details",
     open_dm: "Anyone can message me",
-    reaction_push: "Reactions to my messages"
+    reaction_push: "Notify me about reactions to my messages"
 };
 
 /** The field of me each switch writes. */

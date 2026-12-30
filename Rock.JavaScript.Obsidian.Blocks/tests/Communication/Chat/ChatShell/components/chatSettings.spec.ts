@@ -1096,10 +1096,10 @@ describe("this browser's notifications", () => {
         const w = mountSettings({ section, push: "offered" });
 
         expect(switchOf(w, "reaction_push").attributes("aria-checked")).toBe("true");
-        expect(plain(w.get("[data-testid='switch-reaction_push']").text())).toBe("Reactions to my messages");
+        expect(plain(w.get("[data-testid='switch-reaction_push']").text())).toBe("Notify me about reactions to my messages");
 
         await w.setProps({ push: "on" });
-        expect(plain(w.get("[data-testid='switch-reaction_push']").text())).toBe("Reactions to my messages");
+        expect(plain(w.get("[data-testid='switch-reaction_push']").text())).toBe("Notify me about reactions to my messages");
 
         await switchOf(w, "reaction_push").trigger("click");
         expect(w.emitted("toggle")).toEqual([["reaction_push", false]]);
