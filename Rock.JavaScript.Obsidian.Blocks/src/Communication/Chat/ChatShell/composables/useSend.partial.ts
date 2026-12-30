@@ -635,6 +635,9 @@ export type Sender = {
     /** The person's pending and failed rows in a channel, oldest first. */
     pending: (channelId: string) => PendingMessage[];
 
+    /** The unsent rows that draw a quote, a forward's among them. */
+    quoting: () => PendingMessage[];
+
     /** The failed rows asked for, oldest first. A forward's note stays the forward dialog's. */
     failedRows: (isAsked: (row: PendingMessage) => boolean) => PendingMessage[];
 
@@ -1136,6 +1139,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         pending: (channelId: string): PendingMessage[] => rows.filter(row => row.channelId === channelId),
 
+        quoting: () => rows.filter(row => row.quoted),
+
         failedRows: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row)),
 
         endGuest,
@@ -1341,6 +1346,7 @@ export function quotePreview(message: TimelineMessage): QuotedMessage {
         pieces: message.pieces ?? null,
         attachments: message.attachments ?? null,
         created_at: message.created_at,
+        ...(message.parent_id ? { parent_id: message.parent_id } : {}),
         ...(message.deleted_at ? { deleted_at: message.deleted_at } : {}),
         ...(message.visibility && message.visibility !== "visible" ? { visibility: message.visibility } : {}),
         ...(message.blocked ? { blocked: true } : {})

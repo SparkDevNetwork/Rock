@@ -252,13 +252,14 @@ export type Threads = {
 
     /**
      * The person's topic was joined again, so replies in any room may have been missed: the list,
-     * while shown, is read again. The open thread is read by its own room's catch-up.
+     * while shown, is read again. The open thread is read by its own room's catch-up. With rooms
+     * named, the list is read only if it holds a thread of one.
      */
-    rejoined: () => void;
+    rereadList: (rooms?: ReadonlySet<string>) => void;
 
     /**
-     * What the threads hold on screen may be out of date in a way no event describes, as when the
-     * people the person blocked change: the list, while shown, and the open thread read again.
+     * The open thread may be out of date in a way no event describes, as when the people the person
+     * blocked change, so it is read again.
      */
     resync: () => void;
 
@@ -1075,8 +1076,8 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     });
 
     /** Reads the list again, in place, while it is shown. */
-    function rereadList(): void {
-        if (isListShown) {
+    function rereadList(rooms?: ReadonlySet<string>): void {
+        if (isListShown && (!rooms || state.list.rows.some(row => rooms.has(row.channel_id)))) {
             void fetchList("refresh");
         }
     }
@@ -1375,13 +1376,12 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             change();
         },
 
-        rejoined: rereadList,
+        rereadList,
 
         resync: (): void => {
             if (isStopped) {
                 return;
             }
-            rereadList();
             // a first page the connection failed has nothing to lay over, so the thread opens again
             const open = state.thread;
             if (open?.error && isConnectionCause(open.error)) {

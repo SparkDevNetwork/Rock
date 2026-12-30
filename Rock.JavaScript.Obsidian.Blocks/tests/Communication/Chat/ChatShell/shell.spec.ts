@@ -7072,13 +7072,14 @@ describe("the live sidebar", () => {
         async function listAgain(h: ReturnType<typeof build>, rev: number): Promise<void> {
             const list = snapshot();
             h.bootstrap.value = { ...list, channels: list.channels.map(row => row.channel_id === channelB ? { ...row, rev } : row) };
-            await jest.advanceTimersByTimeAsync(270_000);
+            // only until the list is read, so that no read it brings is given up on
+            for (const read = h.counts.bootstraps; h.counts.bootstraps === read;) {
+                await jest.advanceTimersByTimeAsync(1_000);
+            }
             await settle();
         }
 
-        const withdrawnTabs: Tab[] = ["mentions", "search"];
-
-        test.each(withdrawnTabs)("%s lets go of words deleted in a room that is not open once the list says the room moved, and reads nothing while none has", async tab => {
+        test.each(tabs)("%s lets go of words deleted in a room that is not open once the list says the room moved, and reads nothing while none has", async tab => {
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
             const h = await startedLive();
             await listAgain(h, 4);
@@ -7095,6 +7096,78 @@ describe("the live sidebar", () => {
             await listAgain(h, 6);
             expect(reads()).toBe(before + 1);
             expect(wordsOf(h, tab)).toEqual([]);
+            await h.shell.stop();
+        });
+
+        test.each(tabs)("%s says so when reading those words again fails, rather than keeping them in silence", async tab => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const h = await startedLive();
+            await listAgain(h, 4);
+            h.listAnswers[calls[tab]] = () => across(tab, 20);
+            await openTab(h, tab);
+            await settle();
+
+            h.listAnswers[calls[tab]] = () => fakeResponse(500, { code: "57014", message: "canceling statement due to statement timeout" });
+            await listAgain(h, 6);
+            expect(errorOf(h, tab)?.code).toBe("rpc.server_error");
+
+            h.listAnswers[calls[tab]] = () => ({ [tab === "search" ? "results" : tab]: [], has_more: false });
+            await listAgain(h, 7);
+            expect(wordsOf(h, tab)).toEqual([]);
+            expect(errorOf(h, tab)).toBeNull();
+            await h.shell.stop();
+        });
+
+        test("an unsent forward of a message in another room, and a waiting quote whose read failed, empty with a later list", async () => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const h = await startedLive();
+            await listAgain(h, 4);
+            const original = page(5).messages[0] as TimelineMessage;
+            h.sendRefusals.value = [{ status: 500, body: { code: "XX000", message: "boom" } }];
+            const { forwards } = h.shell;
+            forwards.ask(channelB, original);
+            forwards.chooseRoom({ channel_id: channelA, name: "Facilities", is_public: true, icon_url: null } as Parameters<typeof forwards.chooseRoom>[0]);
+            await forwards.confirm();
+            await settle();
+            const row = h.shell.sender.pending(channelA)[0];
+            expect(row).toMatchObject({ status: "failed", quoted: { body: "m5" } });
+            const place = quoteKey(channelA);
+            h.shell.messageActions.startQuote(place, original, { kind: "reply", quoted: row.quoted!, channelId: channelB });
+
+            await listAgain(h, 6);
+            expect(h.history[channelB]).toHaveLength(1);
+            h.history[channelB].shift()!.resolve(fakeResponse(500, { code: "57014", message: "canceling statement due to statement timeout" }));
+            await settle();
+            // the list read at once for the failed call asks for nothing
+            await jest.advanceTimersByTimeAsync(5_000);
+            await settle();
+            expect(h.history[channelB]).toHaveLength(0);
+            // the room has not moved since, and is asked again for the read that failed
+            await listAgain(h, 6);
+            h.history[channelB].shift()!.resolve(fakeResponse(200, { ...page(5), messages: [{ ...original, body: null, deleted_at: "2026-10-19T10:00:00Z" }], rev: 6 }));
+            await settle();
+
+            expect(h.shell.sender.pending(channelA)[0].quoted?.body).toBeNull();
+            expect(h.shell.messageActions.state.quotes[place].body).toBeNull();
+            await listAgain(h, 6);
+            expect(h.history[channelB]).toHaveLength(0);
+            await h.shell.stop();
+        });
+
+        test("New message's look at a found conversation lets go of words deleted there since", async () => {
+            const h = await startedLive();
+            h.foundDm.value = channelB;
+            h.shell.directMessages.begin([{ person_alias_guid: "ben-okafor", nick_name: "Ben", last_name: "Okafor", avatar_url: null, campus_id: null } as PersonRow]);
+            await settle();
+            h.history[channelB].shift()!.resolve(fakeResponse(200, { ...page(10), rev: 10 }));
+            await settle();
+            expect(h.shell.directMessages.recent?.map(message => message.body)).toEqual(["m10"]);
+
+            tellToReadAgain(h);
+            await settle();
+            h.history[channelB].shift()!.resolve(fakeResponse(200, { ...page(10), messages: [], rev: 11 }));
+            await settle();
+            expect(h.shell.directMessages.recent).toEqual([]);
             await h.shell.stop();
         });
 

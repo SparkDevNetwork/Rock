@@ -206,6 +206,9 @@ export type DirectMessages = {
     /** The last few messages of the conversation found, oldest first; null until read, or when the read failed. */
     recent: TimelineMessage[] | null;
 
+    /** The found conversation's look may be out of date, so it is read again; with rooms named, only if it is of one. */
+    resync: (rooms?: ReadonlySet<string>) => void;
+
     /** A refusal Rock gave about one of the people chosen, for the strip that offers to take them out. */
     refused: { person: PersonRow, text: string } | null;
 
@@ -847,6 +850,13 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     return Object.assign(state, {
         retryLookup: lookUp,
+
+        resync: (rooms?: ReadonlySet<string>): void => {
+            const { channelId } = state.lookup;
+            if (state.recent && channelId && (!rooms || rooms.has(channelId))) {
+                void readRecent(lookupGeneration, channelId);
+            }
+        },
 
         giveBack: (message: ReturnedMessage): void => {
             if (!sayReturned(message)) {

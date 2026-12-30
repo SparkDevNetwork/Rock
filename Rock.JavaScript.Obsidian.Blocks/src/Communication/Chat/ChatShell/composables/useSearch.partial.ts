@@ -521,8 +521,8 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
     /**
      * Reads the search on screen again, as many pages as are held, and lays the answer in place once
-     * it is whole, so the person keeps their place. A search asked meanwhile is the newer answer, and
-     * a read that fails leaves the rows for the next.
+     * it is whole, so the person keeps their place. A search asked meanwhile is the newer answer. A
+     * read that fails says so over the rows, with Try again.
      */
     async function rereadRows(searchAsk: SearchAsk): Promise<void> {
         const thisAsk = generation;
@@ -533,7 +533,11 @@ export function createSearch(dependencies: SearchDependencies): Search {
         let cursor: string | null = null;
         do {
             const result = await send(searchAsk, cursor);
-            if (isStopped || thisAsk !== generation || thisRead !== rowsRead || !result.ok) {
+            if (isStopped || thisAsk !== generation || thisRead !== rowsRead) {
+                return;
+            }
+            if (!result.ok) {
+                state.error = result.error;
                 return;
             }
             const page = (result.data && typeof result.data === "object" ? result.data : {}) as Record<string, unknown>;
@@ -1033,11 +1037,15 @@ export function createSearch(dependencies: SearchDependencies): Search {
             if (isStopped) {
                 return;
             }
-            if (!rooms && state.error && isConnectionCause(state.error) && state.ranQuery !== null) {
-                void runQuery(state.ranQuery);
+            // rows kept under a failure are as old as any, so the search that failed runs again for them too
+            const isHeld = isShown && state.rows.some(row => !rooms || rooms.has(row.channel_id));
+            if (state.error && state.ranQuery !== null) {
+                if (isHeld || (!rooms && isConnectionCause(state.error))) {
+                    void runQuery(state.ranQuery);
+                }
             }
             // a search on its way brings the newer answer
-            else if (isShown && shownAsk && !state.isLoading && (!rooms || state.rows.some(row => rooms.has(row.channel_id)))) {
+            else if (isHeld && shownAsk && !state.isLoading) {
                 void rereadRows(shownAsk);
             }
             if (!rooms && state.files.error && isConnectionCause(state.files.error)) {

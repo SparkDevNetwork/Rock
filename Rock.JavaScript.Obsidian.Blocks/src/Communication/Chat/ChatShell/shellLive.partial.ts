@@ -24,6 +24,7 @@ import { classifyPlatformError, endLostReads, inRoomKind, isConnectionCause } fr
 import type { Connection } from "./connection.partial";
 import type { CallResult } from "./platformCall.partial";
 import { isTimelineMessage } from "./heldMessage.partial";
+import { revOf } from "./revisions.partial";
 import { isOwnMessage } from "./feedLayout.partial";
 import type { ChannelLast } from "./stores/channelStore.partial";
 import type { RealtimeHubDependencies } from "./composables/useRealtimeHub.partial";
@@ -31,7 +32,7 @@ import type { BlocksChange } from "./composables/useBlocks.partial";
 import type { MeSettings } from "./composables/usePrefs.partial";
 import type { ChatShell, ShellState } from "./shell.partial";
 import type { UnreadMarks } from "./composables/useMarkRead.partial";
-import { ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatError, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
+import { ChannelReadEvent, ChannelUnreadEvent, ChatBadge, ChatError, HistoryPage, MarkReadResult, MessageCreatedEvent, ReactionFavorite, RoomRangEvent, SidebarRow, TimelineMessage, UnreadMention } from "./types.partial";
 
 /**
  * The longest a viewer waits before fetching a new token when the channel on screen changed, or
@@ -48,6 +49,9 @@ const channelChangedWaitMs = 5_000;
  * in 30 seconds.
  */
 const resyncWaitMs = 20_000;
+
+/** The least wait before the original of a quote, whose read failed, is read again with the list. An estimate. */
+const originalsRetryMs = 60_000;
 
 /**
  * The longest wait after words from Realtime this client does not know, an estimate. Each new
@@ -375,6 +379,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** The resyncs whose list is still on its way, each of which reads what the panels hold once it is in. */
     let resyncsOut = 0;
 
+    /** The originals whose read failed, by id, and when, which a later list read asks for again. */
+    const originalsOwed = new Map<number, number>();
+
     // The room whose facts were asked for and never came, which the next sidebar read asks for again.
     let factsOwed: string | null = null;
 
@@ -457,7 +464,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         isScreenOwed = false;
         members.rejoined();
         mentions.resync();
-        threads.rejoined();
+        threads.rereadList();
         rereadFacts(state.activeChannelId);
     }
 
@@ -727,7 +734,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             }
         }
 
-        if (moved.size > 0 && resyncsOut === 0) {
+        if (resyncsOut === 0) {
             rereadHeld(moved);
         }
 
@@ -842,21 +849,68 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
 
     /**
      * Reads again the messages held outside a conversation's own view, whose topic this page may not
-     * hear: Search, the inbox and the quotes waiting in a box.
+     * hear: every list across rooms, New message's look at the conversation found, and the originals
+     * quoted. A holder added is added here when it can hold a message of a room that is not open.
      *
      * @param rooms The rooms whose messages are read again; every room when left out.
      */
     function rereadHeld(rooms?: ReadonlySet<string>): void {
+        threads.rereadList(rooms);
         mentions.resync(rooms);
         search.resync(rooms);
-        messageActions.resync(rooms);
+        directMessages.resync(rooms);
+        rereadOriginals(rooms);
     }
 
     /**
-     * Every holder of messages masks again what it holds, in place, and so does who is typing. The
-     * found conversation's look is a snapshot resync does not read, and of a quote waiting in a
-     * composer it learns only that the original changed, so after an unblock both stay withheld,
-     * the safe side, until the person looks again.
+     * Reads again the originals of the quotes waiting in a box and of the person's unsent messages,
+     * each by a page of one that ends at it, through the one way in for what is read: a deletion or
+     * a hide found there reaches every view that holds it.
+     *
+     * @param rooms The rooms whose originals are read again; every room when left out.
+     */
+    function rereadOriginals(rooms?: ReadonlySet<string>): void {
+        const { quotes, crossings } = messageActions.state;
+        const held = [
+            ...Object.entries(quotes).map(([key, quote]) => ({ channelId: crossings[key] ? crossings[key].channelId : key.split("/")[0], quote })),
+            ...sender.quoting().map(row => ({ channelId: row.quoteKind ? row.quoteChannelId : row.channelId, quote: row.quoted! }))
+        ];
+        // A failed call has the connection's owner read the list at once, which would otherwise ask
+        // again at round-trip speed for as long as the read fails.
+        const isDue = (id: number): boolean => Date.now() - (originalsOwed.get(id) ?? Number.POSITIVE_INFINITY) >= originalsRetryMs;
+        // several unsent messages can quote one original
+        const originals = new Map(held.filter(({ channelId, quote }) => channelId && !quote.deleted_at).map(original => [original.quote.id, original]));
+        originals.forEach(({ channelId, quote }, id) => {
+            if (!channelId || (rooms && !rooms.has(channelId) && !isDue(id))) {
+                return;
+            }
+            const asked = timelines.revisions.sequence;
+            // the platform's own argument names
+            /* eslint-disable @typescript-eslint/naming-convention */
+            const page = { p_before_id: id + 1, p_limit: 1 };
+            void (typeof quote.parent_id === "number"
+                ? call("chat_get_thread_history", { p_root_id: quote.parent_id, ...page })
+                : call("chat_get_history", { p_channel_id: channelId, p_after_id: null, ...page })
+            ).then(result => {
+                /* eslint-enable @typescript-eslint/naming-convention */
+                if (!result.ok) {
+                    originalsOwed.set(id, Date.now());
+                    return;
+                }
+                originalsOwed.delete(id);
+                const read = (result.data as Partial<HistoryPage> | null)?.messages?.find(message => message.id === id);
+                if (read && !isStopped()) {
+                    timelines.revisions.read(channelId, read, revOf(result.data), asked);
+                }
+            });
+        });
+    }
+
+    /**
+     * Every holder of messages masks again what it holds, in place, and so does who is typing. A
+     * holder added here is added to resync, or to rereadHeld, when what it holds can be read again.
+     * Of a quote waiting in a composer that learns only that the original changed, so after an
+     * unblock it stays withheld, the safe side, until the person quotes it again.
      */
     function remask(added: readonly string[], asOf: number | null): void {
         timelines.revisions.remask(added);

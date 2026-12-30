@@ -135,12 +135,18 @@ describe("the list panel", () => {
         expect(w.emitted("refresh")).toHaveLength(1);
     });
 
-    test("says what a first page brought as it lands, and that the list is up to date once a refresh ends", async () => {
+    test("says what a first page brought as it lands, and that the list is up to date once a refresh the person asked for ends", async () => {
         const w = draw({ isLoading: true });
 
         await w.setProps({ isLoading: false });
         expect(said()).toBe("3 mentions");
 
+        // a list that reads itself again says nothing of it
+        await w.setProps({ isRefreshing: true });
+        await w.setProps({ isRefreshing: false });
+        expect(said()).toBe("3 mentions");
+
+        await w.get("[data-testid='mentions-refresh']").trigger("click");
         await w.setProps({ isRefreshing: true });
         await w.setProps({ isRefreshing: false });
         expect(said()).toBe("Mentions are up to date");

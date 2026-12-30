@@ -20,7 +20,7 @@
             <div v-if="failure" class="chat-ls-err" :data-testid="`${name}-error`">
                 <Icon name="alert" size="sm" />
                 <span>{{ failure }}</span>
-                <Button class="chat-lp-retry" size="sm" @click="emit('refresh')">Try again</Button>
+                <Button class="chat-lp-retry" size="sm" @click="onRefresh()">Try again</Button>
             </div>
 
             <EmptyState v-if="isWaiting" :text="waitingSentence" :data-testid="`${name}-waiting`" />
@@ -252,9 +252,13 @@
 
     // #endregion Values
 
+    /** Whether the person asked for the refresh out, which alone is told as it ends: a list also reads itself again. */
+    let isRefreshAsked = false;
+
     // #region Event Handlers
 
     function onRefresh(): void {
+        isRefreshAsked = true;
         // a refresh already out answers for this press too
         if (!props.isRefreshing) {
             emit("refresh");
@@ -281,6 +285,9 @@
     // #region Watchers
 
     watch([() => props.isLoading, () => props.loadedQuery], ([isLoading, query], [wasLoading, previousQuery]) => {
+        if (wasLoading && !isLoading) {
+            isRefreshAsked = false;
+        }
         const isNewAnswer = wasLoading || (query !== null && previousQuery !== null && query !== previousQuery);
         if (isNewAnswer && !isLoading && !props.error && !isWaiting.value && props.loadedSentence) {
             announce(props.loadedSentence);
@@ -288,8 +295,11 @@
     });
 
     watch(() => props.isRefreshing, (isRefreshing, wasRefreshing) => {
-        if (wasRefreshing && !isRefreshing && !props.error && props.upToDateSentence) {
-            announce(props.upToDateSentence);
+        if (wasRefreshing && !isRefreshing) {
+            if (isRefreshAsked && !props.error && props.upToDateSentence) {
+                announce(props.upToDateSentence);
+            }
+            isRefreshAsked = false;
         }
     });
 

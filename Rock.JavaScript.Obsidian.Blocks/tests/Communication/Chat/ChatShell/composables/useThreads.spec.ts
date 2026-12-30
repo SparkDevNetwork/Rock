@@ -1029,12 +1029,12 @@ describe("a resync, as when the people blocked change", () => {
     test("the list is read again only while it is shown", async () => {
         const h = await setup();
         await h.threads.openList(channel);
-        h.threads.resync();
+        h.threads.rereadList();
         await settle();
         const shown = h.callsTo("chat_list_threads").length;
         h.threads.closeList();
 
-        h.threads.resync();
+        h.threads.rereadList();
         await settle();
 
         expect(shown).toBe(2);
