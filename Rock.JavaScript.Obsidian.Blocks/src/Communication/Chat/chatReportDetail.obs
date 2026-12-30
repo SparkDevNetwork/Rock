@@ -289,7 +289,7 @@
 
         return theCase.value?.isFromModerator
             ? { text: "Restored", cssClass: "label-default" }
-            : { text: "Reported", cssClass: "label-warning" };
+            : { text: "Reported", cssClass: "label-default" };
     });
 
     /** Why a person case has no conversation, and where its first report came from. */

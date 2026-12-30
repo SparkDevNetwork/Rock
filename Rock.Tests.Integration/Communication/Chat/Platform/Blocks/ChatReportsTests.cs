@@ -542,10 +542,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
-        /// A case page left open restores nothing that another case removed since, and says what happened.
+        /// A case page left open neither restores nor removes what another case removed since, and says
+        /// what happened by what was pressed.
         /// </summary>
         [TestMethod]
-        public void ARemovalUnderAnotherReportIsSaidPlainly()
+        [DataRow( "restore", "last removed under another report" )]
+        [DataRow( "remove", "already removed, under another report" )]
+        public void ARemovalUnderAnotherReportIsSaidPlainly( string action, string expected )
         {
             using ( var scene = new ReportsScene() )
             {
@@ -554,10 +557,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
                 scene.Platform.ActRefusal = "rpc.case_conflict";
 
-                var result = scene.CreateDetail( moderator ).Act( 1, "restore" );
+                var result = scene.CreateDetail( moderator ).Act( 1, action );
 
                 Assert.AreEqual( HttpStatusCode.BadRequest, result.StatusCode );
-                StringAssert.Contains( result.Error, "last removed under another report" );
+                StringAssert.Contains( result.Error, expected );
             }
         }
 

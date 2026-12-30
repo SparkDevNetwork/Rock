@@ -247,6 +247,8 @@ describe("an open message case", () => {
         expect(rows.map(r => r.get(".chat-report-message-name").text())).toEqual(["Marco Alvarez", "Ted Decker", "Cindy Decker"]);
         expect(rows[2].classes()).toContain("is-subject");
         expect(rows[2].get(".label").text()).toBe("Reported");
+        // Rock's warning label is the row's own amber, which nobody can read on it.
+        expect(rows[2].get(".label").classes()).toContain("label-default");
         expect(rows[0].get(".chat-report-message-time").text()).toBe("12/4/2026 1:52 PM");
         expect(w.text()).toContain("The reported message and the 2 before it, as members saw them when it was reported.");
     });
