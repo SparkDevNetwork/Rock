@@ -48,7 +48,7 @@ const channelChangedWaitMs = 5_000;
  * this wait they make about three reads a second. It ends before a room is told again, at most once
  * in 30 seconds.
  */
-const resyncWaitMs = 20_000;
+export const resyncWaitMs = 20_000;
 
 /**
  * The least wait after a read of rereadHeld failed before the list brings another, an estimate. A
@@ -235,7 +235,7 @@ type SpreadWait = {
  *
  * @returns The wait.
  */
-function createSpreadWait(read: () => void, isStopped: () => boolean): SpreadWait {
+export function createSpreadWait(read: () => void, isStopped: () => boolean): SpreadWait {
     let timer: ReturnType<typeof setTimeout> | null = null;
     return {
         get isPending(): boolean {

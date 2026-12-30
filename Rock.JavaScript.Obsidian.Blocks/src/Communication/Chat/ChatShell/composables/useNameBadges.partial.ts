@@ -17,6 +17,7 @@
 import { computed, inject, InjectionKey, reactive, Ref, ref, shallowReactive, watch, watchEffect } from "vue";
 import type { ChatBadge } from "../types.partial";
 import type { ShellCall } from "../shellCall.partial";
+import { createSpreadWait, resyncWaitMs } from "../shellLive.partial";
 import type { RealtimeClientLike } from "./useRealtimeHub.partial";
 
 /** Only badges the church still lists, in its order. */
@@ -71,13 +72,23 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
     let generation = 0;
     let detach: (() => void) | undefined;
 
+    // Every page of the church hears of one person's change at once, so each reads after a wait of
+    // its own and shows what it has until then.
+    const changeWait = createSpreadWait(() => {
+        const room = channel();
+        if (room && joined.value && catalog().length > 0) {
+            generation++;
+            readAll(room, Array.from(answers.keys()));
+        }
+    }, () => false);
+
     function clear(): void {
+        changeWait.cancel();
         generation++;
         answers.clear();
     }
 
-    function invalidate(): void {
-        clear();
+    function readProfileAgain(): void {
         if (catalog().length > 0) {
             invalidateProfile();
         }
@@ -86,14 +97,21 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
     // A pending read and a negative answer both reserve the name, so another row costs nothing.
     async function read(room: string, aliases: string[], version: number): Promise<void> {
         const result = await call("chat_name_badges", { p_channel_id: room, p_aliases: aliases });
-        if (version !== generation || !result.ok) {
+        if (version !== generation) {
             return;
         }
-        const data = result.data as Record<string, string[]>;
+        // a read that failed takes away what was shown, which the change it was for may have hidden
+        const data = result.ok ? result.data as Record<string, string[]> : {};
         for (const alias of aliases) {
-            if (authors.has(alias) && data?.[alias]?.length) {
-                answers.set(alias, data[alias]);
+            if (authors.has(alias)) {
+                answers.set(alias, data?.[alias] ?? []);
             }
+        }
+    }
+
+    function readAll(room: string, aliases: string[]): void {
+        for (let i = 0; i < aliases.length; i += 200) {
+            void read(room, aliases.slice(i, i + 200), generation);
         }
     }
 
@@ -104,11 +122,8 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
             return;
         }
         const missing = Array.from(authors.keys()).filter(alias => !answers.has(alias));
-        for (let i = 0; i < missing.length; i += 200) {
-            const batch = missing.slice(i, i + 200);
-            batch.forEach(alias => answers.set(alias, []));
-            void read(room, batch, generation);
-        }
+        missing.forEach(alias => answers.set(alias, []));
+        readAll(room, missing);
     }, { flush: "post" });
 
     return {
@@ -139,11 +154,17 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
                         onClosed?.(change.reason);
                     }
                 })
-                .on("broadcast", { event: "badges.changed" }, invalidate)
+                .on("broadcast", { event: "badges.changed" }, () => {
+                    if (active) {
+                        changeWait.begin(resyncWaitMs);
+                        readProfileAgain();
+                    }
+                })
                 .subscribe(status => {
                     if (active) {
                         joined.value = status === "SUBSCRIBED";
-                        invalidate();
+                        clear();
+                        readProfileAgain();
                     }
                 });
             detach = () => {
