@@ -56,7 +56,7 @@ function setUp(activeChannelId: string | null, thread: { channelId: string, root
     // the card opens in the shell's profile, for the person and the room
     const openCard = jest.fn();
     const profile = { state: { card: null }, openCard };
-    const rooms = { leaveOf: () => ({ kind: "idle" }) };
+    const rooms = { state: { leaveQuestion: null }, leaveOf: () => ({ kind: "idle" }) };
     const shell = shallowRef({ messageActions: actions, rooms, profile } as unknown as ChatShell);
     const openReactionPicker = jest.fn();
     const frame = {
@@ -88,7 +88,8 @@ function setUp(activeChannelId: string | null, thread: { channelId: string, root
                 frame,
                 openReactionPicker,
                 closeReactionPicker: jest.fn(),
-                showNotice: jest.fn()
+                showNotice: jest.fn(),
+                churchName: "Cedar Hill Church"
             });
             return () => h("div", child ? [h(child)] : []);
         }

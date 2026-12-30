@@ -17,8 +17,7 @@
 // The details, mounted as a phone's sheet and as the panel beside the conversation, opened from the
 // header's title: who the conversation is, Leave, and for a group its name, drawn as short rows. A channel shows its mark, name,
 // meta and description, then its members and leaders as rows; a direct message the other person;
-// a group its faces and its count as a row. Leave asks in a dialog of its own, in words chosen by the room's kind, and a refusal replaces
-// the question with the door's own sentence. A room that cannot be left says why instead, and one
+// a group its faces and its count as a row. Leave only asks, the question being the frame's. A room that cannot be left says why instead, and one
 // the person is not in says how to join. Every sentence names a channel without a "#".
 //
 // The dialog draws a room's facts in the exact shape chat_get_channel answers, and the leave and
@@ -31,7 +30,7 @@ import { defineComponent, nextTick } from "vue";
 import ConversationDetails from "../../../../../src/Communication/Chat/ChatShell/components/conversationDetails.partial.obs";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
-import { LeaveState, RenameState } from "../../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
+import { RenameState } from "../../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { ChannelFacts, ChannelLeader, ChannelPerson } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { Politeness, useAnnouncer } from "../../../../../src/Communication/Chat/ChatShell/ui/announcer.partial";
 import { providedSession } from "../sessionShapes";
@@ -116,7 +115,6 @@ function groupFacts(overrides: Partial<ChannelFacts> = {}): ChannelFacts {
     });
 }
 
-const idle: LeaveState = { kind: "idle" };
 const renameIdle: RenameState = { kind: "idle" };
 
 // #endregion Fixtures
@@ -135,7 +133,6 @@ function mountDetails(props: Record<string, unknown> = {}): VueWrapper {
             facts: channelFacts(),
             groupName: null,
             campuses: [downtown],
-            leave: idle,
             rename: renameIdle,
             canRename: false,
             nameMaxLength: 100,
@@ -198,17 +195,6 @@ function spoken(inside: { element: Element }): string {
 async function settle(): Promise<void> {
     await nextTick();
     await nextTick();
-}
-
-/** The dialog Leave asks in, or null while it asks nothing. */
-function leaveDialog(w: VueWrapper): HTMLElement | null {
-    return w.element.ownerDocument.querySelector<HTMLElement>("[data-testid='leave-cancel']")?.closest<HTMLElement>("[role='dialog']") ?? null;
-}
-
-/** Opens the leave confirm from the Leave button. */
-async function askToLeave(w: VueWrapper): Promise<void> {
-    await w.get("[data-testid='details-leave']").trigger("click");
-    await settle();
 }
 
 function keydown(element: Element, key: string): void {
@@ -294,9 +280,8 @@ describe("the dialog", () => {
         expect(spoken(region(w, "polite"))).not.toBe("No.");
     });
 
-    test("writes no sentence with a hash, whatever the room", async () => {
+    test("writes no sentence with a hash, whatever the room", () => {
         const channel = mountDetails({ facts: channelFacts({ is_public: false }) });
-        await askToLeave(channel);
         expect(channel.text()).not.toContain("#");
         channel.unmount();
 
@@ -332,16 +317,6 @@ describe("the panel", () => {
         const w = mountDetails({ isPanel: true });
 
         expect(w.find("[data-autofocus]").exists()).toBe(false);
-    });
-
-    test("Escape in Leave's question takes back the question alone", async () => {
-        const w = mountDetails({ isPanel: true });
-        await askToLeave(w);
-
-        keydown(w.get("[data-testid='leave-cancel']").element, "Escape");
-        await settle();
-        expect(leaveDialog(w)).toBeNull();
-        expect(w.emitted("close")).toBeUndefined();
     });
 });
 
@@ -492,159 +467,26 @@ describe("Leave", () => {
         expect(group.get("[data-testid='details-leave']").text()).toBe("Leave conversation");
     });
 
-    test("asks in a dialog of its own first, as Delete and Block do, naming the room with no hash, on Cancel", async () => {
+    test("only asks, naming where focus goes back to as the question closes: its own row, while that is drawn", async () => {
         const w = mountDetails({ isPanel: true });
-        await askToLeave(w);
+        await w.get("[data-testid='details-leave']").trigger("click");
 
-        expect(nameOf(leaveDialog(w)!)).toBe("Leave young-adults?");
-        expect(document.activeElement).toBe(w.get("[data-testid='leave-cancel']").element);
-        // the row stays where it was, under the question
-        expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
-        expect(w.emitted("leave")).toBeUndefined();
+        const [returnTo] = w.emitted("leave")![0] as [() => HTMLElement | null];
+        expect(returnTo()).toBe(w.get("[data-testid='details-leave']").element);
+        await w.setProps({ facts: channelFacts({ is_member: false, can_leave: false }) });
+        expect(returnTo()).toBeNull();
     });
 
-    test("says what leaving a public channel, a private channel and a group means", async () => {
-        const open = mountDetails();
-        await askToLeave(open);
-        expect(open.get("[role='dialog']:has([data-testid='leave-cancel']) .chat-dialog-body").text())
-            .toBe("You'll stop getting its messages and leave the group at Cedar Hill Church. You can join again from Browse channels.");
-        open.unmount();
+    test("shows the door is out, keeping its focus", async () => {
+        const w = mountDetails({ isPanel: true });
+        const row = w.get("[data-testid='details-leave']");
+        (row.element as HTMLElement).focus();
 
-        const closed = mountDetails({ facts: channelFacts({ is_public: false }) });
-        await askToLeave(closed);
-        expect(closed.get("[role='dialog']:has([data-testid='leave-cancel']) .chat-dialog-body").text())
-            .toBe("You'll stop getting its messages and leave the group at Cedar Hill Church. To come back, a leader will need to add you.");
-        closed.unmount();
+        await w.setProps({ isLeaving: true });
 
-        const group = mountGroup();
-        await askToLeave(group);
-        expect(nameOf(leaveDialog(group)!)).toBe("Leave Caleb, Hannah and Luis?");
-        expect(group.get("[role='dialog']:has([data-testid='leave-cancel']) .chat-dialog-body").text())
-            .toBe("The others will see that you left. To come back, someone in the conversation will need to add you.");
-    });
-
-    // The question's own footer, so its buttons are a dialog footer's large ones.
-    test("asks with large Cancel and Leave buttons, as a dialog's footer does", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-
-        expect(w.get("[data-testid='leave-cancel']").classes()).toContain("is-lg");
-        expect(w.get("[data-testid='leave-go']").classes()).toContain("is-lg");
-    });
-
-    test("Cancel gives focus back to the Leave row and asks for nothing", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-
-        await w.get("[data-testid='leave-cancel']").trigger("click");
-        await settle();
-
-        expect(leaveDialog(w)).toBeNull();
-        expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
-        expect(w.emitted("leave")).toBeUndefined();
-    });
-
-    test("Leave asks the door, and reads Leaving with both buttons held while it is out, focus kept on Leave", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-        const go = w.get("[data-testid='leave-go']");
-        (go.element as HTMLElement).focus();
-
-        await go.trigger("click");
-        expect(w.emitted("leave")).toHaveLength(1);
-
-        await w.setProps({ leave: { kind: "leaving" } });
-        expect(plain(go.text())).toBe("Leaving");
-        // Held, not disabled, since a disabled button drops the focus it holds to the page.
-        expect(go.attributes("disabled")).toBeUndefined();
-        expect(go.attributes("aria-disabled")).toBe("true");
-        expect(w.get("[data-testid='leave-cancel']").attributes("aria-disabled")).toBe("true");
-        expect(document.activeElement).toBe(go.element);
-
-        await go.trigger("click");
-        await w.get("[data-testid='leave-cancel']").trigger("click");
-        expect(w.emitted("leave")).toHaveLength(1);
-        expect(leaveDialog(w)).not.toBeNull();
-    });
-
-    test("Escape puts the question away while the door is out, so a slow answer never holds the chat behind it", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-        await w.get("[data-testid='leave-go']").trigger("click");
-        await w.setProps({ leave: { kind: "leaving" } });
-
-        keydown(w.get("[data-testid='leave-go']").element, "Escape");
-        await settle();
-
-        expect(leaveDialog(w)).toBeNull();
-        expect(w.emitted("leave")).toHaveLength(1);
-        expect(w.emitted("close")).toBeUndefined();
-    });
-
-    test("Escape in the confirm cancels the confirm only, and the dialog stays", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-
-        keydown(w.get("[data-testid='leave-cancel']").element, "Escape");
-        await settle();
-
-        expect(leaveDialog(w)).toBeNull();
-        expect(w.emitted("close")).toBeUndefined();
-    });
-
-    test("a refusal replaces the question with the door's own sentence and an OK, which puts Leave back", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-        await w.get("[data-testid='leave-go']").trigger("click");
-        await w.setProps({ leave: { kind: "leaving" } });
-
-        await w.setProps({ leave: { kind: "refused", text: "Leaving prayer-requests is turned off. A leader can remove you if you need to step away." } });
-        await settle();
-
-        expect(leaveDialog(w)!.textContent).not.toContain("You'll stop getting its messages");
-        expect(w.get("[data-testid='leave-error']").text()).toBe("Leaving prayer-requests is turned off. A leader can remove you if you need to step away.");
-        expect(w.find("[data-testid='leave-go']").exists()).toBe(false);
-        const ok = w.get("[data-testid='leave-cancel']");
-        expect(ok.text()).toBe("OK");
-        expect(document.activeElement).toBe(ok.element);
-
-        await ok.trigger("click");
-        await settle();
-        expect(leaveDialog(w)).toBeNull();
-        expect(w.find("[data-testid='details-leave']").exists()).toBe(true);
-    });
-
-    test("a Leave the door did not answer says so in place of the question in its own words, and OK lets the person ask again", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-        await w.get("[data-testid='leave-go']").trigger("click");
-        await w.setProps({ leave: { kind: "failed" } });
-        await settle();
-
-        expect(w.get("[data-testid='leave-error']").text()).toBe("Couldn't leave. Try again in a moment.");
-
-        await w.get("[data-testid='leave-cancel']").trigger("click");
-        await askToLeave(w);
-        await w.get("[data-testid='leave-go']").trigger("click");
-        expect(w.emitted("leave")).toHaveLength(2);
-    });
-
-    test("a leave that failed while online says to try again, not that the person is offline", async () => {
-        const w = mountDetails();
-        await askToLeave(w);
-        await w.get("[data-testid='leave-go']").trigger("click");
-        await w.setProps({ leave: { kind: "failed" } });
-        await settle();
-
-        expect(w.get("[data-testid='leave-error']").text()).toBe("Couldn't leave. Try again in a moment.");
-    });
-
-    test("a refusal from an earlier ask is not shown when the confirm opens again", async () => {
-        const w = mountDetails({ leave: { kind: "refused", text: "Not now." } });
-        await askToLeave(w);
-
-        expect(nameOf(leaveDialog(w)!)).toBe("Leave young-adults?");
-        expect(w.find("[data-testid='leave-error']").exists()).toBe(false);
+        expect(row.attributes("aria-busy")).toBe("true");
+        expect(row.attributes("disabled")).toBeUndefined();
+        expect(document.activeElement).toBe(row.element);
     });
 });
 

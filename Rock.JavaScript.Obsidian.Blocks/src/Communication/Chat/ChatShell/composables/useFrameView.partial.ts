@@ -1351,17 +1351,17 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const isFromMembers = closed === "person" && personOrigin.value === "members";
         endPanel();
 
-        // Search returns to its header button. Widening it replaces the results and their
-        // button, so the way back from that search is Activity in the sidebar.
-        // A thread or a profile is opened from a message or a list, never from a header button of
-        // its own. A profile opened from Members took the list's place, so the row that opened it
-        // went with the list and the header's Members button is the way back to it.
         // The details are the title's own, whatever menu they were also offered in.
         if (closed === "details") {
             void askFocus(["header"]);
             return;
         }
 
+        // Search returns to its header button. Widening it replaces the results and their
+        // button, so the way back from that search is Activity in the sidebar.
+        // A thread or a profile is opened from a message or a list, never from a header button of
+        // its own. A profile opened from Members took the list's place, so the row that opened it
+        // went with the list and the header's Members button is the way back to it.
         const button: FocusStop | null = isFromMembers ? "members-button" : closed === "thread" || closed === "person" ? null : `${closed}-button`;
         void askFocus([returnTo?.isConnected ? returnTo : null, button, "more", "header"]);
     }

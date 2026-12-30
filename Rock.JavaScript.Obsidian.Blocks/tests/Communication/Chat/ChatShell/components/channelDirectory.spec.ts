@@ -769,17 +769,19 @@ describe("Join in the preview's footer", () => {
         expect(document.activeElement).toBe(footerOf(w).get("[data-testid='join-channel']").element);
     });
 
-    test("opens the room previewed from Open channel, and leaves it from Leave once asked", async () => {
-        const leaves: Record<string, LeaveState> = { [worship.channel_id]: { kind: "idle" } };
-        const w = mountDirectory({ leaves, previewId: worship.channel_id });
+    test("opens the room previewed from Open channel, and asks to leave it from Leave", async () => {
+        const w = mountDirectory({ previewId: worship.channel_id });
 
         await footerOf(w).get("[data-testid='join-open']").trigger("click");
         expect(w.emitted("open")).toEqual([[worship.channel_id]]);
 
         await footerOf(w).get("[data-testid='join-leave']").trigger("click");
-        await footerOf(w).get("[data-testid='leave-go']").trigger("click");
-        expect(w.emitted("leave")).toEqual([[worship.channel_id]]);
-        expect(footerOf(w).props("leave")).toEqual({ kind: "idle" });
+        expect(w.emitted("leave")).toEqual([[worship.channel_id, expect.any(Function)]]);
+        expect(footerOf(w).props("isLeaving")).toBe(false);
+
+        const leaves: Record<string, LeaveState> = { [worship.channel_id]: { kind: "leaving" } };
+        await w.setProps({ leaves });
+        expect(footerOf(w).props("isLeaving")).toBe(true);
     });
 });
 

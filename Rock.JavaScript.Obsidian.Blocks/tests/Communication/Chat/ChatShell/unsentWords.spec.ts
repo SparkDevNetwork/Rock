@@ -80,7 +80,7 @@ test("a conversation's name counts only while it differs from the saved one", as
     const w = draw(ConversationDetails, {
         isOpen: true, kind: "group", title: "Ushers", groupName: "Ushers", campuses: [], canRename: true, nameMaxLength: 100,
         facts: { channel_id: "c1", channel_type: "dm", is_member: true, can_leave: true, member_count: 3, leaders: [], faces: [], people: [] },
-        leave: { kind: "idle" }, rename: { kind: "idle" }
+        rename: { kind: "idle" }
     });
     expect(boxes.value).toBe(0);
     await w.get("[data-testid='rename-input']").setValue("Sunday ushers");

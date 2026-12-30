@@ -40,7 +40,7 @@ import ProfileCardComponent from "../../../../src/Communication/Chat/ChatShell/c
 import SearchPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
 import ThreadDrawerComponent from "../../../../src/Communication/Chat/ChatShell/components/threadDrawer.partial.obs";
 import ThreadsPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/threadsPanel.partial.obs";
-import { createRooms } from "../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
+import { createRooms, LeaveQuestion, RoomsDependencies } from "../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { createScheduled } from "../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createTerms } from "../../../../src/Communication/Chat/ChatShell/composables/useTerms.partial";
@@ -610,10 +610,13 @@ function fakeRooms(): Record<string, unknown> {
         facts: {} as Record<string, ChannelFacts>,
         joins: {} as Record<string, unknown>,
         leaves: {} as Record<string, unknown>,
+        leaveQuestion: null as LeaveQuestion | null,
         renames: {} as Record<string, unknown>,
         canRename: {} as Record<string, boolean>,
         announcement: null
     });
+
+    const leave = jest.fn(async () => undefined) as jest.Mock;
 
     return {
         state,
@@ -642,7 +645,18 @@ function fakeRooms(): Record<string, unknown> {
                 channels.rows.push(sidebarRow({ channel_id: room.channel_id, name: room.title, is_public: room.is_public, is_member: false }));
             }
         }),
-        leave: jest.fn(async () => undefined),
+        askLeave: jest.fn((channelId: string) => {
+            state.leaveQuestion = { channelId, title: state.facts[channelId]?.name ?? "", isGroup: false, isPublic: true };
+        }),
+        cancelLeave: jest.fn(() => {
+            state.leaveQuestion = null;
+        }),
+        confirmLeave: jest.fn(() => {
+            leave(state.leaveQuestion?.channelId);
+            state.leaveQuestion = null;
+        }),
+        isMember: (channelId: string) => (state.leaves[channelId] as { kind: string } | undefined)?.kind !== "left" && state.facts[channelId]?.is_member === true,
+        leave,
         leaveOf: (channelId: string) => state.leaves[channelId] ?? { kind: "idle" },
         rename: jest.fn(async () => undefined),
         renameOf: (channelId: string) => state.renames[channelId] ?? { kind: "idle" },
@@ -650,6 +664,39 @@ function fakeRooms(): Record<string, unknown> {
         canRenameOf: (channelId: string) => state.canRename[channelId] === true,
         stop: jest.fn()
     };
+}
+
+/** Gives the block's shell the rooms themselves in the fake's place, with these doors, and Browse listing these channels. */
+function useRealRooms(doors: Pick<RoomsDependencies, "leaveChannel" | "renameConversation" | "getMemberRights">, listed: SidebarRow[] = [team]): void {
+    const state = mockShell!.state as { activeChannelId: string | null };
+    const fake = roomsOf().state as unknown as { leaveQuestion: LeaveQuestion | null };
+    Object.assign(roomsOf(), createRooms({
+        channels: mockShell!.channels as ReturnType<typeof createChannelStore>,
+        activeChannelId: () => state.activeChannelId,
+        isReadInDoubt: () => false,
+        getChannel: jest.fn(), reloadSidebar: jest.fn(), announce: jest.fn(),
+        notify: notice => mockShellOptions!.notify!(notice),
+        limits: () => ({ directory_page_size: 20 }), isCampusLimited: false,
+        listDirectory: async () => ({ ok: true, page: { channels: listed.map(row => ({ ...row, name: row.title, campus_id: null, description: null, group_type_name: null, can_post_code: null })), total: listed.length } }),
+        openChannel: id => { state.activeChannelId = id; },
+        ...doors
+    }));
+    // what the block read from the fake is read again, now from the rooms
+    fake.leaveQuestion = { channelId: "", title: "", isGroup: false, isPublic: false };
+}
+
+/** The question asked over the frame, a dialog that is no panel. */
+function question(): HTMLElement | null {
+    return document.querySelector<HTMLElement>(".chat-dialog:not(.is-panel)");
+}
+
+function questionTitle(): string | undefined {
+    return question()?.querySelector(".chat-dialog-title")?.textContent?.trim();
+}
+
+/** Presses one of the question's answers. */
+function answerQuestion(answer: string): void {
+    Array.from(question()?.querySelectorAll("button") ?? []).find(button => button.textContent?.trim() === answer)!.click();
 }
 
 /**
@@ -7227,6 +7274,30 @@ describe("Browse channels", () => {
         return w;
     }
 
+    // A search answering behind the question can change the channel previewed, whose Leave this then is not.
+    test("Leave's question stays about the channel it was asked for when another takes the preview", async () => {
+        const leaveChannel = jest.fn(async () => ({ code: "ok", isPending: false }));
+        const w = await mountBlock(1440);
+        const choir = sidebarRow({ channel_id: "c0000021-0000-4000-8000-000000000000", name: "Choir", title: "Choir" });
+        (mockShell!.channels as { rows: SidebarRow[] }).rows.push(choir);
+        useRealRooms({ leaveChannel }, [team, choir]);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+        w.findComponent(ChannelDirectoryComponent).vm.$emit("preview", team.channel_id);
+        await settle();
+        await w.get("[data-testid='join-leave']").trigger("click");
+        await settle();
+
+        w.findComponent(ChannelDirectoryComponent).vm.$emit("preview", choir.channel_id);
+        await settle();
+        expect(w.get("[data-testid='directory-preview-name']").text()).toBe("Choir");
+        expect(questionTitle()).toBe("Leave Worship Team?");
+        answerQuestion("Leave");
+        await settle();
+
+        expect(leaveChannel.mock.calls).toEqual([[team.channel_id]]);
+    });
+
     /** Confirms Leave in Browse, holding the answer while the person can still go back. */
     async function leaveFromPreview(width: number) {
         let answer!: () => void;
@@ -7239,24 +7310,17 @@ describe("Browse channels", () => {
         }
 
         const state = mockShell!.state as { activeChannelId: string | null };
-        const rooms = createRooms({
-            channels: mockShell!.channels as ReturnType<typeof createChannelStore>,
-            activeChannelId: () => state.activeChannelId,
-            getChannel: jest.fn(), reloadSidebar: jest.fn(), notify: jest.fn(), announce: jest.fn(),
-            limits: () => ({ directory_page_size: 20 }), isCampusLimited: false,
-            listDirectory: async () => ({ ok: true, page: { channels: [{ ...team, name: "Worship Team", campus_id: null, description: null, group_type_name: null, can_post_code: null }], total: 1 } }),
+        useRealRooms({
             leaveChannel: async () => {
                 await pending;
                 return { code: "ok", isPending: false };
-            },
-            openChannel: id => { state.activeChannelId = id; }
+            }
         });
-        Object.assign(roomsOf(), rooms);
         await w.get("[data-testid='sidebar-browse']").trigger("click");
         await settle();
         await w.get("[data-testid='directory-row-open']").trigger("click");
         await w.get("[data-testid='join-leave']").trigger("click");
-        await w.get("[data-testid='leave-go']").trigger("click");
+        answerQuestion("Leave");
         return { w, state, answer };
     }
 
@@ -7312,13 +7376,14 @@ describe("Browse channels", () => {
         await w.get("[data-testid='directory-search']").setValue("vol");
         await w.get("[data-testid='directory-show-option'][data-value='notJoined']").trigger("click");
         await w.get("[data-testid='directory-preview'] [data-testid='join-channel']").trigger("click");
-        // Leave asks first in the footer, which says so once the person confirms
-        w.findComponent(ChannelDirectoryComponent).vm.$emit("leave", volunteers.channel_id);
+        // Leave asks first; that the question's yes leaves the room is the next cells' to say
+        w.findComponent(ChannelDirectoryComponent).vm.$emit("leave", volunteers.channel_id, () => null);
 
         expect(roomsOf().setQuery).toHaveBeenCalledWith("vol");
         expect(roomsOf().setShow).toHaveBeenCalledWith("notJoined");
         expect(roomsOf().join).toHaveBeenCalledWith(volunteers.channel_id);
-        expect(roomsOf().leave).toHaveBeenCalledWith(volunteers.channel_id);
+        expect(roomsOf().askLeave).toHaveBeenCalledWith(volunteers.channel_id);
+        expect(roomsOf().leave).not.toHaveBeenCalled();
     });
 
     test("choosing a row previews its room in place, read only, the conversation underneath kept", async () => {
@@ -9004,7 +9069,7 @@ describe("the conversation's details", () => {
 
         document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
         await settle();
-        document.querySelector<HTMLElement>("[data-testid='leave-go']")!.click();
+        answerQuestion("Leave");
         await settle();
         expect(roomsOf().leave).toHaveBeenCalledWith(team.channel_id);
 
@@ -9024,7 +9089,7 @@ describe("the conversation's details", () => {
         await settle();
         document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
         await settle();
-        document.querySelector<HTMLElement>("[data-testid='leave-go']")!.focus();
+        document.querySelector<HTMLElement>("[data-testid='dialog-confirm']")!.focus();
 
         // as the rooms' leave does: left, and the next conversation opened in the same turn
         roomsOf().state.leaves[team.channel_id] = { kind: "left" };
@@ -9044,7 +9109,7 @@ describe("the conversation's details", () => {
         await settle();
         document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
         await settle();
-        document.querySelector<HTMLElement>("[data-testid='leave-go']")!.focus();
+        document.querySelector<HTMLElement>("[data-testid='dialog-confirm']")!.focus();
 
         // the door's own sync reaches the person's topic first, and its recheck closes the room
         mockShell!.state.activeChannelId = null;
@@ -9065,7 +9130,7 @@ describe("the conversation's details", () => {
         await settle();
         document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
         await settle();
-        document.querySelector<HTMLElement>("[data-testid='leave-go']")!.focus();
+        document.querySelector<HTMLElement>("[data-testid='dialog-confirm']")!.focus();
 
         // the sidebar reload the door's own sync asks comes back without the room
         const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
@@ -9079,6 +9144,78 @@ describe("the conversation's details", () => {
         await settle();
 
         expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-testid='composer-input']").element);
+    });
+
+    test.each(["another conversation", "Members", "the same details"])("a Leave the door refuses is told on the screen, whoever pressed it being by then at %s", async where => {
+        let refuse!: () => void;
+        const w = await mountBlock(1200);
+        useRealRooms({ leaveChannel: () => new Promise(resolve => refuse = () => resolve({ code: "membership.refused", message: "This channel can't be left.", isPending: false })) });
+        await openTeamDetails(w);
+        document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
+        await settle();
+        answerQuestion("Leave");
+        await settle();
+        if (where === "another conversation") {
+            await openRow(w, dmAnna.channel_id);
+        }
+        else if (where === "Members") {
+            document.querySelector<HTMLElement>("[data-testid='details-members']")!.click();
+        }
+        await settle();
+
+        refuse();
+        await settle();
+
+        const notice = document.querySelector("[data-testid='error-toast']");
+        expect(notice?.textContent).toContain("Couldn't leave Worship Team. This channel can't be left.");
+    });
+
+    test.each([1200, 390])("Leave asks in the dialog Delete and Block ask in, on Cancel; Escape takes back the question alone, focus going back to the row, at %i", async width => {
+        const w = await mountBlock(width);
+        await openTeamDetails(w);
+        document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
+        await settle();
+
+        expect(questionTitle()).toBe("Leave Worship Team?");
+        expect(question()!.textContent).toContain("You can join again from Browse channels.");
+        expect(document.activeElement).toBe(question()!.querySelector("[data-testid='dialog-cancel']"));
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        await fadeOut();
+
+        expect(question()).toBeNull();
+        expect(width === 390 ? detailsDialog() : detailsPanel()).not.toBeNull();
+        expect(document.activeElement).toBe(document.querySelector("[data-testid='details-leave']"));
+        expect(roomsOf().leave).not.toHaveBeenCalled();
+    });
+
+    test("the question goes once the person is no longer in the room, as when a leader removes them", async () => {
+        const w = await mountBlock(1200);
+        await openTeamDetails(w);
+        document.querySelector<HTMLElement>("[data-testid='details-leave']")!.click();
+        await settle();
+        expect(question()).not.toBeNull();
+
+        roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", is_member: false, can_leave: false });
+        await fadeOut();
+
+        expect(question()).toBeNull();
+    });
+
+    test("the panel keeps what it showed while it slides away, as a leave opens the next conversation", async () => {
+        const w = await mountBlock(1200);
+        roomsOf().state.facts[dmAnna.channel_id] = roomFacts({ channel_id: dmAnna.channel_id, channel_type: "dm", can_leave: false, member_count: 2 });
+        await openTeamDetails(w);
+
+        const facts = roomsOf().state.facts[team.channel_id];
+        facts.is_member = false;
+        roomsOf().state.leaves[team.channel_id] = { kind: "left" };
+        mockShell!.state.activeChannelId = dmAnna.channel_id;
+        await nextTick();
+        await nextTick();
+
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
+        expect(w.get("[data-testid='frame-panel'] [data-testid='details-name']").text()).toBe("Worship Team");
+        expect(w.find("[data-testid='frame-panel'] [data-testid='details-leave']").exists()).toBe(true);
     });
 
     test("a group's Rename goes to the rooms with the name typed", async () => {
@@ -10051,8 +10188,7 @@ describe("settings", () => {
         expect(state.isListShown).toBe(false);
     });
 
-    // Unblock asks in the row itself, on the Blocked people page, so only its yes reaches the shell;
-    // no dialog of the frame's is drawn for it.
+    // Unblock asks in a dialog over Settings, so only its yes reaches the shell.
     test("Chat settings reads the people blocked as it opens, and Unblock on a row reaches the shell only after the question's yes", async () => {
         const w = await mountBlock(1200);
         const blocks = mockShell!.blocks as ReturnType<typeof fakeBlocks> & Record<string, jest.Mock> & { state: { people: unknown[], listState: string } };

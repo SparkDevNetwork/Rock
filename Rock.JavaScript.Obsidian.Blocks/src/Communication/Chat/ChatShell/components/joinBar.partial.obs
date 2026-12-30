@@ -21,8 +21,9 @@
         <template v-if="footer === 'member'">
             <Button ref="leaveButton"
                     kind="ghost"
+                    :busy="isLeaving"
                     data-testid="join-leave"
-                    @click="isLeaveAsked = true">Leave</Button>
+                    @click="onLeave">{{ isLeaving ? "Leaving" : "Leave" }}</Button>
             <Button ref="openButton"
                     kind="brand"
                     data-testid="join-open"
@@ -35,15 +36,6 @@
                 :busy="footer === 'joining'"
                 data-testid="join-channel"
                 @click="onJoin">{{ footer === 'joining' ? 'Joining' : 'Join channel' }}</Button>
-
-        <!-- Browse lists public channels only. -->
-        <LeaveDialog :isOpen="isLeaveAsked"
-                     :name="name"
-                     isPublic
-                     :leave="leave"
-                     :returnFocus="() => (leaveButton ?? footerJoinButton)?.$el ?? null"
-                     @close="isLeaveAsked = false"
-                     @leave="emit('leave')" />
     </div>
 
     <div v-else class="chat-joinbar-place" :class="{ 'is-phone': isPhone }">
@@ -228,8 +220,7 @@
     import Button from "../ui/button.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
-    import { JoinState, LeaveState } from "../composables/useRooms.partial";
-    import LeaveDialog from "./leaveDialog.partial.obs";
+    import { JoinState } from "../composables/useRooms.partial";
 
     const props = defineProps({
         /** The channel's name, written with no "#". */
@@ -261,10 +252,10 @@
             default: false
         },
 
-        /** Where the room's Leave is, as the rooms hold it, for the footer's question. */
-        leave: {
-            type: Object as PropType<LeaveState>,
-            default: () => ({ kind: "idle" })
+        /** Whether Rock's door is out for the room's Leave. */
+        isLeaving: {
+            type: Boolean,
+            default: false
         }
     });
 
@@ -272,7 +263,9 @@
         (e: "join"): void,
         (e: "browse"): void,
         (e: "open"): void,
-        (e: "leave"): void
+
+        /** Leave, which asks first, with what finds where focus goes as the question closes. */
+        (e: "leave", returnTo: () => HTMLElement | null): void
     }>();
 
     // #region Values
@@ -285,9 +278,6 @@
     const leaveButton = ref<InstanceType<typeof Button>>();
     const openButton = ref<InstanceType<typeof Button>>();
     const footerJoinButton = ref<InstanceType<typeof Button>>();
-
-    /** Whether Leave has asked its question. */
-    const isLeaveAsked = ref(false);
 
     // #endregion Values
 
@@ -383,26 +373,28 @@
         }
     }
 
+    /** Leave, unless the door is already out, as Join is held. A room left while it asks gives focus to Join channel in its place. */
+    function onLeave(): void {
+        if (!props.isLeaving) {
+            emit("leave", () => (leaveButton.value ?? footerJoinButton.value)?.$el ?? null);
+        }
+    }
+
     // #endregion Event Handlers
 
     // #region Watchers
 
-    // No longer in the room, however that came about, there is nothing to leave.
-    watch(() => props.isMember, isMember => {
-        if (!isMember) {
-            isLeaveAsked.value = false;
-        }
-    });
-
-    // Join channel turned to Open channel in the footer, whatever the join's answer was: focus on
-    // the one moves to the other, where it stood, rather than falling to the page.
-    watch(footer, async (now) => {
-        if (now !== "member" || !footerJoinButton.value?.$el.contains(document.activeElement)) {
+    // Join channel turned to Open channel in the footer, or a leave turned its buttons back to Join
+    // channel, whatever the door's answer was: focus on the one moves to the other, where it stood,
+    // rather than falling to the page; focus anywhere else is the person's and stays.
+    watch(footer, async (now, before) => {
+        const going = now === "member" ? [footerJoinButton.value] : before === "member" ? [leaveButton.value, openButton.value] : [];
+        if (!going.some(button => button?.$el.contains(document.activeElement))) {
             return;
         }
 
         await nextTick();
-        openButton.value?.focus();
+        (now === "member" ? openButton : footerJoinButton).value?.focus();
     }, { flush: "pre" });
 
     // The button the person pressed leaves with a refusal or a pending join, so focus goes to the

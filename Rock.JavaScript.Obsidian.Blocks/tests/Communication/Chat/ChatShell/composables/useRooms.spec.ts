@@ -32,7 +32,7 @@
 // chat_list_directory's {channels, total}, and ChatMembershipResultBag's {code, message,
 // isPending, personAliasGuid}.
 /* eslint-disable @typescript-eslint/naming-convention */
-import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest } from "../../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
+import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, leaveSentence } from "../../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { searchPause } from "../../../../../src/Communication/Chat/ChatShell/composables/useLatestSearch.partial";
 import { MemberRights } from "../../../../../src/Communication/Chat/ChatShell/composables/useMembers.partial";
 import { JoinResult } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
@@ -1232,7 +1232,7 @@ describe("Leave", () => {
         expect(s.leaveCalls).toHaveLength(1);
     });
 
-    test("refused keeps the door's own sentence, announced assertively, opens nothing, and may be asked again", async () => {
+    test("refused, a notice names the room beside the door's own sentence, said by the notice alone; it opens nothing, and may be asked again", async () => {
         const s = setup();
         sidebarOfThree(s);
         s.active.value = volunteers;
@@ -1242,8 +1242,13 @@ describe("Leave", () => {
         await settle();
 
         expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "refused", text: "Leaving Volunteers is turned off. A leader can remove you if you need to step away." });
-        expect(s.lastSaid()).toEqual(expect.objectContaining({ isAssertive: true }));
-        expect(s.toasts).toEqual([]);
+        expect(s.toasts).toEqual([{
+            code: `room.leave-failed.${volunteers}`,
+            text: "Couldn't leave Volunteers. Leaving Volunteers is turned off. A leader can remove you if you need to step away.",
+            icon: "alert",
+            tone: "failure"
+        }]);
+        expect(s.said).toEqual([]);
         expect(s.opened).toEqual([]);
 
         void s.rooms.leave(volunteers);
@@ -1270,6 +1275,7 @@ describe("Leave", () => {
         await settle();
 
         expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "failed" });
+        expect(s.toasts.map(toast => toast.text)).toEqual(["Couldn't leave Volunteers. Try again in a moment."]);
     });
 
     test("a door Rock answered without its result while online failed, and may be asked again", async () => {
@@ -1285,6 +1291,56 @@ describe("Leave", () => {
         expect(s.opened).toEqual([]);
         void s.rooms.leave(volunteers);
         expect(s.leaveCalls).toHaveLength(2);
+    });
+
+    test("two rooms that could not be left are each told", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+
+        void s.rooms.leave(volunteers);
+        void s.rooms.leave(group);
+        s.leaveCalls.forEach(call => call.answer.reject(new Error("server")));
+        await settle();
+
+        // one notice takes another's place by its code
+        expect(new Set(s.toasts.map(toast => toast.code)).size).toBe(2);
+    });
+
+    test("asks first, closes on the answer, and leaves the room it was asked about whatever is open by then", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+        s.active.value = volunteers;
+
+        s.rooms.askLeave(volunteers);
+        expect(s.rooms.state.leaveQuestion).toEqual({ channelId: volunteers, title: "Volunteers", isGroup: false, isPublic: true });
+        s.active.value = team;
+        void s.rooms.confirmLeave();
+
+        expect(s.rooms.state.leaveQuestion).toBeNull();
+        expect(s.leaveCalls.map(call => call.channelId)).toEqual([volunteers]);
+
+        // while the door is out there is nothing more to ask
+        s.rooms.askLeave(volunteers);
+        expect(s.rooms.state.leaveQuestion).toBeNull();
+    });
+
+    test("taken back, leaves nothing", () => {
+        const s = setup();
+        sidebarOfThree(s);
+
+        s.rooms.askLeave(volunteers);
+        s.rooms.cancelLeave();
+        void s.rooms.confirmLeave();
+
+        expect(s.leaveCalls).toEqual([]);
+    });
+
+    test.each([
+        ["a public channel", false, true, "You'll stop getting its messages and leave the group at Cedar Hill Church. You can join again from Browse channels."],
+        ["a private channel", false, false, "You'll stop getting its messages and leave the group at Cedar Hill Church. To come back, a leader will need to add you."],
+        ["a group", true, false, "The others will see that you left. To come back, someone in the conversation will need to add you."]
+    ])("says what leaving %s means", (_kind, isGroup, isPublic, words) => {
+        expect(leaveSentence({ channelId: group, title: "Room", isGroup, isPublic }, "Cedar Hill Church")).toBe(words);
     });
 
     test("a room never asked about is idle", () => {

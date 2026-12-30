@@ -143,6 +143,38 @@ export type LeaveState =
     | { kind: "refused", text: string }
     | { kind: "failed" };
 
+/** The question a Leave asks before it goes: the room it was asked about, whatever is on screen by the time it is answered. */
+export type LeaveQuestion = {
+    channelId: string;
+
+    /** The room's title, with no "#". */
+    title: string;
+
+    /** Whether the room is a conversation between people rather than a channel. */
+    isGroup: boolean;
+
+    /** Whether the channel is one anyone may join from Browse channels. */
+    isPublic: boolean;
+};
+
+/**
+ * What leaving means for a room, said once under the question: a public channel can be joined
+ * again, a private one or a group cannot.
+ *
+ * @param question The question asked.
+ * @param churchName The church a channel's Rock group is at.
+ *
+ * @returns The sentences.
+ */
+export function leaveSentence(question: LeaveQuestion, churchName: string): string {
+    if (question.isGroup) {
+        return "The others will see that you left. To come back, someone in the conversation will need to add you.";
+    }
+
+    const leaving = `You'll stop getting its messages and leave the group at ${churchName}.`;
+    return question.isPublic ? `${leaving} You can join again from Browse channels.` : `${leaving} To come back, a leader will need to add you.`;
+}
+
 /**
  * Where a group's Rename is: nothing to say, which a saved name is too since the name shows it,
  * the door on its way, refused with the door's own sentence, or not answered.
@@ -165,6 +197,9 @@ export type RoomsState = {
 
     /** Each room's Leave, by its id; a room not here is idle. */
     leaves: Record<string, LeaveState>;
+
+    /** The question a Leave is asking, or null. */
+    leaveQuestion: LeaveQuestion | null;
 
     /** Each group's Rename, by its id; a group not here is idle. */
     renames: Record<string, RenameState>;
@@ -255,7 +290,16 @@ export type Rooms = {
 
     joinOf: (channelId: string) => JoinState;
 
-    /** Leaves a room through Rock's door, from its details or the footer of its Browse preview. */
+    /** Asks whether to leave a room, from its details or the footer of its Browse preview. */
+    askLeave: (channelId: string) => void;
+
+    /** Takes the question back, leaving nothing. */
+    cancelLeave: () => void;
+
+    /** The question was answered with Leave: it closes, and the room it was asked about is left. */
+    confirmLeave: () => Promise<void>;
+
+    /** Leaves a room through Rock's door; a Leave that did not happen is told in a notice, wherever the person is by then. */
     leave: (channelId: string) => Promise<void>;
 
     leaveOf: (channelId: string) => LeaveState;
@@ -432,6 +476,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         facts: {},
         joins: {},
         leaves: {},
+        leaveQuestion: null,
         renames: {},
         canRename: {}
     }) as RoomsState;
@@ -701,11 +746,16 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         return dependencies.activeChannelId() === channelId || dependencies.isReadInDoubt(channelId);
     }
 
-    /** Leave did not leave the room, so one lost meanwhile was taken away, and is told. */
-    function leaveFailed(channelId: string, leave: LeaveState): void {
-        state.leaves[channelId] = leave;
+    /**
+     * Leave did not leave the room, so one lost meanwhile was taken away, and is told. The notice
+     * names the room, since the person may be in another by now, and each room's stands by itself.
+     */
+    function leaveFailed(channelId: string, title: string, refusal: string | null): void {
+        state.leaves[channelId] = refusal === null ? { kind: "failed" } : { kind: "refused", text: refusal };
         untoldLosses.get(channelId)?.();
         untoldLosses.delete(channelId);
+        const what = `Couldn't leave ${title}.`;
+        dependencies.notify({ code: `room.leave-failed.${channelId}`, text: refusal === null ? failedWords(what).alone : `${what} ${refusal}`, icon: "alert", tone: "failure" });
     }
 
     /**
@@ -803,6 +853,56 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                 unreached();
             }
             return null;
+        }
+    }
+
+    /** Asks Rock's door to take the person out of the room, and tells what came of it. */
+    async function leave(channelId: string): Promise<void> {
+        if (isStopped || state.leaves[channelId]?.kind === "leaving") {
+            return;
+        }
+
+        const door = dependencies.leaveChannel;
+        if (!door) {
+            leaveFailed(channelId, titleOf(channelId), leaveRefusedSentence);
+            return;
+        }
+
+        // Where to go next, and the room's title, are read as the leave is asked: the door's
+        // own sync can reach the person's topic before its answer, taking the row out of the
+        // sidebar and closing the room on screen, and after that the room has neither a
+        // neighbour, nor a place on screen, nor the title its row gave it.
+        const next = dependencies.activeChannelId() === channelId ? neighbourOf(channelId) : null;
+        const title = titleOf(channelId);
+        state.leaves[channelId] = { kind: "leaving" };
+        const answer = await askDoor(() => door(channelId), () => {
+            leaveFailed(channelId, title, null);
+        });
+        if (!answer) {
+            return;
+        }
+
+        if (answer.code !== "ok") {
+            leaveFailed(channelId, title, answer.message || leaveRefusedSentence);
+            return;
+        }
+
+        // Pending is left as well: Rock has removed the membership, and the platform's
+        // signal takes the room out of the sidebar when it follows. Otherwise the platform has
+        // taken it, and the sidebar is read again rather than left to a signal that can be lost.
+        const settled = state.leaves[channelId];
+        Object.assign(settled, { kind: absent.has(settled) && !isReadHeld(channelId) ? "idle" : "left" });
+        untoldLosses.delete(channelId);
+        endMembership(channelId);
+        if (!answer.isPending && channels.rowOf(channelId)?.is_member) {
+            dependencies.reloadSidebar();
+        }
+        dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
+
+        // Unless the person has gone to another conversation meanwhile.
+        const now = dependencies.activeChannelId();
+        if (next && (now === channelId || now === null)) {
+            dependencies.openChannel(next);
         }
     }
 
@@ -951,56 +1051,34 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
         joinOf: (channelId: string): JoinState => state.joins[channelId] ?? { kind: "idle" },
 
-        leave: async (channelId: string): Promise<void> => {
+        askLeave: (channelId: string): void => {
             if (isStopped || state.leaves[channelId]?.kind === "leaving") {
                 return;
             }
 
-            const door = dependencies.leaveChannel;
-            if (!door) {
-                state.leaves[channelId] = { kind: "refused", text: leaveRefusedSentence };
-                return;
-            }
+            const row = channels.rowOf(channelId);
+            state.leaveQuestion = {
+                channelId,
+                title: titleOf(channelId),
+                isGroup: row?.room_kind === "group",
+                // Browse, the one place that may ask before the facts are read, lists public channels only.
+                isPublic: state.facts[channelId]?.is_public ?? row?.is_public ?? true
+            };
+        },
 
-            // Where to go next, and the room's title, are read as the leave is asked: the door's
-            // own sync can reach the person's topic before its answer, taking the row out of the
-            // sidebar and closing the room on screen, and after that the room has neither a
-            // neighbour, nor a place on screen, nor the title its row gave it.
-            const next = dependencies.activeChannelId() === channelId ? neighbourOf(channelId) : null;
-            const title = titleOf(channelId);
-            state.leaves[channelId] = { kind: "leaving" };
-            const answer = await askDoor(() => door(channelId), () => {
-                leaveFailed(channelId, { kind: "failed" });
-            });
-            if (!answer) {
-                return;
-            }
+        cancelLeave: (): void => {
+            state.leaveQuestion = null;
+        },
 
-            if (answer.code !== "ok") {
-                const text = answer.message || leaveRefusedSentence;
-                leaveFailed(channelId, { kind: "refused", text });
-                dependencies.announce(text, "assertive");
-                return;
-            }
-
-            // Pending is left as well: Rock has removed the membership, and the platform's
-            // signal takes the room out of the sidebar when it follows. Otherwise the platform has
-            // taken it, and the sidebar is read again rather than left to a signal that can be lost.
-            const leave = state.leaves[channelId];
-            Object.assign(leave, { kind: absent.has(leave) && !isReadHeld(channelId) ? "idle" : "left" });
-            untoldLosses.delete(channelId);
-            endMembership(channelId);
-            if (!answer.isPending && channels.rowOf(channelId)?.is_member) {
-                dependencies.reloadSidebar();
-            }
-            dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
-
-            // Unless the person has gone to another conversation meanwhile.
-            const now = dependencies.activeChannelId();
-            if (next && (now === channelId || now === null)) {
-                dependencies.openChannel(next);
+        confirmLeave: async (): Promise<void> => {
+            const question = state.leaveQuestion;
+            state.leaveQuestion = null;
+            if (question) {
+                await leave(question.channelId);
             }
         },
+
+        leave,
 
         leaveOf: (channelId: string): LeaveState => state.leaves[channelId] ?? { kind: "idle" },
 
@@ -1170,6 +1248,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
         stop: (): void => {
             isStopped = true;
+            state.leaveQuestion = null;
             search.stop();
         }
     };

@@ -18,7 +18,7 @@
 // Chat settings, a person's card and what it opens, a member row's Message and face, and the
 // message actions' surfaces, which are the quote waiting in each composer, the editor open in a
 // conversation or its thread, the delete confirm (a moderator's remove too), the block
-// confirmation and the report's question. Each closes with what
+// confirmation, Leave's question and the report's. Each closes with what
 // it belongs to, and focus goes somewhere the person can see as it does, through the frame's one
 // focus helper.
 //
@@ -36,6 +36,7 @@ import { ActionNotice, editTextsKey, MessageActionRequest, MessageActionsState, 
 import { ReportSubject } from "./useReports.partial";
 import { shownMembers } from "./useMembers.partial";
 import { RoomChoice } from "./usePrefs.partial";
+import { leaveSentence } from "./useRooms.partial";
 import { Frame } from "./useFrameView.partial";
 import { FocusStopOptions } from "./useFrameFocus.partial";
 
@@ -61,6 +62,9 @@ export type OverlaysViewDependencies = {
     closeReactionPicker: () => void;
 
     showNotice: (notice: ActionNotice) => void;
+
+    /** The church, which a channel's Rock group is at. */
+    churchName: string;
 };
 
 /** Where a dialog asked from a card or a message was asked: the card's opener, the message, and whether it is in the thread drawer. */
@@ -113,6 +117,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** What the report's question open now was asked from, as for the block confirmation. */
     let reportReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
+
+    /** Finds the Leave that asked its question, or what stands in its place by then, for focus as it closes. */
+    let leaveReturn: () => HTMLElement | null = () => null;
+
     const deleteReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
     let forwardReturn: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
 
@@ -180,6 +188,14 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         return name ? `Block ${name}?` : "Block this person?";
     });
 
+    /** Leave's question names the room it was asked about, as the sidebar does. */
+    const leaveTitle = computed((): string => `Leave ${shell.value.rooms.state.leaveQuestion?.title ?? ""}?`);
+
+    const leaveBody = computed((): string => {
+        const question = shell.value.rooms.state.leaveQuestion;
+        return question ? leaveSentence(question, dependencies.churchName) : "";
+    });
+
     // #endregion Computed Values
 
     // #region Event Handlers
@@ -202,10 +218,29 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         void openMainView("newdm", [{ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url }], focus);
     }
 
-    function onLeave(): void {
+    /** The details' Leave, about the conversation open now. */
+    function onLeave(returnTo: () => HTMLElement | null): void {
         if (activeChannelId.value) {
-            void shell.value.rooms.leave(activeChannelId.value);
+            askLeave(activeChannelId.value, returnTo);
         }
+    }
+
+    /** Opens Leave's question about a room. */
+    function askLeave(channelId: string, returnTo: () => HTMLElement | null): void {
+        leaveReturn = returnTo;
+        shell.value.rooms.askLeave(channelId);
+    }
+
+    function leaveReturnTarget(): HTMLElement | null {
+        return leaveReturn();
+    }
+
+    function onCancelLeave(): void {
+        shell.value.rooms.cancelLeave();
+    }
+
+    function onConfirmLeave(): void {
+        void shell.value.rooms.confirmLeave();
     }
 
     function onRename(name: string): void {
@@ -774,13 +809,24 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     // A picker or a card belongs to a message on screen, so another conversation or a full view
     // over it closes them, and the frame closes a profile in the panel column with its card; so
-    // are the details, which belong to the conversation.
+    // are the details, which belong to the conversation, and the question their Leave or Browse's asks.
     watch([activeChannelId, mainView], () => {
         closeReactionPicker();
         if (shell.value.profile.state.card) {
             shell.value.profile.closeCard();
         }
         isDetailsOpen.value = false;
+        shell.value.rooms.cancelLeave();
+    });
+
+    // A room the person is no longer in, however that came about, leaves nothing to ask.
+    watch(() => {
+        const question = shell.value.rooms.state.leaveQuestion;
+        return !!question && !shell.value.rooms.isMember(question.channelId);
+    }, isOver => {
+        if (isOver) {
+            shell.value.rooms.cancelLeave();
+        }
     });
 
     // Rock is asked each time a phone's sheet opens whether the person may rename the room, as its
@@ -805,7 +851,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     });
 
     return {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,

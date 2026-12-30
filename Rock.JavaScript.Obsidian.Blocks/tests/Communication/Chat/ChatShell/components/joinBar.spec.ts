@@ -241,7 +241,7 @@ describe("the entrance", () => {
 });
 
 // In Browse channels the bar is the preview's footer: the channel is beside the list, not open, so
-// a person in it is offered Open channel and Leave, Leave asks first in a dialog,
+// a person in it is offered Open channel and Leave, Leave asking first,
 // and nothing changes shape as Join turns to Joining and then to Open channel.
 describe("in the preview's footer", () => {
     function mountFooter(state: JoinState = { kind: "idle" }, props: Record<string, unknown> = {}): VueWrapper {
@@ -367,101 +367,54 @@ describe("in the preview's footer", () => {
         expect(w.get("[data-testid='join-channel']").attributes("aria-disabled")).toBeUndefined();
     });
 
-    test("asks before leaving, in the dialog the details' Leave asks in, Cancel first so Enter never leaves by accident", async () => {
+    test("Leave only asks, naming where focus goes back to: Leave, or Join channel once that stands in its place", async () => {
         const w = mountFooter({ kind: "idle" }, { isMember: true });
 
         await w.get("[data-testid='join-leave']").trigger("click");
-        await nextTick();
 
-        // The question and its words are the channel details' own, for a public channel.
-        const dialog = w.get("[role='dialog']");
-        expect(dialog.get(".chat-dialog-title").text()).toBe("Leave Volunteers?");
-        expect(dialog.get(".chat-dialog-body").text())
-            .toBe("You'll stop getting its messages and leave the group at Cedar Hill Church. You can join again from Browse channels.");
-        expect(document.activeElement).toBe(dialog.get("[data-testid='leave-cancel']").element);
-        // the footer stays as it was, under the question
+        const [returnTo] = w.emitted("leave")![0] as [() => HTMLElement | null];
+        expect(returnTo()).toBe(w.get("[data-testid='join-leave']").element);
         expect(w.get("[data-testid='join-bar']").attributes("data-state")).toBe("member");
+        await w.setProps({ isMember: false });
+        expect(returnTo()).toBe(w.get("[data-testid='join-channel']").element);
+    });
+
+    test("holds Leave busy while the door is out, keeping its focus and asking nothing more", async () => {
+        const w = mountFooter({ kind: "idle" }, { isMember: true });
+        const leave = w.get("[data-testid='join-leave']");
+        (leave.element as HTMLElement).focus();
+
+        await w.setProps({ isLeaving: true });
+
+        expect(leave.attributes("aria-busy")).toBe("true");
+        expect(leave.text()).toBe("Leaving");
+        expect(document.activeElement).toBe(leave.element);
+        await leave.trigger("click");
         expect(w.emitted("leave")).toBeUndefined();
-
-        await w.get("[data-testid='leave-go']").trigger("click");
-        expect(w.emitted("leave")).toHaveLength(1);
-    });
-
-    test("goes back from the question to Leave with Cancel or Escape, the Escape kept from the view behind", async () => {
-        const w = mountFooter({ kind: "idle" }, { isMember: true });
-        const outside = jest.fn();
-        document.body.addEventListener("keydown", outside);
-
-        await w.get("[data-testid='join-leave']").trigger("click");
-        await nextTick();
-        await w.get("[data-testid='leave-cancel']").trigger("click");
-        await nextTick();
-        expect(w.find("[role='dialog']").exists()).toBe(false);
-        expect(document.activeElement).toBe(w.get("[data-testid='join-leave']").element);
-
-        await w.get("[data-testid='join-leave']").trigger("click");
-        await nextTick();
-        await w.get("[data-testid='leave-cancel']").trigger("keydown", { key: "Escape" });
-        await nextTick();
-        expect(w.find("[role='dialog']").exists()).toBe(false);
-        expect(outside).not.toHaveBeenCalled();
-        document.body.removeEventListener("keydown", outside);
-    });
-
-    test("holds Leave busy while the door is out, and says the door's own sentence when it refuses", async () => {
-        const w = mountFooter({ kind: "idle" }, { isMember: true });
-
-        await w.get("[data-testid='join-leave']").trigger("click");
-        await w.get("[data-testid='leave-go']").trigger("click");
-        await w.setProps({ leave: { kind: "leaving" } });
-        const going = w.get("[data-testid='leave-go']");
-        expect(going.attributes("aria-busy")).toBe("true");
-        expect(going.text()).toBe("Leaving");
-
-        await w.setProps({ leave: { kind: "refused", text: "Leaders can't leave Volunteers." } });
-        expect(w.get("[data-testid='leave-error']").text()).toBe("Leaders can't leave Volunteers.");
-    });
-
-    // Leave goes with the refusal, so focus moves to OK, as the details' question moves it, rather
-    // than falling to the page, and the sentence is not missed.
-    test("moves focus from Leave to OK when the door refuses, and back to Leave from OK", async () => {
-        const w = mountFooter({ kind: "idle" }, { isMember: true });
-        await w.get("[data-testid='join-leave']").trigger("click");
-        await nextTick();
-        const go = w.get("[data-testid='leave-go']");
-        (go.element as HTMLElement).focus();
-        await go.trigger("click");
-        await w.setProps({ leave: { kind: "leaving" } });
-
-        await w.setProps({ leave: { kind: "refused", text: "Leaders can't leave Volunteers." } });
-        await nextTick();
-        await nextTick();
-
-        const ok = w.get("[data-testid='leave-cancel']");
-        expect(ok.text()).toBe("OK");
-        expect(document.activeElement).toBe(ok.element);
-
-        await ok.trigger("click");
-        await nextTick();
-        expect(document.activeElement).toBe(w.get("[data-testid='join-leave']").element);
     });
 
     test("is Join channel again once the person has left, focus moving from Leave to Join channel", async () => {
-        const w = mountFooter({ kind: "idle" }, { isMember: true });
+        const w = mountFooter({ kind: "idle" }, { isMember: true, isLeaving: true });
+        (w.get("[data-testid='join-leave']").element as HTMLElement).focus();
 
-        await w.get("[data-testid='join-leave']").trigger("click");
-        await nextTick();
-        const go = w.get("[data-testid='leave-go']");
-        (go.element as HTMLElement).focus();
-        await go.trigger("click");
-        await w.setProps({ leave: { kind: "left" }, isMember: false });
-        await nextTick();
+        await w.setProps({ isLeaving: false, isMember: false });
         await nextTick();
 
-        expect(w.find("[role='dialog']").exists()).toBe(false);
         const join = w.get("[data-testid='join-channel']");
         expect(join.text()).toBe("Join channel");
         expect(document.activeElement).toBe(join.element);
+    });
+
+    test("leaves focus alone when the person was elsewhere as the leave lands", async () => {
+        const w = mountFooter({ kind: "idle" }, { isMember: true, isLeaving: true });
+        const elsewhere = document.createElement("button");
+        document.body.appendChild(elsewhere);
+        elsewhere.focus();
+
+        await w.setProps({ isLeaving: false, isMember: false });
+        await nextTick();
+
+        expect(document.activeElement).toBe(elsewhere);
     });
 
     test("a public channel's bar is unchanged", () => {

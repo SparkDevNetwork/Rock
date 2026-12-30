@@ -236,10 +236,10 @@
                      :state="previewRow.join"
                      :isReadOnly="previewRow.isReadOnly"
                      :isMember="previewRow.isMember"
-                     :leave="leaves[previewRow.id] ?? idleLeave"
+                     :isLeaving="leaves[previewRow.id]?.kind === 'leaving'"
                      @join="onJoin(previewRow!.id, previewRow!.join)"
                      @open="emit('open', previewRow!.id)"
-                     @leave="emit('leave', previewRow!.id)" />
+                     @leave="emit('leave', previewRow!.id, $event)" />
         </section>
     </div>
 </template>
@@ -821,7 +821,9 @@
         (e: "retry"): void,
         (e: "join", channelId: string): void,
         (e: "open", channelId: string): void,
-        (e: "leave", channelId: string): void,
+
+        /** Leave in the preview's footer, which asks first, with what finds where focus goes as the question closes. */
+        (e: "leave", channelId: string, returnTo: () => HTMLElement | null): void,
         (e: "preview", channelId: string | null): void
     }>();
 
@@ -854,7 +856,6 @@
     const skeletonWidths = [62, 48, 70, 54, 40];
 
     const idle: JoinState = { kind: "idle" };
-    const idleLeave: LeaveState = { kind: "idle" };
 
     const announcer = useAnnouncer();
 

@@ -117,22 +117,14 @@
                                     icon="door"
                                     :title="kind === 'channel' ? 'Leave channel' : 'Leave conversation'"
                                     isButton
+                                    :busy="isLeaving"
                                     data-testid="details-leave"
-                                    @click="isLeaveAsked = true" />
+                                    @click="emit('leave', () => leaveRow?.$el ?? null)" />
                     </SettingGroup>
                 </div>
                 <p v-else class="chat-rd-line" data-testid="details-callout">{{ cannotLeaveText }}</p>
             </template>
             <p v-else-if="kind === 'channel'" class="chat-rd-line" data-testid="details-callout">Join {{ title }} to choose its notifications and keep it in your sidebar.</p>
-
-            <LeaveDialog :isOpen="isLeaveAsked"
-                         :name="title"
-                         :isGroup="kind === 'group'"
-                         :isPublic="facts.is_public"
-                         :leave="leave"
-                         :returnFocus="() => leaveRow?.$el ?? null"
-                         @close="isLeaveAsked = false"
-                         @leave="emit('leave')" />
         </div>
     </component>
 </template>
@@ -304,7 +296,7 @@
     import { failureNote } from "../composables/saveRule.partial";
     import { NotifyMode, notifyOptionsFor, RoomPrefs } from "../composables/usePrefs.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
-    import { LeaveState, RenameState } from "../composables/useRooms.partial";
+    import { RenameState } from "../composables/useRooms.partial";
     import { failedWords, finalWords } from "../errors.partial";
     import { ChannelFacts, ChannelLeader } from "../types.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
@@ -321,7 +313,6 @@
     import SettingRow from "../ui/settingRow.partial.obs";
     import SettingSwitch from "../ui/settingSwitch.partial.obs";
     import { HeaderRoomKind } from "./chatHeader.partial.obs";
-    import LeaveDialog from "./leaveDialog.partial.obs";
 
     const props = defineProps({
         /** Drawn in the panel column beside the conversation, rather than in a phone's sheet over it. */
@@ -384,10 +375,10 @@
             default: () => []
         },
 
-        /** Where this room's Leave is, as the rooms keep it. */
-        leave: {
-            type: Object as PropType<LeaveState>,
-            required: true
+        /** Whether Rock's door is out for this room's Leave. */
+        isLeaving: {
+            type: Boolean,
+            default: false
         },
 
         /** Where this group's Rename is, as the rooms keep it. */
@@ -439,8 +430,8 @@
         (e: "star", isStarred: boolean): void;
         (e: "hide", isHidden: boolean): void;
 
-        /** Leave was confirmed. */
-        (e: "leave"): void;
+        /** The Leave row, which asks first, with what finds the row again for focus as the question goes. */
+        (e: "leave", returnTo: () => HTMLElement | null): void;
 
         /** Save or Enter with a changed name, trimmed; blank goes back to everyone's names. */
         (e: "rename", name: string): void;
@@ -464,10 +455,7 @@
     // the name as it is saved is nothing unsent
     useUnsentWords(() => draftName.value.trim() !== (props.groupName ?? "").trim());
 
-    /** Whether Leave has asked its question. */
-    const isLeaveAsked = ref(false);
-
-    /** The Leave row, whose own element takes focus back when the question is cancelled. */
+    /** The Leave row, whose own element takes focus back as its question goes. */
     const leaveRow = ref<{ $el: HTMLElement } | null>(null);
     const renameElement = ref<HTMLInputElement>();
 

@@ -299,7 +299,7 @@
                                       @loadMore="shell.rooms.loadMore"
                                       @retry="shell.rooms.retry"
                                       @join="onPreviewJoin"
-                                      @leave="shell.rooms.leave"
+                                      @leave="askLeave"
                                       @preview="onPreview"
                                       @open="openFromMainView">
                         <!-- The chosen room's own feed, read only: it is not the room on screen, so nothing in it is read or marked. -->
@@ -515,9 +515,9 @@
                                       @dismissRemoval="shell.members.dismissRemoval"
                                       @close="closePanel" />
 
-                        <ConversationDetails v-else-if="shownList === 'details' && detailsView"
-                                             v-bind="detailsView"
-                                             :key="detailsView.facts.channel_id"
+                        <ConversationDetails v-else-if="shownList === 'details' && panelDetails"
+                                             v-bind="panelDetails"
+                                             :key="panelDetails.facts.channel_id"
                                              isPanel
                                              v-on="detailsActions" />
 
@@ -774,6 +774,21 @@
                                  :isOpen="isDetailsOpen"
                                  :returnFocus="detailsReturnTarget"
                                  v-on="detailsActions" />
+
+            <!--
+                Leaving a room, asked from its details or its Browse preview, over a phone's sheet of details too.
+                Its stop tells the frame that focus in it is the leave's own, which goes on to the conversation it opens.
+            -->
+            <Dialog :isOpen="!!shell.rooms.state.leaveQuestion"
+                    :title="leaveTitle"
+                    :body="leaveBody"
+                    confirmLabel="Leave"
+                    isDestructive
+                    :returnFocus="leaveReturnTarget"
+                    @close="onCancelLeave"
+                    @confirm="onConfirmLeave">
+                <span data-focus-stop="leave-question" hidden></span>
+            </Dialog>
 
             <!-- The person's own settings, kept mounted so closing plays the dialog's exit. -->
             <ChatSettings :isOpen="isSettingsOpen"
@@ -1785,14 +1800,14 @@
      * editor and confirms, with where a message's bar and menu send their actions.
      */
     const {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
         canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
         forwardReturnTarget
-    } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker, showNotice });
+    } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker, showNotice, churchName: organizationName });
 
     /** The open conversation's details, drawn in the panel or in a phone's sheet; null until its facts are read. */
     const detailsView = computed(() => {
@@ -1808,12 +1823,13 @@
         return {
             kind,
             title: activeTitle.value,
-            facts,
+            // Its own copy, since what the rooms hold is written in place as the person leaves.
+            facts: { ...facts },
             groupName: row?.name ?? null,
             canRename: rooms.canRenameOf(channelId),
             nameMaxLength: state.limits.dm_name_max_length,
             campuses,
-            leave: rooms.leaveOf(channelId),
+            isLeaving: rooms.leaveOf(channelId).kind === "leaving",
             rename: rooms.renameOf(channelId),
             isMembersOffered: isMembersOffered.value,
             notifyMode: row?.notify_mode ?? null,
@@ -1821,6 +1837,19 @@
             isHidden: !!row?.hidden,
             prefsNotes: prefs.roomOf(channelId).notes
         };
+    });
+
+    /**
+     * The details as the panel draws them, which keeps what it last drew while it slides away,
+     * whatever opens meanwhile. Read by the drawing alone, once every watcher has settled whether
+     * the panel stays: a watcher here could run before the one that closes it.
+     */
+    let drawnDetails: typeof detailsView.value = null;
+    const panelDetails = computed(() => {
+        if (panelKind.value === "details") {
+            drawnDetails = detailsView.value;
+        }
+        return drawnDetails;
     });
 
     /** What the details ask, the same from either place. */
