@@ -744,9 +744,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 return Failed( saved, "The chat platform could not be asked where chat stands: " + look.Failure );
             }
 
-            var state = NoteDoor( saved, look.Door ).State;
+            var noted = NoteDoor( saved, look.Door );
+            var state = noted.State;
+
+            // Something begun before the closing is not finished, and may not be for minutes.
+            var isSettling = state == ChatState.Closing && !noted.IsClosingOwed;
 
             return state == ChatState.Ended ? (false, LongestDelay)
+                : isSettling ? (false, ( TimeSpan? ) null)
                 : (state == ChatState.Off || state == ChatState.On || state == ChatState.Paused, TimeSpan.Zero);
         }
 

@@ -179,6 +179,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         public bool IsSignInRefused { get; set; }
 
         /// <summary>
+        /// Whether something begun before the closing is still under way.
+        /// </summary>
+        public bool IsUnsettled { get; set; }
+
+        /// <summary>
         /// What happens in Rock while a run signs in.
         /// </summary>
         public Action OnExchange { get; set; }
@@ -293,7 +298,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                     ["is_open"] = IsOpen && !IsEnded,
                     ["reason"] = IsEnded ? "ended" : IsOpen ? null : "off",
                     ["epoch"] = IsAccessLearnedFirst ? learned : AccessEpoch,
-                    ["settled"] = !IsOpen,
+                    ["settled"] = !IsOpen && !IsUnsettled,
                     ["service_ends_at"] = ServiceEndsAt?.ToString( "o" ),
                     ["rock_identity"] = IsRockLearnedFirst ? named : RockIdentity
                 }.ToString( Formatting.None );

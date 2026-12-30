@@ -95,6 +95,37 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
         }
 
         /// <summary>
+        /// Something begun before the closing, a backup say, can keep it from settling for minutes.
+        /// </summary>
+        [TestMethod]
+        public void WhileTheClosingHasNotSettledRockLeavesThePlatformAPauseBeforeItAsksAgain()
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Platform.IsUnsettled = true;
+
+                using ( var context = new RockContext() )
+                {
+                    ChatPlatformConfigurationService.Change( context, stored =>
+                    {
+                        stored.IsWanted = false;
+                        stored.IsClosingOwed = true;
+                    } );
+                }
+
+                for ( var asked = 0; asked < 3; asked++ )
+                {
+                    Assert.AreEqual( (false, ( TimeSpan? ) null), Step(), "later each time" );
+                    Assert.AreEqual( ChatState.Closing, Saved().State );
+                }
+
+                scene.Platform.IsUnsettled = false;
+                Assert.IsTrue( Step().IsDone );
+                Assert.AreEqual( ChatState.Off, Saved().State );
+            }
+        }
+
+        /// <summary>
         /// The copy the platform holds may be from before somebody was removed.
         /// </summary>
         [TestMethod]
