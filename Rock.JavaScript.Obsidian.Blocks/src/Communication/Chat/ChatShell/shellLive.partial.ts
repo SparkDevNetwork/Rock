@@ -386,7 +386,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     /** The rooms rereadHeld owes a read of, those a read failed for among them; undefined for every room. */
     let heldOwed: ReadonlySet<string> | undefined = new Set();
 
-    /** When a read of rereadHeld's last round failed. */
+    /** When a read of rereadHeld's last round failed for the connection. */
     let heldFailedAt = Number.NEGATIVE_INFINITY;
 
     // The room whose facts were asked for and never came, which the next sidebar read asks for again.
@@ -870,8 +870,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         heldFailedAt = Number.NEGATIVE_INFINITY;
         directMessages.resync(rooms);
         for (const read of [threads.rereadList(rooms), mentions.resync(rooms), search.resync(rooms), ...rereadOriginals(rooms)]) {
-            void read.then(isRead => {
-                if (!isRead) {
+            void read.then(error => {
+                // what was refused for good is refused again however often it is asked
+                if (error && isConnectionCause(error)) {
                     heldFailedAt = Date.now();
                     oweHeld(rooms);
                 }
@@ -891,9 +892,9 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
      *
      * @param rooms The rooms whose originals are read again; every room when left out.
      *
-     * @returns Each read, false once it failed.
+     * @returns Each read, with its failure or null.
      */
-    function rereadOriginals(rooms?: ReadonlySet<string>): Promise<boolean>[] {
+    function rereadOriginals(rooms?: ReadonlySet<string>): Promise<ChatError | null>[] {
         const { quotes, crossings } = messageActions.state;
         const held = [
             ...Object.entries(quotes).map(([key, quote]) => ({ channelId: crossings[key] ? crossings[key].channelId : key.split("/")[0], quote })),
@@ -903,7 +904,7 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         const originals = new Map(held.filter(({ channelId, quote }) => channelId && !quote.deleted_at).map(original => [original.quote.id, original]));
         return [...originals.values()].map(async ({ channelId, quote }) => {
             if (!channelId || (rooms && !rooms.has(channelId))) {
-                return true;
+                return null;
             }
             const asked = timelines.revisions.sequence;
             // the platform's own argument names
@@ -915,13 +916,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             );
             /* eslint-enable @typescript-eslint/naming-convention */
             if (!result.ok) {
-                return false;
+                return result.error;
             }
             const read = (result.data as Partial<HistoryPage> | null)?.messages?.find(message => message.id === quote.id);
             if (read && !isStopped()) {
                 timelines.revisions.read(channelId, read, revOf(result.data), asked);
             }
-            return true;
+            return null;
         });
     }
 

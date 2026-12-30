@@ -7195,6 +7195,32 @@ describe("the live sidebar", () => {
             await h.shell.stop();
         });
 
+        test("a quote from a room the person has left, refused for good, makes no later list read the panels again", async () => {
+            jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+            const h = await startedLive();
+            await listAgain(h, 4);
+            h.listAnswers[calls.threads] = () => across("threads", 20);
+            await openTab(h, "threads");
+            const original = page(5).messages[0] as TimelineMessage;
+            h.shell.messageActions.startQuote(quoteKey(channelA), original, { kind: "reply", quoted: { ...original } as unknown as QuotedMessage, channelId: channelB });
+
+            personal(h, "resync", {});
+            // only until the original is asked for, so that its read is refused and not given up on
+            while (!h.history[channelB]?.length) {
+                await jest.advanceTimersByTimeAsync(1_000);
+            }
+            h.history[channelB].shift()!.resolve(denied());
+            await readRoomAgain(h, page(10).messages, 10);
+            const reads = (): number => h.listCalls.filter(call => call.name === calls.threads).length;
+            const before = reads();
+
+            await listAgain(h, 4);
+            await listAgain(h, 4);
+            expect(reads()).toBe(before);
+            expect(h.history[channelB]).toHaveLength(0);
+            await h.shell.stop();
+        });
+
         test("an unsent forward of a message in another room, and a waiting quote whose read failed, empty with a later list", async () => {
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
             const h = await startedLive();

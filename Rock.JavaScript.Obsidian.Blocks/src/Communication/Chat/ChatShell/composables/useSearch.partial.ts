@@ -197,9 +197,9 @@ export type Search = {
      * What is listed may be out of date in a way no event describes. While shown, it is read again in
      * place, and so is a search or files list the connection failed, as its waiting line promised.
      * With rooms named, only results found in them are; Files hears its own room's events.
-     * Answers false when the read of the results failed.
+     * Answers with the failure of the results' read, or null.
      */
-    resync: (rooms?: ReadonlySet<string>) => Promise<boolean>;
+    resync: (rooms?: ReadonlySet<string>) => Promise<ChatError | null>;
     stop: () => void;
 };
 
@@ -1034,9 +1034,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
             state.files.isLoadingMore = false;
         },
 
-        resync: async (rooms): Promise<boolean> => {
+        resync: async (rooms): Promise<ChatError | null> => {
             if (isStopped) {
-                return true;
+                return null;
             }
             if (!rooms && state.files.error && isConnectionCause(state.files.error)) {
                 void readFiles(true);
@@ -1054,9 +1054,9 @@ export function createSearch(dependencies: SearchDependencies): Search {
                 await rereadRows(shownAsk);
             }
             else {
-                return true;
+                return null;
             }
-            return !state.error;
+            return state.error;
         },
 
         stop: (): void => {
