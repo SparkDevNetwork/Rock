@@ -191,6 +191,28 @@ namespace Rock.Rest.v2
         }
 
         /// <summary>
+        /// Reads the person's own two chat settings, whether their profile details show and whether
+        /// anyone may message them, after saving the one the app names, if any.
+        /// </summary>
+        /// <param name="options">The intended caller, and the setting and value to save, or neither to only read.</param>
+        /// <returns>How both settings stand, or why the person may not have or change them.</returns>
+        [HttpPost]
+        [Route( "mobile/person-settings" )]
+        [Authenticate]
+        [ExcludeSecurityActions( Security.Authorization.EXECUTE_READ, Security.Authorization.EXECUTE_WRITE, Security.Authorization.EXECUTE_UNRESTRICTED_READ, Security.Authorization.EXECUTE_UNRESTRICTED_WRITE )]
+        [ProducesResponse( HttpStatusCode.OK, Type = typeof( ChatMobilePersonSettingsBag ) )]
+        [ProducesResponse( HttpStatusCode.Unauthorized )]
+        [ProducesResponse( HttpStatusCode.Forbidden )]
+        [SystemGuid.RestActionGuid( "D26E7C20-7236-4ECA-87F2-1C2DB9333727" )]
+        public Task<IActionResult> MobilePersonSettings( [FromBody] ChatMobilePersonSettingsOptionsBag options )
+        {
+            return RunMobileDoorAsync(
+                options?.CallerPersonAliasGuid,
+                ( caller, rockContext ) => ChatDoorHelper.ReadOrSavePersonSettingsAsync( caller, options.CallerPersonAliasGuid.Value, options.Setting, options.Value, rockContext ),
+                ( code, message ) => new ChatMobilePersonSettingsBag { Code = code, Message = message } );
+        }
+
+        /// <summary>
         /// Reads the changes the caller may make and any last leader they must replace.
         /// </summary>
         /// <param name="options">The intended caller and the room.</param>

@@ -33,6 +33,7 @@ using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
+using Rock.ViewModels.Rest.Chat;
 using Rock.Web.Cache;
 
 namespace Rock.Communication.Chat.Platform.Doors
@@ -383,6 +384,60 @@ namespace Rock.Communication.Chat.Platform.Doors
             {
                 Code = OkCode,
                 IsPending = push == ChatPlatformSyncHelper.PushOutcome.Pending
+            };
+        }
+
+        /// <summary>
+        /// Saves one of the caller's own chat settings when the app names one, as the web's page
+        /// does, and answers how both stand. The app has no page to read them from.
+        /// </summary>
+        /// <param name="caller">The person signed in to the app.</param>
+        /// <param name="callerPersonAliasGuid">The person the app means, by any of their aliases.</param>
+        /// <param name="setting">"profile_details" or "open_dm", or null to change nothing.</param>
+        /// <param name="value">On or off, or null to change nothing.</param>
+        /// <param name="rockContext">The context the person is read and saved in.</param>
+        /// <returns>Both settings, or why the caller may not have or change them.</returns>
+        internal static async Task<ChatMobilePersonSettingsBag> ReadOrSavePersonSettingsAsync( Person caller, Guid callerPersonAliasGuid, string setting, bool? value, RockContext rockContext )
+        {
+            // The session gates and nothing more: the Direct Message Access data view is not read,
+            // since nothing here starts a conversation.
+            var configuration = ChatPlatformConfigurationService.Read();
+            var context = new ChatSessionContext { Configuration = configuration };
+            var isPending = false;
+
+            if ( setting != null || value.HasValue )
+            {
+                // Half a change is none: without its value, the setting is refused as an unknown one is.
+                var saved = await SavePersonSettingAsync( caller, callerPersonAliasGuid, value.HasValue ? setting : null, value ?? false, context, rockContext ).ConfigureAwait( false );
+                if ( saved.Code != OkCode )
+                {
+                    return new ChatMobilePersonSettingsBag { Code = saved.Code, Message = saved.Message };
+                }
+
+                isPending = saved.IsPending;
+            }
+            else
+            {
+                var gate = ChatSessionHelper.Evaluate( caller, context, rockContext );
+                if ( !gate.Success )
+                {
+                    return new ChatMobilePersonSettingsBag { Code = ChatSessionHelper.ToGateCode( gate.Gate ), Message = "Chat is not available to you right now." };
+                }
+            }
+
+            // From the database, since the caller was read before the change. A person who never chose
+            // follows the church's default, as the projection tells the platform.
+            var chosen = new PersonService( rockContext ).Queryable()
+                .Where( p => p.Id == caller.Id )
+                .Select( p => new { p.IsChatProfilePublic, p.IsChatOpenDirectMessageAllowed } )
+                .Single();
+
+            return new ChatMobilePersonSettingsBag
+            {
+                Code = OkCode,
+                IsPending = isPending,
+                IsShowingProfileDetails = IsShowingProfileDetails( chosen.IsChatProfilePublic, configuration.AreChatProfilesVisible ),
+                IsOpenDirectMessageAllowed = chosen.IsChatOpenDirectMessageAllowed ?? configuration.IsOpenDirectMessagingAllowed
             };
         }
 

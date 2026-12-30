@@ -33,6 +33,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using Rock.Blocks.Communication.Chat;
+using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Communication.Chat.Platform.Sync;
@@ -151,6 +152,85 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
         }
 
         [TestMethod]
+        public void TheAppReadsAndSavesThePersonsOwnSettings()
+        {
+            using ( var scene = new ChatDoorScene() )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                var bo = scene.AddChatPerson( "Bo" );
+                var caller = scene.Alias( ada );
+
+                void Stand( JObject answer, bool isShowing, bool isOpen )
+                {
+                    Assert.AreEqual( "ok", ( string ) answer["code"], ( string ) answer["message"] );
+                    Assert.AreEqual( isShowing, ( bool? ) answer["isShowingProfileDetails"] );
+                    Assert.AreEqual( isOpen, ( bool? ) answer["isOpenDirectMessageAllowed"] );
+                }
+
+                Stand( app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller } ), true, false );
+                Assert.IsNull( scene.Person( ada ).IsChatProfilePublic, "reading the church's default chooses nothing" );
+
+                scene.WaitForPushes();
+                var opened = app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller, Setting = "open_dm", Value = true } );
+                Stand( opened, true, true );
+                Assert.AreEqual( false, ( bool? ) opened["isPending"], "the stand-in answered the push at once" );
+                Assert.IsTrue( scene.WaitForPushes().SelectMany( p => p.Aliases ).Any( r => ( Guid ) r[0] == caller && ( bool ) r[8] ), "chat was told" );
+                Assert.IsNull( scene.Person( ada ).IsChatProfilePublic, "the setting not named still follows the church" );
+
+                Stand( app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller, Setting = "profile_details", Value = false } ), false, true );
+                Stand( app.Post( ada, "person-settings", new { CallerPersonAliasGuid = caller } ), false, true );
+                Assert.IsNull( scene.Person( bo ).IsChatProfilePublic );
+                Assert.IsNull( scene.Person( bo ).IsChatOpenDirectMessageAllowed );
+            }
+        }
+
+        [TestMethod]
+        public void TheAppIsToldWhyASettingIsNotThePersonsToChange()
+        {
+            using ( var scene = new ChatDoorScene( minimumAge: 13 ) )
+            using ( var app = new MobileApp() )
+            {
+                var ada = scene.AddChatPerson( "Ada" );
+                scene.SetAge( ada, 40 );
+                var child = scene.AddChatPerson( "Child" );
+                scene.SetAge( child, 12 );
+
+                void Refused( int person, string setting, bool? value, string code )
+                {
+                    var answer = app.Post( person, "person-settings", new { CallerPersonAliasGuid = scene.Alias( person ), Setting = setting, Value = value } );
+                    Assert.AreEqual( code, ( string ) answer["code"] );
+                    Assert.IsFalse( ( ( string ) answer["message"] ).IsNullOrWhiteSpace(), "a sentence to show" );
+                    Assert.IsNull( ( bool? ) answer["isShowingProfileDetails"] );
+                    Assert.IsNull( ( bool? ) answer["isOpenDirectMessageAllowed"] );
+                    Assert.IsNull( scene.Person( person ).IsChatProfilePublic );
+                    Assert.IsNull( scene.Person( person ).IsChatOpenDirectMessageAllowed );
+                }
+
+                Refused( ada, "is_favorite", true, "door.bad_request" );
+                Refused( ada, "open_dm", null, "door.bad_request" );
+                Refused( ada, null, true, "door.bad_request" );
+
+                foreach ( var (setting, value) in new (string, bool?)[] { (null, null), ("open_dm", true), ("profile_details", true) } )
+                {
+                    Refused( child, setting, value, "age_restricted" );
+                }
+
+                // A church's own workflow may stop the save, which the web's page is told in the same words.
+                scene.Fixture.StopSaves<Person>( "Id", ada );
+                Refused( ada, "open_dm", true, "door.not_allowed" );
+
+                using ( var rockContext = new RockContext() )
+                {
+                    ChatPlatformConfigurationService.Change( rockContext, stored => stored.IsWanted = stored.IsDoorOpen = false );
+                }
+
+                Refused( ada, null, null, "chat_off" );
+                Refused( ada, "open_dm", true, "chat_off" );
+            }
+        }
+
+        [TestMethod]
         public void TheAppReadsRightsAddsPeopleAndNamesAGroupConversation()
         {
             using ( var scene = new ChatDoorScene() )
@@ -243,6 +323,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     Assert.AreEqual( gate, ( string ) app.Post( person, "rename-conversation", new { body.CallerPersonAliasGuid, body.ChannelGuid, Name = "Mine" } )["code"] );
                     Assert.AreEqual( false, ( bool? ) app.Post( person, "member-rights", body )["canManageMembers"] );
                     Assert.AreEqual( false, ( bool? ) app.Post( person, "profile-details", new { body.CallerPersonAliasGuid, PersonAliasGuid = scene.Alias( bo ) } )["isShown"] );
+                    Assert.AreEqual( gate, ( string ) app.Post( person, "person-settings", new { body.CallerPersonAliasGuid } )["code"], "reading their settings" );
+                    Assert.AreEqual( gate, ( string ) app.Post( person, "person-settings", new { body.CallerPersonAliasGuid, Setting = "open_dm", Value = true } )["code"], "saving one" );
+                    Assert.IsNull( scene.Person( person ).IsChatOpenDirectMessageAllowed );
 
                     Assert.AreEqual( 0, scene.DirectMessagesWithExactly( person, bo ).Count );
                     CollectionAssert.DoesNotContain( scene.ActiveMembers( open ), person );
@@ -268,6 +351,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     ("direct-message", new { CallerPersonAliasGuid = scene.Alias( ada ), PersonAliasGuids = new[] { scene.Alias( bo ) } }),
                     ("join", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = open }),
                     ("profile-details", new { CallerPersonAliasGuid = scene.Alias( ada ), PersonAliasGuid = scene.Alias( bo ) }),
+                    ("person-settings", new { CallerPersonAliasGuid = scene.Alias( ada ), Setting = "open_dm", Value = true }),
                     ("member-rights", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers }),
                     ("add-members", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, PersonAliasGuids = new[] { scene.Alias( bo ) } }),
                     ("remove-member", new { CallerPersonAliasGuid = scene.Alias( ada ), ChannelGuid = hers, PersonAliasGuid = scene.Alias( bo ) }),
@@ -285,6 +369,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 Assert.AreEqual( 0, scene.DirectMessagesWithExactly( ada, bo ).Count );
                 CollectionAssert.DoesNotContain( scene.ActiveMembers( open ), ada );
                 CollectionAssert.Contains( scene.ActiveMembers( hers ), ada );
+                Assert.IsNull( scene.Person( ada ).IsChatOpenDirectMessageAllowed );
             }
         }
 
@@ -319,6 +404,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                     ("direct-message", new Dictionary<string, object> { ["PersonAliasGuids"] = new[] { scene.Alias( cy ) } }),
                     ("direct-message", new Dictionary<string, object> { ["PersonAliasGuids"] = new[] { scene.Alias( di ) } }),
                     ("profile-details", new Dictionary<string, object> { ["PersonAliasGuid"] = scene.Alias( cy ) }),
+                    ("person-settings", new Dictionary<string, object>()),
+                    ("person-settings", new Dictionary<string, object> { ["Setting"] = "open_dm", ["Value"] = true }),
                     ("member-rights", new Dictionary<string, object> { ["ChannelGuid"] = theirs }),
                     ("add-members", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["PersonAliasGuids"] = new[] { scene.Alias( cy ) } }),
                     ("remove-member", new Dictionary<string, object> { ["ChannelGuid"] = theirs, ["PersonAliasGuid"] = scene.Alias( banned ) }),
@@ -357,6 +444,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 {
                     Assert.AreEqual( 0, scene.DirectMessagesWithExactly( person, cy ).Count );
                     CollectionAssert.DoesNotContain( scene.ActiveMembers( open ), person );
+                    Assert.IsNull( scene.Person( person ).IsChatOpenDirectMessageAllowed );
                 }
 
                 CollectionAssert.AreEquivalent( new[] { bob, banned }, scene.ActiveMembers( theirs ) );
@@ -748,10 +836,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
 
                 using ( var rockContext = new RockContext() )
                 {
-                    // Rock keeps a history of what each caller changed, which would hold on to them.
+                    // Rock keeps a history of what each caller changed, and their name on the person they
+                    // saved and on settings it first made during their call. Each would hold on to them.
                     foreach ( var callerId in _callerIds )
                     {
-                        rockContext.Database.ExecuteSqlCommand( "DELETE FROM [History] WHERE [CreatedByPersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 )", callerId );
+                        rockContext.Database.ExecuteSqlCommand( "DELETE FROM [History] WHERE [CreatedByPersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );"
+                            + "UPDATE [Person] SET [ModifiedByPersonAliasId] = NULL WHERE [ModifiedByPersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );"
+                            + "UPDATE [Attribute] SET [CreatedByPersonAliasId] = NULL WHERE [CreatedByPersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );"
+                            + "UPDATE [Attribute] SET [ModifiedByPersonAliasId] = NULL WHERE [ModifiedByPersonAliasId] IN ( SELECT [Id] FROM [PersonAlias] WHERE [PersonId] = @p0 );", callerId );
                     }
 
                     rockContext.Database.ExecuteSqlCommand( "DELETE FROM [Site] WHERE [Id] = @p0; DELETE FROM [UserLogin] WHERE [Id] = @p1;", _siteId, _loginId );

@@ -249,6 +249,7 @@ namespace Rock.Tests.Communication.Chat.Platform
                 ["join"] = () => controller.MobileJoin( new ChatMobileChannelOptionsBag() ),
                 ["leave"] = () => controller.MobileLeave( new ChatMobileChannelOptionsBag() ),
                 ["profile-details"] = () => controller.MobileProfileDetails( new ChatMobileProfileOptionsBag() ),
+                ["person-settings"] = () => controller.MobilePersonSettings( new ChatMobilePersonSettingsOptionsBag() ),
                 ["member-rights"] = () => controller.MobileMemberRights( new ChatMobileChannelOptionsBag() ),
                 ["add-members"] = () => controller.MobileAddMembers( new ChatMobileAddMembersOptionsBag() ),
                 ["remove-member"] = () => controller.MobileRemoveMember( new ChatMobileRemoveMemberOptionsBag() ),
