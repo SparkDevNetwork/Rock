@@ -352,7 +352,7 @@ describe("erasing a person's chat data", () => {
     it("says what goes and what stays, erases the one picked, and lists them", async () => {
         const wrapper = await pickPerson();
         expect(rows(wrapper)).toEqual(erased);
-        expect(wrapper.get(".ban-window").text()).toContain("Reports about them stay, with the words and files that were reported.");
+        expect(wrapper.get(".ban-window").text()).toContain("Reports about them and messages a moderator removed stay, with their words and files.");
         expect(wrapper.get(".ban-window").text()).toContain("This cannot be undone.");
 
         mockInvoke.mockResolvedValueOnce(ok(erasedPeople.slice(0, 1)));

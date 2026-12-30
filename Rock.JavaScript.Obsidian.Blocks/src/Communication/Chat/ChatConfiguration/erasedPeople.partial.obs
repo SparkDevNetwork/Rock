@@ -25,7 +25,7 @@
             <PersonPicker v-model="picked" label="Person" rules="required" />
             <NotificationBox class="text-interface-stronger" :alertType="AlertType.Warning">
                 <p>This removes everything this person wrote and sent in chat: messages, files, reactions, drafts and scheduled messages, with the places where others quoted or forwarded their words. Their chat settings and devices go too.</p>
-                <p>Reports about them stay, with the words and files that were reported. Their Rock record does not change.</p>
+                <p>Reports about them and messages a moderator removed stay, with their words and files. Their Rock record does not change.</p>
                 <p>They can keep using chat, and start empty. To keep someone out, use Banned People.</p>
                 <p class="margin-b-none"><strong>This cannot be undone.</strong></p>
             </NotificationBox>
