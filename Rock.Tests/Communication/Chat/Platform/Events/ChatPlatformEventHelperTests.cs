@@ -728,6 +728,96 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 0, world.Platform.AckedIds().Length );
         }
 
+        /// <summary>
+        /// The platform keeps a report for as long as chat is closed and offers it again once it is
+        /// open, however long that was. An alert that went and was never confirmed is known then,
+        /// also where that first confirmation fails and the event is held back for its lease.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void Alert_OfferedAgainAfterAMonthClosed_SendsNoSecondEmail( bool isRestarted )
+        {
+            var claim = Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) );
+            var world = new World();
+            var start = world.Clock();
+            world.AddChatAdministrators( Ann );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+
+            void RunAt( DateTime time, bool isConfirmed, string offered )
+            {
+                if ( isRestarted )
+                {
+                    ChatPlatformEventHelper.ForgetHandledIds();
+                }
+
+                world.Clock = () => time;
+                world.Platform.AckFails = !isConfirmed;
+                world.Platform.ClaimsInTurn( offered );
+                world.Run();
+            }
+
+            RunAt( start, false, claim );
+            Assert.AreEqual( 1, world.SentTo( "ann@example.org" ) );
+
+            var reopened = start.AddDays( 30 );
+            RunAt( reopened, false, claim );
+            RunAt( reopened.AddMinutes( 1 ), true, Claim( Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ) );
+            RunAt( reopened.AddMinutes( 6 ), true, claim );
+
+            Assert.AreEqual( 1, world.SentTo( "ann@example.org" ), "the report was mailed twice" );
+            Assert.AreEqual( 2, world.Sent.Count );
+        }
+
+        /// <summary>
+        /// The same for the one administrator who was mailed while another's email failed.
+        /// </summary>
+        [TestMethod]
+        public void Alert_ThatReachedOnlySomeBeforeAMonthClosed_ComesBackForTheOthersAlone()
+        {
+            var claim = Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) );
+            var world = new World { RefusedAddress = "pete@example.org" };
+            var start = world.Clock();
+            world.AddChatAdministrators( Ann, Pete );
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( claim );
+            world.Run();
+
+            ChatPlatformEventHelper.ForgetHandledIds();
+            world.Clock = () => start.AddDays( 30 );
+            world.RefusedAddress = null;
+            world.Platform.ClaimsInTurn( claim );
+            world.Run();
+
+            Assert.AreEqual( 1, world.SentTo( "ann@example.org" ), "the first administrator was mailed twice" );
+            Assert.AreEqual( 1, world.SentTo( "pete@example.org" ) );
+        }
+
+        /// <summary>
+        /// The ids kept do not grow without end: one the platform no longer offers is forgotten, but
+        /// only once Rock has seen all the platform holds, since a full page may not have reached it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void Run_AHandledIdNoLongerOffered_IsForgottenOnceTheWholeQueueWasSeen( bool isWholeQueueSeen )
+        {
+            var handled = Guid.NewGuid();
+            var world = new World();
+            var start = world.Clock();
+            world.Platform.AckFails = true;
+            world.Platform.ClaimsInTurn( Claim( Event( handled, Payload( Pair( messages: 1 ) ) ) ) );
+            world.Run();
+
+            string PageOf( int count ) => Claim( Enumerable.Range( 0, count ).Select( _ => Event( Guid.NewGuid(), Payload( Pair( messages: 1 ) ) ) ).ToArray() );
+            world.Clock = () => start.AddDays( 3 );
+            world.Platform.AckFails = false;
+            world.Platform.ClaimsInTurn( Enumerable.Range( 0, ChatPlatformEventHelper.PagesPerRun ).Select( _ => PageOf( isWholeQueueSeen ? 1 : PlatformClient.MaximumClaim ) ).ToArray() );
+            world.Run();
+
+            Assert.AreEqual( !isWholeQueueSeen, world.StoredHandledIds.Contains( handled.ToString() ) );
+        }
+
         [TestMethod]
         public void Run_EveryAcknowledgementLanded_StoresNothing()
         {

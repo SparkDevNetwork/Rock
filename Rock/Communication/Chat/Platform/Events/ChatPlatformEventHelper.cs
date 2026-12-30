@@ -90,11 +90,15 @@ namespace Rock.Communication.Chat.Platform.Events
         internal const int PagesPerRun = 4;
 
         /// <summary>
-        /// How long a handled event's id is remembered while its acknowledgement has not landed. The
-        /// platform offers a missed email for an hour and a report's alert, the longest, for a day;
-        /// twice that leaves room for its cleanup running late and for clocks that differ, so a
-        /// repeat is always recognised.
+        /// How long a handled event's id is remembered after the platform last offered it, while its
+        /// acknowledgement has not landed. An event offered and not acknowledged is held back for
+        /// some minutes, so one missing from a run may still come; two days is far longer than that.
         /// </summary>
+        /// <remarks>
+        /// No age alone is enough: the platform keeps a report for as long as chat is closed, and
+        /// offers it again once it is open. So an id is only ever forgotten by a run that saw all
+        /// the platform holds.
+        /// </remarks>
         internal static readonly TimeSpan HandledMemory = TimeSpan.FromDays( 2 );
 
         // A call that hangs ends inside the minute between runs. An estimate.
@@ -119,11 +123,11 @@ namespace Rock.Communication.Chat.Platform.Events
         private const double FaceTextLightness = 0.31;
 
         /// <summary>
-        /// What was handled and whose event the platform still holds, with when it was handled and
+        /// What was handled and whose event the platform still holds, with when it was last offered and
         /// whether the stored setting holds it too: a whole event, or the one person of an alert to
         /// several who was mailed, so that trying again for the others never mails them twice.
         /// </summary>
-        private static readonly ConcurrentDictionary<(Guid EventId, int? PersonId), (DateTime HandledAt, bool IsStored)> _handledUnacknowledged = new ConcurrentDictionary<(Guid EventId, int? PersonId), (DateTime HandledAt, bool IsStored)>();
+        private static readonly ConcurrentDictionary<(Guid EventId, int? PersonId), (DateTime OfferedAt, bool IsStored)> _handledUnacknowledged = new ConcurrentDictionary<(Guid EventId, int? PersonId), (DateTime OfferedAt, bool IsStored)>();
 
         #endregion Constants
 
@@ -764,15 +768,16 @@ namespace Rock.Communication.Chat.Platform.Events
         internal static RunReport Run( RockContext rockContext, PlatformClient client, DeliveryOptions options )
         {
             var report = new RunReport();
+            var isAllSeen = false;
 
             try
             {
-                Deliver( rockContext, client, options, report );
+                Deliver( rockContext, client, options, report, out isAllSeen );
             }
             finally
             {
                 // However the run ended, what it handled and could not confirm outlives a restart.
-                StoreHandledIds( options, report );
+                StoreHandledIds( options, report, isAllSeen );
             }
 
             return report;
@@ -781,8 +786,14 @@ namespace Rock.Communication.Chat.Platform.Events
         /// <summary>
         /// Claims, handles and acknowledges the pages of one run, counting into its report.
         /// </summary>
-        private static void Deliver( RockContext rockContext, PlatformClient client, DeliveryOptions options, RunReport report )
+        /// <param name="rockContext">The context people, channels and the template are read in.</param>
+        /// <param name="client">The process's client to the chat platform.</param>
+        /// <param name="options">Where links go, how times are shown, and the parts a test replaces.</param>
+        /// <param name="report">What the run did, in counts.</param>
+        /// <param name="isAllSeen">Whether the run was offered everything the platform had to offer.</param>
+        private static void Deliver( RockContext rockContext, PlatformClient client, DeliveryOptions options, RunReport report, out bool isAllSeen )
         {
+            isAllSeen = false;
             var templateGuid = Rock.SystemGuid.SystemCommunication.CHAT_MISSED_MESSAGES.AsGuid();
             var template = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == templateGuid );
 
@@ -805,8 +816,6 @@ namespace Rock.Communication.Chat.Platform.Events
             var handledThisRun = new HashSet<Guid>();
             var isRecalled = false;
 
-            ForgetOldHandledIds( options.Clock() );
-
             for ( var page = 0; page < PagesPerRun; page++ )
             {
                 // Read before each page's claim, so an off saved during a run stops its later pages:
@@ -828,11 +837,16 @@ namespace Rock.Communication.Chat.Platform.Events
 
                 report.Claimed += claimed.Events.Count;
 
+                // A short page means the platform holds no more right now.
+                isAllSeen = claimed.Events.Count < PlatformClient.MaximumClaim;
+
                 if ( claimed.Events.Any() && !isRecalled )
                 {
                     RecallHandledIds( options, report );
                     isRecalled = true;
                 }
+
+                RememberOffered( claimed.Events, options.Clock() );
 
                 report.WereEmailsOff |= chatPageUrl == null;
                 report.WereEmailsOn |= !report.WereEmailsOff;
@@ -911,8 +925,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     _handledUnacknowledged.TryRemove( handled, out _ );
                 }
 
-                // A short page means the platform holds no more right now.
-                if ( claimed.Events.Count < PlatformClient.MaximumClaim )
+                if ( isAllSeen )
                 {
                     break;
                 }
@@ -944,17 +957,16 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// Forgets the handled ids older than <see cref="HandledMemory"/>, whose events the platform
-        /// has dropped by now whatever became of their acknowledgement.
+        /// Counts the memory of a handled event from its latest offer, which shows that the platform
+        /// still holds it, so it is known again should this run's acknowledgement fail as well.
         /// </summary>
-        private static void ForgetOldHandledIds( DateTime now )
+        private static void RememberOffered( IEnumerable<PlatformEvent> events, DateTime now )
         {
-            foreach ( var entry in _handledUnacknowledged )
+            var offered = new HashSet<Guid>( events.Select( e => e.EventId ) );
+
+            foreach ( var handled in _handledUnacknowledged.Keys.Where( k => offered.Contains( k.EventId ) ) )
             {
-                if ( now - entry.Value.HandledAt > HandledMemory )
-                {
-                    _handledUnacknowledged.TryRemove( entry.Key, out _ );
-                }
+                _handledUnacknowledged[handled] = (now, false);
             }
         }
 
@@ -983,10 +995,17 @@ namespace Rock.Communication.Chat.Platform.Events
         /// Stores the ids that memory alone holds, beside those stored before. Nothing is written
         /// where every acknowledgement landed, and a save that failed is tried again by the next run.
         /// </summary>
-        private static void StoreHandledIds( DeliveryOptions options, RunReport report )
+        /// <param name="options">Where the ids are kept, and the clock.</param>
+        /// <param name="report">What the run did, which says a save failed.</param>
+        /// <param name="isAllSeen">Whether the run was offered everything the platform had to offer, so an id not offered for <see cref="HandledMemory"/> is forgotten.</param>
+        private static void StoreHandledIds( DeliveryOptions options, RunReport report, bool isAllSeen )
         {
+            var oldest = isAllSeen ? options.Clock() - HandledMemory : DateTime.MinValue;
+            var forgotten = _handledUnacknowledged.Where( e => e.Value.OfferedAt < oldest ).Select( e => e.Key ).ToList();
+            forgotten.ForEach( k => _handledUnacknowledged.TryRemove( k, out _ ) );
+
             var unstored = _handledUnacknowledged.Where( e => !e.Value.IsStored ).ToList();
-            if ( !unstored.Any() )
+            if ( !unstored.Any() && !forgotten.Any() )
             {
                 return;
             }
@@ -994,10 +1013,11 @@ namespace Rock.Communication.Chat.Platform.Events
             try
             {
                 var stored = ReadStoredHandledIds( options );
-                unstored.ForEach( e => stored[e.Key] = e.Value.HandledAt );
+                forgotten.ForEach( k => stored.Remove( k ) );
+                unstored.ForEach( e => stored[e.Key] = e.Value.OfferedAt );
                 options.SaveHandledIds( JsonConvert.SerializeObject( stored.ToDictionary( e => e.Key.PersonId.HasValue ? e.Key.EventId + ":" + e.Key.PersonId : e.Key.EventId.ToString(), e => new DateTimeOffset( e.Value ).ToUnixTimeSeconds() ) ) );
 
-                unstored.ForEach( e => _handledUnacknowledged[e.Key] = (e.Value.HandledAt, true) );
+                unstored.ForEach( e => _handledUnacknowledged[e.Key] = (e.Value.OfferedAt, true) );
             }
             catch ( Exception exception )
             {
@@ -1008,7 +1028,7 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// The stored ids that are still remembered, with when each was handled in UTC. An entry
+        /// The stored ids, with when each was last offered in UTC. An entry
         /// that cannot be read is left out and said, and the others are kept.
         /// </summary>
         private static Dictionary<(Guid EventId, int? PersonId), DateTime> ReadStoredHandledIds( DeliveryOptions options )
@@ -1021,7 +1041,6 @@ namespace Rock.Communication.Chat.Platform.Events
             }
 
             var entries = value.FromJsonOrNull<JObject>();
-            var oldest = new DateTimeOffset( options.Clock() - HandledMemory ).ToUnixTimeSeconds();
             var latest = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
             var unread = entries == null ? 1 : 0;
 
@@ -1032,11 +1051,11 @@ namespace Rock.Communication.Chat.Platform.Events
                 var personId = ids.Length == 2 ? ids[1].AsIntegerOrNull() : null;
 
                 if ( !Guid.TryParse( ids[0], out var eventId ) || ids.Length != ( personId.HasValue ? 2 : 1 )
-                    || !long.TryParse( entry.Value.ToString(), out var seconds ) || seconds > latest )
+                    || !long.TryParse( entry.Value.ToString(), out var seconds ) || seconds < 0 || seconds > latest )
                 {
                     unread++;
                 }
-                else if ( seconds >= oldest )
+                else
                 {
                     handled[(eventId, personId)] = DateTimeOffset.FromUnixTimeSeconds( seconds ).UtcDateTime;
                 }
