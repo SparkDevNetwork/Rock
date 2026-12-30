@@ -222,6 +222,20 @@ describe("editing the person's own message", () => {
         expect(held(timelines, 42).body).toBe("three");
     });
 
+    // One person edits on two devices. The save is answered before the other device's earlier edit is heard.
+    test.each([
+        ["made before the save is left out", "2026-10-15T09:05:00Z", "third"],
+        ["made after the save is taken", "2026-10-15T09:07:00Z", "from the phone"]
+    ])("an edit heard after the save's answer and %s", async (_when, edited_at, body) => {
+        const { actions, timelines } = await setup([own(42)], [ok({ id: 42, edited_at: "2026-10-15T09:06:00Z" })]);
+        actions.startEdit(channel, 42);
+        expect(await actions.saveEdit("third")).toBe(true);
+
+        timelines.applyEvent(channel, "message.edited", { id: 42, rev: 8, body: "from the phone", edited_at });
+
+        expect(held(timelines, 42).body).toBe(body);
+    });
+
     test("an edit receipt without a revision keeps older edits out without suppressing a separate hide", async () => {
         const answer = deferred<CallResult>();
         const { actions, timelines } = await setup([own(42)], [answer]);

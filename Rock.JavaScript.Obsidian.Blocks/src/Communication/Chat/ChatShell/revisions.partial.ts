@@ -232,12 +232,24 @@ export class MessageRevisions {
         return layNewer(this.ledger, copy, rev, asked);
     }
 
+    /**
+     * Whether an edit heard was made before one saved here. A save is answered without a revision,
+     * so an earlier edit still on its way would pass for newer; the platform's time of each orders them.
+     */
+    private isBeforeSave(id: number, editedAt: string | null | undefined): boolean {
+        const saved = this.ledger.get(id)?.message?.changes.edited_at;
+        return !!saved?.isLocal && typeof saved.value === "string" && !!editedAt && Date.parse(editedAt) < Date.parse(saved.value);
+    }
+
     apply = (channelId: string, event: string, payload: unknown, animate = true): void => {
         const id = (payload as { id?: number } | null)?.id;
         if (typeof id !== "number" || !isMessageChange(event) && event !== "message.pinned") {
             return;
         }
         const fields = changedFields(event, payload)!;
+        if (event === "message.edited" && this.isBeforeSave(id, fields.edited_at)) {
+            return;
+        }
         const newer = takeChange(this.ledger, id, fieldGroupOf(event), revOf(payload), fields, ++this.sequence);
         if (!newer) {
             return;
