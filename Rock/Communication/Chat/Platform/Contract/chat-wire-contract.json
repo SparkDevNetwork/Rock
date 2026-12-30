@@ -433,6 +433,7 @@
       "rpc.ai_not_sent",
       "rpc.ai_too_many_calls",
       "rpc.ai_too_many_messages",
+      "rpc.aliases_missing",
       "rpc.attachment_count",
       "rpc.attachment_empty",
       "rpc.attachment_missing",
