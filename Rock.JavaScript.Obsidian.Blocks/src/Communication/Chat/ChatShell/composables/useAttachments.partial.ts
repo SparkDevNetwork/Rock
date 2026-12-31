@@ -20,8 +20,8 @@
 // server of ours. The send names the uploads, and the platform checks each against what begin
 // recorded. Files wait in a tray per place a composer types into, uploading as they are picked,
 // so the send itself never waits on bytes. Photos are always drawn again before they go, which
-// is what strips their location, since a photo straight from a phone carries it. A video, a recording
-// or a document loses its own such details in hiddenDetails.partial.
+// is what strips their location, since a photo straight from a phone carries it. A video or a
+// recording has its own such fields blanked in hiddenDetails.partial; every other file goes as it is.
 //
 // Reading a file needs a link the platform signs for the person, which it does only while they
 // can read the message. The platform picks how long a link lasts, five minutes, so a link minted
@@ -378,8 +378,8 @@ async function drawPreview(image: DecodedImage, codec: ImageCodec): Promise<stri
 }
 
 /**
- * Readies a picked file: typed, a photo drawn again within the longest side, a GIF measured, any
- * other file without what it hides about who made it and where.
+ * Readies a picked file: typed, a photo drawn again within the longest side, a GIF measured, a
+ * video or a recording without the fields that name its place, device and author.
  *
  * @returns The file, or the words it is refused with.
  */
