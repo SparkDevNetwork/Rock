@@ -4588,6 +4588,34 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    test("a GIF waiting in another tab as the first line is refused is for the same people when sent from there", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const tabs: Array<ReturnType<typeof build>> = [];
+        // the one device, which tells the other tab of each write as it is made
+        const stored = new Proxy<Record<string, string>>({}, {
+            set: (items, key: string, value: string) => {
+                items[key] = value;
+                tabs[1]?.fireStorage(key);
+                return true;
+            }
+        });
+        const h = await started({ signInMark, stored });
+        const beside = await started({ signInMark, stored });
+        const opening = beside.shell.selectChannel(channelB);
+        await settle();
+        answerHistory(beside, channelB, 20);
+        await opening;
+        tabs.push(h, beside);
+
+        await refusedWhileTyping(h, () => beside.shell.trayOf(channelB).stageGif(picked("wave")));
+        await beside.shell.send("");
+
+        expect(beside.sent[0].args).toMatchObject({ p_gif: "wave", p_people: [other.person_alias_guid] });
+        tabs.length = 0;
+        await h.shell.stop();
+        await beside.shell.stop();
+    });
+
     test("a photo alone in the box as the first line is refused is for the same people when sent", async () => {
         const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
         await refusedWhileTyping(h, () => h.shell.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]));
@@ -17535,5 +17563,112 @@ describe("a person the platform does not hold yet", () => {
 
         expect([h.counts.bootstraps, ensurePerson.mock.calls.length]).toEqual([1, 0]);
         await h.shell.stop();
+    });
+});
+
+// Someone who goes back to the list on a bad line sees there what did not go out.
+describe("a message that was not sent, in the list of conversations", () => {
+    const signInMark = () => ({ owner: person, kept: true });
+    const bo = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Bo", last_name: "Picked", avatar_url: null };
+    const cy = { person_alias_guid: "a0000003-0000-4000-8000-000000000000", nick_name: "Cy", last_name: "Second", avatar_url: null };
+    const lost = { status: 503, body: { code: "PT503", message: "rpc.unavailable" } };
+    const names = ({ shell }: ReturnType<typeof build>): string[] => shell.unsent.listed.map(row => row.title);
+    const standIn = ({ shell }: ReturnType<typeof build>) => shell.unsent.listed.find(row => row.is_stand_in);
+
+    async function reloaded(h: ReturnType<typeof build>): Promise<ReturnType<typeof build>> {
+        await h.shell.stop();
+        return started({ signInMark, stored: h.stored });
+    }
+
+    test("marks its room at once and after a reload, until it goes out", async () => {
+        const h = await started({ signInMark });
+        expect(h.shell.unsent.isIn(channelA)).toBe(false);
+        h.sendRefusals.value = [lost];
+        await h.shell.send("On the bad line");
+        expect(h.shell.unsent.isIn(channelA)).toBe(true);
+        expect(h.shell.unsent.isIn(channelB)).toBe(false);
+
+        const again = await reloaded(h);
+        expect(again.shell.unsent.isIn(channelA)).toBe(true);
+        // trying again it is still not sent, so the mark does not come and go
+        again.heldSends.value = [];
+        const trying = again.shell.sender.retryAll(again.shell.sender.pending(channelA).map(row => row.localId));
+        await settle();
+        expect(again.shell.unsent.isIn(channelA)).toBe(true);
+        again.heldSends.value.shift()?.resolve();
+        await trying;
+        expect(again.shell.unsent.isIn(channelA)).toBe(false);
+        await again.shell.stop();
+    });
+
+    test("one refused for good marks its room too, until it is deleted", async () => {
+        const h = await started({ signInMark });
+        h.sendRefusals.value = [{ status: 400, body: { code: "PT400", message: "rpc.word_refused", hint: "Not here." } }];
+        await h.shell.send("A listed word");
+        expect(h.shell.unsent.isIn(channelA)).toBe(true);
+        h.shell.sender.discard(h.shell.sender.pending(channelA)[0].localId);
+        expect(h.shell.unsent.isIn(channelA)).toBe(false);
+        await h.shell.stop();
+    });
+
+    test("an ordinary send lists and marks nothing while it is on its way", async () => {
+        const h = await started({ signInMark });
+        h.heldSends.value = [];
+        const listed = h.shell.unsent.listed;
+        const sending = h.shell.send("Hello");
+        await settle();
+        expect(h.shell.unsent.isIn(channelA)).toBe(false);
+        expect(h.shell.unsent.listed).toBe(listed);
+        h.heldSends.value.shift()?.resolve();
+        await sending;
+        await h.shell.stop();
+    });
+
+    test("a first message in a conversation still empty has a row of its own, under its people's names, after a reload too", async () => {
+        const h = await started({ signInMark });
+        h.foundDm.value = channelB;
+        h.shell.directMessages.begin([bo, cy]);
+        await settle();
+        answerHistory(h, channelB, 20);
+        await settle();
+        h.sendRefusals.value = [lost];
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        answerHistory(h, channelB, 20);
+        await sending;
+        expect(standIn(h)).toMatchObject({ channel_id: channelB, title: "Bo and Cy", preview_line: "You: Only for you" });
+
+        const again = await reloaded(h);
+        expect(standIn(again)).toMatchObject({ channel_id: channelB, title: "Bo and Cy" });
+        expect(again.shell.unsent.isIn(channelB)).toBe(true);
+        expect(again.shell.unsent.peopleOf(channelB)).toBeNull();
+
+        again.shell.sender.discard(again.shell.sender.pending(channelB)[0].localId);
+        expect(standIn(again)).toBeUndefined();
+        await again.shell.stop();
+    });
+
+    test("one Rock gave no conversation for has a row that leads back to its people, after a reload too", async () => {
+        const startDirectMessage = async (): Promise<DoorResult> => { throw new TypeError("Failed to fetch"); };
+        const h = await started({ signInMark, startDirectMessage, canStartDm: true });
+        h.shell.directMessages.begin([bo]);
+        await settle();
+        const sending = h.shell.directMessages.sendFirst("Hello Bo");
+        await settle();
+        await sending;
+        const place = peoplePlace([bo]);
+        expect(standIn(h)).toMatchObject({ channel_id: place, title: "Bo Picked", preview_line: "You: Hello Bo" });
+        h.shell.directMessages.close();
+        expect(names(h)).toContain("Bo Picked");
+
+        const again = await reloaded(h);
+        expect(names(again)).toContain("Bo Picked");
+        expect(again.shell.unsent.isIn(place)).toBe(true);
+        expect(again.shell.unsent.peopleOf(place)).toMatchObject([{ person_alias_guid: bo.person_alias_guid, nick_name: "Bo" }]);
+
+        // the words deleted, in either tab, take the row with them
+        again.shell.drafts.write(place, "");
+        expect(standIn(again)).toBeUndefined();
+        await again.shell.stop();
     });
 });

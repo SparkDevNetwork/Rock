@@ -2385,3 +2385,38 @@ describe("a draft's pencil", () => {
         expect(w.find("[data-testid='row-draft-icon']").exists()).toBe(true);
     });
 });
+
+describe("a message that was not sent", () => {
+    const isNotSent = (channelId: string): boolean => channelId === team.channel_id;
+    const markOf = (w: VueWrapper): ReturnType<VueWrapper["find"]> => rowOf(w, team.channel_id).find("[data-testid='row-not-sent']");
+
+    test.each([["comfortable", {}], ["Compact", { isCompact: true }], ["on a phone", { isPhone: true }]])("marks its row in words, %s", (_name, given) => {
+        const w = mountSidebar({ isNotSent, ...given });
+
+        expect(w.findAll("[data-testid='row-not-sent']")).toHaveLength(1);
+        expect(markOf(w).text()).toBe("Not sent");
+        expect(rowOf(w, team.channel_id).get("[data-testid='row-label-suffix']").text()).toContain("message not sent");
+    });
+
+    test("stands in the pencil's place over a draft, and leaves the row unread", () => {
+        const w = mountSidebar({ isNotSent, isWritten: isNotSent, rows: allRows.map(row => row.channel_id === team.channel_id ? { ...row, is_unread: true } : row) });
+
+        expect(markOf(w).exists()).toBe(true);
+        expect(w.find("[data-testid='row-draft-icon']").exists()).toBe(false);
+        expect(rowOf(w, team.channel_id).get("[data-testid='row-label-suffix']").text()).not.toContain("unsent draft");
+        expect(rowOf(w, team.channel_id).attributes("data-unread")).toBe("true");
+    });
+
+    test("is drawn while that conversation is on screen too, where its message may be scrolled away", () => {
+        expect(markOf(mountSidebar({ isNotSent, activeChannelId: team.channel_id })).exists()).toBe(true);
+    });
+
+    test("a conversation the platform does not list has no menu, as there is nothing of it to set", async () => {
+        const w = mountSidebar({ isNotSent, rows: allRows.map(row => row.channel_id === team.channel_id ? { ...row, is_stand_in: true } : row) });
+        const row = rowOf(w, team.channel_id);
+
+        await row.trigger("pointerenter", { pointerType: "mouse" });
+        expect(row.attributes("data-long-press")).toBeUndefined();
+        expect(w.find("[data-testid='row-more']").exists()).toBe(false);
+    });
+});

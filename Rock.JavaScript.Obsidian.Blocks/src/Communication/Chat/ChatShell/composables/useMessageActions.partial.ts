@@ -41,7 +41,7 @@ import { ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetada
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { layNewer, layOnQuote } from "../revisions.partial";
-import { MessageCopy, messageCopy } from "../messageCopy.partial";
+import { CopiedMessage, MessageCopy, messageCopy } from "../messageCopy.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
@@ -88,7 +88,7 @@ export type ActionNotice = {
  */
 export type MessageActionRequest =
     | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview" | "link" | "forward" | "replyInDm", message: TimelineMessage }
-    | { kind: "copy", message: TimelineMessage, text?: string }
+    | { kind: "copy", message: CopiedMessage, text?: string }
     | { kind: "saveEdit", message: TimelineMessage, body: string }
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
     | { kind: "react", message: TimelineMessage, code: string }
@@ -260,7 +260,7 @@ export type MessageActions = {
     markUnread: (channelId: string, message: TimelineMessage) => Promise<boolean>;
 
     /** Copies a message to the clipboard, its links and formatting with it, or other words from it, as a link held in it. */
-    copy: (message: TimelineMessage, text?: string) => Promise<void>;
+    copy: (message: CopiedMessage, text?: string) => Promise<void>;
 
     /** Copies words that are on no message; true once the clipboard holds them. */
     copyWords: (words: string) => Promise<boolean>;
@@ -1160,7 +1160,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        copy: async (message: TimelineMessage, text?: string): Promise<void> => void await writeToClipboard(() => text ?? messageCopy(message), copiedNotice),
+        copy: async (message: CopiedMessage, text?: string): Promise<void> => void await writeToClipboard(() => text ?? messageCopy(message), copiedNotice),
 
         copyWords: words => writeToClipboard(() => words, copiedNotice),
 

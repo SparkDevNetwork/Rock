@@ -68,7 +68,7 @@
             <!-- Pinned leads the meta line, before the time; a bubble mid-group draws its line for it alone. -->
             <span v-if="isPinShown" class="chat-meta-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" />Pinned</span>
             <template v-if="view.state === 'failed'">
-                <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" :isReasonShown="!!view.refusalNote" @retry="on.retry" @discard="on.discard" />
+                <FailedMarker :canRetry="view.canRetryFailed" :canCopy="view.canCopyFailed" :reason="view.failedReason" :isReasonShown="!!view.refusalNote" @retry="on.retry" @copy="on.copyFailed" @discard="on.discard" />
             </template>
             <template v-else-if="view.isSendingShown">
                 <Icon name="clock" size="xs" />

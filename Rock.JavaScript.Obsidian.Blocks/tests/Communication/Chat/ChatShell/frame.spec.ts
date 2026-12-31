@@ -289,6 +289,14 @@ function fakeShell(): Record<string, unknown> {
         // the latest failure, as the sender tells it, held so a test can say a send just failed; its
         // sends are reactive, as the sender's own rows are, so a test's new sends reach what reads them
         sender: reactive({ hasPending: false, pending: (): unknown[] => [], retryAll: jest.fn(async () => true), discard: jest.fn(), lastFailure: () => mockFailureNews.last }),
+        // every message sent, unless a test says of one that it was not
+        unsent: {
+            isIn: () => false,
+            get listed(): unknown {
+                return (mockShell.channels as { listed: unknown }).listed;
+            },
+            peopleOf: jest.fn(() => null)
+        },
         drafts,
         // one place's files and GIF waiting, for every place
         trayOf: jest.fn((tray => () => tray)({ files: [], gif: null, notice: null, endNotice: jest.fn() })),
@@ -1728,10 +1736,12 @@ describe("drafts", () => {
         await settle();
         expect(boxText(w, "frame-panel")).toBe("reply");
         drafts.flush();
+        mockStorage.set(key, newValue);
         window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
         await settle();
         expect(boxText(w, "frame-panel")).toBe("another tab");
         input.blur();
+        mockStorage.delete(key);
         window.dispatchEvent(new StorageEvent("storage", { key }));
         await settle();
         expect(boxText(w, "frame-panel")).toBe("");
@@ -8080,6 +8090,23 @@ describe("New message", () => {
         expect(document.activeElement).toBe(view.get("[data-testid='nd-to-input']").element);
     });
 
+    // A first message that failed before its conversation existed has a row and no conversation: the
+    // row opens New message on its people, where the words are.
+    test.each([1200, 390])("opens on its people from the row of a first message that was not sent at %i", async width => {
+        const w = await mountBlock(width);
+        (mockShell!.unsent as { peopleOf: jest.Mock }).peopleOf.mockImplementation((id: string) => id === dmAnna.channel_id ? [annaPerson] : null);
+        const opened = (mockShell!.selectChannel as jest.Mock).mock.calls.length;
+
+        await openRow(w, dmAnna.channel_id);
+
+        expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe("newdm");
+        expect(directMessagesOf().begin).toHaveBeenCalledWith([annaPerson]);
+        expect((mockShell!.selectChannel as jest.Mock).mock.calls).toHaveLength(opened);
+
+        await openRow(w, team.channel_id);
+        expect(w.find("[data-testid='new-message-view']").exists()).toBe(false);
+    });
+
     test("on a phone opens with focus in the To field, since the button that opened it has slid away", async () => {
         const w = await mountBlock(390);
         const button = w.get("[data-testid='new-message']");
@@ -10525,6 +10552,7 @@ describe("a shell rebuilt by a birthdate save", () => {
         await settle();
         const key = Array.from(mockStorage.keys()).find(k => k.endsWith(team.channel_id))!;
         const newValue = JSON.stringify({ text: "updated", mentions: [], at: Date.now() });
+        mockStorage.set(key, newValue);
         window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
         await settle();
         expect(w.findComponent(ComposerComponent).props("text")).toBe("updated");

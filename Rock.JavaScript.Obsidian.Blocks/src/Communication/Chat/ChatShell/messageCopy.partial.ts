@@ -102,6 +102,9 @@ function shownWords(typed: string): string {
     return withoutTokens(words.filter((_line, index) => lines[index].kind !== "fence").join("\n"));
 }
 
+/** What a copy is made from: a message as typed and as shown, whether or not the platform holds it. */
+export type CopiedMessage = Pick<TimelineMessage, "body" | "pieces">;
+
 /**
  * What copying a message writes. A message whose typed text does not read as its pieces, such as
  * one laid out by a bot, is copied as its words alone.
@@ -110,7 +113,7 @@ function shownWords(typed: string): string {
  *
  * @returns The copy.
  */
-export function messageCopy(message: Pick<TimelineMessage, "body" | "pieces">): MessageCopy {
+export function messageCopy(message: CopiedMessage): MessageCopy {
     if (!message.pieces) {
         return { text: copied(message.body ?? "") };
     }

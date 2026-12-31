@@ -39,6 +39,7 @@ import { harness, settle } from "../attachmentFakes";
 import { attachmentViewsKey, createAttachments } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { editTextsKey, isEditableMessage, isSenderBlockable } from "../../../../../src/Communication/Chat/ChatShell/composables/useMessageActions.partial";
 import { createMessageMotion, MessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
+import { messageCopy } from "../../../../../src/Communication/Chat/ChatShell/messageCopy.partial";
 import { caretToEnd, typeOver, typeText } from "../../messageBox";
 
 /**
@@ -1122,7 +1123,7 @@ describe("a failed send's row", () => {
         expect(line.attributes("aria-hidden")).toBe("true");
         const marker = wrapper.get("[data-testid='message-failed-actions']").element;
         expect(marker.compareDocumentPosition(line.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(marker.getAttribute("aria-label")).toBe("Not sent. Delete");
+        expect(marker.getAttribute("aria-label")).toBe("Not sent. Copy text or delete");
         expect(wrapper.element.querySelector(`#${marker.getAttribute("aria-describedby")}`)?.textContent).toBe(refusal.text);
         expect(wrapper.findAll("button").filter(button => /Try again|Delete/.test(button.text()))).toHaveLength(0);
     });
@@ -2785,7 +2786,7 @@ describe("a message's files", () => {
 
 // Each failed send is its own to mend: the Not sent marker is the one thing to press on the row,
 // and opens Try again and Delete for that message alone, so one failure among several is dealt
-// with where it stands. A send refused for good offers Delete alone, as the strip does. The strip
+// with where it stands. A send refused for good offers its words to copy, and Delete. The strip
 // over the composer keeps acting on all of a place's failures.
 describe("a failed send's own choices", () => {
     const refusal = { code: "authz.no_mention_all_right", severity: "permission" as const, text: "You can't mention everyone in this channel." };
@@ -2845,8 +2846,26 @@ describe("a failed send's own choices", () => {
         expect(wrapper.emitted("retry")).toBeUndefined();
     });
 
-    test("a send refused for good offers Delete alone", async () => {
-        const wrapper = draw({ pending: failed({ errorCode: refusal.code, refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false } }), isOwn: true, position: "single" });
+    const refused = (extra: Partial<PendingMessage> = {}): PendingMessage => failed({ errorCode: refusal.code, refusal, reason: { alone: refusal.text, besideRetry: refusal.text, canRetry: false }, ...extra });
+
+    // The copy is the one every message's Copy text makes, so a person mentioned is copied by name.
+    test.each([["a direct message", false], ["a channel", true]] as const)("a send refused for good offers its words to copy, and Delete, in %s", async (_kind, isChannel) => {
+        const body = `<@${lee}> see [the plan](https://example.org/plan)`;
+        const wrapper = draw({ pending: refused({ body, mentions: [{ type: "mention", text: "@Lee Leader", person_alias_guid: lee }] }), isOwn: true, isChannel, position: "single" });
+
+        await press(wrapper);
+        expect(labels(wrapper)).toEqual(["Copy text", "Delete"]);
+        await wrapper.findAll("[role='menuitem']")[0].trigger("click");
+
+        const asked = wrapper.emitted("messageAction") as [{ kind: string, message: Pick<TimelineMessage, "body" | "pieces"> }][];
+        expect(asked).toHaveLength(1);
+        expect(asked[0][0].kind).toBe("copy");
+        expect(messageCopy(asked[0][0].message).text).toBe("@Lee Leader see the plan (https://example.org/plan)");
+        expect(wrapper.emitted("discard")).toBeUndefined();
+    });
+
+    test("a file refused for good with no words has none to copy, so it offers Delete alone", async () => {
+        const wrapper = draw({ pending: refused({ body: " " }), isOwn: true, position: "single" });
 
         await press(wrapper);
 

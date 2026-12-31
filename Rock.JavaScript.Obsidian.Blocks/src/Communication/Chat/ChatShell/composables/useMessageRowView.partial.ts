@@ -129,6 +129,9 @@ export type MessageRowHandlers = {
     /** Tries the failed send again. */
     retry: () => void;
 
+    /** Copies the failed send's words, as Copy text does any message's. */
+    copyFailed: () => void;
+
     /** Drops the failed send. */
     discard: () => void;
 
@@ -229,6 +232,9 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
 
     /** Try again is offered unless the send was refused for good, which the same text under the same key can only meet again. */
     const canRetryFailed = computed((): boolean => !props.pending?.refusal);
+
+    /** Whether the send has words to copy, which a file or a GIF sent alone has not. */
+    const canCopyFailed = computed((): boolean => !!props.pending?.body.trim());
 
     /**
      * The sentence of a send refused for good, or for the chat terms, shown on the line under its
@@ -528,6 +534,7 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
         isSendingShown,
         failedReason,
         canRetryFailed,
+        canCopyFailed,
         refusalNote,
         isTermsNeeded,
         readTerms: () => session.terms?.value.read(true),

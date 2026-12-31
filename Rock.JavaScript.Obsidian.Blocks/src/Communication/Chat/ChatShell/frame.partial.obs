@@ -57,7 +57,7 @@
                  :aria-hidden="isSidebarHidden ? 'true' : undefined"
                  :inert="isSidebarHidden || undefined"
                  :style="isSidebarGone ? goneStyle : undefined">
-                <ChannelSidebar :rows="shell.channels.listed"
+                <ChannelSidebar :rows="shell.unsent.listed"
                                 :activeChannelId="shell.state.activeChannelId"
                                 :isActiveHeld="shell.isReadHeld(shell.state.activeChannelId)"
                                 :isActiveHidden="shell.state.hiddenPanes.conversation"
@@ -81,8 +81,9 @@
                                 :isCompact="shell.prefs.state.sidebar.sidebar_density === 'compact'"
                                 :searchPeople="shell.directMessages.search"
                                 :isWritten="shell.drafts.isWritten"
+                                :isNotSent="shell.unsent.isIn"
                                 @activity="onListPanel('activity')"
-                                @select="onSelect"
+                                @select="onRow"
                                 @status="onStatusChoice"
                                 @newMessage="openMainView('newdm')"
                                 @browse="openMainView('directory')"
@@ -2087,6 +2088,15 @@
         if (activeChannelId.value) {
             void shell.value.rooms.join(activeChannelId.value);
         }
+    }
+
+    /**
+     * A row of the list was pressed: its conversation opens, or for people with none, whose first
+     * message was not sent, New message with them chosen and the words in its box.
+     */
+    function onRow(channelId: string): void {
+        const people = shell.value.unsent.peopleOf(channelId);
+        void (people ? openMainView("newdm", people) : onSelect(channelId));
     }
 
     /**

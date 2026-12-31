@@ -34,7 +34,7 @@
 // order written, so two quick messages on a slow line reach everybody in that order. The rows show
 // at once; only the next one's way out waits for the answer to the one before. A forward goes at
 // once: its dialog can still be cancelled, and no device keeps its note while it would wait.
-import { onBeforeUnmount, reactive, Ref, watch } from "vue";
+import { onBeforeUnmount, reactive, Ref, shallowReactive, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
@@ -646,6 +646,9 @@ export type Sender = {
     /** The failed rows asked for, oldest first. A forward's note stays the forward dialog's. */
     failedRows: (isAsked: (row: PendingMessage) => boolean) => PendingMessage[];
 
+    /** The conversations holding a message that failed and has not gone since. It changes only as one of them comes or goes, so no other send redraws the list. */
+    readonly notSentIn: ReadonlySet<string>;
+
     /** The people the words in a conversation's box are for and nobody else, or undefined where they are for whoever is there. */
     peopleFor: (channelId: string) => PersonRow[] | undefined;
 
@@ -727,6 +730,13 @@ export function createSender(dependencies: SenderDependencies): Sender {
         sentKeys.add(localId);
     }
     const failures = reactive<{ last: SendFailureNews | null }>({ last: null });
+
+    const notSentIn = shallowReactive(new Set<string>());
+    // a forward's note is the forward dialog's to say
+    const stopWatchingFailures = watch(() => new Set(rows.filter(row => (row.status === "failed" || row.isRetry) && row.quoteKind !== "forward").map(row => row.channelId)), now => {
+        notSentIn.forEach(channelId => now.has(channelId) || notSentIn.delete(channelId));
+        now.forEach(channelId => notSentIn.add(channelId));
+    }, { flush: "sync", immediate: true });
 
     // A row carries its own copy of the quote, since a read may replace the message it came from.
     const { revisions } = dependencies.timelines;
@@ -811,10 +821,12 @@ export function createSender(dependencies: SenderDependencies): Sender {
     /**
      * The people a send is for and nobody else. What stood in the box as such a send was refused is
      * for its people, and while a row that names its people is unsent, so is what is written after it.
+     * Another tab may hold that row or have had it refused, so the device is asked where nothing here says.
      */
     function peopleFor(channelId: string, parentId?: number, attachments: AttachmentItem[] = [], attempt?: SendTry): PersonRow[] | undefined {
         const own = attempt ? attempt.people : dependencies.drafts?.of(quoteKey(channelId, parentId)).people ?? dependencies.media?.peopleOf(attachments);
-        return own ?? rows.find(row => row.channelId === channelId && row.people && !row.refusal)?.people;
+        return own ?? rows.find(row => row.channelId === channelId && row.people && !row.refusal)?.people
+            ?? dependencies.drafts?.peopleWaiting(channelId, parentId);
     }
 
     /** The person was in the room since: nothing written there before joins them again. */
@@ -872,6 +884,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
     function markSending(row: PendingMessage): void {
         if (row.status !== "sending" || row.startedAt === undefined) {
             row.startedAt = Date.now();
+        }
+        if (row.status === "failed") {
+            row.isRetry = true;
         }
         row.status = "sending";
     }
@@ -1161,6 +1176,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
         failedRows: isAsked => failedSends(rows).filter(row => row.quoteKind !== "forward" && isAsked(row)),
 
+        notSentIn,
+
         peopleFor: channelId => peopleFor(channelId),
 
         endGuest,
@@ -1341,6 +1358,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         stop: (): void => {
             isClosed = isStopped = true;
             turns.clear();
+            stopWatchingFailures();
         }
     };
     return sender;

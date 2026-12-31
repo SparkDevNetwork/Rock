@@ -17,8 +17,8 @@
     import { useChatSession } from "../chatSession.partial";
 
     // The Not sent marker of a failed message: a red mark and the words, which open that
-    // message's own choices, Try again unless it was refused for good, and Delete. One part draws
-    // it for every place a message can fail, a feed row in either layout, a thread's reply and a
+    // message's own choices: Try again, or for one refused for good its words to copy, and Delete.
+    // One part draws it for every place a message can fail, a feed row in either layout, a thread's reply and a
     // conversation's first message, so a change to its words or look lands once. The reason also sits
     // in a span beside the button, which the button's aria-describedby names, so a screen reader
     // hears it when the marker takes focus.
@@ -27,6 +27,12 @@
         canRetry: {
             type: Boolean as PropType<boolean>,
             default: true
+        },
+
+        /** Whether a message refused for good has words, which are offered to take elsewhere or mend. */
+        canCopy: {
+            type: Boolean as PropType<boolean>,
+            default: false
         },
 
         /**
@@ -48,6 +54,7 @@
 
     const emit = defineEmits<{
         (e: "retry"): void;
+        (e: "copy"): void;
         (e: "discard"): void;
     }>();
 
@@ -59,13 +66,19 @@
     // fail again, so it stays in the menu inert until chat is back; Delete always works.
     const isRetryPaused = computed((): boolean => (chatSession.connection?.value.cause ?? "ok") !== "ok");
 
+    /** Words that can go again need no copy: Try again sends them. */
+    const isCopyOffered = computed((): boolean => !props.canRetry && props.canCopy);
+
     const items = computed((): MenuItem[] => [
         ...(props.canRetry ? [{ key: "retry", label: "Try again", icon: "refresh", isDisabled: isRetryPaused.value }] : []),
+        ...(isCopyOffered.value ? [{ key: "copy", label: "Copy text", icon: "copy" }] : []),
         { key: "discard", label: "Delete", icon: "trash", isDanger: true }
     ]);
 
     /** The marker's name for a screen reader, saying what it offers. */
-    const label = computed((): string => props.canRetry ? "Not sent. Try again or delete" : "Not sent. Delete");
+    const label = computed((): string => props.canRetry
+        ? "Not sent. Try again or delete"
+        : isCopyOffered.value ? "Not sent. Copy text or delete" : "Not sent. Delete");
 
     /**
      * The button's attributes: the icon button's failure tone, which draws the red mark and the
@@ -83,6 +96,9 @@
     function onSelect(key: string): void {
         if (key === "retry") {
             emit("retry");
+        }
+        else if (key === "copy") {
+            emit("copy");
         }
         else {
             emit("discard");

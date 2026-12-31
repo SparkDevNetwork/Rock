@@ -31,7 +31,8 @@
 //
 // Two tabs of the same person share the device's drafts. Each tab hears the other's writes and
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
-// in the other, and the bound on how many are kept is counted from what the device holds.
+// in the other, and the bound on how many are kept is counted from what the device holds. A write that
+// comes before the other's was heard of takes those words in with its own, so neither tab's are lost.
 import { reactive, ref, shallowReactive } from "vue";
 import { DisplayPiece, PendingMessage, PersonRow } from "../types.partial";
 import { mentionKey, tokenPattern } from "../messageCopy.partial";
@@ -72,8 +73,8 @@ export type ComposerDraft = {
 /** The channel a bot's words were written for, and the time chosen for them on the organization's clock. */
 export type DraftPlan = { channelId: string | null, at: string | null };
 
-/** One send of a New message's words: its key, the words it stands for, the place of the people it was to, and their names. */
-export type Attempt = { key: string, body: string, to: string, names: string };
+/** One send of a New message's words: its key, the words it stands for, the place of the people it was to, their names, and the people themselves, for a list that has no row for them. */
+export type Attempt = { key: string, body: string, to: string, names: string, people?: PersonRow[] };
 
 /** The part of the browser's storage drafts use, every call of which may throw. */
 export type DraftStorage = {
@@ -102,7 +103,13 @@ export type DraftsDependencies = {
     window?: { addEventListener: (type: string, listener: (event: unknown) => void) => void, removeEventListener: (type: string, listener: (event: unknown) => void) => void };
 
     now?: () => number;
+
+    /** Another tab's message was refused because others had joined: what this tab holds for that conversation beside its words is for these people. */
+    onKeptFor?: (channelId: string, people: PersonRow[]) => void;
 };
+
+/** What a tab last knew the device to hold for a place: its words, and the request out for them. */
+type Known = { text: string, asked?: string };
 
 /**
  * Whose words a change leaves at a place, which every change says. The person put them in the box here,
@@ -116,15 +123,23 @@ type Writer = "here" | "kept" | "returned";
 type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest"> & {
     at: number;
     hadMedia: boolean;
+
+    /** It was refused because others had joined, which the person's other tabs hear of before it goes. */
+    isPeopleChanged?: boolean;
 };
 
 type SendAction = "submit" | "keep" | "remove";
+
+/** What naming people again needs of them, and drawing them. */
+function savedPeople(people: PersonRow[]): PersonRow[] {
+    return people.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
+}
 
 /** Keep the retry arguments, never the quote preview, file links or a GIF's token. */
 function savedSend(row: PendingMessage, at: number): SavedSend {
     const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, isGuest } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
-    const people = row.people?.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
+    const people = row.people && savedPeople(row.people);
     return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
 }
 
@@ -145,7 +160,7 @@ export type Drafts = {
     /** The unanswered send of a place's words as they are now, on the device where it keeps them, whichever tab made or ended it. */
     attempt: (place: string) => Attempt | undefined;
 
-    /** The unanswered sends whose words are still as they were sent. */
+    /** The unanswered sends to people whose words still wait, changed since or not. */
     attempts: () => Attempt[];
 
     /** Puts a send's key with its place's words, at once, before it leaves. */
@@ -183,6 +198,9 @@ export type Drafts = {
 
     /** What stands in a conversation's boxes was written for these people, and stays theirs until it is sent or deleted. */
     keepFor: (channelId: string, people: PersonRow[]) => void;
+
+    /** The people that what waits on the device for a conversation is for, whichever tab wrote it, or undefined where nothing there names any. */
+    peopleWaiting: (channelId: string, parentId?: number) => PersonRow[] | undefined;
 
     /** Forget drafts no longer owned by the current login. */
     checkOwner: () => void;
@@ -289,6 +307,25 @@ export function joined(...parts: string[]): string {
     return parts.filter(part => part.trim() !== "").join("\n\n");
 }
 
+/** What words say past others they began with, or all of them where they began otherwise. */
+function beyond(text: string, start: string): string {
+    return text === start ? "" : start.trim() && text.startsWith(`${start}\n\n`) ? text.slice(start.length + 2) : text;
+}
+
+/** This tab's words and another's written since the two last agreed, every word of both and each once. */
+function together(ours: string, theirs: string, agreed: string): string {
+    if (ours === agreed) {
+        return theirs;
+    }
+    const more = beyond(theirs, agreed);
+    // From the same words, one that only typed on holds the other's. From nothing, words that begin alike are still two.
+    const holds = (one: string, other: string): boolean => one === other || one.startsWith(agreed.trim() ? other : `${other}\n\n`);
+    if (!ours.trim() || holds(more, ours)) {
+        return more;
+    }
+    return holds(ours, more) ? ours : joined(ours, more);
+}
+
 /**
  * Makes the drafts of one person in one church.
  *
@@ -325,6 +362,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /** Where each unanswered send's words were, by its key, so a message landing is matched without reading the device. */
     const attemptPlaces = new Map<string, string>();
+
+    /** What this tab last read from the device or wrote there for each place, so a write sees what another tab wrote since. */
+    const known = new Map<string, Known>();
+
+    /** The refusals for people who had joined that this tab made or was told of, by the send's key. */
+    const peopleChanges = new Set<string>();
 
     /** The places changed since the last write to the device. */
     const waiting = new Map<string, Writer>();
@@ -422,6 +465,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             draft.attempt = saved.attempt;
             draft.people = saved.people;
             if (!waiting.has(place)) {
+                noteKnown(place, saved);
                 Object.assign(draft, { plan: planAfter(draft, saved), text: saved.text, mentions: saved.mentions, later: saved.later });
                 noteWords(place, draft.text);
             }
@@ -499,6 +543,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         if (!draft) {
             draft = reactive(read(place));
             drafts.set(place, draft);
+            noteKnown(place, draft);
             noteWords(place, draft.text);
             confirm(place, draft);
         }
@@ -581,7 +626,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
                 && (row.people === undefined || isPeople(row.people))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
-            const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string") ? draft.attempt : undefined;
+            const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string")
+                ? { ...draft.attempt, people: isPeople(draft.attempt.people) ? draft.attempt.people : undefined } : undefined;
             const people = isPeople(draft.people) ? draft.people : undefined;
             const plan = isPlan(draft.plan) ? draft.plan : undefined;
             const stamp = typeof draft.stamp === "string" ? draft.stamp : undefined;
@@ -590,6 +636,57 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         catch {
             return null;
         }
+    }
+
+    function noteKnown(place: string, saved: Pick<ComposerDraft, "text" | "later"> | null | undefined): void {
+        known.set(place, { text: saved?.text ?? "", asked: saved?.later?.asked?.id });
+    }
+
+    /**
+     * Another tab may have written a place since this one last heard. Its words are taken into the
+     * draft about to be written, and into the box with it, so none of either is lost or there twice.
+     * Words go behind a request that is out, which is for the words it was asked with alone.
+     *
+     * @returns Whose the words are now.
+     */
+    function takeIn(place: string, draft: ComposerDraft, stored: StoredDraft, writer: Writer): Writer {
+        const { text: agreed, asked: knownRequest } = known.get(place) ?? { text: "" };
+        const theirs = stored.later?.asked;
+        const ours = draft.later?.asked;
+        const isTheirRequest = !!theirs && !ours && theirs.id !== knownRequest;
+        if (draft.later?.asked && theirs) {
+            // its words are out under its own request, but those behind it are nowhere else
+            if (stored.later?.returned) {
+                draft.later.returned = together(draft.later.returned ?? "", stored.later.returned, "");
+            }
+            return writer;
+        }
+        if (!isTheirRequest && (stored.text === agreed || stored.text === draft.text)) {
+            return writer;
+        }
+        const written = draft.text;
+        const mentions = new Set(draft.mentions.map(mentionKey));
+        draft.mentions = [...draft.mentions, ...stored.mentions.filter(piece => !mentions.has(mentionKey(piece)))];
+        if (stored.later?.asked && isTheirRequest) {
+            const behind = joined(stored.later.returned ?? "", written === agreed ? "" : beyond(written, stored.later.asked.body));
+            draft.later = behind ? { ...stored.later, returned: behind } : stored.later;
+            draft.text = stored.text;
+        }
+        else if (draft.later?.asked) {
+            const more = beyond(beyond(stored.text, draft.later.asked.body), agreed);
+            if (more.trim()) {
+                draft.later.returned = joined(draft.later.returned ?? "", more);
+            }
+            return writer;
+        }
+        else {
+            // a first message on its way stays at the head, where its answer takes it out
+            draft.text = stored.attempt ? together(stored.text, written, agreed) : together(written, stored.text, agreed);
+            draft.later ??= stored.later;
+        }
+        draft.people ??= stored.people;
+        noteWords(place, draft.text);
+        return draft.text === stored.text ? "kept" : draft.text === written ? writer : "returned";
     }
 
     /** The stamp a place's words are written with, by whoever's they are. */
@@ -646,9 +743,13 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         for (const place of change ? [change.place] : Array.from(waiting.keys()).sort((a, b) => isEmptied(a) - isEmptied(b))) {
             const key = personPrefix + place;
             const stored = kept.get(key);
-            const writer = waiting.get(place);
+            let writer = waiting.get(place);
             const draft = writer ? drafts.get(place) : undefined;
+            const isSubmit = change?.action === "submit";
             waiting.delete(place);
+            if (draft && writer && !isSubmit && stored?.text.trim() && isSamePlan(draft.plan, stored.plan)) {
+                writer = takeIn(place, draft, stored, writer);
+            }
             if (draft && place !== attemptAt && !unkept.has(place)) {
                 // A send another tab began stands for words going where it went, never for the same ones going elsewhere.
                 draft.attempt = isSamePlan(draft.plan, stored?.plan) ? stored?.attempt : undefined;
@@ -669,10 +770,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                     value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
                 }
                 else {
-                    if (action === "submit" && (draft || value.text === row.body)) {
-                        value.text = "";
-                        value.mentions = [];
-                        value.people = undefined;
+                    if (isSubmit) {
+                        // Only what the box held was sent. What another tab wrote since stays, and the box, once it has emptied, shows it.
+                        const inBox = known.get(place)?.text ?? "";
+                        value.text = beyond(stored?.text ?? "", draft || inBox.trim() === row.body.trim() ? inBox : row.body);
+                        value.mentions = value.text.trim() ? stored?.mentions ?? [] : [];
+                        value.people = value.text.trim() ? stored?.people : undefined;
                     }
                     value.at = now();
                     value.unsent = [...(value.unsent ?? []), savedSend(row, value.at)];
@@ -680,12 +783,20 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
             if (!value.text.trim() && !value.unsent?.length) {
                 remove(key);
+                noteKnown(place, null);
                 isRoomMade = kept.delete(key) || isRoomMade;
                 continue;
             }
 
+            // What a full device would not take is written again from here, over what it holds now.
+            if (draft || isSubmit) {
+                noteKnown(place, stored);
+            }
             if (store(key, value)) {
                 kept.set(key, value);
+                if (draft || isSubmit) {
+                    noteKnown(place, isSubmit ? null : value);
+                }
             }
             else if (change) {
                 storeWithout(change, value, key, kept, writer ?? "kept");
@@ -812,12 +923,16 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             return;
         }
 
+        // What was written then: a send may have come and gone on the device since.
+        const told = newValue !== null ? parse(newValue) : null;
+        noteAttempt(told?.attempt);
+        const refused = told?.unsent?.find(row => row.isPeopleChanged && row.people && !peopleChanges.has(row.localId));
         // A null key is the whole storage cleared, every draft with it.
-        const fresh = newValue !== null ? parse(newValue) : null;
-        noteAttempt(fresh?.attempt);
         const places = key === null ? Array.from(new Set([...drafts.keys(), ...written])) : [key.slice(personPrefix.length)];
         for (const place of places) {
             const draft = drafts.get(place);
+            // The words as they are now: this tab may have written, or sent them, since the other did.
+            const fresh = storedAt(place);
             if (waiting.has(place)) {
                 // words not written yet here stand in the same box
                 if (draft?.text.trim() && fresh?.people) {
@@ -825,6 +940,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 }
                 continue;
             }
+            noteKnown(place, fresh);
             noteWords(place, fresh?.text ?? "");
             if (!draft) {
                 continue;
@@ -838,6 +954,35 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             draft.people = fresh?.people;
             confirm(place, draft);
         }
+        if (refused?.people) {
+            peopleChanges.add(refused.localId);
+            dependencies.onKeptFor?.(refused.channelId, refused.people);
+            // the tab it was refused in kept what the device holds; words not written yet are only here
+            keepWords(refused.channelId, refused.people, place => waiting.has(place));
+        }
+    }
+
+    function isOfChannel(place: string, channelId: string): boolean {
+        return place === channelId || place.startsWith(`${channelId}/`);
+    }
+
+    /** The words in a conversation's boxes stay for these people. */
+    function keepWords(channelId: string, people: PersonRow[], isAsked: (place: string) => boolean): void {
+        for (const place of Array.from(written).filter(place => isOfChannel(place, channelId) && isAsked(place))) {
+            const { text, attempt } = latest(place);
+            // the first people stand, whoever a later message was for
+            draftOf(place).people ??= people;
+            setWords(place, text, attempt, "kept");
+        }
+    }
+
+    /** What the device holds for a conversation and its threads, by its key there. */
+    function storedOf(channelId: string): Array<[string, StoredDraft]> {
+        return keysStartingWith(personPrefix + channelId).flatMap(key => {
+            const place = key.slice(personPrefix.length);
+            const stored = isOfChannel(place, channelId) ? storedAt(place) : null;
+            return stored ? [[key, stored] as [string, StoredDraft]] : [];
+        });
     }
 
     function confirm(place: string, draft: ComposerDraft): void {
@@ -856,7 +1001,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         // Another tab may have written before its storage event arrives.
         const stored = storage && read(place);
         const isStored = stored && stored.later?.asked?.id === id && stored.text === later.asked.body;
-        const returned = later.returned ?? (isStored ? stored.later?.returned : undefined);
+        const returned = isStored ? together(later.returned ?? "", stored.later?.returned ?? "", "") : later.returned;
         const isScheduled = outcome === "accepted" && draft.text === later.asked.body;
         if (isScheduled) {
             draft.text = returned ?? "";
@@ -869,6 +1014,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         draft.later = isScheduled || outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
 
         if (isStored) {
+            noteKnown(place, stored);
             scheduleWrite(place, "kept");
             writeWaiting();
         }
@@ -942,9 +1088,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         },
         attempt: attemptOf,
         attempts: () => ownsDrafts()
-            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
+            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && text.trim() && key === personPrefix + attempt.to ? [attempt] : [])
             : [],
-        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }, "here"),
+        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place, ...(attempt.people ? { people: savedPeople(attempt.people) } : {}) }, "here"),
         settle,
         release,
         setPlan: (place, change) => {
@@ -996,12 +1142,23 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         },
         keepFor: (channelId, people) => {
             countDevice();
-            for (const place of Array.from(written).filter(place => place === channelId || place.startsWith(`${channelId}/`))) {
-                const { text, attempt } = latest(place);
-                // the first people stand, whoever a later message was for
-                draftOf(place).people ??= people;
-                setWords(place, text, attempt, "kept");
+            keepWords(channelId, people, () => true);
+            // Another tab may hold words not written yet, or a file: the refused message tells it as it goes.
+            for (const [key, stored] of storedOf(channelId)) {
+                const named = stored.unsent?.filter(row => row.people && !peopleChanges.has(row.localId)) ?? [];
+                if (named.length) {
+                    named.forEach(row => {
+                        peopleChanges.add(row.localId);
+                        row.isPeopleChanged = true;
+                    });
+                    store(key, stored);
+                }
             }
+        },
+        peopleWaiting: (channelId, parentId) => {
+            const waits = storedOf(channelId);
+            const inBox = waits.find(([key]) => key === personPrefix + quoteKey(channelId, parentId))?.[1].people;
+            return inBox ?? waits.flatMap(([, { unsent }]) => unsent ?? []).find(row => row.people && !ended.has(row.localId))?.people;
         },
         of: draftOf,
         flush: writeWaiting,
@@ -1022,6 +1179,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const saved = storage && !unkept.has(place) ? read(place).later : undefined;
             if (saved?.asked && saved.asked.body === draft.text) {
                 draft.later = saved;
+                noteKnown(place, draft);
             }
         },
 
@@ -1058,7 +1216,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         },
 
         append: (place: string, text: string): void => {
-            const draft = draftOf(place);
+            const draft = latest(place);
             if (draft.later?.asked) {
                 draft.later.returned = joined(draft.later.returned ?? "", text);
             }
