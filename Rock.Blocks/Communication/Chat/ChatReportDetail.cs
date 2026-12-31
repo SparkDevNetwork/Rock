@@ -558,7 +558,7 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="subjectAlias">The alias the case is about.</param>
         /// <param name="caseId">The case, to come back to.</param>
-        /// <returns>The address, or null where Rock has no such list, or for a bot, which is never a member of chat to ban.</returns>
+        /// <returns>The address, or null where Rock has no such list or page, or for a bot, which is never a member of chat to ban.</returns>
         private string BanListUrl( Guid subjectAlias, long caseId )
         {
             var banListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
@@ -567,7 +567,7 @@ namespace Rock.Blocks.Communication.Chat
                 .Select( g => ( int? ) g.Id )
                 .FirstOrDefault();
 
-            if ( !groupId.HasValue )
+            if ( !groupId.HasValue || PageCache.Get( Rock.SystemGuid.Page.CHAT_BAN.AsGuid() ) == null )
             {
                 return null;
             }
@@ -599,7 +599,7 @@ namespace Rock.Blocks.Communication.Chat
                 parameters["returnUrl"] = caseUrl;
             }
 
-            return new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, parameters ).BuildUrl();
+            return new Rock.Web.PageReference( Rock.SystemGuid.Page.CHAT_BAN, parameters ).BuildUrl();
         }
 
         #endregion Methods

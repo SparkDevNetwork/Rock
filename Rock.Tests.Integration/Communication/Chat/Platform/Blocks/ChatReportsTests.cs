@@ -762,14 +762,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 // Built as Rock builds any page link: a page with routes and no route table, as here, is
                 // an address without its id, so the page is judged by the same builder, not by its id.
-                var expected = new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, new Dictionary<string, string>
+                var expected = new Rock.Web.PageReference( Rock.SystemGuid.Page.CHAT_BAN, new Dictionary<string, string>
                 {
                     ["GroupMemberId"] = "0",
                     ["GroupId"] = banListKey,
                     ["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( someone ),
                     ["returnUrl"] = caseUrl
                 } ).BuildUrl();
-                Assert.AreEqual( expected, url, "Rock's new member screen" );
+                Assert.AreEqual( expected, url, "the page chat administrators may open" );
                 Assert.AreEqual( "0", query["GroupMemberId"], "a new member" );
                 StringAssert.Contains( url, banListKey, "of the Chat Ban List" );
                 Assert.AreEqual( Rock.Utility.IdHasher.Instance.GetHash( someone ), query["PersonId"], "with the case's person chosen" );

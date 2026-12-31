@@ -595,6 +595,12 @@ namespace Rock.SystemGuid
         public const string CHAT_REPORT_DETAIL = "A2132A4E-6622-49B2-8A15-A02E38F16F36";
 
         /// <summary>
+        /// The Ban from Chat page, where a moderator puts a reported person on the Chat Ban List.
+        /// ParentPage: Chat Reports
+        /// </summary>
+        public const string CHAT_BAN = "7E0C5B1A-4D92-4F36-9A6E-2B8F1D30C754";
+
+        /// <summary>
         /// Gets the Configuration page guid
         /// ParentPage: Check-in Configuration
         /// </summary>
