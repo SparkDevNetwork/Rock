@@ -868,6 +868,37 @@ describe("the emoji a colon suggests", () => {
         expect(w.emitted("update:text")?.slice(-1)).toEqual([[":cedar_hill: "]]);
     });
 
+    // Vue's own transitions run here as on a page, so what is on its way out is still drawn.
+    test.each([
+        ["with nobody to mention", []],
+        ["where @all is offered", { canMention: true, people: [], isAllOffered: true }]
+    ])("keeps its last rows on its way out, %s", async (_where, mentionSource) => {
+        const animations = Element.prototype.getAnimations;
+        Element.prototype.getAnimations = () => [];
+        const frames = jest.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+        try {
+            const w: VueWrapper = wrapper = mount(Composer, {
+                props: { text: "", emojiSource, mentionSource: Array.isArray(mentionSource) ? { canMention: true, people: [], isAllOffered: false } : mentionSource, "onUpdate:text": (text: string) => w.setProps({ text }) },
+                attachTo: document.body,
+                global: { stubs: { transition: false } }
+            });
+            await typeWords(w, ":smi");
+            const rows = options().map(nameOf);
+            expect(rows).toHaveLength(2);
+
+            // the words that asked are gone, so no emoji is found any more
+            await typeWords(w, "Hi");
+
+            expect(document.querySelector(".chat-mention-pop.is-leaving")).not.toBeNull();
+            expect(Array.from(document.querySelectorAll(".chat-mention-pop [role='option']")).map(row => nameOf(row as HTMLElement))).toEqual(rows);
+            expect(document.querySelector(".chat-mention-pop")?.textContent).not.toMatch(/No one in this|@all/);
+        }
+        finally {
+            frames.mockRestore();
+            Element.prototype.getAnimations = animations;
+        }
+    });
+
     test("opens nothing where no emoji matches, and Escape closes the list with the words kept", async () => {
         await typed(":zzz");
         expect(picker()).toBeNull();
