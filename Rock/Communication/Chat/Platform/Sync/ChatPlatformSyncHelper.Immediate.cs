@@ -134,6 +134,17 @@ namespace Rock.Communication.Chat.Platform.Sync
             internal List<LineOnceGone> Lines { get; } = new List<LineOnceGone>();
 
             /// <summary>
+            /// People who came into a conversation outside chat, to be announced in it once the platform
+            /// has let them in. Like <see cref="Lines"/> they are no key, and stay with what is owed.
+            /// </summary>
+            internal List<Arrival> Arrivals { get; } = new List<Arrival>();
+
+            /// <summary>
+            /// Memberships of the context that a door adds and announces in words of its own.
+            /// </summary>
+            internal List<GroupMember> AnnouncedMembers { get; } = new List<GroupMember>();
+
+            /// <summary>
             /// The church's chat settings, read for the first key a context records.
             /// </summary>
             internal ChatPlatformConfiguration Configuration { get; set; }
@@ -181,7 +192,9 @@ namespace Rock.Communication.Chat.Platform.Sync
             {
                 var keys = new ImmediateChanges();
                 keys.Add( this );
+                keys.Arrivals.AddRange( Arrivals );
 
+                Arrivals.Clear();
                 PersonIds.Clear();
                 WholePersonIds.Clear();
                 GroupGuids.Clear();
@@ -712,13 +725,16 @@ namespace Rock.Communication.Chat.Platform.Sync
             // A ban, and a Chat Administrator's powers, are pushed from every path, because a
             // workflow the job engine runs still bans someone or makes them an administrator. That
             // is a ban on the Ban List, and a room's ban set, moved or lifted on a membership, or
-            // any change to a row under one, such as the archive a removal now makes of it. Every
+            // any change to a row under one, such as the archive a removal now makes of it. So is
+            // somebody who comes into a private conversation, since the people in it are told. Every
             // other save is pushed only from a request, so a job or an import is left to the full
             // sync rather than sending a push for each row it writes.
+            var isArrival = isInScope && IsArrival( entry, isMoved );
             var isPushedFromEveryPath = IsBanListOrAdministrators( member.GroupId )
                 || IsBanListOrAdministrators( formerGroupId )
                 || member.IsChatBanned
-                || IsBanLifted( entry );
+                || IsBanLifted( entry )
+                || isArrival;
             if ( !isPushedFromEveryPath && RockRequestContextAccessor.Current == null )
             {
                 if ( IsRemoval( entry, isFormerInScope || ( !isMoved && isInScope ), isMoved ) )
@@ -738,6 +754,11 @@ namespace Rock.Communication.Chat.Platform.Sync
             if ( isInScope )
             {
                 AddMembership( changes, member.Group?.Guid, member.GroupId, member.PersonId );
+            }
+
+            if ( isArrival && !changes.AnnouncedMembers.Any( m => ReferenceEquals( m, member ) ) )
+            {
+                AddArrival( changes, member );
             }
 
             if ( isFormerInScope )
@@ -783,6 +804,67 @@ namespace Rock.Communication.Chat.Platform.Sync
                 : member.IsArchived;
 
             return wasActive && !wasArchived;
+        }
+
+        /// <summary>
+        /// Whether a membership's save lets somebody into a private conversation that was there before,
+        /// read from the entry alone. Whoever is in one from its start is no arrival.
+        /// </summary>
+        /// <param name="entry">The save entry.</param>
+        /// <param name="isMoved">Whether it moves to another group or person.</param>
+        /// <returns>True where somebody comes in.</returns>
+        private static bool IsArrival( IEntitySaveEntry entry, bool isMoved )
+        {
+            var member = ( GroupMember ) entry.Entity;
+            var isIn = entry.State != EntityContextState.Deleted
+                && member.GroupMemberStatus == GroupMemberStatus.Active && !member.IsArchived && !member.IsChatBanned;
+
+            // A group saved with its members has no id yet.
+            if ( !isIn || member.GroupId == 0 || !IsDirectMessage( member ) )
+            {
+                return false;
+            }
+
+            var original = entry.OriginalValues;
+
+            return entry.State == EntityContextState.Added
+                || isMoved
+                || ( original.TryGetValue( nameof( GroupMember.GroupMemberStatus ), out var status ) && ( status as GroupMemberStatus? ) != GroupMemberStatus.Active )
+                || !IsUnchanged( original, nameof( GroupMember.IsArchived ), false )
+                || !IsUnchanged( original, nameof( GroupMember.IsChatBanned ), false );
+        }
+
+        /// <summary>
+        /// Whether a membership is of a private conversation, by its group, since a row may be saved
+        /// without its own copy of the group's type.
+        /// </summary>
+        private static bool IsDirectMessage( GroupMember member )
+        {
+            var groupTypeId = member.Group?.GroupTypeId ?? GroupCache.Get( member.GroupId )?.GroupTypeId ?? member.GroupTypeId;
+
+            return groupTypeId == GroupTypeCache.GetId( Rock.SystemGuid.GroupType.GROUPTYPE_CHAT_DIRECT_MESSAGE.AsGuid() );
+        }
+
+        /// <summary>
+        /// Records that somebody came into a conversation, once however many rows they hold in it.
+        /// </summary>
+        private static void AddArrival( ImmediateChanges changes, GroupMember member )
+        {
+            var channelGuid = member.Group?.Guid ?? GroupCache.Get( member.GroupId )?.Guid;
+            if ( channelGuid.HasValue && !changes.Arrivals.Any( a => a.ChannelGuid == channelGuid && a.PersonId == member.PersonId ) )
+            {
+                changes.Arrivals.Add( new Arrival( channelGuid.Value, member.PersonId ) );
+            }
+        }
+
+        /// <summary>
+        /// Says that a door announces this membership itself, so its save is not announced as well.
+        /// </summary>
+        /// <param name="rockContext">The context the membership is saved in.</param>
+        /// <param name="member">The membership, not yet saved.</param>
+        internal static void RecordAnnounced( RockContext rockContext, GroupMember member )
+        {
+            rockContext.GetOrCreateOptions<ImmediateChanges>().AnnouncedMembers.Add( member );
         }
 
         /// <summary>
@@ -1139,22 +1221,25 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
-        /// Posts a room's line for a change already made. One the platform cannot take is logged and
-        /// not sent again, since the change stands without it.
+        /// Posts a room's line for a change already made. One the platform does not take is logged, and
+        /// not sent again unless the caller does, since the change stands without it.
         /// </summary>
         /// <param name="configuration">The church's chat settings.</param>
         /// <param name="line">The line.</param>
-        /// <returns>The post's work.</returns>
-        internal static async Task PostLineAsync( ChatPlatformConfiguration configuration, SystemLine line )
+        /// <param name="postKey">The key the platform knows the line by when it is asked for again, or null for one never asked for twice.</param>
+        /// <returns>False where the platform was out of reach, so the line may be asked for again; true where it took or refused it.</returns>
+        internal static async Task<bool> PostLineAsync( ChatPlatformConfiguration configuration, SystemLine line, Guid? postKey )
         {
             using ( var timeout = new CancellationTokenSource( AwaitedPushBudget ) )
             {
-                var answer = await SendSystemMessageAsync( configuration, line.ChannelGuid, line.Body, null, line.Kind, null, timeout.Token ).ConfigureAwait( false );
+                var answer = await SendSystemMessageAsync( configuration, line.ChannelGuid, line.Body, null, line.Kind, postKey, timeout.Token ).ConfigureAwait( false );
                 if ( !answer.Id.HasValue )
                 {
                     RockLogger.LoggerFactory.CreateLogger( typeof( ChatPlatformSyncHelper ).FullName )
                         .LogWarning( "A chat line was not posted to {ChannelGuid}: {Code} {Message}", line.ChannelGuid, answer.Code, answer.Message );
                 }
+
+                return answer.Code != "rpc.unavailable";
             }
         }
 
@@ -1304,10 +1389,14 @@ namespace Rock.Communication.Chat.Platform.Sync
         /// </returns>
         private static async Task<(PushOutcome Outcome, List<(Guid ChannelGuid, Guid PersonAliasGuid)> Gone)> PushChangesAsync( ChatPlatformConfiguration configuration, ImmediateChanges keys )
         {
-            var sent = await SendAsync( configuration, keys ).ConfigureAwait( false );
+            var taken = keys.Arrivals.Any() ? new List<PushBody>() : null;
+            var sent = await SendAsync( configuration, keys, taken ).ConfigureAwait( false );
+
+            AnnounceInBackground( configuration, keys.Arrivals, taken );
 
             if ( !sent.Untaken.IsEmpty )
             {
+                sent.Untaken.Arrivals.AddRange( keys.Arrivals );
                 Owe( sent.Untaken );
             }
 

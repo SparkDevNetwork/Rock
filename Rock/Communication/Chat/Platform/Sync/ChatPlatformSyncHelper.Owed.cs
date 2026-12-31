@@ -28,6 +28,7 @@ using Newtonsoft.Json.Linq;
 using Rock.Bus;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Contract;
+using Rock.Communication.Chat.Platform.Doors;
 using Rock.Configuration;
 using Rock.Data;
 using Rock.Model;
@@ -144,6 +145,65 @@ namespace Rock.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// Somebody who came into a conversation outside chat, on Rock's own screens, by a workflow or
+        /// through the API, and is still to be announced in it.
+        /// </summary>
+        internal sealed class Arrival
+        {
+            private int _isTaken;
+
+            /// <summary>
+            /// Creates the arrival.
+            /// </summary>
+            /// <param name="channelGuid">The conversation, which is the chat group's Guid.</param>
+            /// <param name="personId">Who came in.</param>
+            internal Arrival( Guid channelGuid, int personId )
+            {
+                ChannelGuid = channelGuid;
+                PersonId = personId;
+            }
+
+            /// <summary>
+            /// The conversation, which is the chat group's Guid.
+            /// </summary>
+            public Guid ChannelGuid { get; }
+
+            /// <summary>
+            /// Who came in.
+            /// </summary>
+            public int PersonId { get; }
+
+            /// <summary>
+            /// The key the platform knows the line by, so one asked for again after a lost answer
+            /// stands in the conversation once.
+            /// </summary>
+            public Guid PostKey { get; } = Guid.NewGuid();
+
+            /// <summary>
+            /// Whether the platform has let them in. From then on they could read, so the line is
+            /// owed even where they were taken out again since.
+            /// </summary>
+            public bool IsIn { get; set; }
+
+            /// <summary>
+            /// Takes the line to be posted, as <see cref="LineOnceGone.TryTake"/> does.
+            /// </summary>
+            /// <returns>True where nobody else is posting it or has.</returns>
+            public bool TryTake()
+            {
+                return Interlocked.Exchange( ref _isTaken, 1 ) == 0;
+            }
+
+            /// <summary>
+            /// Gives the line back to be asked for again.
+            /// </summary>
+            public void GiveBack()
+            {
+                Interlocked.Exchange( ref _isTaken, 0 );
+            }
+        }
+
+        /// <summary>
         /// The changes owed and the one loop that sends them.
         /// </summary>
         private sealed class OwedChanges
@@ -244,7 +304,9 @@ namespace Rock.Communication.Chat.Platform.Sync
                             return (false, false);
                         }
 
-                        var sent = await SendAsync( configuration, untaken ).ConfigureAwait( false );
+                        var arrivals = pack.SelectMany( c => c.Arrivals ).ToList();
+                        var taken = arrivals.Any() ? new List<PushBody>() : null;
+                        var sent = await SendAsync( configuration, untaken, taken ).ConfigureAwait( false );
                         untaken = sent.Untaken;
                         isOutOfReach = sent.IsOutOfReach;
 
@@ -254,6 +316,8 @@ namespace Rock.Communication.Chat.Platform.Sync
                         {
                             _ = Task.Run( () => PostLinesOfThoseGoneAsync( configuration, lines, sent.Gone ) );
                         }
+
+                        AnnounceInBackground( configuration, arrivals, taken );
                     }
                     catch ( Exception exception )
                     {
@@ -275,6 +339,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                         if ( pack.Count == 1 )
                         {
                             untaken.Lines.AddRange( pack[0].Lines );
+                            untaken.Arrivals.AddRange( pack[0].Arrivals );
                             _changes.Enqueue( untaken );
                         }
                         else
@@ -792,7 +857,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 {
                     if ( IsGone( line, gone ) && line.TryTake() )
                     {
-                        await PostLineAsync( configuration, line.Line ).ConfigureAwait( false );
+                        await PostLineAsync( configuration, line.Line, null ).ConfigureAwait( false );
                     }
                 }
                 catch ( Exception exception )
@@ -825,6 +890,92 @@ namespace Rock.Communication.Chat.Platform.Sync
 
                 return aliases.Any( a => a.PersonId == personId && aliasGuids.Contains( a.Guid ) )
                     && !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == channelGuid && m.PersonId == personId );
+            }
+        }
+
+        /// <summary>
+        /// Announces those the platform has now let into a conversation, without holding up the push.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="arrivals">Who came in, announced or not.</param>
+        /// <param name="taken">The pushes the platform took, or null where nobody came in.</param>
+        private static void AnnounceInBackground( ChatPlatformConfiguration configuration, List<Arrival> arrivals, List<PushBody> taken )
+        {
+            if ( arrivals.Any() )
+            {
+                var announcing = Task.Run( () => AnnounceAsync( configuration, arrivals, taken ) );
+                Volatile.Read( ref _override )?.Began( announcing );
+            }
+        }
+
+        /// <summary>
+        /// Posts "was added" for each arrival the platform has let in. A line it could not take is owed
+        /// with the membership and asked for again; one it refuses is logged, as any other line is.
+        /// Held in memory like all that is owed, so a restart of Rock loses it.
+        /// </summary>
+        /// <param name="configuration">The church's chat settings.</param>
+        /// <param name="arrivals">Who came in, announced or not.</param>
+        /// <param name="taken">The pushes the platform took.</param>
+        /// <returns>The work. Never throws.</returns>
+        private static async Task AnnounceAsync( ChatPlatformConfiguration configuration, List<Arrival> arrivals, List<PushBody> taken )
+        {
+            foreach ( var arrival in arrivals )
+            {
+                var isTaken = false;
+                bool isOwed;
+
+                try
+                {
+                    var name = ReadArrival( arrival, taken );
+                    isTaken = arrival.IsIn && arrival.TryTake();
+                    isOwed = isTaken && name.IsNotNullOrWhiteSpace()
+                        && !await PostLineAsync( configuration, new SystemLine( arrival.ChannelGuid, name + " was added.", ChatDoorHelper.ToWire( ChatDoorHelper.SystemKind.Added ) ), arrival.PostKey ).ConfigureAwait( false );
+                }
+                catch ( Exception exception )
+                {
+                    // Rock could not tell whether they are in, so the change is sent and looked at again.
+                    LogPushFailure( exception );
+                    isOwed = true;
+                }
+
+                if ( isTaken && isOwed )
+                {
+                    arrival.GiveBack();
+                }
+
+                if ( isOwed )
+                {
+                    var changes = new ImmediateChanges();
+                    changes.MemberKeys.Add( (arrival.ChannelGuid, arrival.PersonId) );
+                    changes.Arrivals.Add( arrival );
+                    Owe( changes );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Notes whether the platform has let somebody in, which it has where a push it took states their
+        /// membership without a ban, and reads their name.
+        /// </summary>
+        /// <param name="arrival">Who came in.</param>
+        /// <param name="taken">The pushes the platform took.</param>
+        /// <returns>Their full name, or null where Rock no longer has them.</returns>
+        private static string ReadArrival( Arrival arrival, List<PushBody> taken )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                if ( !PrimaryAliasGuidsOf( rockContext, new[] { arrival.PersonId } ).TryGetValue( arrival.PersonId, out var aliasGuid ) )
+                {
+                    return null;
+                }
+
+                var contract = JObject.Parse( ChatWireContract.Json );
+                arrival.IsIn = arrival.IsIn || taken.Any( push => SectionRows( push.Body, contract, "members", "chat_channel_members", out var column )
+                    .Any( row => GuidAt( row, column["channel_id"] ) == arrival.ChannelGuid
+                        && GuidAt( row, column["person_alias_guid"] ) == aliasGuid
+                        && !FlagAt( row, column["is_banned"] ) ) );
+
+                return new PersonAliasService( rockContext ).Queryable().Where( a => a.Guid == aliasGuid ).Select( a => a.Person ).FirstOrDefault()?.FullName;
             }
         }
 

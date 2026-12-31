@@ -780,7 +780,8 @@ namespace Rock.Communication.Chat.Platform.Doors
             {
                 // Their own row goes with the push, since a membership needs its person on the platform.
                 ChatPlatformSyncHelper.RecordPersonChange( rockContext, person.Id );
-                AddOrRestoreMember( rockContext, room.GroupId, person.Id );
+                // The line below names the caller as well, so the save posts none of its own.
+                ChatPlatformSyncHelper.RecordAnnounced( rockContext, AddOrRestoreMember( rockContext, room.GroupId, person.Id ) );
             }
 
             if ( !HasCapacityFor( rockContext, room.GroupId, newcomerIds ) || !TrySave( rockContext ) )
@@ -2281,7 +2282,7 @@ namespace Rock.Communication.Chat.Platform.Doors
             {
                 var systemLine = new ChatPlatformSyncHelper.SystemLine( channelGuid, line, ToWire( kind ) );
                 var posting = gone == null
-                    ? ChatPlatformSyncHelper.PostLineAsync( configuration, systemLine )
+                    ? ChatPlatformSyncHelper.PostLineAsync( configuration, systemLine, null )
                     : ChatPlatformSyncHelper.PostLineOnceGoneAsync( configuration, rockContext, systemLine, gone.Id, gone.PrimaryAliasGuid.Value );
 
                 // Where the push is still owed, so is the line, and the person is not kept waiting.

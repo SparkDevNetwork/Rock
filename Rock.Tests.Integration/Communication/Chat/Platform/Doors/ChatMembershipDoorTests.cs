@@ -32,6 +32,7 @@ using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
+using Rock.Web.Cache;
 
 namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 {
@@ -2082,6 +2083,177 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 Assert.AreEqual( "Trip", scene.Group( group ).Name );
             }
         }
+
+        #region Added to a conversation outside chat
+
+        /// <summary>
+        /// Somebody put into a conversation on Rock's own screens, by a workflow or through the API
+        /// reads all of it, so the people in it are told, as they are where chat itself adds one.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "a new row", true )]
+        [DataRow( "a new row", false )]
+        [DataRow( "a row made active again", false )]
+        [DataRow( "an archived row restored", false )]
+        [DataRow( "a row moved from another group", false )]
+        [DataRow( "a room ban lifted", false )]
+        public void SomebodyAddedToAConversationOutsideChatIsAnnouncedOnce( string how, bool isRequest )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var (ada, cy, group) = ConversationOfThree( scene );
+                var dee = scene.AddChatPerson( "Dee" );
+                var other = scene.AddPrivateRoom( "Greeters" );
+                if ( how != "a new row" )
+                {
+                    scene.Fixture.AddMember( how == "a row moved from another group" ? other : group, dee, m =>
+                    {
+                        m.GroupMemberStatus = how == "a row made active again" ? GroupMemberStatus.Inactive : GroupMemberStatus.Active;
+                        m.IsArchived = how == "an archived row restored";
+                        m.IsChatBanned = how == "a room ban lifted";
+                    } );
+                }
+
+                scene.WaitForPushes();
+                Assert.AreEqual( 0, scene.Platform.Lines.Count, "the scene: nobody has come in yet" );
+
+                using ( isRequest ? ChatSyncProjectionFixture.InsideRequest() : null )
+                using ( var rockContext = new RockContext() )
+                {
+                    if ( how == "a new row" )
+                    {
+                        scene.Fixture.AddMember( group, dee );
+                    }
+                    else
+                    {
+                        var member = new GroupMemberService( rockContext ).AsNoFilter().Single( m => m.PersonId == dee && ( m.Group.Guid == group || m.Group.Guid == other ) );
+                        var conversation = new GroupService( rockContext ).Get( group );
+                        member.GroupMemberStatus = GroupMemberStatus.Active;
+                        member.IsArchived = false;
+                        member.IsChatBanned = false;
+                        member.GroupId = conversation.Id;
+                        member.GroupTypeId = conversation.GroupTypeId;
+                        member.GroupRoleId = GroupTypeCache.Get( conversation.GroupTypeId ).DefaultGroupRoleId.Value;
+                        rockContext.SaveChanges();
+                    }
+                }
+
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Lines.Any(), ChatDoorScene.PushWait ), "nobody in the conversation was told" );
+                var line = scene.Platform.Lines.First();
+                Assert.AreEqual( scene.Name( dee ) + " was added.", line.Body );
+                Assert.AreEqual( "added", line.SystemKind );
+                Assert.AreEqual( group, line.ChannelGuid );
+                Assert.IsNull( line.SenderAliasGuid );
+                CollectionAssert.Contains( scene.Platform.HeldIn( group ), scene.Alias( dee ), "chat has let them in by then" );
+
+                // Another change of the same membership, and one of somebody else's, say nothing more.
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                using ( var rockContext = new RockContext() )
+                {
+                    new GroupMemberService( rockContext ).Queryable().Where( m => m.Group.Guid == group ).ToList().ForEach( m => m.Note = "Seen" );
+                    rockContext.SaveChanges();
+                }
+
+                scene.WaitForPushes();
+                Assert.AreEqual( 1, scene.Platform.Lines.Count, "once" );
+            }
+        }
+
+        /// <summary>
+        /// Chat's own additions name who added whom, and that line stays the only one.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void ChatsOwnAdditionIsNotAnnouncedTwice( bool isReturning )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var (ada, cy, group) = ConversationOfThree( scene );
+                var dee = scene.AddChatPerson( "Dee", isOpenDmAllowed: true );
+                if ( isReturning )
+                {
+                    scene.Fixture.AddMember( group, dee, m => m.IsArchived = true );
+                }
+
+                scene.WaitForPushes();
+                Assert.AreEqual( "ok", scene.Add( ada, group, scene.Alias( dee ) ).Code );
+                scene.WaitForPushes();
+
+                Assert.AreEqual( scene.Name( ada ) + " added " + scene.Name( dee ) + ".", scene.Platform.Lines.Single().Body );
+            }
+        }
+
+        /// <summary>
+        /// Who is in a conversation from its start needs no line, and a channel is not a private
+        /// conversation: its list of members is where a church keeps who is in it.
+        /// </summary>
+        [TestMethod]
+        public void ANewConversationAndAChannelAnnounceNobody()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                ConversationOfThree( scene );
+                var room = scene.AddPrivateRoom( "Greeters" );
+                using ( ChatSyncProjectionFixture.InsideRequest() )
+                {
+                    scene.Fixture.AddMember( room, scene.AddChatPerson( "Dee" ) );
+                }
+
+                scene.WaitForPushes();
+                Thread.Sleep( 500 );
+                Assert.AreEqual( 0, scene.Platform.Lines.Count );
+            }
+        }
+
+        /// <summary>
+        /// Nobody reads along unseen because the platform was out of reach for a while: the line is
+        /// kept with the change until chat has let them in, and asked for again until it is posted.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "the change" )]
+        [DataRow( "the line" )]
+        [DataRow( "the answer to the line" )]
+        public void ThePeopleInAConversationAreToldOnceThePlatformIsBack( string lost )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                scene.Override.ResendDelay = TimeSpan.FromMilliseconds( 200 );
+                var (ada, cy, group) = ConversationOfThree( scene );
+                var dee = scene.AddChatPerson( "Dee" );
+                scene.WaitForPushes();
+
+                scene.Platform.IsPushFailing = lost == "the change";
+                scene.Platform.IsPostFailing = lost == "the line";
+                scene.Platform.IsPostAnswerLost = lost == "the answer to the line";
+                scene.Fixture.AddMember( group, dee );
+                Thread.Sleep( 1500 );
+                Assert.AreEqual( lost == "the answer to the line" ? 1 : 0, scene.Platform.Lines.Count );
+
+                scene.Platform.IsPushFailing = false;
+                scene.Platform.IsPostFailing = false;
+                scene.Platform.IsPostAnswerLost = false;
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Lines.Any(), ChatDoorScene.PushWait ), "it comes once the platform is back" );
+                Thread.Sleep( 1500 );
+                Assert.AreEqual( scene.Name( dee ) + " was added.", scene.Platform.Lines.Single().Body, "once" );
+            }
+        }
+
+        /// <summary>
+        /// Everybody in a conversation of three, with the pushes that made it landed.
+        /// </summary>
+        private static (int Ada, int Cy, Guid Group) ConversationOfThree( ChatDoorScene scene )
+        {
+            var ada = scene.AddChatPerson( "Ada", isOpenDmAllowed: true );
+            var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
+            var cy = scene.AddChatPerson( "Cy", isOpenDmAllowed: true );
+            var group = scene.Start( ada, scene.Alias( bo ), scene.Alias( cy ) ).ChannelGuid.Value;
+            scene.WaitForPushes();
+
+            return (ada, cy, group);
+        }
+
+        #endregion Added to a conversation outside chat
 
         /// <summary>
         /// The others write as if somebody has gone once the room says so, so the line waits until
