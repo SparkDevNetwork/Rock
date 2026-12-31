@@ -284,7 +284,7 @@
                                       :joins="shell.rooms.state.joins"
                                       :leaves="shell.rooms.state.leaves"
                                       :isMember="shell.rooms.isMember"
-                                      :memberCountOf="id => shell.rooms.factsOf(id)?.member_count ?? null"
+                                      :memberCountOf="memberCountOf"
                                       :previewId="previewId"
                                       :campuses="campuses"
                                       :personCampusGuid="personCampusGuid"
@@ -1544,7 +1544,7 @@
             title: row.title,
             isPublic: row.is_public,
             imageUrl: row.icon_url,
-            memberCount: shell.value.rooms.factsOf(row.channel_id)?.member_count ?? null
+            memberCount: memberCountOf(row.channel_id)
         })));
 
     const frame = useFrameView({
@@ -2255,6 +2255,11 @@
     // #endregion Event Handlers
 
     // #region Functions
+
+    /** How many are in a room by its facts. One function for the frame's life, since a new one with each draw would have Browse draw every row again. */
+    function memberCountOf(channelId: string): number | null {
+        return shell.value.rooms.factsOf(channelId)?.member_count ?? null;
+    }
 
     /** Whether an element is inside a full view in the conversation's place, the room's details or the question their Leave asks. */
     function isInViewOrDetails(element: Element): boolean {
