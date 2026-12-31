@@ -216,6 +216,8 @@ const tokens: Token[] = [
     // dark enough that white words on it read 4.5 to 1 over a white picture.
     { name: "media-scrim", light: "rgba(13,17,23,.66)" },
     { name: "media-fg", light: "#FFFFFF" },
+    // What a photo stands on where it fills a phone's screen.
+    { name: "media-ground", light: "#0D1117" },
 
     // Status colors. The soft fills are written out, since the browsers Rock supports cannot mix them.
     { name: "danger", light: "#D70015", rock: "base-danger" },

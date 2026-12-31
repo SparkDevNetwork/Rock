@@ -63,6 +63,8 @@
     */
     --chat-media-scrim: rgba(13, 17, 23, .66);
     --chat-media-fg: #FFFFFF;
+    /* What a photo stands on where it fills a phone's screen, dark in either theme. */
+    --chat-media-ground: #0D1117;
     --chat-pill-bg: #ECECED;
     /* The threads list's tab track, text at 6 percent over the surface. */
     --chat-tab-track: #EFEFEF;

@@ -1,16 +1,27 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Teleport v-if="isMounted" :to="host ?? 'body'" :disabled="!host">
-        <div class="chat-attach-viewer" @keydown="onKeydown">
+        <div class="chat-attach-viewer"
+             :class="{ 'is-phone': isPhone, 'is-swiped': isPhone && !isZoomed }"
+             :style="{ '--chat-media-shown': 1 - .45 * pulled, '--chat-media-head': drag.y > 0 ? 0 : 1 }"
+             @keydown="onKeydown"
+             @pointerdown="onPointerDown"
+             @pointermove="onPointerMove"
+             @pointerup="onPointerUp"
+             @pointercancel="letGo">
             <Dialog :isOpen="viewed !== null"
                     :title="viewed?.name ?? ''"
                     isPanel
                     isMedia
                     @close="viewedId = null">
+                <template v-if="isPhone" #lead>
+                    <IconButton icon="x" label="Close" data-testid="attachment-viewer-close" @click="viewedId = null" />
+                </template>
+                <template #title>{{ viewed?.name }}<template v-if="isPhone && photos.length > 1">{{ " " }}<span class="chat-attach-viewer-count is-under" data-testid="attachment-viewer-count">{{ place + 1 }} of {{ photos.length }}</span></template></template>
                 <template #tools>
-                    <span v-if="photos.length > 1" class="chat-attach-viewer-count" data-testid="attachment-viewer-count">{{ place + 1 }} of {{ photos.length }}</span>
-                    <IconButton v-if="photos.length > 1" icon="left" label="Previous photo" data-testid="attachment-viewer-prev" @click="step(-1)" />
-                    <IconButton v-if="photos.length > 1" icon="right" label="Next photo" data-testid="attachment-viewer-next" @click="step(1)" />
+                    <span v-if="!isPhone && photos.length > 1" class="chat-attach-viewer-count" data-testid="attachment-viewer-count">{{ place + 1 }} of {{ photos.length }}</span>
+                    <IconButton v-if="photos.length > 1" icon="left" label="Previous photo" class="chat-attach-viewer-step" data-testid="attachment-viewer-prev" @click="step(-1)" />
+                    <IconButton v-if="photos.length > 1" icon="right" label="Next photo" class="chat-attach-viewer-step" data-testid="attachment-viewer-next" @click="step(1)" />
                     <a v-if="viewed && linkOf(viewed)?.downloadUrl"
                        class="chat-attach-viewer-get"
                        data-testid="attachment-viewer-download"
@@ -22,9 +33,21 @@
                        @pointerenter="downloads.renew(viewed)"
                        @focus="downloads.renew(viewed)"
                        @touchstart.passive="downloads.renew(viewed)"><Icon name="download" /></a>
-                    <IconButton icon="x" label="Close" data-testid="attachment-viewer-close" @click="viewedId = null" />
+                    <IconButton v-if="!isPhone" icon="x" label="Close" data-testid="attachment-viewer-close" @click="viewedId = null" />
                 </template>
-                <img v-if="viewed && photoSource(views, viewed, isPending)"
+                <div v-if="isPhone" ref="stageElement" class="chat-attach-viewer-stage" :class="{ 'is-held': isHeld }" data-testid="attachment-viewer-stage">
+                    <img v-for="photo in near"
+                         :key="photo.item.id"
+                         class="chat-attach-viewer-photo"
+                         :data-testid="photo.by === 0 ? 'attachment-viewer-image' : 'attachment-viewer-beside'"
+                         :src="photo.source"
+                         :alt="photo.by === 0 ? photo.item.name : ''"
+                         :aria-hidden="photo.by === 0 ? undefined : 'true'"
+                         :style="{ transform: placeOf(photo.by) }"
+                         draggable="false"
+                         @error="views?.links.photoFailed(photo.item)" />
+                </div>
+                <img v-else-if="viewed && photoSource(views, viewed, isPending)"
                      class="chat-attach-viewer-image"
                      data-testid="attachment-viewer-image"
                      :src="photoSource(views, viewed, isPending) ?? undefined"
@@ -43,6 +66,68 @@
     font-variant-numeric: tabular-nums;
 }
 
+/* On a phone it stands under the photo's name. */
+.chat-attach-viewer-count.is-under {
+    display: block;
+    font-size: var(--chat-fs-small);
+    font-weight: 400;
+    color: inherit;
+    opacity: .72;
+}
+
+.chat-attach-viewer.is-swiped {
+    touch-action: pinch-zoom;
+}
+
+/*
+    A phone's photos, in the screen less the room of a head whose name takes two lines, kept free
+    at the foot too, so a photo stands in the middle of the screen and never under the words. Held
+    sideways there is no height to spare at the foot.
+*/
+.chat-attach-viewer-stage {
+    --chat-viewer-head: calc(72px + var(--chat-page-head) + env(safe-area-inset-top, 0px));
+
+    position: absolute;
+    top: var(--chat-viewer-head);
+    right: env(safe-area-inset-right, 0px);
+    bottom: var(--chat-viewer-head);
+    left: env(safe-area-inset-left, 0px);
+}
+
+@media (orientation: landscape) {
+    .chat-attach-viewer-stage {
+        bottom: env(safe-area-inset-bottom, 0px);
+    }
+}
+
+/* Let go, a photo goes on to its place; under a finger it is where the finger is. */
+.chat-attach-viewer-photo {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: scale-down;
+    transition: transform var(--chat-d-move) var(--chat-ease-in);
+}
+
+.chat-attach-viewer-stage.is-held .chat-attach-viewer-photo {
+    transition: none;
+}
+
+/*
+    Under a finger a swipe does what the steps do, so they are drawn only for a pointer that hovers
+    or a keyboard on them. They stay for a screen reader, whose own gestures are never a swipe here.
+*/
+@media (hover: none) {
+    .chat-attach-viewer.is-phone .chat-attach-viewer-step:not(:focus-visible) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
 /* The viewer's photo, whole within the dialog's body at any shape, and never past its own size. */
 .chat-attach-viewer-image {
     display: block;
@@ -56,8 +141,8 @@
     display: inline-grid;
     flex: none;
     place-items: center;
-    width: 34px;
-    height: 34px;
+    width: var(--chat-icon-btn-s, 34px);
+    height: var(--chat-icon-btn-s, 34px);
     color: var(--chat-icon);
     border-radius: var(--chat-r-full);
     transition: background-color var(--chat-t-fast) var(--chat-ease-state), color var(--chat-t-fast) var(--chat-ease-state);
@@ -70,9 +155,11 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, PropType, ref, watch } from "vue";
+    import { computed, inject, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
+    import { useChatSession } from "../chatSession.partial";
     import { AttachmentLink, attachmentViewsKey, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
     import { FileItem } from "../types.partial";
+    import { useAnnouncer } from "../ui/announcer.partial";
     import Dialog from "../ui/dialog.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
@@ -83,7 +170,11 @@
     // so does a photo in the files list; it is drawn in the overlay layer of whatever opened it, so
     // a viewer opened from a panel sits over that panel. It holds the photo by its id, since the
     // files list's photos move as files are sent and deleted: the photo shown stays shown, and
-    // the viewer closes when it leaves.
+    // the viewer closes when it leaves. On a phone it has the whole screen, dark: a swipe sideways
+    // brings the next photo and a drag down takes the viewer away, each following the finger. The
+    // photos beside the one shown stand ready off the screen's edges, so a swipe brings one in
+    // already drawn. A drag is heard over the photo and the head alike. Two fingers are the
+    // browser's, to zoom the page, and once it is zoomed one finger is too, to move about it.
     const props = defineProps({
         /** The photos it steps through, in the order sent. */
         photos: {
@@ -112,6 +203,28 @@
     const isMounted = ref(false);
     const host = ref<HTMLElement | null>(null);
 
+    const { isPhone } = useChatSession();
+    const { announce } = useAnnouncer();
+    const stageElement = ref<HTMLElement>();
+
+    /** How far a finger has the photo from its place, in pixels; kept where it was let go as the viewer closes. */
+    const drag = ref({ x: 0, y: 0 });
+
+    /** Whether a finger has the photo now, which it then follows with no easing. */
+    const isHeld = ref(false);
+
+    /** Whether the page is zoomed in, when one finger moves about it rather than the photos. */
+    const isZoomed = ref(false);
+
+    /** How far a finger goes before its way is read, so a tap moves nothing. */
+    const slop = 8;
+
+    /** A finger let go still moving this fast, in pixels a millisecond, goes on the way it was going. */
+    const flick = .4;
+
+    /** The finger on the photo: where it came down, the one way it goes since, and how fast it last went. */
+    let finger: { id: number, x: number, y: number, way: "x" | "y" | "none" | null, at: number, last: number, speed: number } | null = null;
+
     // #endregion Values
 
     // #region Computed Values
@@ -120,6 +233,16 @@
     const place = computed((): number => viewedId.value === null ? -1 : props.photos.findIndex(photo => photo.id === viewedId.value));
 
     const viewed = computed((): FileItem | null => place.value < 0 ? null : props.photos[place.value]);
+
+    /** The photo shown and the one on either side of it, those with an address to draw from, by how far along each stands. */
+    const near = computed((): { item: FileItem, by: number, source: string }[] => place.value < 0 ? [] : [-1, 0, 1].flatMap(by => {
+        const item = props.photos[place.value + by];
+        const source = item ? photoSource(views, item, props.isPending) : null;
+        return source ? [{ item, by, source }] : [];
+    }));
+
+    /** How much of the way down to closing the photo is drawn, from 0 to 1. */
+    const pulled = computed((): number => Math.min(1, drag.value.y / closeAt()));
 
     // #endregion Computed Values
 
@@ -135,9 +258,112 @@
         }
     }
 
+    /** A second finger ends the drag, since two are a pinch; a mouse has the steps. */
+    function onPointerDown(event: PointerEvent): void {
+        if (!isPhone.value || isZoomed.value || !viewed.value || event.pointerType === "mouse") {
+            return;
+        }
+
+        if (!event.isPrimary) {
+            letGo();
+            return;
+        }
+
+        finger = { id: event.pointerId, x: event.clientX, y: event.clientY, way: null, at: event.timeStamp, last: 0, speed: 0 };
+    }
+
+    /** The photo follows the finger one way, the first it took: sideways, or down. */
+    function onPointerMove(event: PointerEvent): void {
+        if (finger?.id !== event.pointerId) {
+            return;
+        }
+
+        const x = event.clientX - finger.x;
+        const y = event.clientY - finger.y;
+        if (!finger.way && Math.max(Math.abs(x), Math.abs(y)) > slop) {
+            finger.way = Math.abs(x) > Math.abs(y) ? "x" : y > 0 ? "y" : "none";
+        }
+        if (!finger.way || finger.way === "none") {
+            return;
+        }
+
+        const gone = finger.way === "x" ? x : y;
+        const passed = event.timeStamp - finger.at;
+        if (passed > 0) {
+            finger.speed = (gone - finger.last) / passed;
+            finger.at = event.timeStamp;
+            finger.last = gone;
+        }
+
+        isHeld.value = true;
+        // past the first or the last photo it gives only a little; drawn down it follows both ways
+        drag.value = finger.way === "x"
+            ? { x: isBeside(x < 0 ? 1 : -1) ? x : x * .3, y: 0 }
+            : { x, y: Math.max(0, y) };
+    }
+
+    /** Let go: on to the next photo or away, when it went far enough or fast enough, else back to its place. */
+    function onPointerUp(event: PointerEvent): void {
+        if (finger?.id !== event.pointerId) {
+            return;
+        }
+
+        // a finger that stopped before it was lifted was not going anywhere
+        const { way, last } = finger;
+        const speed = event.timeStamp - finger.at > 80 ? 0 : finger.speed;
+        if (way === "y" && last > 0 && speed > -flick && (last >= closeAt() || speed > flick)) {
+            finger = null;
+            viewedId.value = null;
+            return;
+        }
+
+        const by = last < 0 ? 1 : -1;
+        const isOn = way === "x" && speed * by < flick && (Math.abs(last) > stageSize("clientWidth") / 4 || speed * by < -flick);
+        letGo();
+        if (isOn && isBeside(by)) {
+            step(by);
+        }
+    }
+
     // #endregion Event Handlers
 
     // #region Functions
+
+    /** The finger is gone, or the browser took it: the photo goes back to its place. */
+    function letGo(): void {
+        finger = null;
+        isHeld.value = false;
+        drag.value = { x: 0, y: 0 };
+    }
+
+    function stageSize(side: "clientWidth" | "clientHeight"): number {
+        return stageElement.value?.[side] || window.innerWidth;
+    }
+
+    /** How far down lets the photo go: a sixth of its stage, where it is drawn as small and the ground as thin as they get. */
+    function closeAt(): number {
+        return stageSize("clientHeight") / 6;
+    }
+
+    /** Whether there is a photo that many along, which a swipe never goes round to. */
+    function isBeside(by: number): boolean {
+        return !!props.photos[place.value + by];
+    }
+
+    /** Where a photo stands: its own place in the row, a little apart from the next, and the finger's way with it. */
+    function placeOf(by: number): string {
+        const { x, y } = drag.value;
+        return y > 0 && by === 0
+            ? `translate(${x}px, ${y}px) scale(${1 - .28 * pulled.value})`
+            : `translateX(calc(${by} * (100% + 16px) + ${y > 0 ? 0 : x}px))`;
+    }
+
+    function readZoom(): void {
+        isZoomed.value = (window.visualViewport?.scale ?? 1) > 1;
+        if (isZoomed.value) {
+            letGo();
+        }
+    }
 
     /**
      * Opens the viewer on a photo, in the overlay layer of what has focus as it opens.
@@ -147,6 +373,7 @@
     function open(photoId: string): void {
         host.value = overlayHostOf(document.activeElement) ?? null;
         isMounted.value = true;
+        letGo();
         // mounted first, so the dialog sees itself open and takes focus from what opened it
         void nextTick(() => viewedId.value = photoId);
     }
@@ -157,6 +384,7 @@
         }
 
         viewedId.value = props.photos[(place.value + by + props.photos.length) % props.photos.length].id;
+        announce(`${viewed.value?.name}, ${place.value + 1} of ${props.photos.length}`);
     }
 
     function linkOf(item: FileItem): AttachmentLink | null {
@@ -175,7 +403,23 @@
         }
     });
 
+    // The page's zoom is followed only while the viewer is open.
+    watch(() => viewedId.value !== null, isOpen => {
+        if (isOpen) {
+            readZoom();
+            window.visualViewport?.addEventListener("resize", readZoom);
+        }
+        else {
+            window.visualViewport?.removeEventListener("resize", readZoom);
+        }
+    });
+
+    // Turned to a wider layout mid-drag, the photo is no longer the finger's.
+    watch(isPhone, letGo);
+
     // #endregion Watchers
+
+    onBeforeUnmount(() => window.visualViewport?.removeEventListener("resize", readZoom));
 
     defineExpose({ open });
 </script>

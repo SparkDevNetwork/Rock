@@ -996,6 +996,71 @@ describe("the viewer", () => {
     });
 });
 
+describe("the viewer on a phone", () => {
+    async function openOnPhone(count: number, at: number): Promise<void> {
+        const files = Array.from({ length: count }, (_each, index) => image(index + 1));
+        const { wrapper } = await mountFiles(files, harness(), {}, { isPhone: true });
+        await wrapper.findAll("[data-testid='attachment-image']")[at].trigger("click");
+        await nextTick();
+        await nextTick();
+    }
+
+    const part = <T extends HTMLElement>(name: string): T | null => document.querySelector<T>(`[data-testid='attachment-viewer-${name}']`);
+
+    /** A finger down, along and up, as the browser tells it. */
+    async function draw(points: [number, number][], options: { type?: string, isCancelled?: boolean } = {}): Promise<void> {
+        const send = (name: string, [x, y]: [number, number], at: number): void => {
+            const event = new MouseEvent(name, { bubbles: true, clientX: x, clientY: y });
+            Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true }, pointerType: { value: options.type ?? "touch" }, timeStamp: { value: at } });
+            part("stage")!.dispatchEvent(event);
+        };
+        points.forEach((point, index) => send(index === 0 ? "pointerdown" : "pointermove", point, 1000 + index * 200));
+        send(options.isCancelled ? "pointercancel" : "pointerup", points[points.length - 1], 1000 + points.length * 200);
+        await nextTick();
+    }
+
+    test("starts its head with Close, says which of how many under the name, and keeps the steps for a screen reader", async () => {
+        await openOnPhone(3, 1);
+
+        const head = document.querySelector(".chat-dialog-head")!;
+        expect(head.querySelector("button")).toBe(part("close"));
+        expect(head.querySelector(".chat-dialog-title")?.textContent).toBe("photo-2.jpg 2 of 3");
+        expect(part("next")?.getAttribute("aria-label")).toBe("Next photo");
+        expect(part("image")?.getAttribute("alt")).toBe("photo-2.jpg");
+        // the ones beside it are ready, and read by nobody
+        expect([...document.querySelectorAll("[data-testid='attachment-viewer-beside']")].map(each => each.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+    });
+
+    test("a swipe goes to the next photo and back, and never round from an end", async () => {
+        await openOnPhone(2, 0);
+
+        await draw([[900, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-2.jpg");
+        await draw([[900, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-2.jpg");
+        await draw([[100, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-1.jpg");
+        await draw([[100, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-1.jpg");
+    });
+
+    test("a drag down closes it, and a short one or one the browser takes puts the photo back", async () => {
+        await openOnPhone(1, 0);
+        const rest = part("image")!.style.transform;
+
+        await draw([[200, 200], [200, 230]]);
+        expect(part("image")!.style.transform).toBe(rest);
+        await draw([[200, 200], [200, 600]], { isCancelled: true });
+        expect(part("image")!.style.transform).toBe(rest);
+        await draw([[200, 200], [200, 600]], { type: "mouse" });
+        expect(part("image")).not.toBeNull();
+
+        await draw([[200, 200], [200, 600]]);
+        await nextTick();
+        expect(part("image")).toBeNull();
+    });
+});
+
 /** The declarations a component's styles give a selector, comments left out. */
 function ruleOf(file: string, selector: string): Record<string, string> {
     const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", file), "utf8");
