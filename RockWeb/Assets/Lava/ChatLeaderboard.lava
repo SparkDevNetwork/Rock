@@ -4,11 +4,11 @@
     Mine: Place, Points, IsTied. PeopleCount: everyone with a point. PointsIconUrl: the church's icon, or blank.
 {%- endcomment -%}
 <style>
-.lb { --lb-ink: var(--color-interface-strongest, #1c1c28); --lb-muted: var(--color-interface-strong, #5d5d75); --lb-line: var(--color-interface-soft, #d9d9e3); --lb-page: var(--color-interface-softest, #fff); color: var(--lb-ink); }
+.lb { --lb-ink: var(--color-interface-strongest, #1c1c28); --lb-muted: var(--color-interface-strong, #5d5d75); --lb-line: var(--color-interface-soft, #d9d9e3); color: var(--lb-ink); }
 .lb-head { display: flex; gap: 12px; align-items: center; min-height: 44px; margin-bottom: 20px; }
 .lb-head img { width: 40px; height: 40px; }
-.lb-head h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; color: inherit; }
-.lb-head p, .lb-teach, .lb-more { margin: 0; font-size: 14px; color: var(--lb-muted); }
+.lb-head p { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.3; color: inherit; }
+.lb-teach, .lb-more { margin: 0; font-size: 14px; color: var(--lb-muted); }
 .lb-teach { margin-bottom: 16px; }
 .lb-teach b, .lb-heads { font-weight: 600; }
 .lb-teach b { color: var(--lb-ink); white-space: nowrap; }
@@ -26,7 +26,8 @@
 .lb li.is-top + li:not(.is-top) { border-top: 0; }
 .lb .is-top .lb-photo { width: 48px; height: 48px; }
 .lb .is-top :is(.lb-name, em) { font-size: 17px; font-weight: 700; }
-.lb-medal { position: absolute; bottom: 7px; left: 46px; width: 22px; font-size: 12px; font-weight: 800; line-height: 18px; color: #fff; text-align: center; background: color-mix(in srgb, var(--medal) 82%, #000); border: 2px solid var(--lb-page); border-radius: 50%; }
+.lb-place { flex: none; width: 32px; font-size: 15px; font-weight: 700; color: var(--lb-muted); text-align: center; }
+.lb .is-top .lb-place { line-height: 32px; color: #fff; background: color-mix(in srgb, var(--medal) 82%, #000); border-radius: 50%; }
 .lb-run { display: flex; gap: 3px; }
 .lb-run img { width: 20px; max-width: none; height: 20px; }
 .lb-deck { display: flex; margin-right: -3px; mask-image: linear-gradient(90deg, rgba(0, 0, 0, .25), #000); }
@@ -38,7 +39,7 @@
 .lb .is-all li::before { position: absolute; inset: 3px auto 3px 0; width: var(--share); min-width: 4px; content: ""; background: color-mix(in srgb, var(--color-primary, #ee7725) 11%, transparent); border-radius: 8px; }
 .lb .is-all li > :not(a) { position: relative; }
 .lb .is-all .lb-photo { width: 32px; height: 32px; }
-.lb-place { width: 32px; font-size: 15px; font-weight: 700; color: var(--lb-muted); }
+.lb .is-all .lb-place { text-align: left; }
 .lb-more { padding: 12px 14px; }
 @media (max-width: 600px) {
     .lb-run img { width: 17px; height: 17px; }
@@ -51,7 +52,7 @@
     .lb li { transition: background-color .15s; animation: lb-rise .3s cubic-bezier(.1, .9, .2, 1) calc(min(var(--row), 12) * 30ms) backwards; }
     .lb-deck { animation: lb-open .5s cubic-bezier(.1, .9, .2, 1) calc(min(var(--row), 12) * 30ms + 150ms) backwards; }
     .lb .is-all li::before { animation: lb-grow .5s cubic-bezier(.1, .9, .2, 1) calc(min(var(--row), 12) * 30ms) backwards; }
-    .lb-medal { animation: lb-pop .3s cubic-bezier(.3, 1.45, .55, 1) calc(var(--row) * 30ms + 200ms) backwards; }
+    .lb .is-top .lb-place { animation: lb-pop .3s cubic-bezier(.3, 1.45, .55, 1) calc(var(--row) * 30ms + 200ms) backwards; }
 }
 @keyframes lb-rise { from { opacity: 0; transform: translateY(8px); } }
 @keyframes lb-open { from { clip-path: inset(0 0 0 100%); } }
@@ -61,10 +62,7 @@
 <div class="lb">
     <div class="lb-head">
         {% if PointsIconUrl != '' %}<img src="{{ PointsIconUrl | Escape }}" alt="">{% endif %}
-        <div>
-            <h2>Chat Points</h2>
-            <p>{% if Mine.Points > 0 %}You have {{ Mine.Points | Format:'N0' }} {% if Mine.Points == 1 %}point{% else %}points{% endif %}. {% if Mine.IsTied %}Tied for {{ Mine.Place | NumberToOrdinal }}.{% else %}{{ Mine.Place | NumberToOrdinal }} place.{% endif %}{% else %}You have no points yet.{% endif %}</p>
-        </div>
+        <p>{% if Mine.Points > 0 %}You have {{ Mine.Points | Format:'N0' }} {% if Mine.Points == 1 %}point{% else %}points{% endif %}. {% if Mine.IsTied %}Tied for {{ Mine.Place | NumberToOrdinal }}.{% else %}{{ Mine.Place | NumberToOrdinal }} place.{% endif %}{% else %}You have no points yet.{% endif %}</p>
     </div>
     {% if Period == 'all' %}
     {% assign most = People[0].Points %}
@@ -86,8 +84,8 @@
     <ol>
         {% for person in People %}
         <li{% if person.Place <= top %} class="is-top is-{{ person.Place }}"{% endif %} style="--row: {{ forloop.index0 }}">
+            <span class="lb-place">{{ person.Place }}</span>
             <img class="lb-photo" src="{{ person.PhotoUrl | Escape }}" alt="">
-            {% if person.Place <= top %}<span class="lb-medal">{{ person.Place }}</span>{% endif %}
             {% if person.ProfileUrl != '' %}<a class="lb-name" href="{{ person.ProfileUrl | Escape }}">{{ person.Name | Escape }}</a>{% else %}<span class="lb-name">{{ person.Name | Escape }}</span>{% endif %}
             {% if PointsIconUrl != '' %}
             <span class="lb-run" aria-hidden="true">
