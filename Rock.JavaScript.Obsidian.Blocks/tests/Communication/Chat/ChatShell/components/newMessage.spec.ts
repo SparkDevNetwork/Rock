@@ -192,7 +192,7 @@ function mountDirectMessages(dm: ReturnType<typeof createDirectMessages>, opened
         setup: () => () => h(NewMessage, {
             maxOthers: 8, chosen: dm.chosen, search: dm.search, lookup: dm.lookup, foundTitle: "Anna",
             draft: dm.draft, boxText: dm.boxText, error: dm.error, refused: dm.refused,
-            onEdit: dm.edit, onSend: dm.sendFirst, onOpen: opened, onRetryLookup: dm.retryLookup,
+            onEdit: dm.edit, onSend: dm.sendFirst, onRetry: dm.retry, onDiscard: dm.discard, onOpen: opened, onRetryLookup: dm.retryLookup,
             onChoose: dm.choose, onUnchoose: dm.unchoose
         })
     });
@@ -916,9 +916,9 @@ describe("the first message", () => {
         expect(w.find("[data-testid='nd-refused']").exists()).toBe(false);
 
         await w.get("[data-testid='composer-failed-retry']").trigger("click");
-        expect(w.emitted("send")).toEqual([["hello"]]);
+        expect(w.emitted("retry")).toHaveLength(1);
         await w.get("[data-testid='composer-failed-discard']").trigger("click");
-        expect(w.emitted("edit")).toEqual([[""]]);
+        expect(w.emitted("discard")).toHaveLength(1);
     });
 
     test("not sent, the people can still be changed and the box waits for its choice", () => {

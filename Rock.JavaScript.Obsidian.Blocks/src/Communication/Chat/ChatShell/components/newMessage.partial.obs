@@ -105,8 +105,8 @@
                                  :isDirectMessage="chosen.length === 1"
                                  isEntering
                                  isTopOpen
-                                 @retry="onRetry"
-                                 @discard="onDelete" />
+                                 @retry="emit('retry')"
+                                 @discard="emit('discard')" />
                 </div>
 
                 <div v-if="refusedText" class="chat-nd-refused-wrap">
@@ -135,8 +135,8 @@
                           conversationKey="new-message"
                           :busyPerson="busyPerson"
                           :sendFailure="failure"
-                          @retryFailed="onRetry"
-                          @discardFailed="onDelete"
+                          @retryFailed="emit('retry')"
+                          @discardFailed="emit('discard')"
                           @vue:mounted="onComposerMounted"
                           @send="onSend"
                           @update:text="onText"
@@ -446,6 +446,9 @@
         /** The message: to the conversation found, or the first of a new one. */
         (e: "send", body: string): void,
         (e: "edit", body: string): void,
+        /** Try the first message not sent again, or delete it. */
+        (e: "retry"): void,
+        (e: "discard"): void,
         (e: "retryLookup"): void,
         (e: "emojiPickerOpen"): void,
         (e: "emojiChosen", code: string): void
@@ -655,15 +658,6 @@
         emit("send", body);
     }
 
-    /** The same words again, which go under the key they were first sent under. */
-    function onRetry(): void {
-        firstMessage.value.forEach(({ body }) => emit("send", body));
-    }
-
-    function onDelete(): void {
-        emit("edit", "");
-    }
-
     // #endregion Event Handlers
 
     // #region Functions
@@ -716,10 +710,10 @@
 
     // #region Watchers
 
-    // Said as it happens, as the strip over the box reads.
-    watch(failure, failed => {
-        if (failed) {
-            announcer.announce(`Your message wasn't sent. ${failed.reason?.besideRetry ?? ""}`.trim(), "assertive");
+    // Said as it happens, as the strip over the box reads. A send going well says nothing, as in any conversation.
+    watch(() => failure.value !== null, isFailed => {
+        if (isFailed) {
+            announcer.announce(`Your message wasn't sent. ${failure.value?.reason?.besideRetry ?? ""}`.trim(), "assertive");
         }
     });
 

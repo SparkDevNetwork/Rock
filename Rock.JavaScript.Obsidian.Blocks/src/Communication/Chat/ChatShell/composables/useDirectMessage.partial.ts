@@ -253,8 +253,14 @@ export type DirectMessages = {
     /** Sends a draft's first message, or a message to the conversation found. True when it was sent. */
     sendFirst: (body: string) => Promise<boolean>;
 
-    /** The text in the composer's box changed, or a message not sent was deleted, so the draft holds what the person sees. */
+    /** The text in the composer's box changed, so the draft holds what the person sees. */
     edit: (body: string) => void;
+
+    /** Sends the first message not sent again, under the key it first had. False, sending nothing, where its people's words are no longer it. */
+    retry: () => Promise<boolean>;
+
+    /** Deletes the first message not sent, and none of the words written since. */
+    discard: () => void;
 
     /** The person's membership changed; a conversation Rock made may now be on the platform. */
     membershipChanged: (channelId?: string | null) => Promise<void>;
@@ -501,9 +507,14 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             phase: null,
             get message(): PendingMessage | null {
                 const { status, localId, body, startedAt, channelGuid, failure } = this;
-                // One not sent is only what the store still holds for it: another tab may have sent
-                // or deleted it, and another person may have signed in.
-                if (!localId || status === "draft" || status === "failed" && drafts.of(place).attempt?.key !== localId) {
+                if (!localId || status === "draft") {
+                    return null;
+                }
+                // One not sent is the store's words for its people while they are still this message.
+                // Sent or deleted in another tab, or somebody else signed in, there are none; and
+                // words changed or added since are the person's newest, which the box shows whole.
+                const { attempt, text } = drafts.of(place);
+                if (status === "failed" && (attempt?.key !== localId || text !== body)) {
                     return null;
                 }
                 return {
@@ -560,11 +571,15 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         return false;
     }
 
-    /** Ends one that could not be sent though another try can pass: its row says so and why, as any message's does. */
+    /** Ends one that could not be sent though another try can pass: its row says so and why, as any message's does, or the box does where newer words stand in it. */
     function fail(message: FirstMessage, failure: FailureWords): false {
         end(message);
         if (isOnScreen(message)) {
             Object.assign(message.draft, { status: "failed", failure });
+            if (!message.draft.message) {
+                // after what a message given back meanwhile already says there
+                state.error = [state.error, failure.alone].filter(Boolean).join(" ");
+            }
         }
         else {
             tellLeft(message, "failed", "door.first_message_failed", `${failure.besideRetry} Your text is kept for your next message to them.`);
@@ -596,6 +611,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /**
      * Opens a first message's conversation in place of its draft and sends it there. The page is
      * read first and the row goes up in the step that shows the room, so no frame is without the words.
+     * One that landed already, or that another tab sent, is in the room, so the room opens all the same.
      *
      * @returns Whether it was sent, or null when the conversation would not open or the person has left.
      */
@@ -604,13 +620,11 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         if (isStopped || !isRead || !isOnScreen(message)) {
             return null;
         }
-        if (!isWanted(message)) {
-            return drop(message);
-        }
 
         const { place, localId, people, channelId, body } = message;
+        const isToSend = isWanted(message);
         void dependencies.openChannel(channelId, people);
-        const sending = sendInRoom(place, localId, namesOf(people), channelId, body);
+        const sending = isToSend ? sendInRoom(place, localId, namesOf(people), channelId, body) : false;
         end(message);
         if (isOnScreen(message)) {
             state.draft = null;
@@ -637,10 +651,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         if (result.ok) {
             // its row stands until the room that holds it is there to show
-            const isRead = isOnScreen(message) && await dependencies.readConversation(channelId);
+            if (isOnScreen(message)) {
+                await dependencies.readConversation(channelId);
+            }
             end(message);
             if (isOnScreen(message) && !isStopped) {
-                const isOpened = isRead && await dependencies.openChannel(channelId, people);
+                const isOpened = await dependencies.openChannel(channelId, people);
                 if (isOpened) {
                     handOver(channelId, people);
                 }
@@ -724,11 +740,11 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         if (isStopped) {
             return false;
         }
-        if (!isWanted(message)) {
-            return drop(message);
-        }
-
         if (!channelId) {
+            if (!isWanted(message)) {
+                return drop(message);
+            }
+
             // A door that never answered, or answered without its result, decided nothing, and asking
             // again gives the same conversation. Any other answer is Rock's refusal, which no wait changes.
             const notStarted = failedWords("Couldn't start the conversation.");
@@ -918,6 +934,43 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         return true;
     }
 
+    async function sendFirst(body: string): Promise<boolean> {
+        // People who already have a conversation send to it as an ordinary message, once it is
+        // on screen; Rock is asked nothing.
+        const { draft } = state;
+        const found = !draft && state.lookup.status === "found" ? state.lookup.channelId : null;
+        const people = draft?.people ?? [...state.chosen];
+        const place = peoplePlace(people);
+        if (isStopped || body.trim() === "" || (!draft && !found) || pending.has(place)) {
+            return false;
+        }
+
+        if (draft) {
+            draft.body = body;
+        }
+
+        // The same words again are the same message; its first try may have been posted with its answer lost.
+        const earlier = drafts.attempt(place);
+        const localId = earlier?.body === body ? earlier.key : newLocalId();
+        if (!localId) {
+            state.error = noKeySentence;
+            return false;
+        }
+        drafts.startAttempt(place, { key: localId, body, names: namesOf(people) });
+        if (!draft) {
+            const opening = openShared(people, found as string);
+            return sendInRoom(place, localId, namesOf(people), found as string, body, { opening, people });
+        }
+
+        Object.assign(draft, { localId, status: "starting" });
+        state.error = null;
+        state.refused = null;
+        const message: FirstMessage = { place, people, body, localId, channelId: "", tries: 0, draft };
+        pending.set(place, message);
+        setPhase(message, "asking");
+        return start(message);
+    }
+
     return Object.assign(state, {
         retryLookup: lookUp,
 
@@ -1021,41 +1074,20 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             openDraft(people);
         },
 
-        sendFirst: async (body: string): Promise<boolean> => {
-            // People who already have a conversation send to it as an ordinary message, once it is
-            // on screen; Rock is asked nothing.
+        sendFirst,
+
+        retry: async (): Promise<boolean> => {
             const { draft } = state;
-            const found = !draft && state.lookup.status === "found" ? state.lookup.channelId : null;
-            const people = draft?.people ?? [...state.chosen];
-            const place = peoplePlace(people);
-            if (isStopped || body.trim() === "" || (!draft && !found) || pending.has(place)) {
-                return false;
-            }
+            // Asked of the device first: another tab's newer words may not have been heard of here yet.
+            const isHeld = draft?.status === "failed" && drafts.attempt(peoplePlace(draft.people)) && draft.message;
+            return isHeld ? sendFirst(draft.body) : false;
+        },
 
-            if (draft) {
-                draft.body = body;
+        discard: (): void => {
+            const { draft } = state;
+            if (draft?.status === "failed" && draft.localId) {
+                drafts.settle(peoplePlace(draft.people), draft.localId);
             }
-
-            // The same words again are the same message; its first try may have been posted with its answer lost.
-            const earlier = drafts.attempt(place);
-            const localId = earlier?.body === body ? earlier.key : newLocalId();
-            if (!localId) {
-                state.error = noKeySentence;
-                return false;
-            }
-            drafts.startAttempt(place, { key: localId, body, names: namesOf(people) });
-            if (!draft) {
-                const opening = openShared(people, found as string);
-                return sendInRoom(place, localId, namesOf(people), found as string, body, { opening, people });
-            }
-
-            Object.assign(draft, { localId, status: "starting" });
-            state.error = null;
-            state.refused = null;
-            const message: FirstMessage = { place, people, body, localId, channelId: "", tries: 0, draft };
-            pending.set(place, message);
-            setPhase(message, "asking");
-            return start(message);
         },
 
         edit: (body: string): void => {

@@ -352,6 +352,8 @@
                                 @open="openFromMainView"
                                 @send="onSendFirst"
                                 @edit="shell.directMessages.edit"
+                                @retry="shell.directMessages.retry"
+                                @discard="shell.directMessages.discard"
                                 @retryLookup="shell.directMessages.retryLookup"
                                 @emojiPickerOpen="onEmojiPickerOpen"
                                 @emojiChosen="onEmojiChosen">
