@@ -4,29 +4,16 @@
              data-testid="panel-host"
              :aria-label="title"
              @keydown="onKeydown">
-        <div class="chat-panel-hdr">
-            <IconButton v-if="isBackShown"
-                        class="chat-panel-back"
-                        icon="left"
-                        :label="backLabel ?? 'Back'"
-                        data-testid="panel-back"
-                        data-focus-stop="panel-back"
-                        @click="leave" />
-
-            <span class="chat-panel-title">
-                <b data-testid="panel-title">{{ title }}</b>
-                <span v-if="subtitle" data-testid="panel-subtitle">{{ subtitle }}</span>
-            </span>
-
+        <PageHeader :title="title"
+                    :subtitle="subtitle"
+                    :backLabel="isPhone ? backLabel ?? 'Back' : backLabel"
+                    :closeLabel="closeLabel"
+                    place="panel"
+                    name="panel"
+                    @back="leave"
+                    @close="emit('close')">
             <slot name="actions" />
-
-            <IconButton v-if="!isPhone"
-                        icon="x"
-                        :label="closeLabel"
-                        data-testid="panel-close"
-                        data-focus-stop="panel-close"
-                        @click="emit('close')" />
-        </div>
+        </PageHeader>
 
         <slot name="top" />
 
@@ -64,17 +51,6 @@
     min-height: 0;
 }
 
-/* 64px with its rule, so it lines up with the sidebar's and the conversation's headers. */
-.chat-panel-hdr {
-    display: flex;
-    flex: none;
-    gap: 8px;
-    align-items: center;
-    height: 64px;
-    padding: 0 10px 0 18px;
-    border-bottom: 1px solid var(--chat-line);
-}
-
 /*
     One panel gives way to the next as one room does: the old goes at once, the head says the new
     one's name from the first frame on the column's own ground, and what is under it fades in.
@@ -82,35 +58,6 @@
 .chat-panel-body,
 .chat-panel > :slotted(*) {
     animation: chat-fade-in var(--chat-d-swap) var(--chat-ease-state);
-}
-
-/* Reached through the button's own root, which a scoped rule here does not mark. */
-.chat-panel-hdr :deep(.chat-panel-back) {
-    margin-left: -8px;
-}
-
-.chat-panel-title {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.25;
-}
-
-.chat-panel-title b {
-    overflow: hidden;
-    font-size: var(--chat-fs-title);
-    font-weight: 700;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.chat-panel-title span {
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
 }
 
 /* Its content's offset parent, so a thread's newest end reads from the body's own top, not the panel's under its header. */
@@ -146,8 +93,8 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, onMounted, PropType, ref, watch } from "vue";
-    import IconButton from "./iconButton.partial.obs";
+    import { onMounted, PropType, ref, watch } from "vue";
+    import PageHeader from "./pageHeader.partial.obs";
     import { useChatSession } from "../chatSession.partial";
 
     const props = defineProps({
@@ -163,7 +110,7 @@
             default: null
         },
 
-        /** A back chevron with this label, which goes back rather than closing; null for none. */
+        /** A back chevron with this label, which goes back rather than closing; null for none, but on a phone, which always leaves by one. */
         backLabel: {
             type: String as PropType<string | null>,
             default: null
@@ -219,13 +166,6 @@
     let rising: Set<Element> | null = null;
 
     // #endregion Values
-
-    // #region Computed Values
-
-    /** A phone always leaves by the chevron; a wide block shows one only when there is somewhere to go back to. */
-    const isBackShown = computed((): boolean => isPhone.value || props.backLabel !== null);
-
-    // #endregion Computed Values
 
     // #region Event Handlers
 

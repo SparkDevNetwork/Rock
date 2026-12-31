@@ -1,0 +1,160 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <header class="chat-page-hdr" :class="{ 'is-phone': isPhone }">
+        <IconButton v-if="backLabel"
+                    class="chat-page-back"
+                    icon="left"
+                    :label="backLabel"
+                    :data-focus-stop="`${place}-back`"
+                    :data-testid="`${name}-back`"
+                    @click="emit('back')" />
+
+        <!-- On a phone Back stands here instead, so every page's title starts at the same place. -->
+        <span v-if="icon && !isPhone" class="chat-page-ic" aria-hidden="true"><Icon :name="icon" /></span>
+
+        <span class="chat-page-title">
+            <b :id="titleId" :data-testid="`${name}-title`">{{ title }}</b>
+            <span v-if="subtitle" :data-testid="`${name}-subtitle`">{{ subtitle }}</span>
+        </span>
+
+        <slot />
+
+        <IconButton v-if="!isPhone"
+                    icon="x"
+                    :label="closeLabel"
+                    :tooltip="closeTooltip"
+                    :data-focus-stop="place === 'panel' ? 'panel-close' : undefined"
+                    :data-testid="`${name}-close`"
+                    @click="emit('close')" />
+    </header>
+</template>
+
+<style scoped>
+/* 64px with its rule, so it lines up with the sidebar's and the conversation's headers. */
+.chat-page-hdr {
+    display: flex;
+    flex: none;
+    gap: 12px;
+    align-items: center;
+    height: 64px;
+    padding: 0 12px 0 20px;
+    background: var(--chat-surface);
+    border-bottom: 1px solid var(--chat-line);
+}
+
+.chat-page-hdr.is-phone {
+    padding-left: 12px;
+}
+
+/* Back's hover disc stands out past the header's gutter, so its glyph lines up with the title's edge. */
+.chat-page-hdr .chat-page-back {
+    margin-left: -8px;
+}
+
+.chat-page-ic {
+    --chat-ic-size: 19px;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    color: var(--chat-brand-ink);
+    background: var(--chat-brand-tint);
+    border-radius: var(--chat-r-surface);
+}
+
+.chat-page-title {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.chat-page-title b {
+    overflow: hidden;
+    font-size: var(--chat-fs-title);
+    font-weight: 700;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.chat-page-title span {
+    overflow: hidden;
+    font-size: var(--chat-fs-ui);
+    color: var(--chat-muted);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+</style>
+
+<script setup lang="ts">
+    import { PropType } from "vue";
+    import Icon from "./icon.partial.obs";
+    import IconButton from "./iconButton.partial.obs";
+    import { useChatSession } from "../chatSession.partial";
+
+    // The one header of a panel and of a page in the conversation's place: Back, the title and its
+    // line, the page's own actions, and Close, which a phone has none of.
+    defineProps({
+        title: {
+            type: String,
+            required: true
+        },
+
+        /** The line under the title; null for none. */
+        subtitle: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** The title's id, for the page it names. */
+        titleId: {
+            type: String as PropType<string | undefined>,
+            default: undefined
+        },
+
+        /** The page's mark before its title, which a phone leaves out; null for none. */
+        icon: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** What the back chevron says; null draws none. */
+        backLabel: {
+            type: String as PropType<string | null>,
+            default: null
+        },
+
+        /** What the X says to a screen reader, and in its tooltip unless that has words of its own. */
+        closeLabel: {
+            type: String,
+            required: true
+        },
+
+        closeTooltip: {
+            type: String,
+            default: ""
+        },
+
+        /** Which column it heads, for the places focus is sent to. */
+        place: {
+            type: String as PropType<"view" | "panel">,
+            required: true
+        },
+
+        /** What its parts are called in a test. */
+        name: {
+            type: String,
+            required: true
+        }
+    });
+
+    const emit = defineEmits<{
+        (e: "back"): void,
+        (e: "close"): void
+    }>();
+
+    const isPhone = useChatSession().isPhone;
+</script>
