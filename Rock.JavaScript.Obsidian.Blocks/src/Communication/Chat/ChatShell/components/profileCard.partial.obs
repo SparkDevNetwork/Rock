@@ -446,13 +446,19 @@
      * Focus leaving for somewhere outside the card, by any way but the keys the popover answers,
      * closes the card, leaving focus there; the card is not modal, so it does not hold focus
      * inside. Focus leaving the window says nothing about the card, nor focus going into the
-     * card's own More menu.
+     * card's own More menu, nor to what opened it, whose press the card answers itself.
      */
     function onFocusOut(event: FocusEvent): void {
         const next = event.relatedTarget;
-        if (next instanceof Node && !isMoreOpen.value && !cardElement.value?.contains(next)) {
+        if (next instanceof Node && next !== props.anchor && !isMoreOpen.value && !cardElement.value?.contains(next)) {
             popover.close();
         }
+    }
+
+    /** What opened the card, pressed again while it is open, closes it, and never hears the press, which would open another. */
+    function onAnchorClick(event: MouseEvent): void {
+        event.stopImmediatePropagation();
+        popover.close();
     }
 
     function onMoreSelect(key: string): void {
@@ -492,6 +498,12 @@
         return face ? face.offsetTop + face.offsetHeight / 2 : 0;
     }
 
+    /** What opened the card is a plain control again. */
+    function releaseAnchor(): void {
+        props.anchor?.removeAttribute("aria-expanded");
+        props.anchor?.removeEventListener("click", onAnchorClick, true);
+    }
+
     /**
      * Once the popover has closed it, plays the way out, then asks to be removed, since a removed
      * element cannot animate; where nothing animates the word goes at once, and a hidden tab that
@@ -503,7 +515,7 @@
         }
 
         isClosing.value = true;
-        props.anchor?.removeAttribute("aria-expanded");
+        releaseAnchor();
 
         await nextTick();
 
@@ -539,14 +551,13 @@
         // actions showing beside it as when the row is hovered. Opened before the card takes
         // focus, so the popover gives focus back to what had it.
         props.anchor?.setAttribute("aria-expanded", "true");
+        props.anchor?.addEventListener("click", onAnchorClick, true);
         if (await popover.open()) {
             cardElement.value?.focus({ preventScroll: true });
         }
     });
 
-    onBeforeUnmount(() => {
-        props.anchor?.removeAttribute("aria-expanded");
-    });
+    onBeforeUnmount(releaseAnchor);
 
     // #endregion Lifecycle Hooks
 </script>

@@ -425,6 +425,29 @@ describe("where it is placed", () => {
     });
 });
 
+// The press moves focus to the opener before its click arrives, which alone would close the card
+// in time for the click to open it again.
+test("what opened it, pressed again, closes it and asks for no other card", async () => {
+    const opener = document.createElement("button");
+    const asked = jest.fn();
+    opener.addEventListener("click", asked);
+    document.body.append(opener);
+    const w = mountCard(profile(), { anchor: opener });
+    await settle();
+
+    opener.focus();
+    await settle();
+    expect(w.emitted("close")).toBeUndefined();
+    opener.click();
+    await settle();
+
+    expect(w.emitted("close")).toHaveLength(1);
+    expect(asked).not.toHaveBeenCalled();
+    opener.click();
+    expect(asked).toHaveBeenCalledTimes(1);
+    opener.remove();
+});
+
 // The switch for a person's own details is Chat settings' alone; their own card is a way there.
 describe("the person's own switch", () => {
     test("is not on their own card, whichever way it is set", () => {
