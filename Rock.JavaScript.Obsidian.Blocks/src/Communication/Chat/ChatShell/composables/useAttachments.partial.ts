@@ -539,6 +539,18 @@ export type AttachmentLinks = {
     /** A file's link, read reactively; null until signed, and once it has ended. */
     linkOf: (item: AttachmentItem) => AttachmentLink | null;
 
+    /**
+     * What a photo draws from: the address it was first drawn from, a renewed link or not, until
+     * no row draws it or that address fails. Read reactively; null until there is one.
+     */
+    photoOf: (item: FileItem) => string | null;
+
+    /**
+     * A photo's address failed to load: it draws from its link if that is another address, else
+     * from the next one signed. Answers whether there was another.
+     */
+    photoFailed: (item: FileItem) => boolean;
+
     /** Whether a file's link has time left to be followed. */
     isFresh: (item: AttachmentItem) => boolean;
 
@@ -574,8 +586,8 @@ export type Attachments = {
     reupload: (channelId: string, items: AttachmentItem[]) => Promise<AttachmentItem[] | null>;
 
     /**
-     * The local copy of a photo this person sent from this page, so it never waits on a link; let
-     * go once its link is signed, which draws it from then.
+     * The local copy of a photo this person sent from this page, which it draws from until the
+     * last row that drew it lets go, so its link landing changes nothing on screen.
      */
     localCopyOf: (id: string) => string | null;
     links: AttachmentLinks;
@@ -647,7 +659,7 @@ export const attachmentViewsKey: InjectionKey<AttachmentViews> = Symbol("chat-at
  * @returns The address, or null until one is signed.
  */
 export function photoSource(views: AttachmentViews | null, item: FileItem, isPending: boolean): string | null {
-    return views?.localCopyOf(item.id) ?? (isPending ? null : views?.links.linkOf(item)?.url) ?? null;
+    return views?.localCopyOf(item.id) ?? (isPending ? null : views?.links.photoOf(item)) ?? null;
 }
 
 /** How a download link behaves, for every place that draws one: a message's card, the viewer, the files list. */
@@ -774,7 +786,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
     const uploading = new Set<XMLHttpRequest>();
 
     // The person's own uploads by id, to upload again while the send is unconfirmed, and the local
-    // copy of each photo until its link draws it.
+    // copy of each photo until nothing draws it.
     const kept = new Map<string, KeptFile>();
     const localCopies = reactive(new Map<string, string>());
 
@@ -1067,6 +1079,10 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
     // The files rows on screen draw, each with how many rows draw it; only these are renewed.
     const watched = new Map<string, { item: FileItem, count: number }>();
 
+    // The address each watched photo draws from, and those whose address failed with no other to take.
+    const drawnFrom = reactive(new Map<string, string>());
+    const failedPhotos = new Set<string>();
+
     // When a file whose signing failed as a whole may be asked again.
     const retryAt = new Map<string, number>();
     const asked = new Map<string, FileItem>();
@@ -1082,6 +1098,33 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
     function isFresh(id: string): boolean {
         const held = links.get(id);
         return !!held && held.endsAt - linkRenewMs > now();
+    }
+
+    /** Gives a photo its link to draw from, unless it draws from an address that works. */
+    function drawFrom(id: string, link: AttachmentLink): void {
+        if (link.isUnavailable || !link.url) {
+            drawnFrom.delete(id);
+        }
+        else if (failedPhotos.delete(id) || !drawnFrom.has(id)) {
+            drawnFrom.set(id, link.url);
+        }
+    }
+
+    /**
+     * Lets go of what files no row draws any more were drawn from. A row drawn again in the same
+     * moment, as its message changes or its list is drawn anew, still has them; a copy whose send
+     * is not stored yet stays for its row and its Try again.
+     */
+    function letGoUndrawn(ids: string[]): void {
+        for (const id of ids.filter(id => !watched.has(id))) {
+            drawnFrom.delete(id);
+            failedPhotos.delete(id);
+            const copy = localCopies.get(id);
+            if (copy && !kept.has(id)) {
+                localCopies.delete(id);
+                objectUrls.revoke(copy);
+            }
+        }
     }
 
     /** Asks for each file without a good link and not already being signed, together in a moment. */
@@ -1154,21 +1197,18 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             retryAt.delete(item.id);
             const signed = byPath.get(item.key);
             if (!signed?.signedURL || signed.error) {
-                links.set(item.id, { link: { url: null, downloadUrl: null, isUnavailable: true }, endsAt });
+                const none = { url: null, downloadUrl: null, isUnavailable: true };
+                links.set(item.id, { link: none, endsAt });
+                drawFrom(item.id, none);
                 continue;
             }
 
             const url = `${projectUrl}/storage/v1${signed.signedURL}`;
             // Storage names the download only when asked; a file always downloads under its own name.
             const downloadUrl = `${url}${url.includes("?") ? "&" : "?"}download=${encodeURIComponent(item.name)}`;
-            links.set(item.id, { link: { url, downloadUrl, isUnavailable: false }, endsAt });
-
-            // The photo draws from its link from now on, so its local copy is let go.
-            const copy = localCopies.get(item.id);
-            if (copy) {
-                localCopies.delete(item.id);
-                objectUrls.revoke(copy);
-            }
+            const link = { url, downloadUrl, isUnavailable: false };
+            links.set(item.id, { link, endsAt });
+            drawFrom(item.id, link);
         }
     }
 
@@ -1264,6 +1304,10 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
 
             for (const item of items) {
                 watched.set(item.id, { item, count: (watched.get(item.id)?.count ?? 0) + 1 });
+                const link = linkCache.linkOf(item);
+                if (link && !drawnFrom.has(item.id)) {
+                    drawFrom(item.id, link);
+                }
             }
             ask(items);
             schedule();
@@ -1283,6 +1327,7 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
                         watched.delete(item.id);
                     }
                 }
+                queueMicrotask(() => letGoUndrawn(items.map(item => item.id)));
                 schedule();
             };
         },
@@ -1296,6 +1341,19 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             void clock.value;
             const held = links.get(item.id);
             return held && held.endsAt > now() ? held.link : null;
+        },
+
+        photoOf: (item: FileItem): string | null => drawnFrom.get(item.id) ?? linkCache.linkOf(item)?.url ?? null,
+
+        photoFailed: (item: FileItem): boolean => {
+            const current = linkCache.linkOf(item)?.url;
+            if (current && drawnFrom.has(item.id) && current !== drawnFrom.get(item.id)) {
+                drawnFrom.set(item.id, current);
+                return true;
+            }
+
+            failedPhotos.add(item.id);
+            return false;
         },
 
         isFresh: (item: AttachmentItem): boolean => isFileItem(item) && isFresh(item.id),
@@ -1469,6 +1527,9 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
             }));
             urls.forEach(url => objectUrls.revoke(url));
             localCopies.clear();
+            drawnFrom.clear();
+            failedPhotos.clear();
+            links.clear();
             kept.clear();
             pending.clear();
         }

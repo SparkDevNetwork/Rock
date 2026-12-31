@@ -45,7 +45,7 @@ import { caretToEnd, typeOver, typeText } from "../../messageBox";
  * The session's files, as the shell provides them to every row: nothing copied or linked yet.
  * Without them a row's files are drawn as they are outside the chat, as summaries.
  */
-const noLinksYet = { localCopyOf: () => null, links: { subscribe: () => () => undefined, linkOf: () => null, isFresh: () => true, fresh: async () => null } };
+const noLinksYet = { localCopyOf: () => null, links: { subscribe: () => () => undefined, linkOf: () => null, photoOf: () => null, photoFailed: () => false, isFresh: () => true, fresh: async () => null } };
 
 /**
  * A mount with the reader, the phone flag and the church in the session, as the shell provides
@@ -653,7 +653,7 @@ describe("Community, in a channel", () => {
         expect(state.find("[data-testid='message-failed-actions']").exists()).toBe(true);
         expect(wrapper.get("[data-testid='message-state']").text()).toBe("Not sent");
         expect(wrapper.find("[data-testid='message-meta']").exists()).toBe(false);
-        expect(wrapper.findAll(".chat-cm-main button")).toHaveLength(1);
+        expect(wrapper.findAll(".chat-cm-text button")).toHaveLength(1);
         expect(wrapper.find("[aria-live]").exists()).toBe(false);
     });
 
@@ -2483,12 +2483,24 @@ describe("the profile card's openers", () => {
         expect(requests[1].anchor).toBe(face.element);
         expect(requests.map(r => r.place)).toEqual(["row", "row"]);
 
-        // a row still sending is not stored yet, so it names no one to open
-        const sending = mount(MessageRow, inSession({
-            props: { personAliasGuid: me, pending: pendingRow(), isOwn: true, isChannel: true, position: "single", personName: "Jordan Lee" }
+    });
+
+    // The answer to a send swaps what the row is given; what is on screen by then is the same
+    // person, so the face and the name are the elements they were, and the photo has not moved.
+    test("a send of the person's own keeps its face, its photo and its name as it is stored", async () => {
+        const wrapper = mount(MessageRow, inSession({
+            props: { personAliasGuid: me, pending: pendingRow(), isOwn: true, isChannel: true, position: "single", personName: "Jordan Lee", personPhotoUrl: "/GetAvatar.ashx?id=7" }
         }));
-        expect(sending.get("[data-testid='sender-name']").element.tagName).not.toBe("BUTTON");
-        expect(sending.find("[data-testid='sender-avatar']").exists()).toBe(false);
+        const name = wrapper.get("[data-testid='sender-name']").element;
+        const face = wrapper.get("[data-testid='sender-avatar']").element;
+        const photo = wrapper.get("[data-testid='avatar'] img").element;
+
+        await wrapper.setProps({ pending: null, message: ownConfirmed({ sender_avatar_url: "https://rock.example.org/GetAvatar.ashx?id=7&size=200" }) });
+
+        expect(wrapper.get("[data-testid='sender-name']").element).toBe(name);
+        expect(wrapper.get("[data-testid='sender-avatar']").element).toBe(face);
+        expect(wrapper.get("[data-testid='avatar'] img").element).toBe(photo);
+        expect(photo.getAttribute("src")).toBe("/GetAvatar.ashx?id=7");
     });
 
     test("in Conversational, the name over a group and the face at its end are the openers", async () => {

@@ -153,9 +153,9 @@ describe("a photo's blurred preview", () => {
         expect(tile.get("[data-testid='attachment-preview']").attributes("src")).toBe(preview);
     });
 
-    // A photo the page sent draws from the person's own local copy, then from its signed link once
-    // the row is drawn as stored; the swap happens over the preview, never over an empty box.
-    test("stands under the photo while the sent row swaps the person's local copy for the photo's link", async () => {
+    // A photo the page sent is on screen already, so its message being stored and its link signed
+    // change nothing drawn: the same element, from the same copy, until the row goes.
+    test("stays, with the photo over it, as the sent row is stored and its link is signed, and the copy goes with the row", async () => {
         const decodes = holdDecodes();
         try {
             const codec = fakeCodec();
@@ -183,12 +183,28 @@ describe("a photo's blurred preview", () => {
             await settle();
             expect(wrapper.get("[data-testid='attachment-photo']").attributes("src")).toBe(copy);
             expect(wrapper.get("[data-testid='attachment-preview']").attributes("src")).toBe(preview);
+            const drawn = wrapper.get("[data-testid='attachment-photo']").element;
 
+            attachments.release([sent]);
             await wrapper.setProps({ isPending: false });
             await settle();
-            expect(wrapper.get("[data-testid='attachment-photo']").attributes("src")).toBe(`${projectUrl}/storage/v1/object/sign/chat-attachments/${sent.key}?token=t-${sent.key.slice(-4)}`);
+            expect(h.signs).toHaveLength(1);
+            expect(attachments.links.linkOf(sent)?.url).toContain(`${projectUrl}/storage/v1/object/sign/`);
+            expect(wrapper.get("[data-testid='attachment-photo']").element).toBe(drawn);
+            expect(drawn.getAttribute("src")).toBe(copy);
+            expect(h.revoked).toEqual([]);
+
+            // the message read again draws the same photo in the same moment, and still has it
+            await wrapper.setProps({ items: [{ ...sent, preview }] });
+            await settle();
+            expect(drawn.getAttribute("src")).toBe(copy);
+            expect(h.revoked).toEqual([]);
+
+            wrapper.unmount();
+            wrapper = null;
+            await settle();
             expect(h.revoked).toEqual([copy]);
-            expect(wrapper.get("[data-testid='attachment-preview']").attributes("src")).toBe(preview);
+            expect(attachments.localCopyOf(sent.id)).toBeNull();
         }
         finally {
             decodes.restore();
@@ -487,8 +503,10 @@ function sleepPastEnd(h: Harness): void {
 }
 
 describe("links over time", () => {
-    test("a row's links are renewed before they end while it is mounted, so its photo and card keep working, and stop once it is gone", async () => {
+    test("a row's links are renewed before they end while it is mounted, its card taking the new one and its photo staying as drawn, and stop once it is gone", async () => {
         const { wrapper: row, h } = await mountFiles([image(1), file(2, "a.pdf")]);
+        const photo = row.get("[data-testid='attachment-photo']").element;
+        const drawnFrom = photo.getAttribute("src");
         expect(h.signs).toHaveLength(1);
 
         h.signAnswer.value = paths => paths.map(path => ({ path, signedURL: `/object/sign/chat-attachments/${path}?token=renewed`, error: null }));
@@ -497,7 +515,8 @@ describe("links over time", () => {
 
         expect(h.signs).toHaveLength(2);
         expect(h.signs[1].body.paths).toEqual([image(1).key, file(2, "").key]);
-        expect(row.get("[data-testid='attachment-image'] img").attributes("src")).toContain("token=renewed");
+        expect(row.get("[data-testid='attachment-photo']").element).toBe(photo);
+        expect(photo.getAttribute("src")).toBe(drawnFrom);
         expect(row.get("[data-testid='attachment-file']").attributes("href")).toContain("token=renewed");
 
         row.unmount();
@@ -505,6 +524,43 @@ describe("links over time", () => {
         await h.advance(60 * 60 * 1000);
         expect(h.signs).toHaveLength(2);
         expect(h.timers).toEqual([]);
+    });
+
+    test("a photo whose address stopped working draws from the renewed link, keeping its preview", async () => {
+        const preview = "data:image/webp;base64,UklGRhYAAABXRUJQVlA4IAoAAAAwAQCdASoBAAEAAkA=";
+        const { wrapper: row, h } = await mountFiles([image(1, { preview })]);
+        h.signAnswer.value = paths => paths.map(path => ({ path, signedURL: `/object/sign/chat-attachments/${path}?token=renewed`, error: null }));
+        await h.advance(4 * 60 * 1000 + 30 * 1000);
+
+        await row.get("[data-testid='attachment-photo']").trigger("error");
+
+        expect(row.get("[data-testid='attachment-photo']").attributes("src")).toContain("token=renewed");
+        expect(row.get("[data-testid='attachment-photo']").attributes("data-broken")).toBeUndefined();
+        expect(row.find("[data-testid='attachment-preview']").exists()).toBe(true);
+    });
+
+    test("a photo whose only address failed draws from the next link signed, and is whole again once that loads", async () => {
+        const { wrapper: row, h } = await mountFiles([image(1)]);
+        await row.get("[data-testid='attachment-photo']").trigger("error");
+        expect(row.get("[data-testid='attachment-photo']").attributes("data-broken")).toBe("true");
+
+        h.signAnswer.value = paths => paths.map(path => ({ path, signedURL: `/object/sign/chat-attachments/${path}?token=renewed`, error: null }));
+        await h.advance(4 * 60 * 1000 + 30 * 1000);
+        await nextTick();
+        expect(row.get("[data-testid='attachment-photo']").attributes("src")).toContain("token=renewed");
+
+        await row.get("[data-testid='attachment-photo']").trigger("load");
+        expect(row.get("[data-testid='attachment-photo']").attributes("data-broken")).toBeUndefined();
+    });
+
+    test("a photo the person may no longer read goes as its link is refused", async () => {
+        const { wrapper: row, h } = await mountFiles([image(1)]);
+        h.signAnswer.value = paths => paths.map(path => ({ path, signedURL: null, error: "not found" }));
+        await h.advance(4 * 60 * 1000 + 30 * 1000);
+        await nextTick();
+
+        expect(row.find("[data-testid='attachment-photo']").exists()).toBe(false);
+        expect(row.get("[data-testid='attachment-image']").text()).toContain("Unavailable");
     });
 
     // The browser opens whatever href the card holds for a gesture the chat cannot follow up (a
@@ -886,6 +942,8 @@ describe("the viewer", () => {
         expect(viewer()?.getAttribute("alt")).toBe("photo-2.jpg");
         expect(document.querySelector("[data-testid='dialog'] .chat-dialog-title")?.textContent).toBe("photo-2.jpg");
         expect(document.querySelector("[data-testid='attachment-viewer-count']")?.textContent).toBe("2 of 3");
+        // on the viewer itself, so its keys ring none of its buttons
+        expect(document.activeElement).toBe(document.querySelector("[data-testid='dialog']"));
 
         document.querySelector("[data-testid='dialog']")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
         await nextTick();

@@ -331,17 +331,23 @@ export function useMessageRowView(props: Readonly<MessageRowViewSource>) {
     });
 
     /**
-     * The author whose card the name and face open: a stored message's sender. A send not stored
-     * yet, a line from the church and a sender on the Chat Ban List name no one to open.
+     * The author whose card the name and face open: a stored message's sender, and the reader for
+     * a send of theirs, known from its first frame, so the answer to it changes nothing drawn. A
+     * line from the church and a sender on the Chat Ban List name no one to open.
      */
     const authorGuid = computed((): string | null => {
         const message = props.message;
+        if (!message && props.isOwn) {
+            return session.me.value.personAliasGuid || null;
+        }
+
         return message?.person_alias_guid && (message.sender_listed !== false || message.sender_is_inactive) && !message.blocked ? message.person_alias_guid : null;
     });
 
+    /** The reader's own photo is the page's, so a send draws from the same address before and after it is stored. */
     const face = computed((): Face => ({
         name: displayName.value,
-        photoUrl: props.message?.sender_avatar_url ?? (props.isOwn ? session.me.value.photoUrl : null)
+        photoUrl: (props.isOwn ? session.me.value.photoUrl : null) ?? props.message?.sender_avatar_url ?? null
     }));
 
     /**

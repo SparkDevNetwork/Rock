@@ -1074,7 +1074,7 @@ describe("uploading again", () => {
 });
 
 describe("letting go", () => {
-    test("a confirmed send's kept bytes are let go, and a photo's local copy once its link draws it", async () => {
+    test("a confirmed send's kept bytes are let go, and a photo's local copy once nothing draws it", async () => {
         const codec = fakeCodec();
         const h = harness(codec);
         const photo = picked("p.jpg", "image/jpeg");
@@ -1095,10 +1095,24 @@ describe("letting go", () => {
         // the photo still draws from its local copy until its link can
         expect(attachments.localCopyOf(items[0].id)).toBe(copy);
 
-        attachments.links.subscribe(items);
+        const inFeed = attachments.links.subscribe(items);
+        const inThread = attachments.links.subscribe(items);
+        await settle();
+        expect(attachments.links.linkOf(items[0])?.url).toBeTruthy();
+        expect(attachments.localCopyOf(items[0].id)).toBe(copy);
+
+        inFeed();
+        await settle();
+        expect(attachments.localCopyOf(items[0].id)).toBe(copy);
+
+        inThread();
         await settle();
         expect(attachments.localCopyOf(items[0].id)).toBeNull();
         expect(h.revoked).toEqual([copy]);
+
+        // drawn again, it draws from the link it has
+        attachments.links.subscribe(items);
+        expect(attachments.links.photoOf(items[0] as FileItem)).toBe(attachments.links.linkOf(items[0])?.url);
     });
 
     test("stop ends every upload and renewal, lets every local copy go, and nothing is written after", async () => {

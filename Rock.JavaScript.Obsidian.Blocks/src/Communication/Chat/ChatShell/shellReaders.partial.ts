@@ -55,6 +55,8 @@ export function provideShellReaders(shell: Readonly<Ref<ChatShell>>): void {
             download: (item, anchor) => shell.value.attachments.links.download(item, anchor),
             subscribe: items => shell.value.attachments.links.subscribe(items),
             linkOf: item => shell.value.attachments.links.linkOf(item),
+            photoOf: item => shell.value.attachments.links.photoOf(item),
+            photoFailed: item => shell.value.attachments.links.photoFailed(item),
             isFresh: item => shell.value.attachments.links.isFresh(item),
             fresh: item => shell.value.attachments.links.fresh(item)
         }

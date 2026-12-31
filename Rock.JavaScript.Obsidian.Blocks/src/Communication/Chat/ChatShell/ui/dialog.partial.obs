@@ -544,6 +544,8 @@
      * A destructive confirm starts on Cancel, so Enter never deletes by accident; any other on the
      * control it marks, else its first, else the dialog itself. A panel's first control is the
      * close button in its head, which the trap focuses quietly so its tooltip does not show unasked.
+     * One that shows a photo starts on itself: its keys are the photo's, and none of its controls
+     * is what the person came for.
      */
     function firstFocus(controls: HTMLElement[]): HTMLElement | null {
         const cancel = cancelElement.value?.buttonElement;
@@ -551,7 +553,8 @@
             return cancel;
         }
 
-        return dialogElement.value?.querySelector<HTMLElement>("[data-autofocus]") ?? controls[0] ?? dialogElement.value ?? null;
+        const marked = dialogElement.value?.querySelector<HTMLElement>("[data-autofocus]");
+        return marked ?? (props.isMedia ? null : controls[0]) ?? dialogElement.value ?? null;
     }
 
     // #endregion Functions

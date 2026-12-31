@@ -28,7 +28,8 @@
                      class="chat-attach-viewer-image"
                      data-testid="attachment-viewer-image"
                      :src="photoSource(views, viewed, isPending) ?? undefined"
-                     :alt="viewed.name" />
+                     :alt="viewed.name"
+                     @error="views?.links.photoFailed(viewed)" />
             </Dialog>
         </div>
     </Teleport>
