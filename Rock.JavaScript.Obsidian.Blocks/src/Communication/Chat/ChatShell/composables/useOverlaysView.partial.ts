@@ -30,7 +30,7 @@ import { computed, getCurrentScope, nextTick, onBeforeUnmount, provide, ref, Ref
 import { failedWords, placeSentence } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
-import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, TimelineMessage } from "../types.partial";
+import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, PersonRow, TimelineMessage } from "../types.partial";
 import { personName } from "../ui/face.partial";
 import { ActionNotice, editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
 import { ReportSubject } from "./useReports.partial";
@@ -207,7 +207,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
      * @param person Who to write to.
      * @param focus How focus moves, where the opening comes some time after its press.
      */
-    function onCardMessage(person: PersonProfile, focus?: FocusStopOptions): void {
+    function onCardMessage(person: PersonRow & Pick<PersonProfile, "dm_channel_id">, focus?: FocusStopOptions): void {
         shell.value.profile.closeCard();
         closePanel();
         if (person.dm_channel_id) {
@@ -401,6 +401,18 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
         // The row's button goes with the panel, so focus is lost, and moved, only if it is still there.
         onCardMessage(result.person, { isOnlyLost: true });
+    }
+
+    /**
+     * Someone the sidebar's search found, opened as their card's Message would be. Where they could
+     * not be read New message opens with them, which looks again and says what failed.
+     */
+    async function onFoundPerson(person: PersonRow): Promise<void> {
+        const isHere = askedHere();
+        const result = await shell.value.profile.readPerson(person.person_alias_guid, null);
+        if (isHere()) {
+            onCardMessage({ ...person, dm_channel_id: result.ok ? result.person.dm_channel_id : null });
+        }
     }
 
     /**
@@ -858,7 +870,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     });
 
     return {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,

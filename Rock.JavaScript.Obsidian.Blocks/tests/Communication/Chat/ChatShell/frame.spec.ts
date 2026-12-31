@@ -9450,6 +9450,45 @@ describe("the members panel", () => {
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
     });
 
+    // Someone the sidebar's search found goes where their card's Message goes. One who could not be
+    // read is New message's to look up again, which says there what failed.
+    test.each([
+        ["the conversation they already have", { ok: true, person: { ...annaMember, is_self: false, dm_channel_id: dmAnna.channel_id } }, null],
+        ["New message with none", { ok: true, person: { ...annaMember, is_self: false, dm_channel_id: null } }, "newdm"],
+        ["New message when they could not be read", { ok: false, error: { code: "rpc.unavailable", severity: "failed" } }, "newdm"]
+    ])("a person found in the sidebar's search opens %s", async (_, answer, view) => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        profileOf().readPerson.mockResolvedValue(answer);
+        const person = { person_alias_guid: annaMember.person_alias_guid, nick_name: annaMember.nick_name, last_name: annaMember.last_name, avatar_url: annaMember.avatar_url };
+
+        w.findComponent(ChannelSidebarComponent).vm.$emit("person", person);
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists() ? w.get("[data-testid='main-view']").attributes("data-kind") : null).toBe(view);
+        if (view) {
+            expect(directMessagesOf().begin).toHaveBeenCalledWith([person]);
+        }
+        else {
+            expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(dmAnna.channel_id);
+            expect(directMessagesOf().begin).not.toHaveBeenCalled();
+        }
+    });
+
+    test("a person found in the sidebar's search opens nothing once another conversation was chosen", async () => {
+        const w = await mountBlock(1200);
+        await openTeam(w);
+        let resolvePerson!: (person: unknown) => void;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => { resolvePerson = resolve; }));
+
+        w.findComponent(ChannelSidebarComponent).vm.$emit("person", annaMember);
+        await openRow(w, dmAnna.channel_id);
+        resolvePerson({ ok: true, person: { ...annaMember, is_self: false, dm_channel_id: null } });
+        await settle();
+
+        expect(w.find("[data-testid='main-view']").exists()).toBe(false);
+    });
+
     // Nothing opens after a failed lookup, so the press is answered in a notice. A person who has
     // chosen another conversation since asked for something else, and is told nothing.
     test.each([
