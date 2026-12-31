@@ -861,7 +861,7 @@
     position: relative;
     height: var(--chat-page-height, calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px)));
     padding-top: var(--chat-page-head);
-    background: linear-gradient(var(--chat-surface) 0 0) top / 100% var(--chat-page-head) no-repeat;
+    background: var(--chat-surface);
 }
 
 /* The desktop window is moved by its band, where nothing to press ever stands. */

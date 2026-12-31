@@ -144,6 +144,16 @@ namespace Rock.Blocks.Communication.Chat
             return box;
         }
 
+        /// <inheritdoc/>
+        protected override string GetInitialHtmlContent()
+        {
+            // Chat's own ground, which fills the page until the script draws chat over it. Without it
+            // Rock draws its loading box, a second shade over the top of the page alone.
+            return PageParameter( PageParameterKey.DesktopSignIn ).IsNotNullOrWhiteSpace()
+                ? base.GetInitialHtmlContent()
+                : "<div class=\"chat-shell chat-page\"></div>";
+        }
+
         #endregion RockBlockType Implementation
 
         #region Methods
