@@ -1701,15 +1701,54 @@ button.chat-mn.is-reached:hover {
 .chat-shell .chat-composer-box {
     --chat-icon-btn-s: 34px;
 
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 6px;
-    align-items: flex-end;
+    align-items: end;
     min-height: calc(var(--chat-editor-line) + 2 * 6px + 2px);
     padding: 6px;
     background: var(--chat-surface);
     border: 1px solid var(--chat-line-strong);
     border-radius: var(--chat-r-field);
     box-shadow: var(--chat-shadow-composer);
+}
+
+/* The controls at either end of the box's row, the words between them. */
+.chat-shell .chat-composer-tools {
+    display: flex;
+    gap: 6px;
+    align-items: flex-end;
+}
+
+/*
+    On a phone, words that take more than one line beside the buttons have the box's whole first
+    row, and the buttons the row under it. Whether they do is asked of a copy of them, unseen and
+    with no height, which stands between the buttons in either layout: its place is as wide in both,
+    so the answer never depends on the layout it chooses and the box cannot go back and forth.
+*/
+.chat-shell .chat-composer-gauge {
+    grid-area: 1 / 2;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+}
+
+.chat-shell .chat-composer-input {
+    grid-area: 1 / 2;
+}
+
+.chat-shell .chat-composer-box.is-wrapped > .chat-composer-input {
+    grid-column: 1 / -1;
+    padding-inline: 8px;
+}
+
+.chat-shell .chat-composer-box.is-wrapped > .chat-composer-tools,
+.chat-shell .chat-composer-box.is-wrapped > .chat-composer-gauge {
+    grid-row: 2;
+}
+
+.chat-shell .chat-composer-tools.is-end {
+    grid-column: 3;
 }
 
 .chat-shell .chat-composer-foot {

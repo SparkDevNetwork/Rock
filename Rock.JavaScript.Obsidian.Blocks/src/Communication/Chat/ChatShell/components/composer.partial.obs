@@ -147,46 +147,51 @@
             </Transition>
 
             <LinkRow v-if="link" ref="linkRow" :link="link" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @write="editor?.setLink(link.from, $event)" @leave="editor?.setLink(link.from, $event, false)" @dismiss="editor?.focus()" />
-            <form ref="boxElement" class="chat-composer-box" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
-                <!-- What the owner leads the box with, such as the face a post will go as. -->
-                <slot name="lead" />
-                <IconButton ref="emojiButton"
-                            icon="smile"
-                            label="Add emoji"
-                            aria-haspopup="dialog"
-                            :aria-expanded="isEmojiOpen ? 'true' : 'false'"
-                            :isTooltipDisabled="isEmojiOpen"
-                            :disabled="isDisabled"
-                            data-testid="composer-emoji"
-                            @click="onEmojiClick" />
-                <!-- On a phone the clock shares the plus, leaving room for the words. -->
-                <Menu v-if="isLaterInAdd || tray && isGifOffered"
-                      ref="addMenu"
-                      icon="plus"
-                      :label="isLaterInAdd ? 'Add or send later' : 'Add a GIF or file'"
-                      placement="top-start"
-                      :items="addItems"
-                      :anchorAttrs="{ disabled: isDisabled, 'data-testid': 'composer-add', isOpen: isGifOpen }"
-                      @select="onAddSelect" />
-                <!-- Where no file can go it is greyed rather than gone, so the box keeps its shape and its tip still says why. -->
-                <IconButton v-else-if="tray || attachUnavailable"
-                            :class="{ 'chat-composer-attach-off': !tray }"
-                            icon="paperclip"
-                            :label="tray ? 'Attach files' : `Attach files. ${attachUnavailable}`"
-                            :tooltip="!tray ? attachUnavailable ?? undefined : later?.at ? 'Clear the time to add a file.' : 'Attach'"
-                            :disabled="!!tray && (isDisabled || !!later?.at)"
-                            :aria-disabled="tray ? undefined : 'true'"
-                            data-testid="composer-attach"
-                            @click="chooseFiles" />
-                <input v-if="tray || isLaterInAdd"
-                       ref="fileInput"
-                       type="file"
-                       multiple
-                       class="chat-sr-only"
-                       tabindex="-1"
-                       aria-hidden="true"
-                       data-testid="composer-file-input"
-                       @change="onFilesPicked" />
+            <form ref="boxElement" class="chat-composer-box" :class="{ 'is-wrapped': isPhone && isWrapped }" @submit.prevent="onSubmit" @focusin="onBoxFocusIn" @focusout="onBoxFocusOut" @paste.capture="onPaste">
+                <div class="chat-composer-tools">
+                    <!-- What the owner leads the box with, such as the face a post will go as. -->
+                    <slot name="lead" />
+                    <IconButton ref="emojiButton"
+                                icon="smile"
+                                label="Add emoji"
+                                aria-haspopup="dialog"
+                                :aria-expanded="isEmojiOpen ? 'true' : 'false'"
+                                :isTooltipDisabled="isEmojiOpen"
+                                :disabled="isDisabled"
+                                data-testid="composer-emoji"
+                                @click="onEmojiClick" />
+                    <!-- On a phone the clock shares the plus, leaving room for the words. -->
+                    <Menu v-if="isLaterInAdd || tray && isGifOffered"
+                          ref="addMenu"
+                          icon="plus"
+                          :label="isLaterInAdd ? 'Add or send later' : 'Add a GIF or file'"
+                          placement="top-start"
+                          :items="addItems"
+                          :anchorAttrs="{ disabled: isDisabled, 'data-testid': 'composer-add', isOpen: isGifOpen }"
+                          @select="onAddSelect" />
+                    <!-- Where no file can go it is greyed rather than gone, so the box keeps its shape and its tip still says why. -->
+                    <IconButton v-else-if="tray || attachUnavailable"
+                                :class="{ 'chat-composer-attach-off': !tray }"
+                                icon="paperclip"
+                                :label="tray ? 'Attach files' : `Attach files. ${attachUnavailable}`"
+                                :tooltip="!tray ? attachUnavailable ?? undefined : later?.at ? 'Clear the time to add a file.' : 'Attach'"
+                                :disabled="!!tray && (isDisabled || !!later?.at)"
+                                :aria-disabled="tray ? undefined : 'true'"
+                                data-testid="composer-attach"
+                                @click="chooseFiles" />
+                    <input v-if="tray || isLaterInAdd"
+                           ref="fileInput"
+                           type="file"
+                           multiple
+                           class="chat-sr-only"
+                           tabindex="-1"
+                           aria-hidden="true"
+                           data-testid="composer-file-input"
+                           @change="onFilesPicked" />
+                </div>
+                <div v-if="isPhone" class="chat-composer-gauge">
+                    <StandInWords :text="text" :mentions="mentions" isGauge @wrap="isWrapped = $event" />
+                </div>
                 <ChipEditor ref="editor"
                             :text="text"
                             :pieces="mentions"
@@ -207,38 +212,40 @@
                             @upWhenEmpty="emit('editLast')"
                             @escape="onEscape"
                             @mentionQuery="onMentionQuery" />
-                <IconButton icon="type"
-                            label="Formatting"
-                            :isOpen="isFormatOpen"
-                            :aria-pressed="isFormatOpen ? 'true' : 'false'"
-                            data-testid="composer-format"
-                            :disabled="isDisabled"
+                <div class="chat-composer-tools is-end">
+                    <IconButton icon="type"
+                                label="Formatting"
+                                :isOpen="isFormatOpen"
+                                :aria-pressed="isFormatOpen ? 'true' : 'false'"
+                                data-testid="composer-format"
+                                :disabled="isDisabled"
+                                @mousedown.prevent
+                                @click="isFormatOpen = !isFormatOpen" />
+                    <LaterMenu v-if="later && !(isLaterInAdd && later.unavailable)" ref="laterMenu" :later="later" :isDisabled="isDisabled" @choose="onLaterAt">
+                        <template v-if="isLaterInAdd" #trigger><button type="button" hidden /></template>
+                    </LaterMenu>
+                    <!--
+                        Send keeps its own control, the form's submit in the church's fill, and says
+                        what it does in the shared tip, drawn in the chat's overlay layer.
+                    -->
+                    <button ref="sendElement"
+                            type="submit"
+                            class="chat-composer-send"
+                            :class="{ 'is-ready': canSend }"
+                            :aria-label="sendLabel"
+                            data-testid="composer-send"
+                            :disabled="!canSend"
+                            @keydown.enter="$event.repeat && $event.preventDefault()"
+                            @mouseenter="sendTip.onPointerEnter"
+                            @mouseleave="sendTip.hideTip"
                             @mousedown.prevent
-                            @click="isFormatOpen = !isFormatOpen" />
-                <LaterMenu v-if="later && !(isLaterInAdd && later.unavailable)" ref="laterMenu" :later="later" :isDisabled="isDisabled" @choose="onLaterAt">
-                    <template v-if="isLaterInAdd" #trigger><button type="button" hidden /></template>
-                </LaterMenu>
-                <!--
-                    Send keeps its own control, the form's submit in the church's fill, and says
-                    what it does in the shared tip, drawn in the chat's overlay layer.
-                -->
-                <button ref="sendElement"
-                        type="submit"
-                        class="chat-composer-send"
-                        :class="{ 'is-ready': canSend }"
-                        :aria-label="sendLabel"
-                        data-testid="composer-send"
-                        :disabled="!canSend"
-                        @keydown.enter="$event.repeat && $event.preventDefault()"
-                        @mouseenter="sendTip.onPointerEnter"
-                        @mouseleave="sendTip.hideTip"
-                        @mousedown.prevent
-                        @focus="sendTip.onFocus"
-                        @blur="sendTip.onBlur"
-                        @click="sendTip.hideTip">
-                    <Icon name="arrow-up" />
-                    <Tip :tip="sendTip">{{ sendLabel }}</Tip>
-                </button>
+                            @focus="sendTip.onFocus"
+                            @blur="sendTip.onBlur"
+                            @click="sendTip.hideTip">
+                        <Icon name="arrow-up" />
+                        <Tip :tip="sendTip">{{ sendLabel }}</Tip>
+                    </button>
+                </div>
             </form>
 
             <div class="chat-composer-foot">
@@ -645,6 +652,7 @@
     import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
     import GifPicker from "./gifPicker.partial.obs";
     import LaterMenu from "./laterMenu.partial.obs";
+    import StandInWords from "./standInWords.partial.obs";
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
     import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
     import { quotingTitle } from "../heldMessage.partial";
@@ -924,6 +932,9 @@
     const editor = ref<InstanceType<typeof ChipEditor>>();
     const linkRow = ref<InstanceType<typeof LinkRow>>();
     const emojiButton = ref<InstanceType<typeof IconButton>>();
+
+    /** Whether the words take more than one line beside a phone's buttons, which gives them the box's whole width. */
+    const isWrapped = ref(false);
 
     const isEmojiOpen = ref(false);
 

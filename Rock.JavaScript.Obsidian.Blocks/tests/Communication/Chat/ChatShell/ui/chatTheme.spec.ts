@@ -1718,9 +1718,13 @@ describe("the composer's resting place", () => {
     test("lays out the box's row in the sheet: its controls' size, the gap between them and their foot line", () => {
         const sets = (properties: string): RegExp => new RegExp(`(^|[;{\\s])(${properties})\\s*:`);
         const box = rule(sheetPath, /^\.chat-composer-box$/);
-        expect(box).toMatch(/display:\s*flex;/);
+        expect(box).toMatch(/display:\s*grid;/);
+        expect(box).toMatch(/grid-template-columns:\s*auto minmax\(0, 1fr\) auto;/);
         expect(box).toMatch(/gap:\s*6px;/);
-        expect(box).toMatch(/align-items:\s*flex-end;/);
+        expect(box).toMatch(/align-items:\s*end;/);
+        const tools = rule(sheetPath, /^\.chat-composer-tools$/);
+        expect(tools).toMatch(/gap:\s*6px;/);
+        expect(tools).toMatch(/align-items:\s*flex-end;/);
         expect(box).toMatch(/--chat-icon-btn-s:\s*34px;/);
         expect(rule(composerPath, /^\.chat-composer-box$/)).not.toMatch(sets("display|gap|align-items|--chat-icon-btn-s"));
     });

@@ -65,18 +65,21 @@
                 elements, so the first paint waits on no editor.
             -->
             <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
-                <div class="chat-composer-box chat-veil-composer">
-                    <span class="chat-veil-place" data-part="emoji"></span>
-                    <!-- A phone's plus is there whether or not files can go, since it holds Send later. -->
-                    <span v-if="isPhone || isAttachOffered" class="chat-veil-place" :data-part="isPhone ? 'add' : 'attach'"></span>
-                    <div class="chat-ed-host chat-veil-draft" data-part="draft" data-testid="veil-draft">
-                        <div class="chat-ed" :class="{ 'is-phone': isPhone }">
-                            <div v-for="(line, index) in draftLines" :key="index" :data-line="line.kind"><template v-for="(part, at) in line.parts" :key="at"><span v-if="part.isChip" class="chat-mn"><span class="chat-av chat-mn-av"></span>{{ part.text }}</span><template v-else>{{ part.text }}</template></template><br v-if="line.parts.length === 0" /></div>
-                        </div>
+                <div class="chat-composer-box chat-veil-composer" :class="{ 'is-wrapped': isPhone && isWrapped }">
+                    <div class="chat-composer-tools">
+                        <span class="chat-veil-place" data-part="emoji"></span>
+                        <!-- A phone's plus is there whether or not files can go, since it holds Send later. -->
+                        <span v-if="isPhone || isAttachOffered" class="chat-veil-place" :data-part="isPhone ? 'add' : 'attach'"></span>
                     </div>
-                    <span class="chat-veil-place" data-part="format"></span>
-                    <span v-if="!isPhone" class="chat-veil-place" data-part="later"></span>
-                    <span class="chat-veil-place" data-part="send"></span>
+                    <div v-if="isPhone" class="chat-composer-gauge">
+                        <StandInWords :text="draft?.text ?? ''" :mentions="draft?.mentions ?? []" isGauge @wrap="isWrapped = $event" />
+                    </div>
+                    <StandInWords class="chat-composer-input chat-veil-draft" :text="draft?.text ?? ''" :mentions="draft?.mentions ?? []" data-part="draft" data-testid="veil-draft" />
+                    <div class="chat-composer-tools is-end">
+                        <span class="chat-veil-place" data-part="format"></span>
+                        <span v-if="!isPhone" class="chat-veil-place" data-part="later"></span>
+                        <span class="chat-veil-place" data-part="send"></span>
+                    </div>
                 </div>
                 <div class="chat-composer-foot"></div>
             </div>
@@ -163,10 +166,11 @@
     overflow: hidden;
 }
 
-/* A control's place in the stand-in box, as wide as the control the real box draws there. */
+/* A control's place in the stand-in box, the size of the control the real box draws there. */
 .chat-veil-place {
     flex: none;
     width: var(--chat-icon-btn-s);
+    height: var(--chat-icon-btn-s);
 }
 
 /*
@@ -177,19 +181,18 @@
     overflow: hidden;
     visibility: hidden;
 }
-
 </style>
 
 <script setup lang="ts">
-    import { computed } from "vue";
+    import { ref } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { ComposerDraft } from "../composables/useDrafts.partial";
-    import { parseFormat } from "../formatGrammar.partial";
     import { RoomLook } from "../pageLoad.partial";
     import Dot from "../ui/dot.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
+    import StandInWords from "./standInWords.partial.obs";
 
-    const props = defineProps<{
+    defineProps<{
         /** The part of the frame this stands in for. */
         region: "sidebar" | "main";
 
@@ -228,18 +231,6 @@
     /** Whether the frame is a phone's, read from the session as the composer reads it, so the stand-in takes a phone's place too. */
     const { isPhone } = useChatSession();
 
-    /** The draft's lines as the box draws them: no marker, no fence and no address, a person's name for their token. */
-    const draftLines = computed((): { kind: string, parts: { text: string, isChip: boolean }[] }[] => {
-        const text = props.draft?.text ?? "";
-        const names = new Map((props.draft?.mentions ?? []).map(piece => [piece.all ? "all" : String(piece.person_alias_guid).toLowerCase(), piece.text.replace(/^@/, "")]));
-        const { lines, ranges } = parseFormat(text);
-        return lines.filter(line => line.kind !== "fence").map(line => ({
-            kind: line.kind,
-            parts: ranges.filter(range => range.from >= line.from && range.to <= line.to && range.role !== "marker" && range.role !== "address").map(range => {
-                const words = text.slice(range.from, range.to);
-                const name = range.role === "token" ? names.get(words.slice(2, -1).toLowerCase()) : undefined;
-                return { text: name ?? words, isChip: name !== undefined };
-            })
-        }));
-    });
+    /** Whether the draft takes more than one line beside a phone's buttons, as the box will find. */
+    const isWrapped = ref(false);
 </script>

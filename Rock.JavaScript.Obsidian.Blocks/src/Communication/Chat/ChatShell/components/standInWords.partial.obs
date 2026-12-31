@@ -1,0 +1,99 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <div class="chat-ed-host" aria-hidden="true">
+        <div ref="wordsElement" class="chat-ed" :class="{ 'is-phone': isPhone }">
+            <div v-for="(line, index) in lines" :key="index" :data-line="line.kind"><template v-for="(part, at) in line.parts" :key="at"><span v-if="part.isChip" class="chat-mn"><span class="chat-av chat-mn-av"></span>{{ part.text }}</span><component :is="part.tag" v-else-if="part.tag" :class="{ 'chat-code': part.tag === 'code' }">{{ part.text }}</component><template v-else>{{ part.text }}</template></template><br v-if="line.parts.length === 0" /></div>
+        </div>
+    </div>
+</template>
+
+<script setup lang="ts">
+    import { computed, onBeforeUnmount, onMounted, PropType, ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { parseFormat } from "../formatGrammar.partial";
+    import { DisplayPiece } from "../types.partial";
+
+    // A message's words laid out as the message box lays them out, by plain elements and never seen:
+    // the loading veil stands a draft in the box's place with it before there is an editor, and a
+    // phone's box asks it whether its words fit on one line beside the buttons. Its holder says
+    // where it stands and hides it.
+
+    const props = defineProps({
+        /** The words as they are sent, a mention as its token. */
+        text: {
+            type: String,
+            required: true
+        },
+
+        /** The mentions the words hold, with the names their chips draw. */
+        mentions: {
+            type: Array as PropType<DisplayPiece[]>,
+            required: true
+        },
+
+        /** Whether it is there only to tell whether the words take more than one line. */
+        isGauge: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        /** A gauge's answer, at first and as it changes: whether the words take more than one line. */
+        (e: "wrap", isWrapped: boolean): void;
+    }>();
+
+    // #region Values
+
+    const { isPhone } = useChatSession();
+
+    const wordsElement = ref<HTMLElement>();
+
+    /**
+     * Told in the frame the words, the width or the letters' size changed and before it is painted,
+     * so what the answer decides is drawn in that same frame.
+     */
+    const observer = typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(entries => {
+            const line = parseFloat(getComputedStyle(entries[0].target).lineHeight);
+            // halfway between one line and two, since a line of code is shorter and a quote stands in a margin
+            emit("wrap", entries[0].contentRect.height > 1.5 * line);
+        });
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    /** The lines as the box draws them: no marker, no fence and no address, a person's name for their token. */
+    const lines = computed((): { kind: string, parts: { text: string, isChip: boolean, tag?: string }[] }[] => {
+        const names = new Map(props.mentions.map(piece => [piece.all ? "all" : String(piece.person_alias_guid).toLowerCase(), piece.text.replace(/^@/, "")]));
+        const { lines, ranges } = parseFormat(props.text);
+        const drawn = lines.filter(line => line.kind !== "fence");
+
+        // Two lines are the answer already, however many follow.
+        return (props.isGauge ? drawn.slice(0, 2) : drawn).map(line => ({
+            kind: line.kind,
+            parts: ranges.filter(range => range.from >= line.from && range.to <= line.to && range.role !== "marker" && range.role !== "address").map(range => {
+                const words = props.text.slice(range.from, range.to);
+                const name = range.role === "token" ? names.get(words.slice(2, -1).toLowerCase()) : undefined;
+                return {
+                    text: name ?? words,
+                    isChip: name !== undefined,
+                    // the marks whose letters are wider or narrower than plain ones
+                    tag: range.marks.includes("code") ? "code" : range.marks.includes("bold") ? "strong" : undefined
+                };
+            })
+        }));
+    });
+
+    // #endregion Computed Values
+
+    onMounted(() => {
+        if (props.isGauge && wordsElement.value) {
+            observer?.observe(wordsElement.value);
+        }
+    });
+
+    onBeforeUnmount(() => observer?.disconnect());
+</script>
