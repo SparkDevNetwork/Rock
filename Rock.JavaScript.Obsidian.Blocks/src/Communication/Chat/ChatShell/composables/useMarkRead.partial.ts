@@ -883,7 +883,7 @@ export function createUnreadMarks(dependencies: UnreadMarksDependencies): Unread
 /** What Mark all as read reaches outside itself. */
 export type MarkAllDependencies = {
     /** The sidebar, whose rows it reads and clears. */
-    channels: Pick<ChannelStore, "listed" | "loadState" | "applyMarkReads" | "endUnreadHold" | "saveSent">;
+    channels: Pick<ChannelStore, "listed" | "loadState" | "rowOf" | "applyMarkReads" | "endUnreadHold" | "saveSent">;
 
     /** The room open and how, which decides whether its row shows unread. */
     view: () => RowView;
