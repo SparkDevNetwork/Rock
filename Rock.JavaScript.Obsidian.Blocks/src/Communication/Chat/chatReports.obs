@@ -25,30 +25,35 @@
                             title="Opened"
                             field="openedAt"
                             :filter="dateValueFilter"
+                            width="22%"
                             visiblePriority="xs" />
 
             <PersonColumn name="subject"
                           title="Subject"
                           field="subject"
+                          detailField="subjectKind"
                           :filter="pickExistingValueFilter"
+                          width="25%"
                           visiblePriority="xs" />
 
+            <!-- Read under the subject's name on the screen, and a column of its own in an export. -->
             <TextColumn name="subjectKind"
                         title="Kind"
                         field="subjectKind"
-                        :filter="pickExistingValueFilter"
-                        visiblePriority="md" />
+                        hideOnScreen />
 
             <TextColumn name="room"
                         title="Room"
                         field="room"
                         :filter="textValueFilter"
+                        width="13%"
                         visiblePriority="sm" />
 
             <TextColumn name="reasons"
                         title="Reasons"
                         field="reasons"
                         :filter="textValueFilter"
+                        width="13%"
                         visiblePriority="sm" />
 
             <NumberColumn name="reports"
@@ -57,11 +62,11 @@
                           :filter="numberValueFilter"
                           visiblePriority="md" />
 
+            <!-- What a moderator removed unreported says so under Reasons. -->
             <TextColumn name="source"
                         title="Source"
                         field="source"
-                        :filter="pickExistingValueFilter"
-                        visiblePriority="md" />
+                        hideOnScreen />
 
             <TextColumn name="status"
                         title="Status"

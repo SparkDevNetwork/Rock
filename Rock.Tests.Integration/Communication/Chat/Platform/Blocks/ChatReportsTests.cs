@@ -95,6 +95,29 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
+        /// What a moderator removed with nobody reporting it says so in the queue, where a reported
+        /// message names its reasons.
+        /// </summary>
+        [TestMethod]
+        public void AModeratorsOwnRemovalSaysSoInTheQueue()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var someone = scene.Fixture.PrimaryAliasGuid( scene.Fixture.AddPerson( "ReportedMember" ) );
+                var removed = Case( 1, someone, scene.Channel );
+                removed["source"] = "moderator";
+                var reported = Case( 2, someone, scene.Channel );
+                reported["reports"] = new JArray { Report( someone, "2026-12-04T15:00:00+00:00", "reported" ) };
+                scene.Platform.Cases = new[] { removed, reported };
+
+                var rows = scene.Rows( scene.CreateList( scene.RockAdministratorId ).GetGridData() ).ToDictionary( r => ( string ) r["key"], r => ( string ) r["reasons"] );
+
+                Assert.AreEqual( "Removed by a moderator", rows["1"] );
+                Assert.IsTrue( rows["2"].IsNotNullOrWhiteSpace() && rows["2"] != rows["1"], rows["2"] );
+            }
+        }
+
+        /// <summary>
         /// The case page answers a case about the person looking exactly as a case that is not
         /// there, so it says nothing about one.
         /// </summary>

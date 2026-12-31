@@ -376,7 +376,11 @@ namespace Rock.Blocks.Communication.Chat
                     Subject = people.TryGetValue( c.SubjectAlias, out var person ) ? person : UnknownPerson(),
                     SubjectKind = c.SubjectKind == "message" ? "Message" : "Person",
                     Room = rooms.TryGetValue( c.ChannelId, out var room ) ? room.Name : "A deleted conversation",
-                    Reasons = string.Join( ", ", c.Reports.Select( r => r.Reason ).Distinct().Select( ReasonLabel ) ),
+
+                    // A moderator's own removal in chat opens a case nobody reported.
+                    Reasons = c.Source == "moderator" && !c.Reports.Any()
+                        ? "Removed by a moderator"
+                        : string.Join( ", ", c.Reports.Select( r => r.Reason ).Distinct().Select( ReasonLabel ) ),
 
                     // One report a person a case, so the reports are the people.
                     Reports = c.Reports.Select( r => r.Reporter ).Distinct().Count(),
