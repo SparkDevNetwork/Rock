@@ -1,10 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <div class="chat-configuration-erased-people">
-        <div class="d-flex flex-wrap align-items-center justify-content-between margin-b-md" style="gap: var(--spacing-small);">
-            <h4 class="margin-t-none margin-b-none">Erased Chat Data</h4>
-            <RockButton :btnType="BtnType.Default" :disabled="isSending" @click="isErasing = true">Erase a Person's Chat Data</RockButton>
-        </div>
+        <p>Erasing removes everything a person wrote and sent in chat. It cannot be undone.</p>
 
         <NotificationBox v-if="problem && !isErasing" class="text-interface-stronger" :alertType="AlertType.Warning">{{ problem.name }}: {{ problem.words }}</NotificationBox>
         <NotificationBox v-if="listProblem" class="text-interface-stronger" :alertType="AlertType.Warning">{{ listProblem }}</NotificationBox>
@@ -15,7 +12,8 @@
               keyField="key"
               itemTerm="Erased Person"
               light
-              liveUpdates>
+              liveUpdates
+              :onAddItem="isSending ? undefined : onAdd">
             <PersonColumn name="person" title="Person" field="person" width="34%" visiblePriority="xs" showAsLink />
             <TextColumn name="state" title="State" field="state" visiblePriority="xs" />
         </Grid>
@@ -140,6 +138,10 @@
     // #endregion Functions
 
     // #region Event Handlers
+
+    function onAdd(): void {
+        isErasing.value = true;
+    }
 
     async function onErase(): Promise<void> {
         if (isSending.value || !picked.value?.value) {

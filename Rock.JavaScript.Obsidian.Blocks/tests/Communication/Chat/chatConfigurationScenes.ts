@@ -204,7 +204,7 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
     scene("config-26-saved", {}, ["Save"], { SaveConfiguration: settings() }),
     scene("config-27-save-refused", {}, ["Save"], { SaveConfiguration: { refusal: "/chat is used by your page Chat. Choose another address." } }),
     scene("config-28-erased", {}, ["Erased Chat Data"], { GetErasedPeople: erasedPeople }),
-    scene("config-28-erase-window", {}, ["Erased Chat Data", "Erase a Person's Chat Data"], { GetErasedPeople: erasedPeople }),
+    scene("config-28-erase-window", {}, ["Erased Chat Data", "+"], { GetErasedPeople: erasedPeople }),
     scene("config-28-erased-unread", {}, ["Erased Chat Data"], { GetErasedPeople: { refusal: "Chat could not be reached." } }),
     scene("config-30-stream", stream),
     scene("config-31-another-database", { isOnAnotherDatabase: true, isChatConfigured: false, configuration: null, state: "Paused" }),

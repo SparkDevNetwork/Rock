@@ -7,16 +7,13 @@
                 <div style="max-width: 200px;">
                     <NumberBox v-model="form.minimumAge"
                                label="Minimum Age"
-                               formGroupClasses="margin-b-sm"
+                               :help="`Anyone younger cannot open chat. The lowest you can set is ${lowestMinimumAge}. Someone whose birthdate Rock does not know is asked for it first.`"
                                :rules="isAgeChanged ? 'required' : ''"
                                :minimumValue="isAgeChanged ? lowestMinimumAge : null"
                                :decimalCount="0"
                                :disabled="isLocked" />
                 </div>
-                <p>
-                    Anyone younger cannot open chat. The lowest you can set is {{ lowestMinimumAge }}. Someone whose birthdate Rock does not know is asked for it first.
-                </p>
-                <NotificationBox v-if="form.minimumAge !== null && form.minimumAge < 18" class="chat-configuration-teens text-interface-stronger" :alertType="AlertType.Warning">
+                <NotificationBox v-if="form.minimumAge !== null && form.minimumAge < 18" class="chat-configuration-teens text-interface-stronger small" :alertType="AlertType.Warning">
                     {{ teenSentence }}
                 </NotificationBox>
             </div>

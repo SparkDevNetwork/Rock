@@ -335,7 +335,7 @@ describe("erasing a person's chat data", () => {
         const wrapper = await draw();
         mockInvoke.mockResolvedValueOnce(ok(erasedPeople));
         await press(wrapper, "Erased Chat Data");
-        await press(wrapper, "Erase a Person's Chat Data");
+        await press(wrapper, "+");
         stubOf(wrapper, "PersonPicker").vm.$emit("update:modelValue", { value: "55555555-5555-4555-8555-555555555555", text: "Alisha Marble" });
         await flushPromises();
 
@@ -363,6 +363,7 @@ describe("erasing a person's chat data", () => {
     it("says what goes and what stays, erases the one picked, and lists them", async () => {
         const wrapper = await pickPerson();
         expect(rows(wrapper)).toEqual(erased);
+        expect(wrapper.get(".chat-configuration-erased-people > p").text()).toBe("Erasing removes everything a person wrote and sent in chat. It cannot be undone.");
         expect(wrapper.get(".ban-window").text()).toContain("Reports about them and messages a moderator removed stay, with their words and files.");
         expect(wrapper.get(".ban-window").text()).toContain("This cannot be undone.");
 
@@ -413,15 +414,14 @@ describe("erasing a person's chat data", () => {
         ["an erasing", ok(erasedPeople.slice(0, 1)), "", erased.slice(0, 1)]
     ])("opens no dialog for somebody else until %s has answered, and shows that answer", async (_name, answer, words, list) => {
         const { wrapper, settle } = await eraseAndClose();
-        await press(wrapper, "Erase a Person's Chat Data");
-        expect(wrapper.find(".ban-window").exists()).toBe(false);
+        expect(wrapper.get(".grid").find("button").exists()).toBe(false);
 
         settle(answer);
         await flushPromises();
         expect(wrapper.text()).toContain(words);
         expect(rows(wrapper)).toEqual(list);
 
-        await press(wrapper, "Erase a Person's Chat Data");
+        await press(wrapper, "+");
         expect(wrapper.find(".ban-window").exists()).toBe(true);
     });
 
@@ -439,10 +439,13 @@ describe("erasing a person's chat data", () => {
 
     it("keeps the list an erasing answered with when an older read of it comes later", async () => {
         const wrapper = await draw();
+        mockInvoke.mockResolvedValueOnce(ok([]));
+        await press(wrapper, "Erased Chat Data");
+        await press(wrapper, "Settings");
         const late = later();
         mockInvoke.mockReturnValueOnce(late.promise);
         await press(wrapper, "Erased Chat Data");
-        await press(wrapper, "Erase a Person's Chat Data");
+        await press(wrapper, "+");
         stubOf(wrapper, "PersonPicker").vm.$emit("update:modelValue", { value: "55555555-5555-4555-8555-555555555555", text: "Alisha Marble" });
         await flushPromises();
         mockInvoke.mockResolvedValueOnce(ok(erasedPeople));
@@ -554,6 +557,14 @@ describe("the links", () => {
 });
 
 describe("the minimum age", () => {
+    it("says its rules behind the field's own help, as every other setting does", async () => {
+        const wrapper = await draw();
+
+        expect(wrapper.getComponent(NumberBox).attributes("help") ?? wrapper.getComponent(NumberBox).vm.$attrs.help)
+            .toBe("Anyone younger cannot open chat. The lowest you can set is 13. Someone whose birthdate Rock does not know is asked for it first.");
+        expect(wrapper.get(".chat-configuration-settings").text()).not.toContain("Anyone younger");
+    });
+
     it("warns about people under 18 for as long as it is under 18", async () => {
         const wrapper = await draw({ configuration: settings({ minimumAge: 15 }) });
         expect(wrapper.get(".chat-configuration-teens").text()).toBe(teenSentence);
@@ -641,7 +652,8 @@ describe("the screen when it has no settings to show", () => {
     });
 });
 
-it.each(scenes)("$name says organization, and never church", async ({ config, press: pressed }) => {
+it.each(scenes)("$name says organization, and never church", async ({ config, press: pressed, answers }) => {
+    mockInvoke.mockImplementation((action: string) => action in answers ? Promise.resolve(ok(answers[action])) : new Promise(() => undefined));
     const wrapper = await draw(config);
 
     for (const text of pressed) {
