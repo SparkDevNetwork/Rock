@@ -656,7 +656,7 @@ function fakeRooms(): Record<string, unknown> {
             leave(state.leaveQuestion?.channelId);
             state.leaveQuestion = null;
         }),
-        isMember: (channelId: string) => (state.leaves[channelId] as { kind: string } | undefined)?.kind !== "left" && state.facts[channelId]?.is_member === true,
+        isMember: (channelId: string) => (state.leaves[channelId] as { kind: string } | undefined)?.kind !== "left" && (state.facts[channelId]?.is_member ?? (state.directory.rows as SidebarRow[]).some(row => row.channel_id === channelId && row.is_member)),
         leave,
         leaveOf: (channelId: string) => state.leaves[channelId] ?? { kind: "idle" },
         rename: jest.fn(async () => undefined),
@@ -7303,6 +7303,27 @@ describe("Browse channels", () => {
         expect(leaveChannel.mock.calls).toEqual([[team.channel_id]]);
     });
 
+    // After a reload a hidden channel has no sidebar row, and its facts are read only as it opens.
+    test("Leave in Browse asks and leaves a channel the person has hidden, which only Browse lists", async () => {
+        const leaveChannel = jest.fn(async () => ({ code: "ok", isPending: false }));
+        const w = await mountBlock(1440);
+        const choir = sidebarRow({ channel_id: "c0000021-0000-4000-8000-000000000000", name: "Choir", title: "Choir" });
+        useRealRooms({ leaveChannel }, [choir]);
+        await w.get("[data-testid='sidebar-browse']").trigger("click");
+        await settle();
+        await w.get("[data-testid='directory-row-open']").trigger("click");
+        await settle();
+
+        await w.get("[data-testid='join-leave']").trigger("click");
+        await settle();
+        expect(questionTitle()).toBe("Leave Choir?");
+        answerQuestion("Leave");
+        await settle();
+
+        expect(leaveChannel.mock.calls).toEqual([[choir.channel_id]]);
+        expect(w.get("[data-testid='directory-preview'] [data-testid='join-channel']").text()).toBe("Join channel");
+    });
+
     /** Confirms Leave in Browse, holding the answer while the person can still go back. */
     async function leaveFromPreview(width: number) {
         let answer!: () => void;
@@ -9255,6 +9276,47 @@ describe("the conversation's details", () => {
         expect(renameConversation.mock.calls).toEqual([[hike.channel_id, "Trail crew"], [hike.channel_id, "Trail crew"]]);
     });
 
+    test.each([
+        ["closed", true],
+        ["still open", false]
+    ])("a name the door refuses is told once, the details being %s by then", async (_place, isClosed) => {
+        let refuse!: () => void;
+        const w = await mountBlock(1200);
+        (mockShell!.channels as { rows: SidebarRow[] }).rows.push(hike);
+        useRealRooms({
+            renameConversation: () => new Promise(resolve => refuse = () => resolve({ code: "door.not_allowed", message: "Only a leader can rename this.", isPending: false })),
+            getMemberRights: async () => ({ canManageMembers: true, canRename: true, lastLeaderPersonAliasGuid: null })
+        });
+        roomsOf().state.facts[hike.channel_id] = roomFacts({ channel_id: hike.channel_id, channel_type: "dm", is_public: false, member_count: 3 });
+        await settle();
+        await openRow(w, hike.channel_id);
+        await w.get("[data-testid='header-details']").trigger("click");
+        await settle();
+        await w.get("[data-testid='rename-input']").setValue("Trail crew");
+        await w.get("[data-testid='rename-save']").trigger("click");
+        if (isClosed) {
+            await w.get("[data-testid='panel-close']").trigger("click");
+        }
+        await settle();
+
+        refuse();
+        await settle();
+
+        const notice = (): string | undefined => document.querySelector("[data-testid='error-toast']")?.textContent?.trim() || undefined;
+        if (!isClosed) {
+            expect(w.get("[data-testid='rename-note']").text()).toContain("Only a leader can rename this.");
+            expect(notice()).toBeUndefined();
+            return;
+        }
+        expect(notice()).toContain("Couldn't rename Caleb and Hannah. Only a leader can rename this.");
+
+        // open again, the details say it themselves
+        await w.get("[data-testid='header-details']").trigger("click");
+        await settle();
+        expect(w.get("[data-testid='rename-note']").text()).toContain("Only a leader can rename this.");
+        expect(notice()).toBeUndefined();
+    });
+
     test("a group's Rename goes to the rooms with the name typed", async () => {
         const w = await mountBlock(1200);
         (mockShell!.channels as { rows: SidebarRow[] }).rows.push(hike);
@@ -9283,7 +9345,7 @@ describe("the conversation's details", () => {
         document.querySelector<HTMLElement>("[data-testid='rename-save']")!.click();
         await settle();
 
-        expect(roomsOf().rename).toHaveBeenCalledWith(hike.channel_id, "Trail crew");
+        expect(roomsOf().rename).toHaveBeenCalledWith(hike.channel_id, "Trail crew", expect.any(Function));
     });
 
     test.each([

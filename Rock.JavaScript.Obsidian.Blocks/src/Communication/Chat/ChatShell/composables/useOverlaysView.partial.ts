@@ -250,8 +250,9 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     }
 
     function onRename(name: string): void {
-        if (activeChannelId.value) {
-            void shell.value.rooms.rename(activeChannelId.value, name);
+        const channelId = activeChannelId.value;
+        if (channelId) {
+            void shell.value.rooms.rename(channelId, name, () => activeChannelId.value === channelId && (panelKind.value === "details" || isDetailsOpen.value));
         }
     }
 

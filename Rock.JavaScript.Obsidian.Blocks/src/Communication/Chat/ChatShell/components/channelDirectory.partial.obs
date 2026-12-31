@@ -790,6 +790,12 @@
             default: () => ({})
         },
 
+        /** Whether the person is in a room, as the rooms answer it. */
+        isMember: {
+            type: Function as PropType<(channelId: string) => boolean>,
+            required: true
+        },
+
         /** The room whose preview is shown, as the frame holds it; null for none. */
         previewId: {
             type: String as PropType<string | null>,
@@ -909,9 +915,7 @@
         return props.directory.rows.map(row => {
             const name = row.name ?? "";
             const join = props.joins[row.channel_id] ?? idle;
-            // A join the door and the platform agree on shows as one before the row's own flag
-            // turns, and a leave the door made before the row is read again.
-            const isMember = join.kind === "joined" || (row.is_member && props.leaves[row.channel_id]?.kind !== "left");
+            const isMember = props.isMember(row.channel_id);
             // Its campus and how many are in it: Rock's group type names nothing a person picks a
             // channel by. The campus stands alone where no count came: a platform from before the
             // count sends none, and a room made since its last count is sent null, never a 0.

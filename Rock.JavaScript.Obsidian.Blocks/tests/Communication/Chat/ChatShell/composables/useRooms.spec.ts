@@ -172,7 +172,7 @@ type Setup = {
     rightsCalls: Array<{ channelId: string, answer: Deferred<MemberRights> }>;
     reloads: { value: number };
     opened: string[];
-    toasts: Array<{ code: string, text: string, icon: string }>;
+    toasts: Array<{ code: string, text: string, icon: string, isOver?: () => boolean }>;
     active: { value: string | null };
 
     /** What the rooms said through the chat's announcer, in order. */
@@ -859,7 +859,7 @@ describe("Join", () => {
 
         expect(s.rooms.joinOf(outreach)).toEqual({ kind: "joined", isFresh: true });
         expect(s.toasts).toEqual([{ code: "room.joined", text: "Joined Local Outreach", icon: "check" }]);
-        expect(s.rooms.state.directory.rows.find(r => r.channel_id === outreach)?.is_member).toBe(true);
+        expect(s.rooms.isMember(outreach)).toBe(true);
     });
 
     test("a pending join of the room on screen keeps its preview not joined until the reload brings its row", async () => {
@@ -985,7 +985,7 @@ describe("Join", () => {
             s.rooms.sidebarLoaded();
         }
 
-        const isRowMember = (s: Setup): boolean | undefined => s.rooms.state.directory.rows.find(r => r.channel_id === volunteers)?.is_member;
+        const isRowMember = (s: Setup): boolean => s.rooms.isMember(volunteers);
 
         test.each(["door.unreachable", "door.unavailable", "door.not_allowed"])("after a join answered %s, the room is joined once the sidebar lists it, not before", async code => {
             const s = await previewing();
@@ -1246,7 +1246,8 @@ describe("Leave", () => {
             code: `room.leave-failed.${volunteers}`,
             text: "Couldn't leave Volunteers. Leaving Volunteers is turned off. A leader can remove you if you need to step away.",
             icon: "alert",
-            tone: "failure"
+            tone: "failure",
+            isOver: expect.any(Function)
         }]);
         expect(s.said).toEqual([]);
         expect(s.opened).toEqual([]);
@@ -1291,6 +1292,28 @@ describe("Leave", () => {
         expect(s.opened).toEqual([]);
         void s.rooms.leave(volunteers);
         expect(s.leaveCalls).toHaveLength(2);
+    });
+
+    test("a leave that could not be made is no longer told once it is asked again, and stays so once the room is left", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+        void s.rooms.leave(volunteers);
+        s.leaveCalls[0].answer.reject(new Error("server"));
+        await settle();
+        const failure = s.toasts[0];
+        expect(failure.isOver?.()).toBe(false);
+
+        void s.rooms.leave(volunteers);
+        expect(failure.isOver?.()).toBe(true);
+        s.leaveCalls[1].answer.resolve(door("ok"));
+        await settle();
+        expect(failure.isOver?.()).toBe(true);
+
+        // the sidebar without the room ends the leave itself
+        s.channels.setSidebar([sidebarRow(team)]);
+        s.rooms.sidebarLoaded();
+        expect(s.rooms.leaveOf(volunteers)).toEqual({ kind: "idle" });
+        expect(failure.isOver?.()).toBe(true);
     });
 
     test("two rooms that could not be left are each told", async () => {
@@ -1463,6 +1486,38 @@ describe("Join and Leave in one visit", () => {
         await settle();
 
         expect(s.channels.rowOf(volunteers)?.is_member).toBe(false);
+    });
+});
+
+// One answer to whether the person is in a room, which Browse draws its rows by and Leave asks by.
+describe("whether the person is in a room", () => {
+    test("Browse's row answers for a room with neither a sidebar row nor facts, as one hidden", async () => {
+        const s = setup();
+        await opened(s, [directoryRow(volunteers, "Volunteers", { is_member: true }), directoryRow(outreach, "Local Outreach")]);
+
+        expect(s.rooms.isMember(volunteers)).toBe(true);
+        expect(s.rooms.isMember(outreach)).toBe(false);
+    });
+
+    test("facts that say otherwise outweigh Browse's row, as when a leader has taken the person out", async () => {
+        const s = setup();
+        await opened(s, [directoryRow(volunteers, "Volunteers", { is_member: true })]);
+        void s.rooms.channelOpened(volunteers);
+        s.channelCalls[0].answer.resolve({ ok: true, facts: facts(volunteers, "Volunteers", { is_member: false }) });
+        await settle();
+
+        expect(s.rooms.isMember(volunteers)).toBe(false);
+    });
+
+    test("a room left is one the person is not in, though Browse's row is read again before the platform knows", async () => {
+        const s = setup();
+        await opened(s, [directoryRow(volunteers, "Volunteers", { is_member: true })]);
+        void s.rooms.leave(volunteers);
+        s.leaveCalls[0].answer.resolve(door("ok", null, true));
+        await settle();
+        await opened(s, [directoryRow(volunteers, "Volunteers", { is_member: true })]);
+
+        expect(s.rooms.isMember(volunteers)).toBe(false);
     });
 });
 
@@ -1710,6 +1765,28 @@ describe("a name typed and not saved", () => {
         s.leaveCalls[0].answer.resolve(door("ok"));
         await settle();
         expect([s.rooms.typedNameOf(group), s.rooms.hasTypedName]).toEqual([null, false]);
+    });
+});
+
+describe("Rename whose field is gone", () => {
+    test.each([
+        ["refuses", door("door.not_allowed", "Only a leader can rename this."), "Couldn't rename Caleb and Hannah. Only a leader can rename this."],
+        ["does not answer", door("door.unavailable"), "Couldn't rename Caleb and Hannah. Try again in a moment."]
+    ])("a door that %s is told by a notice alone, until the name is typed again", async (_answer, answer, text) => {
+        const s = setup();
+        sidebarOfThree(s);
+        s.rooms.typeName(group, "Trail crew");
+        void s.rooms.rename(group, "Trail crew", () => false);
+        s.renameCalls[0].answer.resolve(answer);
+        await settle();
+
+        expect(s.toasts).toEqual([{ code: `room.rename-failed.${group}`, text, icon: "alert", tone: "failure", isOver: expect.any(Function) }]);
+        expect(s.said).toEqual([]);
+        expect(s.rooms.typedNameOf(group)).toBe("Trail crew");
+        expect(s.toasts[0].isOver?.()).toBe(false);
+
+        s.rooms.typeName(group, "Trail crews");
+        expect(s.toasts[0].isOver?.()).toBe(true);
     });
 });
 

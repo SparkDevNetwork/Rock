@@ -106,11 +106,14 @@ let wrapper: VueWrapper | null = null;
 /** Mounts the view; a phone's width comes from the session, as the shell provides it. */
 function mountDirectory(props: Record<string, unknown> = {}): VueWrapper {
     const { isPhone = false, organizationName = "Cedar Hill Church", connection = "ok", slots, ...rest } = props;
+    const held = (rest.directory ?? directory()) as DirectoryState;
+    const joins = (rest.joins ?? {}) as Record<string, JoinState>;
     wrapper = mount(ChannelDirectory, {
         slots: slots as Record<string, string> | undefined,
         props: {
-            directory: directory(),
-            joins: {},
+            directory: held,
+            joins,
+            isMember: (channelId: string) => joins[channelId]?.kind === "joined" || held.rows.some(row => row.channel_id === channelId && row.is_member),
             campuses: [downtown, north],
             personCampusGuid: downtown.guid,
             ...rest

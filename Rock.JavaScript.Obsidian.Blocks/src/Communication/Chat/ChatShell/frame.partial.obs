@@ -286,6 +286,7 @@
                                       :directory="shell.rooms.state.directory"
                                       :joins="shell.rooms.state.joins"
                                       :leaves="shell.rooms.state.leaves"
+                                      :isMember="shell.rooms.isMember"
                                       :previewId="previewId"
                                       :campuses="campuses"
                                       :personCampusGuid="personCampusGuid"

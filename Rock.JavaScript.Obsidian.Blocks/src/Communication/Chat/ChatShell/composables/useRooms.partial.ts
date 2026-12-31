@@ -313,8 +313,11 @@ export type Rooms = {
      */
     readLost: (channelId: string, tell: () => void) => void;
 
-    /** Renames a group through Rock's door; a blank name goes back to everyone's names. */
-    rename: (channelId: string, name: string) => Promise<void>;
+    /**
+     * Renames a group through Rock's door; a blank name goes back to everyone's names. A name not
+     * saved is told by a notice where the field it was typed in is no longer on screen to say it.
+     */
+    rename: (channelId: string, name: string, isFieldShown?: () => boolean) => Promise<void>;
 
     renameOf: (channelId: string) => RenameState;
 
@@ -681,15 +684,23 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
     }
 
     /**
-     * Whether the person is in a room as far as this client knows. A leave that landed ends it
-     * though the sidebar still holds the row its sync has not taken out yet.
+     * Whether the person is in a room as far as this client knows: the one answer, which Browse
+     * draws its rows by too. A leave that landed ends it though the sidebar still holds the row its
+     * sync has not taken out yet. The directory's row, or a Join that landed before the row is read
+     * again, answers only for a room with no facts and no sidebar row, as one the person has hidden:
+     * the row is read once a visit, while facts are read again as the room changes.
      */
     function isMember(channelId: string): boolean {
         if (state.leaves[channelId]?.kind === "left") {
             return false;
         }
 
-        return state.facts[channelId]?.is_member === true || channels.rowOf(channelId)?.is_member === true;
+        const facts = state.facts[channelId];
+        if (facts?.is_member || channels.rowOf(channelId)?.is_member) {
+            return true;
+        }
+
+        return !facts && (state.joins[channelId]?.kind === "joined" || !!state.directory.rows.find(row => row.channel_id === channelId)?.is_member);
     }
 
     /**
@@ -709,23 +720,13 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     /**
      * The platform has answered who is in a room. Where the person is, that outweighs a Join the
-     * door refused or never answered, and the directory's row, read before, says so too. A Join
-     * still out is settled by its own answer, and one pending by the sidebar listing its room.
+     * door refused or never answered. A Join still out is settled by its own answer, and one
+     * pending by the sidebar listing its room.
      */
     function membershipRead(channelId: string): void {
         const kind = state.joins[channelId]?.kind;
-        if (!isMember(channelId) || kind === "joining" || kind === "pending" || kind === "joined") {
-            return;
-        }
-
-        if (kind === "failed" || kind === "refused") {
+        if ((kind === "failed" || kind === "refused") && isMember(channelId)) {
             finishJoin(channelId);
-            return;
-        }
-
-        const row = state.directory.rows.find(r => r.channel_id === channelId);
-        if (row) {
-            row.is_member = true;
         }
     }
 
@@ -761,14 +762,34 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
 
     /**
      * Leave did not leave the room, so one lost meanwhile was taken away, and is told. The notice
-     * names the room, since the person may be in another by now, and each room's stands by itself.
+     * names the room, since the person may be in another by now, and each room's stands by itself
+     * until Leave is asked again, whose own answer is then the news.
      */
     function leaveFailed(channelId: string, title: string, refusal: string | null): void {
         state.leaves[channelId] = refusal === null ? { kind: "failed" } : { kind: "refused", text: refusal };
+        const told = state.leaves[channelId];
         untoldLosses.get(channelId)?.();
         untoldLosses.delete(channelId);
         const what = `Couldn't leave ${title}.`;
-        dependencies.notify({ code: `room.leave-failed.${channelId}`, text: refusal === null ? failedWords(what).alone : `${what} ${refusal}`, icon: "alert", tone: "failure" });
+        dependencies.notify({ code: `room.leave-failed.${channelId}`, text: refusal === null ? failedWords(what).alone : `${what} ${refusal}`, icon: "alert", tone: "failure", isOver: () => state.leaves[channelId] !== told });
+    }
+
+    /**
+     * The name was not saved. The field it was typed in says so while it is on screen; once it is
+     * gone a notice does, naming the room, until the name is typed, saved or seen there again.
+     */
+    function renameFailed(channelId: string, refusal: string | null, isFieldShown: () => boolean): void {
+        state.renames[channelId] = refusal === null ? { kind: "failed" } : { kind: "refused", text: refusal };
+        if (isFieldShown()) {
+            if (refusal !== null) {
+                dependencies.announce(refusal, "assertive");
+            }
+            return;
+        }
+
+        const told = state.renames[channelId];
+        const what = `Couldn't rename ${titleOf(channelId)}.`;
+        dependencies.notify({ code: `room.rename-failed.${channelId}`, text: refusal === null ? failedWords(what).alone : `${what} ${refusal}`, icon: "alert", tone: "failure", isOver: () => isFieldShown() || state.renames[channelId] !== told });
     }
 
     /**
@@ -1111,7 +1132,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             }
         },
 
-        rename: async (channelId: string, name: string): Promise<void> => {
+        rename: async (channelId: string, name: string, isFieldShown: () => boolean = () => true): Promise<void> => {
             if (isStopped || state.renames[channelId]?.kind === "saving") {
                 return;
             }
@@ -1125,17 +1146,13 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             // A blank name is no name, which titles the group by its people again.
             const trimmed = name.trim();
             state.renames[channelId] = { kind: "saving" };
-            const answer = await askDoor(() => door(channelId, trimmed), () => {
-                state.renames[channelId] = { kind: "failed" };
-            });
+            const answer = await askDoor(() => door(channelId, trimmed), () => renameFailed(channelId, null, isFieldShown));
             if (!answer) {
                 return;
             }
 
             if (answer.code !== "ok") {
-                const text = answer.message || renameRefusedSentence;
-                state.renames[channelId] = { kind: "refused", text };
-                dependencies.announce(text, "assertive");
+                renameFailed(channelId, answer.message || renameRefusedSentence, isFieldShown);
                 return;
             }
 
@@ -1192,7 +1209,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         previewRoom: (channelId: string): void => {
             const row = state.directory.rows.find(r => r.channel_id === channelId);
             // a room the person is in has its own row coming, and one with a row needs none
-            if (isStopped || !row || row.is_member || channels.rowOf(channelId)) {
+            if (isStopped || !row || isMember(channelId) || channels.rowOf(channelId)) {
                 return;
             }
 
@@ -1268,7 +1285,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
                     finishJoin(channelId);
                 }
             }
-            new Set([...Object.keys(state.joins), ...state.directory.rows.map(row => row.channel_id)]).forEach(membershipRead);
+            Object.keys(state.joins).forEach(membershipRead);
 
             savedNames.forEach((name, channelId) => showName(channelId, name, false));
         },
