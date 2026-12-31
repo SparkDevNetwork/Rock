@@ -36,11 +36,12 @@
                           width="25%"
                           visiblePriority="xs" />
 
-            <!-- Read under the subject's name on the screen, and a column of its own in an export. -->
+            <!-- Also read under the subject's name, so a narrow window can go without the column. -->
             <TextColumn name="subjectKind"
                         title="Kind"
                         field="subjectKind"
-                        hideOnScreen />
+                        :filter="pickExistingValueFilter"
+                        visiblePriority="lg" />
 
             <TextColumn name="room"
                         title="Room"
@@ -62,11 +63,12 @@
                           :filter="numberValueFilter"
                           visiblePriority="md" />
 
-            <!-- What a moderator removed unreported says so under Reasons. -->
+            <!-- What a moderator removed unreported also says so under Reasons, so a narrow window can go without the column. -->
             <TextColumn name="source"
                         title="Source"
                         field="source"
-                        hideOnScreen />
+                        :filter="pickExistingValueFilter"
+                        visiblePriority="lg" />
 
             <TextColumn name="status"
                         title="Status"
