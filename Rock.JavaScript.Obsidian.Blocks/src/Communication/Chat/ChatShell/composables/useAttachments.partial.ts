@@ -20,7 +20,8 @@
 // server of ours. The send names the uploads, and the platform checks each against what begin
 // recorded. Files wait in a tray per place a composer types into, uploading as they are picked,
 // so the send itself never waits on bytes. Photos are always drawn again before they go, which
-// is what strips their location, since a photo straight from a phone carries it.
+// is what strips their location, since a photo straight from a phone carries it. A video, a recording
+// or a document loses its own such details in hiddenDetails.partial.
 //
 // Reading a file needs a link the platform signs for the person, which it does only while they
 // can read the message. The platform picks how long a link lasts, five minutes, so a link minted
@@ -31,6 +32,7 @@
 // sends that take from it, and links outlive both.
 import { InjectionKey, markRaw, nextTick, reactive, ref } from "vue";
 import { failedWords, failureWords, finalWords, isConnectionCause } from "../errors.partial";
+import { withoutHiddenDetails } from "../hiddenDetails.partial";
 import { CallResult, PlatformCall } from "../platformCall.partial";
 import { quoteGone, quoteWords } from "../heldMessage.partial";
 import { AttachmentItem, ChatError, FailureWords, FileItem, GifItem, GifResult, isFileItem, PersonRow, QuotedMessage } from "../types.partial";
@@ -376,7 +378,8 @@ async function drawPreview(image: DecodedImage, codec: ImageCodec): Promise<stri
 }
 
 /**
- * Readies a picked file: typed, a photo drawn again within the longest side, a GIF measured.
+ * Readies a picked file: typed, a photo drawn again within the longest side, a GIF measured, any
+ * other file without what it hides about who made it and where.
  *
  * @returns The file, or the words it is refused with.
  */
@@ -393,7 +396,9 @@ async function prepare(file: File, limits: AttachmentLimits, codec: ImageCodec):
     }
 
     if (!type.startsWith("image/")) {
-        return { blob: file, name: file.name, type, kind: "file", width: null, height: null, preview: null };
+        // one too large is refused by its size, so nothing in it is read
+        const blob = file.size > limits.attachment_max_bytes ? file : await withoutHiddenDetails(file, type);
+        return { blob, name: file.name, type, kind: "file", width: null, height: null, preview: null };
     }
 
     let image: DecodedImage;
