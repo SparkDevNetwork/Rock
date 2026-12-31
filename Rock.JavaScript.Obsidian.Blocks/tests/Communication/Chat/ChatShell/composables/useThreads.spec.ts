@@ -1727,6 +1727,40 @@ describe("the threads list's rows, as thread.updated moves them", () => {
         expect(timelineRoot(h.timelines, 40).thread_unread).toBe(false);
     });
 
+    // A reply's time is when its sender's save began, so one that waited behind hers is stored after
+    // it with an earlier time. Which came last cannot be told from the times.
+    test("a reply stored after hers with an earlier time keeps the thread unread, and one taken back since does not", async () => {
+        const h = await setup({ messages: [root(40)], read_cursor: null, unread_count: 0, has_more: false });
+        h.answers.chat_list_threads = [listAnswer([listRow(40)])];
+        await h.threads.openList(channel);
+        h.answers.chat_get_thread_history = [threadAnswer(root(40), [reply(41, 40, { person_alias_guid: me })], { read_cursor: 40 })];
+        await h.threads.openThread(channel, 40);
+        deliver(h, heard(40, [meReplier], 3, 6, "2026-10-13T10:05:00Z"));
+
+        const slow = deferred<CallResult>();
+        h.answers.chat_mark_thread_read = [slow];
+        h.threads.seen(41);
+        await h.threads.closeThread();
+        deliver(h, heard(40, [benReplier, meReplier], 4, 7, "2026-10-13T10:04:58Z"));
+        slow.resolve({ ok: true, data: { read_cursor: 41, last_reply_id: 41, thread_unread: false } });
+        await settle();
+        expect(row(h, 40).has_unread).toBe(true);
+        expect(timelineRoot(h.timelines, 40).thread_unread).toBe(true);
+
+        h.answers.chat_get_thread_history = [threadAnswer(root(40), [reply(42, 40), reply(41, 40, { person_alias_guid: me })], { read_cursor: 41 })];
+        await h.threads.openThread(channel, 40);
+        const second = deferred<CallResult>();
+        h.answers.chat_mark_thread_read = [second];
+        h.threads.seen(42);
+        const left = h.threads.closeThread();
+        deliver(h, heard(40, [annaReplier, benReplier, meReplier], 5, 8, "2026-10-13T10:06:00Z"));
+        deliver(h, heard(40, [benReplier, meReplier], 4, 9, "2026-10-13T10:04:58Z"));
+        second.resolve({ ok: true, data: { read_cursor: 42, last_reply_id: 42, thread_unread: false } });
+        await left;
+        expect(row(h, 40).has_unread).toBe(false);
+        expect(timelineRoot(h.timelines, 40).thread_unread).toBe(false);
+    });
+
     test("a live reply leaves the mention badge as the list was fetched", async () => {
         const h = await listed([listRow(40, { has_unread: true, mention_count: 1, root: root(40, { thread_unread: true }) })]);
 
