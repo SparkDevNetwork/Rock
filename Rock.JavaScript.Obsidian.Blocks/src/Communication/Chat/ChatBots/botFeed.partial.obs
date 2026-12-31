@@ -8,8 +8,8 @@
          data-chat-scroller
          @scroll="reader.read">
         <!-- Everything the feed draws, in one box the reader's place is kept against as it grows. -->
-        <div ref="contentElement" data-testid="bot-feed-content">
-            <EmptyState v-if="posts.length === 0 && comingUp.length === 0"
+        <div ref="contentElement" class="chat-bots-feed-content" data-testid="bot-feed-content">
+            <EmptyState v-if="drawnPosts.length === 0 && !hasOlder && comingUp.length === 0"
                         class="chat-bots-feed-empty"
                         icon="message"
                         title="Nothing posted yet"
@@ -24,7 +24,7 @@
                          :isFailed="!!olderError"
                          :failure="olderError ?? ''" />
             <section v-for="day in days" :key="day.key" class="chat-bots-day" data-testid="bot-day">
-                <div class="chat-bots-day-pill" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
+                <div class="chat-bots-day-pill" :data-mark-key="day.key" role="separator" data-testid="day-pill"><span>{{ day.label }}</span></div>
                 <div v-for="post in day.posts" :key="post.message.id" class="chat-bots-post" :data-bot-post-id="post.message.id" data-long-press data-testid="bot-post">
                     <div v-if="isToolOffered(post) && !isTouchLayout" class="chat-bots-tools" role="toolbar" :aria-label="`${botName}'s post`" data-testid="bot-post-tools">
                         <IconButton icon="pencil" label="Edit post" tooltip="Edit" @click="emit('edit', post)" />
@@ -33,6 +33,7 @@
                     <!-- Chat's own actions (reply, quote, react, report) do not apply on this page: no bar, no phone sheet. The feed's own sheet opens from the row, so the feed says when it would. -->
                     <MessageRow :message="post.message"
                                 :rowKey="String(post.message.id)"
+                                :data-row-key="post.message.id"
                                 isChannel
                                 isPreviewing
                                 :aria-haspopup="isTouchLayout && isToolOffered(post) ? 'dialog' : undefined"
@@ -51,7 +52,7 @@
             </section>
             <!-- What is scheduled comes after what was said, as it will: what did not post first, with its reason, then by time. -->
             <section v-if="comingUp.length > 0" class="chat-bots-day" aria-label="Coming up" data-testid="bot-coming-up">
-                <div class="chat-bots-day-pill" role="separator" data-testid="coming-up-pill"><span>Coming up</span></div>
+                <div class="chat-bots-day-pill" data-mark-key="coming-up" role="separator" data-testid="coming-up-pill"><span>Coming up</span></div>
                 <div v-for="post in comingUp"
                      :key="post.id"
                      class="chat-bots-post"
@@ -127,6 +128,11 @@
     padding-bottom: 12px;
     overflow-y: auto;
     scrollbar-width: thin;
+}
+
+/* A deleted post fades out where it stood, placed from here. */
+.chat-bots-feed-content {
+    position: relative;
 }
 
 .chat-bots-feed-empty {
@@ -212,11 +218,12 @@
     import MessageRow from "../ChatShell/components/messageRow.partial.obs";
     import QueuedRow, { QueuedMessage } from "../ChatShell/components/queuedRow.partial.obs";
     import { MessageActionRequest } from "../ChatShell/composables/useMessageActions.partial";
+    import { useGoneMessages } from "../ChatShell/composables/useGoneMessages.partial";
     import { provideRowKeys, useListKeys } from "../ChatShell/composables/useListKeys.partial";
     import { useLongPress } from "../ChatShell/composables/useLongPress.partial";
     import { topIn, useNewestEnd } from "../ChatShell/composables/useNewestEnd.partial";
     import { dayLabel, startOfDay } from "../ChatShell/feedLayout.partial";
-    import { messageDisplay } from "../ChatShell/heldMessage.partial";
+    import { isGone, messageDisplay } from "../ChatShell/heldMessage.partial";
     import { SendLater, WallTime } from "../ChatShell/sendLater.partial";
     import { ChatError } from "../ChatShell/types.partial";
     import { useAnnouncer } from "../ChatShell/ui/announcer.partial";
@@ -333,7 +340,10 @@
         (e: "cancelQueued", post: QueuedPost): void,
         /** The words, and the time only where another was chosen. */
         (e: "saveQueued", post: QueuedPost, body: string, at?: WallTime): void,
-        (e: "closeQueued"): void
+        (e: "closeQueued"): void,
+
+        /** The keyboard was on a post that was deleted, and no post is left to take it. */
+        (e: "focusLost"): void
     }>();
 
     const scrollElement = ref<HTMLElement | null>(null);
@@ -366,8 +376,11 @@
 
     const { announce } = useAnnouncer();
 
+    /** The posts drawn, which leaves out the ones deleted, as a conversation does. */
+    const drawnPosts = computed((): BotPost[] => props.posts.filter(post => !isGone(post.message)));
+
     /** The posts' keys in the column's list, oldest first: each post's message id. */
-    const postKeys = computed((): string[] => props.posts.map(post => String(post.message.id)));
+    const postKeys = computed((): string[] => drawnPosts.value.map(post => String(post.message.id)));
 
     /**
      * The post a press or a key is on, while it offers its tools; null for one that offers none,
@@ -416,7 +429,7 @@
     const days = computed(() => {
         const now = new Date();
         const out: Array<{ key: number, label: string, posts: BotPost[] }> = [];
-        for (const post of props.posts) {
+        for (const post of drawnPosts.value) {
             const at = new Date(post.message.created_at ?? 0);
             const key = startOfDay(at).getTime();
             const last = out[out.length - 1];
@@ -513,10 +526,10 @@
     // Where the newest and oldest posts are: an older page changes only the oldest, another bot's
     // feed changes both, and a post going out at its minute changes the newest under a reader who
     // may be anywhere, so only one at the end is kept there. What the reader just made is shown to them.
-    watch([() => props.posts[0]?.message.id, () => props.posts[props.posts.length - 1]?.message.id, () => props.reveal], async ([firstId, newestId, reveal], [oldFirstId, oldNewestId, oldReveal]) => {
+    watch([() => drawnPosts.value[0]?.message.id, () => drawnPosts.value[drawnPosts.value.length - 1]?.message.id, () => props.reveal], async ([firstId, newestId, reveal], [oldFirstId, oldNewestId, oldReveal]) => {
         // An older page going in above leaves the post the reader is on where it stands, and
         // through what settles above it after, until they scroll, as chat's conversation keeps it.
-        const isOlderAbove = oldFirstId !== undefined && firstId !== oldFirstId && newestId === oldNewestId;
+        const isOlderAbove = oldFirstId !== undefined && firstId < oldFirstId && newestId === oldNewestId;
         const keepTop = isOlderAbove ? reader.keepTop("data-message-id") : null;
         const isArrival = oldNewestId !== undefined && props.posts.some(post => post.message.id === oldNewestId);
 
@@ -530,6 +543,15 @@
         else if (newestId !== oldNewestId && (!isArrival || reader.isAtNewest.value)) {
             reader.toNewest();
         }
+    });
+
+    // A post deleted from the feed closes up, the reader's place kept, as a conversation's message does.
+    useGoneMessages(computed(() => drawnPosts.value.map(post => post.message)), {
+        held: () => props.posts.map(post => post.message),
+        content: contentElement,
+        scroller: () => scrollElement.value,
+        reader,
+        onFocusLost: () => emit("focusLost")
     });
 
     // The feed opens at its newest post.
