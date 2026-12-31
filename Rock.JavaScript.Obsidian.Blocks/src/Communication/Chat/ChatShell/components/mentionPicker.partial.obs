@@ -1,7 +1,7 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <Teleport :to="overlayHost ?? 'body'" :disabled="!overlayHost">
-        <Transition leave-active-class="is-leaving" :css="isWayOutPlayed">
+        <Transition leave-active-class="is-leaving" :css="isWayOutPlayed" @beforeLeave="onBeforeLeave">
             <div v-if="isOpen && pop.isOpen.value"
                  ref="popElement"
                  class="chat-mention-pop"
@@ -428,11 +428,21 @@
         }
     }
 
+    /** What is on its way out is only drawn: no press reaches it, a screen reader's own included. */
+    function onBeforeLeave(leaving: Element): void {
+        leaving.setAttribute("inert", "");
+    }
+
     // #endregion Event Handlers
 
     // #region Functions
 
     function choose(row: PickerRow): void {
+        // The oldest Safari Rock supports ignores inert.
+        if (!props.isOpen || !pop.isOpen.value) {
+            return;
+        }
+
         isChosen.value = true;
         if (row.emoji) {
             // an image emoji has no character to put in the text, so it goes in as the code the message draws it from

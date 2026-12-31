@@ -892,6 +892,14 @@ describe("the emoji a colon suggests", () => {
             expect(document.querySelector(".chat-mention-pop.is-leaving")).not.toBeNull();
             expect(Array.from(document.querySelectorAll(".chat-mention-pop [role='option']")).map(row => nameOf(row as HTMLElement))).toEqual(rows);
             expect(document.querySelector(".chat-mention-pop")?.textContent).not.toMatch(/No one in this|@all/);
+
+            // a screen reader's own press reaches a row the pointer and the keys cannot
+            expect(document.querySelector(".chat-mention-pop")?.hasAttribute("inert")).toBe(true);
+            const written = w.emitted("update:text")?.length;
+            document.querySelector<HTMLElement>(".chat-mention-pop [role='option']")?.click();
+            await nextTick();
+            expect(w.emitted("emojiChosen")).toBeUndefined();
+            expect(w.emitted("update:text")).toHaveLength(written ?? 0);
         }
         finally {
             frames.mockRestore();
