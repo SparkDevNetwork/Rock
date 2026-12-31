@@ -209,8 +209,8 @@
 
         var data = payload.data || {};
 
-        // Only a mention push carries the count, and it is the person's whole unread mention count,
-        // so it replaces the badge; any other push leaves the badge as it is.
+        // A direct message's push and a mention's carry the icon's whole number, as the open page
+        // counts it, so it replaces the badge; any other push does not change it and carries none.
         if (data.badge !== undefined && self.navigator && typeof self.navigator.setAppBadge === "function") {
             try {
                 await self.navigator.setAppBadge(Number(data.badge));
