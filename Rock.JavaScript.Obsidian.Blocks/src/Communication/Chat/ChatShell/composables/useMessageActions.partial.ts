@@ -49,7 +49,7 @@ import type { QuoteCrossing } from "./useSend.partial";
 export type { MessageAction } from "../types.partial";
 
 /** What a copy says once the clipboard holds a message's words. */
-const copiedNotice: ActionNotice = { code: "copied", text: "Copied to clipboard", icon: "copy" };
+const copiedNotice: ActionNotice = { code: "copied", text: "Text copied", icon: "copy" };
 
 /** What a copy says once the clipboard holds a message's link: a copy, so the same glyph. */
 const linkCopiedNotice: ActionNotice = { code: "link-copied", text: "Link copied", icon: "copy" };

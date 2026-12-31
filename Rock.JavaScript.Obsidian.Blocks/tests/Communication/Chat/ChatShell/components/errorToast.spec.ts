@@ -113,7 +113,7 @@ describe("the toast's pill", () => {
         const first = refused();
         await raise([first]);
         expect(said).toHaveLength(1);
-        await raise([first, { code: "copied", text: "Copied to clipboard", icon: "copy" }]);
+        await raise([first, { code: "copied", text: "Text copied", icon: "copy" }]);
         expect(said).toHaveLength(1);
         await raise([refused()]);
         expect(said).toEqual([first.text, first.text]);

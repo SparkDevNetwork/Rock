@@ -138,7 +138,7 @@ export function useQueuedEdit<T extends Post>(rows: () => T[], time: (post: T) =
 export async function copyWords(text: string): Promise<{ isCopied: boolean, status: string }> {
     try {
         await navigator.clipboard.writeText(text);
-        return { isCopied: true, status: "Copied" };
+        return { isCopied: true, status: "Text copied" };
     }
     catch {
         return { isCopied: false, status: "Couldn't copy the text. Select the words and copy them." };

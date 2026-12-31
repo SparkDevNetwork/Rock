@@ -704,7 +704,7 @@ describe("copying a message's text", () => {
         await actions.copy(message(42, { body: "Doors open at 6" }));
 
         expect(writeText).toHaveBeenCalledTimes(1);
-        expect(noticeTexts(notices)).toEqual(["Copied to clipboard"]);
+        expect(noticeTexts(notices)).toEqual(["Text copied"]);
     });
 
     test("where there is no clipboard, says copy isn't available", async () => {
