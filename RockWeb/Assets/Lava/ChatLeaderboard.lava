@@ -42,10 +42,10 @@
 .lb .is-all .lb-place { text-align: left; }
 .lb-more { padding: 12px 14px; }
 @media (max-width: 600px) {
+    .lb ol:not(.is-all) li { gap: 10px; }
+    .lb .is-top .lb-photo { width: 40px; height: 40px; }
     .lb-run img { width: 17px; height: 17px; }
-    .lb-deck img, .lb-run > img:nth-last-child(n+4) { width: 2px; object-fit: cover; object-position: left; }
-    .lb-run > img:nth-last-child(n+4) { margin-right: -3px; opacity: .7; }
-    .lb-deck > :nth-child(n+9) { display: none; }
+    .lb-deck, .lb-run > img:nth-last-child(n+4) { display: none; }
 }
 /* Rows rise in one after another, the deck and the bars open out, and the medals settle last. Nothing moves for someone who asked for less motion. */
 @media (prefers-reduced-motion: no-preference) {
