@@ -249,6 +249,23 @@ describe.each(kinds)("a message deleted in %s", (_kind, isChannel) => {
         expect(room.timelines.state(channelId)).toMatchObject({ unreadCount: 0, firstUnreadId: null });
     });
 
+    test("the New line stays before a message a moderator hides and restores", async () => {
+        const room = await openRoom([row(1), row(2), row(3), row(4)], isChannel, { page: { read_cursor: 1, unread_count: 3, first_unread_id: 2 } });
+        const moderate = async (state: string, rev: number): Promise<void> => {
+            room.timelines.applyEvent(channelId, "message.visibility", { id: 2, channel_id: channelId, state, notice: null, rev });
+            await settle();
+        };
+        await moderate("hidden", 2);
+        expect(room.timelines.state(channelId).messages.find(message => message.id === 2)?.visibility).toBe("hidden");
+        await moderate("visible", 3);
+        expect(room.timelines.state(channelId).messages.find(message => message.id === 2)?.visibility).toBe("visible");
+
+        expect(room.timelines.state(channelId)).toMatchObject({ unreadCount: 3, firstUnreadId: 2 });
+        const divider = room.feed.get("[data-testid='unread-divider']").element;
+        const below = room.feed.findAll("[data-message-id]").filter(found => divider.compareDocumentPosition(found.element) & Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(below.map(found => found.attributes("data-message-id"))).toEqual(["2", "3", "4"]);
+    });
+
     test("a conversation with every message deleted stands as an empty one", async () => {
         const words = (view: VueWrapper): string => plain(view.get("[data-testid='feed-content']").text());
         const empty = await openRoom([], isChannel, { props: about });

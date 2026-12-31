@@ -833,7 +833,7 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
     }
 
     /**
-     * Takes a message withdrawn since the newest page was read out of what that page counted
+     * Takes a message deleted since the newest page was read out of what that page counted
      * unread, so the New line's strip never counts one nobody can read. A hundred is the most the
      * platform counts and stands for more, so it stays.
      */
@@ -864,7 +864,8 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         for (const message of held) {
             update(message, true);
         }
-        if (wasNews && !isPageNews(held[0])) {
+        // one a moderator hides keeps its row and can come back, so only a deleted one is taken out
+        if (wasNews && held[0].deleted_at) {
             uncount(channelId, id);
         }
     },

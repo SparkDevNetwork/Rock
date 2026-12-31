@@ -345,6 +345,15 @@ describe("the results", () => {
         expect(w.text()).toContain("No results for “hike”");
     });
 
+    test("every result read so far deleted, with more waiting, offers those and never says there are none", async () => {
+        const gone = result(1, today);
+        Object.assign(gone.message, { body: null, pieces: null, deleted_at: today.toISOString() });
+        const w = draw(state({ rows: [gone], hasMore: true, cursor: "k1.1" }));
+
+        expect(w.find("[data-testid='search-empty']").exists()).toBe(false);
+        expect(w.get("[data-testid='search-more']").text()).toContain("Load more results");
+    });
+
     test("are drawn in the answer's order with no day headings, the date in each row's time", () => {
         const w = draw(state({ rows: [result(3, today), result(9, lastYear), result(5, oct3)] }));
 

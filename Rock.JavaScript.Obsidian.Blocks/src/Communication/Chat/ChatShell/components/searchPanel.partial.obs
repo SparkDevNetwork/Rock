@@ -9,7 +9,7 @@
                :error="failure"
                :failedText="failedText"
                :skeletonCount="3"
-               :isEmpty="isFiles ? files.rows.length === 0 && (!files.error || isHeldByConnection(files.error, connection)) : results.length === 0 && (!search.error || isHeldByConnection(search.error, connection))"
+               :isEmpty="isFiles ? files.rows.length === 0 && (!files.error || isHeldByConnection(files.error, connection)) : results.length === 0 && (!search.hasMore || search.isShortPage) && (!search.error || isHeldByConnection(search.error, connection))"
                :emptyIcon="isFiles ? 'file' : 'search'"
                :emptyTitle="empty.title"
                :emptyText="empty.text"

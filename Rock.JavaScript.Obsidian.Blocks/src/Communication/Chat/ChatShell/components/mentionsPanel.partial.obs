@@ -9,7 +9,7 @@
                :isRefreshing="isRefreshing"
                :error="error"
                :skeletonCount="4"
-               :isEmpty="drawnRows.length === 0"
+               :isEmpty="drawnRows.length === 0 && !hasMore"
                emptyIcon="at"
                emptyTitle="No mentions yet"
                emptyText="When someone @mentions you or uses @all, it shows up here so you can jump straight to it."
