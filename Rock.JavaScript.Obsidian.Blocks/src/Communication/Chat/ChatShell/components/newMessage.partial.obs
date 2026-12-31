@@ -6,28 +6,17 @@
          role="region"
          :aria-labelledby="titleId"
          data-testid="new-message-view">
-        <header class="chat-nd-hdr">
-            <IconButton v-if="isPhone"
-                        class="chat-nd-back"
-                        icon="left"
-                        label="Back to conversations"
-                        data-focus-stop="view-back"
-                        data-testid="nd-back"
-                        @click="emit('back')" />
-            <span class="chat-nd-hdr-ic" aria-hidden="true"><Icon name="compose" /></span>
-            <div class="chat-nd-hdr-title">
-                <b :id="titleId" data-testid="nd-title">New message</b>
-                <span class="chat-nd-hdr-sub" data-testid="nd-subtitle">{{ subtitle }}</span>
-            </div>
-            <div class="chat-nd-hdr-actions">
-                <IconButton v-if="!isPhone"
-                            icon="x"
-                            label="Close New message"
-                            tooltip="Close"
-                            data-testid="nd-close"
-                            @click="emit('close')" />
-            </div>
-        </header>
+        <PageHeader title="New message"
+                    :subtitle="subtitle"
+                    :titleId="titleId"
+                    icon="compose"
+                    :backLabel="isPhone ? 'Back to conversations' : null"
+                    closeLabel="Close New message"
+                    closeTooltip="Close"
+                    place="view"
+                    name="nd"
+                    @back="emit('back')"
+                    @close="emit('close')" />
 
         <div class="chat-nd-to">
             <PeoplePicker ref="pickerElement"
@@ -37,7 +26,7 @@
                           :isSearching="isSearching"
                           :searchError="searchError"
                           :max="maxOthers"
-                          :isDisabled="isLocked"
+                          :isDisabled="draft?.status === 'starting'"
                           label="To:"
                           placeholder="Type a name"
                           :isAutofocus="isFieldFocusedFirst"
@@ -47,7 +36,7 @@
                           :count="count"
                           :retry="retrySearch"
                           :campusNames="campusNames"
-                          :suggestions="suggestedPeople.length > 0 ? { heading: 'Recent', people: suggestedPeople } : null"
+                          :suggestions="suggestedPeople?.length ? { heading: 'Recent', people: suggestedPeople } : null"
                           prefix="nd"
                           labelTestId="nd-to-label"
                           inputTestId="nd-to-input"
@@ -63,8 +52,13 @@
         </div>
 
         <div class="chat-nd-body">
-            <!-- Nothing yet: the focused field and the subtitle say what to do. -->
-            <div v-if="chosen.length === 0" class="chat-nd-scroll" data-testid="nd-empty"></div>
+            <!-- Nobody yet: the people offered under the field say what to do, or with nobody to offer, these words. -->
+            <div v-if="chosen.length === 0" class="chat-nd-scroll" data-testid="nd-empty">
+                <EmptyState v-if="suggestedPeople?.length === 0"
+                            icon="compose"
+                            title="Start a conversation"
+                            :text="`Choose one person for a private conversation, or up to ${maxOthers} for a group.`" />
+            </div>
 
             <div v-else-if="lookup.status === 'failed' && error" class="chat-nd-refused-wrap">
                 <InlineNotice :note="{ kind: 'error', text: error, retry: () => emit('retryLookup') }" />
@@ -95,21 +89,24 @@
                     <slot name="history" />
                 </div>
 
-                <div v-else class="chat-nd-scroll">
-                    <p v-if="isFound && recent && recent.length === 0" class="chat-nd-none" data-testid="nd-history-empty">No messages yet.</p>
+                <div v-else-if="isFound" class="chat-nd-scroll">
+                    <p v-if="recent" class="chat-nd-none" data-testid="nd-history-empty">No messages yet.</p>
+                </div>
 
-                    <!-- The start of the conversation, which it keeps at its top once the message is sent. -->
-                    <ChannelIntro v-if="!isFound" class="chat-nd-start" :title="startTitle" :people="chosen" />
-
-                    <!-- The first message on its way, in the Conversational look its conversation will have. -->
-                    <div v-if="pendingPhase" class="chat-nd-pend" data-testid="nd-pending">
-                        <div class="chat-nd-bubble">{{ pendingText }}</div>
-                        <div v-if="isPhaseShown" class="chat-nd-meta" data-testid="nd-phase">
-                            <template v-if="pendingPhase === 'asking'"><span class="chat-spinner"></span>Starting your conversation…</template>
-                            <template v-else-if="pendingPhase === 'waiting'"><Icon name="clock" size="xs" />Still setting it up…</template>
-                            <template v-else><Icon name="clock" size="xs" />Sending…</template>
-                        </div>
-                    </div>
+                <!--
+                    The conversation it becomes, drawn by the conversation's own feed from the row it
+                    will have: its beginning, and the first message once sent, which stand as they are
+                    when the room takes this view's place.
+                -->
+                <div v-else class="chat-nd-hist" data-testid="nd-start">
+                    <MessageFeed :timeline="noMessages"
+                                 :pending="firstMessage"
+                                 :sidebarRow="startRow"
+                                 :isDirectMessage="chosen.length === 1"
+                                 isEntering
+                                 isTopOpen
+                                 @retry="onRetry"
+                                 @discard="onDelete" />
                 </div>
 
                 <div v-if="refusedText" class="chat-nd-refused-wrap">
@@ -128,7 +125,7 @@
                 <slot v-if="$slots.composer" name="composer" />
                 <!-- The conversation's own composer, this view's hint in its foot in place of the key hint. -->
                 <Composer v-else
-                          :title="isFound ? foundTitle : startTitle"
+                          :title="isFound ? foundTitle : startRow.title"
                           :isDisabled="isLocked"
                           :isLocked="isServiceLocked"
                           :lockedReason="lockedReason"
@@ -137,6 +134,9 @@
                           :emojiSource="emojiSource"
                           conversationKey="new-message"
                           :busyPerson="busyPerson"
+                          :sendFailure="failure"
+                          @retryFailed="onRetry"
+                          @discardFailed="onDelete"
                           @vue:mounted="onComposerMounted"
                           @send="onSend"
                           @update:text="onText"
@@ -163,72 +163,6 @@
     flex-direction: column;
     min-height: 0;
     background: var(--chat-surface);
-}
-
-/* The conversation header's own frame, as Browse channels draws it, so the rules align across the columns. */
-.chat-nd-hdr {
-    display: flex;
-    flex: none;
-    gap: 12px;
-    align-items: center;
-    height: 64px;
-    padding: 0 12px 0 20px;
-    background: var(--chat-surface);
-    border-bottom: 1px solid var(--chat-line);
-}
-
-.chat-nd.is-phone .chat-nd-hdr {
-    padding-left: 12px;
-}
-
-/* Back's hover disc stands out past the header's gutter, so its glyph lines up with the title's edge. */
-.chat-nd-hdr .chat-nd-back {
-    margin-left: -8px;
-}
-
-.chat-nd-hdr-ic {
-    --chat-ic-size: 19px;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    color: var(--chat-brand-ink);
-    background: var(--chat-brand-tint);
-    border-radius: var(--chat-r-surface);
-}
-
-.chat-nd-hdr-title {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.25;
-}
-
-.chat-nd-hdr-title b {
-    overflow: hidden;
-    font-size: var(--chat-fs-title);
-    font-weight: 700;
-    letter-spacing: -.01em;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.chat-nd-hdr-sub {
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-/* Close's place; kept on a phone, where Back stands in for Close, so the title keeps the same room. */
-.chat-nd-hdr-actions {
-    display: flex;
-    gap: 2px;
-    align-items: center;
-    margin-left: auto;
 }
 
 /* Above the body, so the suggestions it drops over the start block stay on top. */
@@ -276,10 +210,6 @@
     font-size: var(--chat-fs-ui);
     color: var(--chat-muted);
     text-align: center;
-}
-
-.chat-nd-start {
-    animation: chat-enter var(--chat-t-msg) var(--chat-ease-in);
 }
 
 .chat-nd-look {
@@ -337,50 +267,6 @@
     color: var(--chat-muted);
 }
 
-/* The pending message: the person's own bubble at the right, its phase under it, set as the feed sets its own messages. */
-.chat-nd-pend {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    padding: 14px 20px 0 64px;
-}
-
-.chat-nd.is-phone .chat-nd-pend {
-    padding-right: 12px;
-    padding-left: 44px;
-}
-
-.chat-nd-bubble {
-    min-width: 0;
-    max-width: 100%;
-    padding: 6px 13px 7px;
-    font-size: var(--chat-fs-message);
-    line-height: 1.45;
-    color: var(--chat-text);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--chat-brand-tint);
-    border-radius: var(--chat-r-bubble);
-    box-shadow: inset 0 0 0 1px var(--chat-own-hairline);
-}
-
-.chat-nd-meta {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    min-height: 16px;
-    padding: 1px 12px 0;
-    margin-top: 2px;
-    font-size: var(--chat-fs-small);
-    color: var(--chat-muted);
-}
-
-.chat-nd-meta .chat-spinner {
-    width: 10px;
-    height: 10px;
-    border-width: 1.5px;
-}
-
 /* The refusal sits at the top of the composer, inside its gutter. */
 .chat-nd-refused-wrap {
     flex: none;
@@ -420,23 +306,25 @@
     import { newGuid } from "@Obsidian/Utility/guid";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
-    import ChannelIntro from "./channelIntro.partial.obs";
     import Composer from "./composer.partial.obs";
+    import MessageFeed from "./messageFeed.partial.obs";
     import { PickerSource } from "./emojiPicker.partial.obs";
-    import { DirectMessageDraft, DirectMessageLookup, DraftPhase, isTextKeptOnSend, PersonRow } from "../composables/useDirectMessage.partial";
+    import { DirectMessageDraft, DirectMessageLookup, isTextKeptOnSend, PersonRow } from "../composables/useDirectMessage.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
-    import { useSlowSend } from "../composables/useSend.partial";
+    import { TimelineState } from "../composables/useHistory.partial";
+    import { startedRow } from "../composables/useRooms.partial";
+    import { sendFailure, SendFailure } from "../composables/useSend.partial";
     import { isConnectionCause, peopleSearchFailed } from "../errors.partial";
-    import { startedTitle } from "../stores/channelStore.partial";
     import { useSendKeys } from "../shortcuts.partial";
-    import { ChatError, TimelineMessage } from "../types.partial";
+    import { ChatError, PendingMessage, SidebarRow, TimelineMessage } from "../types.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import Button from "../ui/button.partial.obs";
     import GroupFace from "../ui/groupFace.partial.obs";
     import Icon from "../ui/icon.partial.obs";
-    import IconButton from "../ui/iconButton.partial.obs";
+    import EmptyState from "../ui/emptyState.partial.obs";
+    import PageHeader from "../ui/pageHeader.partial.obs";
     import PeoplePicker from "../ui/peoplePicker.partial.obs";
     import { useChatSession } from "../chatSession.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
@@ -468,10 +356,10 @@
 
         /**
          * Recent: the people of the newest two-person conversations, offered while To: is empty;
-         * none by default.
+         * none by default, and null while the sidebar that names them is still loading.
          */
         suggestedPeople: {
-            type: Array as PropType<PersonRow[]>,
+            type: Array as PropType<PersonRow[] | null>,
             default: () => []
         },
 
@@ -559,6 +447,9 @@
 
     // #region Values
 
+    /** A conversation nobody has written in, read to its start. */
+    const noMessages: TimelineState = { messages: [], isLoaded: true, loadError: null, pagesRead: 0, hasMore: false, readCursor: null, unreadCount: 0, firstUnreadId: null, isBehind: false, verifiedThrough: null, rev: null };
+
     const titleId = `chat-nd-title-${newGuid()}`;
 
     const viewElement = ref<HTMLElement>();
@@ -573,9 +464,6 @@
      */
     const search = useLatestSearch<PersonRow[]>(text => props.search(text), { isSearchable: text => text !== "" });
 
-    /** The text of the message sent, which the pending message draws while the box moves on. */
-    const sentText = ref<string | null>(null);
-
     /** The chat's one voice, which says what changed out of sight. */
     const announcer = useAnnouncer();
 
@@ -585,16 +473,6 @@
      */
     const isFieldFocusedFirst = props.chosen.length === 0;
     let isEditorFocusOwed = !isFieldFocusedFirst;
-
-    /**
-     * What each phase of the first message on its way says to a screen reader, as its line under
-     * the message reads. A failure is said by the refusal over the composer.
-     */
-    const phaseWords: Record<NonNullable<DraftPhase>, string> = {
-        asking: "Starting your conversation…",
-        waiting: "Still setting it up…",
-        trying: "Sending…"
-    };
 
     // #endregion Values
 
@@ -629,14 +507,21 @@
     /** Whether the pause is running or its search has not answered. */
     const isSearching = computed((): boolean => search.busy);
 
-    const isLocked = computed((): boolean => props.draft?.status === "starting");
+    /** The first message, on its way or not sent, as its conversation's feed draws a send. */
+    const firstMessage = computed((): PendingMessage[] => props.draft?.message ? [props.draft.message] : []);
+
+    /** What the strip over the box says of a first message not sent, or null. */
+    const failure = computed((): SendFailure | null => sendFailure(firstMessage.value));
+
+    /** Nothing more can be written to the people until their first message has gone or been deleted. */
+    const isLocked = computed((): boolean => firstMessage.value.length > 0);
 
     const isFound = computed((): boolean => props.lookup.status === "found");
 
     /** Whether the lookup has said what the people chosen have, which the composer waits for. */
     const isAnswered = computed((): boolean => props.lookup.status === "found" || props.lookup.status === "new");
 
-    const subtitle = computed((): string => {
+    const subtitle = computed((): string | null => {
         if (props.chosen.length === 0) {
             return `Choose up to ${props.maxOthers} people`;
         }
@@ -645,12 +530,13 @@
             return "You already have this conversation";
         }
 
-        // The people chosen, never the person choosing, as every count in the view is.
-        return props.chosen.length === 1 ? "New conversation" : `You and ${props.chosen.length} others`;
+        // One person is named by the page itself. A group counts the people chosen, never the
+        // person choosing, as every count in the view does.
+        return props.chosen.length === 1 ? null : `You and ${props.chosen.length} others`;
     });
 
-    /** The title the sidebar will give the new conversation, so the name never changes as it starts. */
-    const startTitle = computed((): string => startedTitle(props.chosen));
+    /** The row the new conversation opens with, so its name and faces never change as it starts. */
+    const startRow = computed((): SidebarRow => startedRow("", props.chosen));
 
     /** The people chosen, the one face or the group's mark the found strip draws. */
     const faces = computed((): AvatarPerson[] => props.chosen.map(faceOf));
@@ -682,16 +568,6 @@
     const count = computed((): string => props.chosen.length >= 6 ? `${props.chosen.length} of ${props.maxOthers}` : "");
 
     const capWords = computed((): string => `${props.maxOthers} is the most for one conversation.`);
-
-    const pendingPhase = computed(() => props.draft?.phase ?? null);
-
-    // The whole busy span of a first send (asking, waiting, trying) is quiet for its first second,
-    // timed from the send's start the draft carries, as a conversation's Sending… is; after that
-    // whichever phase is current is drawn and told.
-    const slowKeys = useSlowSend(() => [{ localId: "first-message", status: pendingPhase.value ? "sending" : "failed", startedAt: props.draft?.startedAt }]);
-    const isPhaseShown = computed(() => pendingPhase.value !== null && slowKeys.has("first-message"));
-
-    const pendingText = computed((): string => sentText.value ?? props.draft?.body ?? "");
 
     const refusedText = computed((): string | null => props.refused?.text ?? props.error);
 
@@ -770,8 +646,16 @@
     }
 
     function onSend(body: string): void {
-        sentText.value = isFound.value ? null : body;
         emit("send", body);
+    }
+
+    /** The same words again, which go under the key they were first sent under. */
+    function onRetry(): void {
+        firstMessage.value.forEach(({ body }) => emit("send", body));
+    }
+
+    function onDelete(): void {
+        emit("edit", "");
     }
 
     // #endregion Event Handlers
@@ -826,19 +710,10 @@
 
     // #region Watchers
 
-    // A first message that is over, sent or refused, takes its text off the pending message; a
-    // refusal puts it back in the box through the draft.
-    watch(pendingPhase, phase => {
-        if (!phase) {
-            sentText.value = null;
-        }
-    });
-
-    // Each phase it is drawn in is told, since it is drawn under a message the person is not
-    // looking at; the same rule as the drawing, so sound and screen agree.
-    watch(() => isPhaseShown.value ? pendingPhase.value : null, phase => {
-        if (phase) {
-            announce(phaseWords[phase]);
+    // Said as it happens, as the strip over the box reads.
+    watch(failure, failed => {
+        if (failed) {
+            announcer.announce(`Your message wasn't sent. ${failed.reason?.besideRetry ?? ""}`.trim(), "assertive");
         }
     });
 

@@ -231,7 +231,7 @@ export type ShellState = {
     errors: ChatError[];
 
     /** Each explicit choice, even when the conversation is already open beneath a full view. */
-    conversationChoice: { channelId: string, position: "newest" | "resume" } | null;
+    conversationChoice: { channelId: string, position: "newest" | "resume", isContinued?: boolean } | null;
 
     /** The channel on screen. */
     activeChannelId: string | null;
@@ -1569,13 +1569,21 @@ export function createChatShell(options: ShellOptions): ChatShell {
         startConversation: async personAliasGuids => startDirectMessage
             ? startDirectMessage(personAliasGuids)
             : { code: "door.unavailable", channelGuid: null, isPending: false, message: "A conversation cannot be started here.", personAliasGuid: null },
-        // Only an open that put the conversation on screen lets a draft go; a refused one keeps
-        // the person on the draft with their text.
+        readConversation: async channelId => {
+            try {
+                await timelines.loadNewest(channelId);
+                return timelines.state(channelId).isLoaded;
+            }
+            catch {
+                // the wait that follows tries it again, and says why if nothing helps
+                return false;
+            }
+        },
         openChannel: async (channelId, startedWith) => {
             if (startedWith) {
                 rooms.conversationStarted(channelId, startedWith);
             }
-            return (await opener.open(channelId)) === "opened";
+            return (await opener.open(channelId, !!startedWith)) === "opened";
         },
         send: async (channelId, body, attempt) => {
             try {

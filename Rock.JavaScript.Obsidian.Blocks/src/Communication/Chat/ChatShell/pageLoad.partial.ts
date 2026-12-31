@@ -809,8 +809,8 @@ export type RoomOpenerDependencies = {
 
 /** Every room put on screen: the page load's first, the person's choices, and closing the one open. */
 export type RoomOpener = {
-    /** Brings a conversation forward and reads it afresh. */
-    open: (channelId: string) => Promise<OpenOutcome>;
+    /** Brings a conversation forward and reads it afresh; continued, it is one New message was already drawing. */
+    open: (channelId: string, isContinued?: boolean) => Promise<OpenOutcome>;
 
     /** Opens a channel the person chose, as ensureOpen does, closing a new conversation's draft. */
     select: (channelId: string) => Promise<OpenOutcome>;
@@ -1072,7 +1072,7 @@ export function createRoomOpener(dependencies: RoomOpenerDependencies): RoomOpen
     }
 
     return {
-        open: channelId => choose({ channelId, position: "newest" }),
+        open: (channelId, isContinued = false) => choose({ channelId, position: "newest", isContinued }),
         select: channelId => choose({ channelId, position: "resume" }),
         ensureOpen,
         listed: (): void => {

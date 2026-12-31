@@ -65,7 +65,17 @@ const existing = "c0000005-0000-4000-8000-000000000000";
 const found: DirectMessageLookup = { status: "found", channelId: existing, isSlow: false };
 
 function draftFor(people: PersonRow[], overrides: Partial<DirectMessageDraft> = {}): DirectMessageDraft {
-    return { people, body: "", status: "draft", channelGuid: null, phase: null, ...overrides };
+    return { people, body: "", status: "draft", channelGuid: null, phase: null, message: null, ...overrides };
+}
+
+/** A draft whose first message is on its way, or was not sent. */
+function sentDraft(people: PersonRow[], status: "sending" | "failed", startedAt?: number): DirectMessageDraft {
+    const reason = { alone: "The conversation isn't ready yet. Try again in a moment.", besideRetry: "The conversation isn't ready yet.", canRetry: true };
+    return draftFor(people, {
+        body: "hello",
+        status: status === "failed" ? "failed" : "starting",
+        message: { localId: "b0000001-0000-4000-8000-000000000000", channelId: "", body: "hello", status, startedAt, errorCode: null, isFirstMessage: true, ...(status === "failed" ? { reason } : {}) }
+    });
 }
 
 // #endregion Fixtures
@@ -86,7 +96,7 @@ function mountView(props: Record<string, unknown> = {}): VueWrapper {
             lookup: idle,
             foundTitle: null,
             draft: null,
-            boxText: draft?.phase ? "" : draft?.body ?? "",
+            boxText: draft?.message ? "" : draft?.body ?? "",
             onEdit: (boxText: string) => wrapper?.setProps({ boxText }),
             error: null,
             refused: null,
@@ -269,7 +279,8 @@ describe("the box after a first message", () => {
             search: async () => ({ ok: true, people: [anna, caleb] }),
             findConversation: async () => ({ ok: true, channelId: null }),
             startConversation: async () => ({ code: "ok", channelGuid: existing, isPending: false, message: null, personAliasGuid: null }),
-            openChannel: () => false,
+            readConversation: async () => false,
+            openChannel: () => true,
             send: async (_channelId, body, attempt) => {
                 tries.push({ body, key: attempt?.localId });
                 return false;
@@ -295,8 +306,8 @@ describe("the box after a first message", () => {
         const { w, dm } = await start({
             findConversation: async people => ({ ok: true, channelId: people.length === 2 && kind === "found" ? existing : null })
         });
-        expect(w.find("[data-testid='nd-pending']").exists()).toBe(false);
-        expect(editor(w).textContent).toBe("Old words");
+        expect(w.get("[data-testid='nd-start'] .chat-grp").text()).toContain("Old words");
+        expect(editor(w).textContent).toBe("");
         dm.choose(caleb);
         await settle();
         expect(dm.lookup.status).toBe(kind);
@@ -308,23 +319,31 @@ describe("the box after a first message", () => {
         expect(editor(w).textContent).toBe("");
     });
 
-    test.each([["Old words", true], ["Old words edited", false]])("Enter on '%s' sends what the box holds, under the first key: %s", async (text, isSame) => {
+    test.each([["Old words", true], ["Old words edited", false]])("'%s' after a failure, by Try again or from the box of people chosen again, goes under the first key: %s", async (text, isSame) => {
         const holdText = jest.fn();
         let ready = false;
         const keys: (string | undefined)[] = [];
         const bodies: string[] = [];
-        const { w } = await start({
+        const { w, dm } = await start({
             holdText,
-            openChannel: () => ready,
+            readConversation: async () => ready,
             send: async (_channelId, body, attempt) => {
                 keys.push(attempt.localId);
                 bodies.push(body);
                 return ready;
             }
         });
-        await typeMessage(w, text);
         ready = true;
-        await w.get("form").trigger("submit");
+        if (isSame) {
+            await w.get("[data-testid='composer-failed-retry']").trigger("click");
+        }
+        else {
+            dm.close();
+            dm.begin([anna]);
+            await settle();
+            await typeMessage(w, text);
+            await w.get("form").trigger("submit");
+        }
         await flushPromises();
         expect(bodies[bodies.length - 1]).toBe(text);
         expect(keys[keys.length - 1] === keys[0]).toBe(isSame);
@@ -390,28 +409,9 @@ describe("the header", () => {
         expect(w.emitted("back")).toHaveLength(1);
     });
 
-    // The view's own rule pulls Back out past the header's gutter; a scoped rule reaches the
-    // button only when the button carries the view's scope. The test build compiles no scope, so
-    // the view is given one here.
-    test("places Back by its own rule, which reaches the button", () => {
-        const scoped = NewMessage as unknown as { __scopeId?: string };
-        scoped.__scopeId = "data-v-nd";
-        try {
-            const back = mountView({ isPhone: true }).get("[data-testid='nd-back']");
-
-            expect(back.element.tagName).toBe("BUTTON");
-            expect(back.classes()).toContain("chat-nd-back");
-            expect(back.attributes()).toHaveProperty("data-v-nd");
-        }
-        finally {
-            delete scoped.__scopeId;
-        }
-    });
-
     test.each([
         ["nothing chosen", {}, "Choose up to 8 people"],
         ["nothing chosen where the platform's group size is 3", { maxOthers: 3 }, "Choose up to 3 people"],
-        ["one person new", { chosen: [anna], lookup: fresh, draft: draftFor([anna]) }, "New conversation"],
         // every count is the people chosen, never the person choosing them
         ["a new group", { chosen: [anna, caleb, hannah], lookup: fresh, draft: draftFor([anna, caleb, hannah]) }, "You and 3 others"],
         ["a conversation they have", { chosen: [anna], lookup: found, foundTitle: "Anna Reyes" }, "You already have this conversation"]
@@ -419,6 +419,10 @@ describe("the header", () => {
         const w = mountView(props);
 
         expect(w.get("[data-testid='nd-subtitle']").text()).toBe(subtitle);
+    });
+
+    test("one person new has no line under the title, which would only say it again", () => {
+        expect(mountView({ chosen: [anna], lookup: fresh, draft: draftFor([anna]) }).find("[data-testid='nd-subtitle']").exists()).toBe(false);
     });
 });
 
@@ -743,10 +747,16 @@ describe("the keys in the To field", () => {
 });
 
 describe("the body", () => {
-    // The approved New message draws nothing under the field before anyone is chosen: the focused
-    // field and the subtitle, "Choose up to 8 people", say it, and words there repeated the subtitle.
-    test("with nothing chosen, draws nothing under the field, the subtitle saying what to do", () => {
-        const w = mountView();
+    test("with nobody to offer, says what can be started rather than nothing", () => {
+        expect(mountView({ maxOthers: 5 }).get("[data-testid='nd-empty']").text()).toBe("Start a conversationChoose one person for a private conversation, or up to 5 for a group.");
+    });
+
+    test("says nothing while who there is to offer is still loading, so no words give way to people", () => {
+        expect(mountView({ suggestedPeople: null }).get("[data-testid='nd-empty']").text()).toBe("");
+    });
+
+    test("with nothing chosen and people to offer, draws nothing under the field but them", () => {
+        const w = mountView({ suggestedPeople: [anna] });
 
         const empty = w.get("[data-testid='nd-empty']");
         expect(empty.text()).toBe("");
@@ -857,116 +867,74 @@ describe("the body", () => {
 });
 
 describe("the first message", () => {
-    test.each([
-        ["asking", "Starting your conversation…"],
-        ["waiting", "Still setting it up…"],
-        ["trying", "Sending…"]
-    ] as const)("draws its phase on the pending message: %s", (phase, words) => {
-        // started long enough ago that Sending… is no longer held back
-        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase, startedAt: Date.now() - 5000 }) });
+    const row = (w: VueWrapper): DOMWrapper<Element> => w.get("[data-testid='nd-start'] .chat-grp");
 
-        const pending = w.get("[data-testid='nd-pending']");
-        expect(pending.text()).toContain("hello");
-        expect(plain(pending.get("[data-testid='nd-phase']").text())).toBe(words);
+    // One look before and after: the same feed, row and intro its conversation will draw.
+    test("is drawn by the conversation's own feed, under its beginning, as a message on its way", () => {
+        const w = mountView({ chosen: [caleb], lookup: fresh, draft: sentDraft([caleb], "sending", Date.now()) });
+
+        expect(row(w).text()).toContain("hello");
+        expect(w.get("[data-testid='nd-start'] [data-testid='intro-title']").text()).toBe("Caleb Brooks");
+        expect(row(w).find("[data-testid='message-state']").exists()).toBe(false);
     });
 
-    // As in a conversation, timed from the send's start and not from the view's mount.
-    describe("Sending… waits a quiet second from the send's start", () => {
-        beforeEach(() => jest.useFakeTimers());
-        afterEach(() => jest.useRealTimers());
-
-        test("a send that began 600 ms ago says nothing until 1000 ms after it began", async () => {
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying", startedAt: Date.now() - 600 }) });
-
-            expect(w.find("[data-testid='nd-phase']").exists()).toBe(false);
-            expect(w.get("[data-testid='nd-pending']").text()).toContain("hello");
-
+    test("says Sending… a quiet second after the send began, timed from the send and not from the view's mount", async () => {
+        jest.useFakeTimers();
+        try {
+            const w = mountView({ chosen: [caleb], lookup: fresh, draft: sentDraft([caleb], "sending", Date.now() - 600) });
             jest.advanceTimersByTime(399);
             await nextTick();
-            expect(w.find("[data-testid='nd-phase']").exists()).toBe(false);
+            expect(row(w).find("[data-testid='message-state']").exists()).toBe(false);
 
             jest.advanceTimersByTime(1);
             await nextTick();
-            expect(plain(w.get("[data-testid='nd-phase']").text())).toBe("Sending…");
-        });
+            expect(row(w).get("[data-testid='message-state']").text()).toBe("Sending…");
+        }
+        finally {
+            jest.useRealTimers();
+        }
+    });
 
-        test("a send older than a second says Sending… as the view opens", () => {
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying", startedAt: Date.now() - 2500 }) });
+    test("not sent, it offers what any message not sent offers: Try again with the same words, and Delete", async () => {
+        const w = mountView({ chosen: [caleb], lookup: fresh, draft: sentDraft([caleb], "sending", Date.now()) });
+        await w.setProps({ draft: sentDraft([caleb], "failed") });
+        await settle();
 
-            expect(plain(w.get("[data-testid='nd-phase']").text())).toBe("Sending…");
-        });
+        const strip = w.get("[data-testid='composer-failed']");
+        expect(strip.text()).toContain("Your message wasn't sent");
+        expect(strip.text()).toContain("The conversation isn't ready yet.");
+        expect(said("assertive")).toBe("Your message wasn't sent. The conversation isn't ready yet.");
+        expect(row(w).text()).toContain("hello");
+        expect(w.find("[data-testid='nd-refused']").exists()).toBe(false);
 
-        test.each(["asking", "waiting", "trying"] as const)("%s shows nothing and announces nothing until 1000 ms after the send began", async phase => {
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase, startedAt: Date.now() }) });
+        await w.get("[data-testid='composer-failed-retry']").trigger("click");
+        expect(w.emitted("send")).toEqual([["hello"]]);
+        await w.get("[data-testid='composer-failed-discard']").trigger("click");
+        expect(w.emitted("edit")).toEqual([[""]]);
+    });
 
-            jest.advanceTimersByTime(999);
-            await settle();
-            expect(w.find("[data-testid='nd-phase']").exists()).toBe(false);
-            expect(said()).toBe("");
+    test("not sent, the people can still be changed and the box waits for its choice", () => {
+        const w = mountView({ chosen: [caleb], lookup: fresh, draft: sentDraft([caleb], "failed") });
 
-            jest.advanceTimersByTime(1);
-            await settle();
-            const words = { asking: "Starting your conversation…", waiting: "Still setting it up…", trying: "Sending…" }[phase];
-            expect(plain(w.get("[data-testid='nd-phase']").text())).toBe(words);
-            expect(said()).toBe(words);
-        });
+        expect(field(w).disabled).toBe(false);
+        expect(editor(w).getAttribute("contenteditable")).toBe("false");
+    });
 
-        test("a phase change after the quiet second shows and is announced at once", async () => {
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "asking", startedAt: Date.now() }) });
-            jest.advanceTimersByTime(1000);
-            await settle();
+    // The order they were chosen in is the To field's alone.
+    test("a group is named as its conversation will be, by first name, four at most", () => {
+        const six = ["Ted", "Alisha", "Hector", "Bradley", "Rachel", "Naomi"].map((name, index) => person(index + 1, name, "Lee"));
+        const w = mountView({ chosen: six, lookup: fresh, draft: draftFor(six) });
 
-            await w.setProps({ draft: draftFor([caleb], { body: "hello", status: "starting", phase: "waiting", startedAt: Date.now() - 1000 }) });
-            await settle();
-
-            expect(plain(w.get("[data-testid='nd-phase']").text())).toBe("Still setting it up…");
-            expect(said()).toBe("Still setting it up…");
-        });
-
-        test("a phase change inside the quiet second stays quiet, then says the current phase", async () => {
-            const startedAt = Date.now();
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "asking", startedAt }) });
-            jest.advanceTimersByTime(500);
-            await w.setProps({ draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying", startedAt }) });
-            await settle();
-            expect(w.find("[data-testid='nd-phase']").exists()).toBe(false);
-            expect(said()).toBe("");
-
-            jest.advanceTimersByTime(500);
-            await settle();
-            expect(plain(w.get("[data-testid='nd-phase']").text())).toBe("Sending…");
-            expect(said()).toBe("Sending…");
-        });
-
-        test("a failure inside the quiet second shows at once, over the words", async () => {
-            const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying", startedAt: Date.now() }) });
-            jest.advanceTimersByTime(200);
-            await w.setProps({ draft: draftFor([caleb], { body: "hello" }), boxText: "hello", error: "The conversation is not ready yet." });
-            await settle();
-
-            const reason = w.get("[data-testid='nd-refused']");
-            expect(reason.text()).toBe("The conversation is not ready yet.");
-            expect(reason.element.closest(".sr-only, [aria-hidden='true']")).toBeNull();
-            expect(editor(w).textContent).toBe("hello");
-        });
+        expect(w.get("[data-testid='intro-title']").text()).toBe("Alisha, Bradley, Hector, Naomi and 2 more");
+        expect(w.findComponent(Composer).props("title")).toBe("Alisha, Bradley, Hector, Naomi and 2 more");
     });
 
     test("locks the To field and its chips while it is on its way, and says why", () => {
-        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "asking" }) });
+        const w = mountView({ chosen: [caleb], lookup: fresh, draft: sentDraft([caleb], "sending") });
 
         expect(field(w).disabled).toBe(true);
         expect(w.get("[data-testid='nd-chip-remove']").attributes("disabled")).toBeDefined();
         expect(w.get("[data-testid='nd-hint']").text()).toBe("You can send more once the conversation starts.");
-    });
-
-    test("failed: the words are in the box again under the reason, with nothing marked Not sent", () => {
-        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello" }), error: "The conversation is not ready yet." });
-
-        expect(w.find("[data-testid='nd-pending']").exists()).toBe(false);
-        expect(w.find("[data-testid='composer-failed']").exists()).toBe(false);
-        expect(w.get("[data-testid='nd-refused']").text()).toBe("The conversation is not ready yet.");
-        expect(editor(w).textContent).toBe("hello");
-        expect(field(w).disabled).toBe(false);
     });
 
     test("refused for a person: a strip with the door's sentence offers to take them out by first name, the text kept", async () => {
@@ -1066,32 +1034,6 @@ describe("what a screen reader is told", () => {
         expect(w.emitted("unchoose")).toEqual([[caleb.person_alias_guid]]);
         expect(said()).toBe("Removed Caleb Brooks.");
     });
-
-    test.each([
-        ["asking", "Starting your conversation…"],
-        ["waiting", "Still setting it up…"],
-        ["trying", "Sending…"]
-    ] as const)("each phase of the first message is told as it comes: %s", async (phase, words) => {
-        const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello" }) });
-
-        // The phase is told once it is shown, a quiet second after the send began.
-        await w.setProps({ draft: draftFor([caleb], { body: "hello", status: "starting", phase, startedAt: Date.now() - 5000 }) });
-        await settle();
-
-        expect(said()).toBe(words);
-    });
-});
-
-// A failure is said once, assertively, by its strip; the view's own polite line says nothing over it.
-test("a first message that fails is said by its strip, not the view's line", async () => {
-    const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb], { body: "hello", status: "starting", phase: "trying" }) });
-    await settle();
-
-    await w.setProps({ draft: draftFor([caleb], { body: "hello" }), error: "The conversation is not ready yet." });
-    await settle();
-
-    expect(said("assertive")).toBe("The conversation is not ready yet.");
-    expect(said()).toBe("");
 });
 
 describe("the conversation found", () => {
@@ -1223,8 +1165,9 @@ describe("a refused start", () => {
             findConversation: async () => ({ ok: true, channelId: null }),
             startConversation: async () => {
                 await answer;
-                return { code: "door.unavailable", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null };
+                return { code: "door.forbidden", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null };
             },
+            readConversation: async () => true,
             openChannel: () => true,
             send: async () => true,
             limits: () => ({ dm_max_others: 8 })
@@ -1237,7 +1180,7 @@ describe("a refused start", () => {
         await w.get("[data-testid='new-message-view'] form").trigger("submit");
         await settle();
         expect(editor(w).textContent).toBe("");
-        expect(w.get("[data-testid='nd-pending']").text()).toContain("Want to help Saturday?");
+        expect(w.get("[data-testid='nd-start'] .chat-grp").text()).toContain("Want to help Saturday?");
         refuse();
         await settle();
 

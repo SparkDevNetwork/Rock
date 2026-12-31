@@ -3773,7 +3773,8 @@ describe("a direct message's first message", () => {
         await sending;
         await settle();
 
-        expect(h.shell.state.activeChannelId).toBeNull();
+        // nothing of it was shown, so the conversation under New message stands
+        expect(h.shell.state.activeChannelId).toBe(channelA);
         expect(h.shell.directMessages.draft?.body).toBe("hello");
         expect(h.shell.directMessages.draft?.status).toBe("starting");
         expect(h.sent).toEqual([]);
@@ -3834,10 +3835,10 @@ describe("a direct message's first message", () => {
                 await jest.advanceTimersByTimeAsync(40000);
             }
             expect(h.shell.sender.pending(created)).toEqual([]);
-            expect(dm.boxText).toBe("Old words");
+            expect(dm.draft?.message).toMatchObject({ body: "Old words", status: "failed" });
 
             const before = h.sent.length;
-            const again = dm.sendFirst(dm.boxText);
+            const again = dm.sendFirst("Old words");
             await settle();
             if (outcome === "another room chosen") {
                 void h.shell.selectChannel(channelB);
@@ -5838,6 +5839,8 @@ describe("a conversation switch with a message's editor or delete confirm open",
             h.shell.directMessages.begin([{ person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Bo", last_name: "Picked", avatar_url: null }]);
             await settle();
             void h.shell.directMessages.sendFirst("hello");
+            await settle();
+            answerHistory(h, created, 0);
         }]
     ])("%s closes the editor, drops the edit's late answer and closes the delete confirm", async (_what, leave) => {
         const h = await started({
@@ -10232,7 +10235,11 @@ describe("the live sidebar", () => {
 
             door({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
             await settle();
-            // the header draws from the stand-in while the conversation's first page is on its way
+            // the room opens, on its stand-in, once its first page is read
+            expect(h.shell.state.activeChannelId).toBe(channelA);
+            answerHistory(h, created, 0);
+            await settle();
+            expect(h.shell.state.activeChannelId).toBe(created);
             expect(h.shell.channels.rows.find(r => r.channel_id === created)).toEqual(expect.objectContaining({ title: "Bo Picked", room_kind: "person" }));
             answerHistory(h, created, 0);
             await sending;

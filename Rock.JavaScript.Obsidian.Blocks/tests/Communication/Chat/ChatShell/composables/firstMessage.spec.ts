@@ -151,6 +151,7 @@ function world(answers: Answers, stored: Record<string, string> = {}, posted: Po
                 rooms[roomOf(people)] = idOf(people);
                 return { code: "ok", channelGuid: idOf(people), isPending: isFirst && answers.rock === "pending", message: null, personAliasGuid: null };
             },
+            readConversation: async () => true,
             // Opening a conversation closes New message, as the shell's opener does.
             openChannel: async room => {
                 dm.close();
@@ -182,7 +183,13 @@ async function write(tab: Tab, people: PersonRow[]): Promise<void> {
 const actions = ["does nothing", "sends again", "deletes", "changes the words", "adds a person"] as const;
 type Action = typeof actions[number];
 
-/** What the person does with the message as this tab shows it: in New message's box, or not sent in its conversation. */
+/** The words New message shows: in its box, or on the first message's row when it was not sent. */
+function shownIn({ dm }: Tab): string {
+    const message = dm.draft?.message;
+    return message?.status === "failed" ? message.body : dm.boxText;
+}
+
+/** What the person does with the message as this tab shows it: in New message, or not sent in its conversation. */
 async function act(tab: Tab, room: string, action: Action): Promise<void> {
     if (action === "does nothing") {
         return;
@@ -198,7 +205,7 @@ async function act(tab: Tab, room: string, action: Action): Promise<void> {
     if (tab.dm.chosen.length === 0) {
         await write(tab, [ann]);
     }
-    const hadWords = tab.dm.boxText !== "" || !!row;
+    const hadWords = shownIn(tab) !== "" || !!row;
     if (action === "deletes") {
         tab.dm.edit("");
     }
@@ -214,8 +221,8 @@ async function act(tab: Tab, room: string, action: Action): Promise<void> {
         await settle();
         void tab.dm.sendFirst(tab.dm.boxText);
     }
-    else if (tab.dm.boxText) {
-        void tab.dm.sendFirst(tab.dm.boxText);
+    else if (shownIn(tab)) {
+        void tab.dm.sendFirst(shownIn(tab));
     }
 }
 
@@ -462,7 +469,7 @@ test("a late retry to one person leaves the same words typed to another", async 
     const tab = w.tab();
     await write(tab, [ann]);
     await tab.dm.sendFirst(words);
-    expect(tab.dm.boxText).toBe(words);
+    expect(shownIn(tab)).toBe(words);
     const retry = tab.dm.sendFirst(words);
     await settle();
     expect(postedTo(w, [ann], words)).toBe(1);

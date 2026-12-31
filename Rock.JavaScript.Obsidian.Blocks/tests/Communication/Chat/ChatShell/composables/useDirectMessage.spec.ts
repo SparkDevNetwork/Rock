@@ -20,6 +20,7 @@
 import {
     createDirectMessages,
     DirectMessageDependencies,
+    DirectMessages,
     DoorResult,
     isNewMessageShown,
     isTextKeptOnSend,
@@ -27,6 +28,7 @@ import {
     reachLooks,
     recentPeople
 } from "../../../../../src/Communication/Chat/ChatShell/composables/useDirectMessage.partial";
+import { createDrafts, Drafts, peoplePlace } from "../../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
 import { MessageRevisions } from "../../../../../src/Communication/Chat/ChatShell/revisions.partial";
 import { ChatError, SidebarRow, TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
@@ -91,6 +93,7 @@ function setup(overrides: Partial<DirectMessageDependencies & Waiting> = {}): {
             calls.push(`start ${people.length}`);
             return { code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null };
         },
+        readConversation: async () => true,
         openChannel: channelId => {
             calls.push(`open ${channelId}`);
             return true;
@@ -359,8 +362,7 @@ describe("the draft's first message", () => {
         expect(await dm.sendFirst("hello")).toBe(false);
         expect(await dm.sendFirst("hello")).toBe(false);
 
-        expect(dm.draft?.body).toBe("hello");
-        expect(dm.draft?.status).toBe("draft");
+        expect(dm.draft?.message).toMatchObject({ body: "hello", status: "failed" });
         expect(isTextKeptOnSend(dm.draft)).toBe(true);
     });
 });
@@ -503,7 +505,9 @@ describe("a first message the platform has not taken yet", () => {
         }
 
         expect(backoff.list.length).toBe(0);
-        expect(dm.boxText).toBe("hello");
+        // the words are on their row, not in the box as well
+        expect(dm.draft?.message).toMatchObject({ body: "hello", status: "failed" });
+        expect(dm.boxText).toBe("");
         await settle();
         expect(sends(calls).length).toBe(5);
         expect(starts(calls)).toEqual(["start 1"]);
@@ -559,9 +563,9 @@ describe("a first message the platform has not taken yet", () => {
         }
 
         expect(calls.filter(c => c.startsWith("open "))).toEqual([]);
-        expect(dm.draft).toMatchObject({ body: "hello", status: "draft", phase: null });
-        expect(dm.boxText).toBe("hello");
-        expect(dm.error).toEqual(expect.any(String));
+        expect(dm.draft).toMatchObject({ body: "hello", status: "failed", phase: null });
+        expect(dm.draft?.message?.reason).toEqual({ alone: "The conversation isn't ready yet. Try again in a moment.", besideRetry: "The conversation isn't ready yet.", canRetry: true });
+        expect(dm.error).toBeNull();
     });
 
     test("a membership signal while it waits sends it once, and the wait ending sends nothing more", async () => {
@@ -879,7 +883,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("a membership signal whose open is refused keeps the draft, its text and its status while the send is tried", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: refusedOpen(calls) });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: refusedOpen(calls) });
 
         await h.dm.membershipChanged(created);
         await settle();
@@ -892,15 +896,13 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("the fifth failure keeps the draft on screen with its text and an error, ready to send again", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: refusedOpen(calls) });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: refusedOpen(calls) });
 
         await failFiveTimes(h.backoff);
 
         expect(sends(calls).length).toBe(5);
-        expect(h.dm.draft?.body).toBe("hello");
-        expect(h.dm.draft?.status).toBe("draft");
+        expect(h.dm.draft?.message).toMatchObject({ body: "hello", status: "failed", reason: expect.any(Object) });
         expect(h.dm.draft?.channelGuid).toBe(created);
-        expect(h.dm.error).toEqual(expect.any(String));
         expect(h.reports).toEqual([]);
     });
 
@@ -957,7 +959,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
         let isOpenable = false;
-        const h = await pendingWith(calls, { send: gate.send, openChannel: () => isOpenable });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: async () => isOpenable });
         expect(h.dm.hasPending).toBe(true);
         expect(h.dm.boxText).toBe("");
         await failFiveTimes(h.backoff);
@@ -983,7 +985,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("a failed draft the person leaves keeps its text for their next draft to the same people", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: refusedOpen(calls) });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: refusedOpen(calls) });
         await failFiveTimes(h.backoff);
 
         h.dm.close();
@@ -1012,7 +1014,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("a held answer whose open is refused keeps the draft and waits, sending nothing into a conversation not on screen", async () => {
         const backoff = waits();
         const { calls, dependencies } = setup({ ...backoff });
-        dependencies.openChannel = refusedOpen(calls);
+        dependencies.readConversation = refusedOpen(calls);
         const dm = createDirectMessages(dependencies);
         dm.choose(person(1));
         await dm.open();
@@ -1030,10 +1032,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("a stop while a held answer's conversation opens sends nothing", async () => {
         const opening = deferred<boolean>();
         const { calls, dependencies } = setup({ ...waits() });
-        dependencies.openChannel = channelId => {
-            calls.push(`open ${channelId}`);
-            return opening.promise;
-        };
+        dependencies.readConversation = () => opening.promise;
         const dm = createDirectMessages(dependencies);
         dm.choose(person(1));
         await dm.open();
@@ -1054,7 +1053,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("changed text in a failed draft is sent as a new message under its own key", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: () => starts(calls).length > 1 });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: async () => starts(calls).length > 1 });
         await failFiveTimes(h.backoff);
 
         gate.letThrough();
@@ -1070,7 +1069,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("after a first message the platform stored with its answer lost, the draft's retry repeats it exactly: one key, one text, so it posts once", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: () => starts(calls).length > 1 });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: async () => starts(calls).length > 1 });
         await failFiveTimes(h.backoff);
 
         gate.letThrough();
@@ -1083,7 +1082,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("text edited in a failed draft the person left comes back in the box, and is sent under a new key", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: () => starts(calls).length > 1 });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: async () => starts(calls).length > 1 });
         await failFiveTimes(h.backoff);
 
         h.dm.edit("hello, edited");
@@ -1102,7 +1101,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
     test("a failed draft the person edits and leaves without sending keeps the text as it is in the box", async () => {
         const calls: string[] = [];
         const gate = gatedSend(calls);
-        const h = await pendingWith(calls, { send: gate.send, openChannel: refusedOpen(calls) });
+        const h = await pendingWith(calls, { send: gate.send, readConversation: refusedOpen(calls) });
         await failFiveTimes(h.backoff);
 
         h.dm.edit("hello, edited");
@@ -1156,15 +1155,13 @@ describe("a first message whose conversation cannot be shown yet", () => {
                 calls.push(`send ${channelId} ${body}`);
                 throw new Error("network");
             },
-            openChannel: refusedOpen(calls)
+            readConversation: refusedOpen(calls)
         });
 
         await failFiveTimes(h.backoff);
 
         expect(sends(calls).length).toBe(5);
-        expect(h.dm.draft?.status).toBe("draft");
-        expect(h.dm.draft?.body).toBe("hello");
-        expect(h.dm.error).toEqual(expect.any(String));
+        expect(h.dm.draft?.message).toMatchObject({ body: "hello", status: "failed", reason: expect.any(Object) });
     });
 
     test("a retry from a failed draft whose send rejects puts the draft back with its text and an error", async () => {
@@ -1179,7 +1176,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
                 }
                 return gate.send(channelId, body, attempt);
             },
-            openChannel: () => false
+            readConversation: async () => false
         });
         await failFiveTimes(h.backoff);
 
@@ -1188,9 +1185,7 @@ describe("a first message whose conversation cannot be shown yet", () => {
         await failFiveTimes(h.backoff);
 
         expect(sends(calls).length).toBe(10);
-        expect(h.dm.draft?.status).toBe("draft");
-        expect(h.dm.draft?.body).toBe("hello");
-        expect(h.dm.error).toEqual(expect.any(String));
+        expect(h.dm.draft?.message).toMatchObject({ body: "hello", status: "failed", reason: expect.any(Object) });
     });
 });
 
@@ -1211,9 +1206,7 @@ describe("a call that rejects instead of answering", () => {
 
         expect(await dm.sendFirst("hello")).toBe(false);
 
-        expect(dm.draft?.status).toBe("draft");
-        expect(dm.draft?.body).toBe("hello");
-        expect(dm.error).toEqual(expect.any(String));
+        expect(dm.draft?.message).toMatchObject({ body: "hello", status: "failed", reason: expect.any(Object) });
         expect(sends(calls)).toEqual([]);
     });
 
@@ -1536,7 +1529,7 @@ describe("New message's lookup", () => {
     });
 
     test("after a first message that posted but whose conversation would not open, what is typed next goes to that conversation", async () => {
-        const { calls, dependencies } = setup({ openChannel: () => false });
+        const { calls, dependencies } = setup({ readConversation: async () => false });
         const dm = createDirectMessages(dependencies);
         dm.begin([person(1)]);
         await flush();
@@ -1699,15 +1692,163 @@ describe("New message's lookup", () => {
     });
 });
 
-describe("the first message's phase, as New message draws it on the draft", () => {
-    /** New message for these people, looked up as new, so its draft is on screen. */
-    async function newDraft(dependencies: DirectMessageDependencies, people: PersonRow[] = [person(1)]): Promise<ReturnType<typeof createDirectMessages>> {
-        const dm = createDirectMessages(dependencies);
-        dm.begin(people);
-        await settle();
-        return dm;
+/** New message begun on people with no conversation yet. */
+async function newDraft(dependencies: DirectMessageDependencies, people: PersonRow[] = [person(1)]): Promise<DirectMessages> {
+    const dm = createDirectMessages(dependencies);
+    dm.begin(people);
+    await settle();
+    return dm;
+}
+
+// A first message Rock or the platform did not decide on is a message not sent, like any other.
+describe("a first message not sent", () => {
+    async function failed(overrides: Partial<DirectMessageDependencies> = {}): Promise<{ dm: DirectMessages, drafts: Drafts, keys: string[], calls: string[] }> {
+        const drafts = createDrafts({ storage: null, tenantId: "t", personAliasGuid: "p", signInMark: null });
+        const keys: string[] = [];
+        let asks = 0;
+        const { calls, dependencies } = setup({ drafts, ...overrides });
+        dependencies.startConversation = async (): Promise<DoorResult> => {
+            asks++;
+            return asks === 1
+                ? { code: "door.unreachable", channelGuid: null, isPending: false, message: null, personAliasGuid: null }
+                : { code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null };
+        };
+        dependencies.send = async (channelId, body, attempt) => {
+            calls.push(`send ${channelId} ${body}`);
+            keys.push(attempt.localId);
+            return true;
+        };
+        const dm = await newDraft(dependencies);
+        await dm.sendFirst("hello");
+        return { dm, drafts, keys, calls };
     }
 
+    test("Try again sends the same words once, under the key they first had, and a second press sends nothing more", async () => {
+        const { dm, keys, calls } = await failed();
+        const key = dm.draft?.message?.localId;
+
+        const again = dm.sendFirst("hello");
+        expect(dm.draft?.message?.status).toBe("sending");
+        expect(await dm.sendFirst("hello")).toBe(false);
+        expect(await again).toBe(true);
+
+        expect(sends(calls)).toEqual([`send ${created} hello`]);
+        expect(keys).toEqual([key]);
+    });
+
+    test("Delete lets it go, and the box opens empty", async () => {
+        const { dm, drafts, calls } = await failed();
+
+        dm.edit("");
+
+        expect(dm.draft?.message).toBeNull();
+        expect(dm.boxText).toBe("");
+        expect(drafts.peopleWritten()).toEqual([]);
+        expect(sends(calls)).toEqual([]);
+    });
+
+    test("choosing somebody else takes the words back to the box, for the people chosen now", async () => {
+        const { dm } = await failed();
+
+        dm.choose(person(2));
+        await settle();
+
+        expect(dm.draft?.message).toBeNull();
+        expect(dm.boxText).toBe("hello");
+    });
+
+    test("leaving New message keeps the words with their people, in the box when they are chosen again", async () => {
+        const { dm } = await failed();
+
+        dm.close();
+        dm.begin([person(1)]);
+        await settle();
+
+        expect(dm.boxText).toBe("hello");
+    });
+
+    test("one another tab sent or deleted since is no longer drawn, and Try again sends nothing", async () => {
+        const { dm, drafts, calls } = await failed();
+        const key = dm.draft?.message?.localId as string;
+
+        drafts.settle(peoplePlace([person(1)]), key);
+
+        expect(dm.draft?.message).toBeNull();
+        expect(dm.boxText).toBe("");
+        expect(sends(calls)).toEqual([]);
+    });
+});
+
+test("a first message not sent is neither drawn nor sent for whoever signs in next", async () => {
+    let owner = "p";
+    const drafts = createDrafts({ storage: null, tenantId: "t", personAliasGuid: "p", signInMark: () => ({ owner, kept: true }) });
+    const { calls, dependencies } = setup({ drafts });
+    dependencies.startConversation = async (): Promise<DoorResult> => ({ code: "door.unreachable", channelGuid: null, isPending: false, message: null, personAliasGuid: null });
+    const dm = await newDraft(dependencies);
+    await dm.sendFirst("hello");
+    expect(dm.draft?.message).toMatchObject({ body: "hello", status: "failed" });
+
+    owner = "q";
+    drafts.checkOwner();
+    dependencies.startConversation = async (): Promise<DoorResult> => ({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
+
+    expect(dm.draft?.message).toBeNull();
+    expect(dm.boxText).toBe("");
+    await dm.sendFirst(dm.boxText);
+    expect(calls.filter(call => call.startsWith("send"))).toEqual([]);
+});
+
+describe("the first message's row and its room", () => {
+    test("the room is shown only once its page is read, with the message sent in the same step", async () => {
+        const page = deferred<boolean>();
+        const { calls, dependencies } = setup({ readConversation: () => page.promise });
+        const dm = await newDraft(dependencies);
+
+        const sending = dm.sendFirst("hello");
+        await settle();
+        expect(calls.filter(call => /^(open|send)/.test(call))).toEqual([]);
+        expect(dm.draft?.message).toMatchObject({ body: "hello", status: "sending" });
+
+        page.resolve(true);
+        await sending;
+        expect(calls.filter(call => /^(open|send)/.test(call))).toEqual([`open ${created}`, `send ${created} hello`]);
+        expect(dm.draft).toBeNull();
+    });
+
+    test("a person who leaves while the page is read stays where they went, and the message still goes, once", async () => {
+        const page = deferred<boolean>();
+        const { calls, dependencies } = setup({ readConversation: () => page.promise });
+        const dm = await newDraft(dependencies);
+
+        const sending = dm.sendFirst("hello");
+        await settle();
+        dm.close();
+        page.resolve(true);
+        await sending;
+
+        expect(calls.filter(call => /^(open|send)/.test(call))).toEqual([`send ${created} hello`]);
+    });
+
+    test("one posted while the conversation was waited for keeps its row until the room holding it is read", async () => {
+        const page = deferred<boolean>();
+        const { calls, dependencies } = setup({ ...waits(), sleep: async () => undefined, readConversation: () => page.promise });
+        dependencies.startConversation = async () => ({ code: "ok", channelGuid: created, isPending: true, message: null, personAliasGuid: null });
+        const dm = await newDraft(dependencies);
+
+        await dm.sendFirst("hello");
+        await settle();
+        expect(sends(calls).length).toBe(1);
+        expect(dm.draft?.message).toMatchObject({ body: "hello", status: "sending" });
+
+        page.resolve(true);
+        await settle();
+        expect(calls.filter(call => call.startsWith("open "))).toEqual([`open ${created}`]);
+        expect(sends(calls).length).toBe(1);
+    });
+});
+
+describe("the first message's phase, as New message draws it on the draft", () => {
+    /** New message for these people, looked up as new, so its draft is on screen. */
     test("Reload can warn about a first message even after New message closed", async () => {
         const answer = deferred<DoorResult>();
         const { dependencies } = setup({ ...waits(), startConversation: () => answer.promise });
@@ -1761,7 +1902,7 @@ describe("the first message's phase, as New message draws it on the draft", () =
         const sending = deferred<boolean>();
         const { calls, dependencies } = setup({ ...waits(), send: () => sending.promise });
         dependencies.startConversation = pendingDoor(calls);
-        dependencies.openChannel = () => false;
+        dependencies.readConversation = async () => false;
         const dm = await newDraft(dependencies);
         await dm.sendFirst("hello");
         await settle();
@@ -1772,11 +1913,11 @@ describe("the first message's phase, as New message draws it on the draft", () =
         expect(dm.draft?.phase).toBe("trying");
     });
 
-    test("is over once the last try fails, the words in the box to send again", async () => {
+    test("is over once the last try fails, the words on their row to send again", async () => {
         const backoff = waits();
         const { calls, dependencies } = setup({ ...backoff, send: async () => false });
         dependencies.startConversation = pendingDoor(calls);
-        dependencies.openChannel = () => false;
+        dependencies.readConversation = async () => false;
         const dm = await newDraft(dependencies);
         await dm.sendFirst("hello");
         await settle();
@@ -1787,9 +1928,7 @@ describe("the first message's phase, as New message draws it on the draft", () =
         }
 
         expect(dm.draft?.phase).toBeNull();
-        expect(dm.boxText).toBe("hello");
-        expect(dm.draft?.status).toBe("draft");
-        expect(dm.draft?.body).toBe("hello");
+        expect(dm.draft?.message).toMatchObject({ body: "hello", status: "failed" });
     });
 
     test("a refusal naming one of the people carries that person for the strip, until they are taken out", async () => {
@@ -1816,7 +1955,7 @@ describe("the first message's phase, as New message draws it on the draft", () =
 
     test("a refusal naming no one carries no person, only its sentence", async () => {
         const { dependencies } = setup({
-            startConversation: async () => ({ code: "door.unavailable", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null })
+            startConversation: async () => ({ code: "door.forbidden", channelGuid: null, isPending: false, message: "Try again.", personAliasGuid: null })
         });
         const dm = await newDraft(dependencies);
 
@@ -1835,7 +1974,7 @@ describe("the first message's phase, as New message draws it on the draft", () =
 
         await dm.sendFirst("hello");
 
-        expect(dm.error).toBe("Couldn't start the conversation. Try again in a moment.");
+        expect(dm.draft?.message?.reason?.alone).toBe("Couldn't start the conversation. Try again in a moment.");
     });
 
     test("a lookup or an open that failed with no sentence says it couldn't look up, or open, the conversation", async () => {

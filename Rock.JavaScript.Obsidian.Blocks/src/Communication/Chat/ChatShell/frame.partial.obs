@@ -1876,12 +1876,15 @@
     // church, and the emoji and mention sources.
     /**
      * New message's Recent, read from the sidebar's rows as they change, so a block or a person
-     * chosen takes them out at once.
+     * chosen takes them out at once. Null until the rows are known, as nobody yet is not nobody.
      */
-    const recentPeopleShown = computed(() => recentPeople(
-        shell.value.channels.rows,
-        guid => shell.value.blocks.isBlocked(guid),
-        shell.value.directMessages.chosen.map(person => person.person_alias_guid)));
+    const recentPeopleShown = computed(() => {
+        const people = recentPeople(
+            shell.value.channels.rows,
+            guid => shell.value.blocks.isBlocked(guid),
+            shell.value.directMessages.chosen.map(person => person.person_alias_guid));
+        return people.length > 0 || shell.value.reveal.state.isSidebarRevealed ? people : null;
+    });
 
     /** The church's campuses by name, in lower case, which name a person's campus wherever people are listed. */
     const campusNames = computed((): Record<string, string> => Object.fromEntries(campuses.map(campus => [campus.guid.toLowerCase(), campus.name ?? ""])));
@@ -2307,9 +2310,10 @@
     });
 
     // Before the new feed mounts, which reads it once. A window far back opening or closing in
-    // the same conversation draws the feed afresh, and enters as a switch does.
+    // the same conversation draws the feed afresh, and enters as a switch does. The conversation
+    // New message was drawing carries on as it stood.
     watch(activeChannelId, (now, before) => {
-        isFeedEntering.value = !!now && !!before && now !== before;
+        isFeedEntering.value = !!now && !!before && now !== before && !shell.value.state.conversationChoice?.isContinued;
     });
     watch(() => activeChannelId.value ? shell.value.timelines.windowCount(activeChannelId.value) : null, (now, before) => {
         if (now !== null && before !== null && now !== before) {

@@ -3274,14 +3274,14 @@ describe("the look, by the open conversation's kind", () => {
         Object.assign(mockShell!.directMessages as Record<string, unknown>, {
             chosen: [anna],
             lookup: { status: "new", channelId: null, isSlow: false },
-            draft: { people: [anna], status: "starting", body: "hello", channelGuid: null, phase: "asking" }
+            draft: { people: [anna], status: "starting", body: "hello", channelGuid: null, phase: "asking", message: { localId: "b0000001-0000-4000-8000-000000000000", channelId: "", body: "hello", status: "sending", errorCode: null } }
         });
         await settle();
 
         expect(w.find("[data-testid='dm-draft']").exists()).toBe(false);
         expect(w.get("[data-testid='new-message-view']").find("[data-testid='later-clock']").exists()).toBe(false);
         expect(w.get("[data-testid='new-message-view']").attributes("data-look")).toBe("conversational");
-        expect(w.find("[data-testid='nd-pending']").exists()).toBe(true);
+        expect(w.get("[data-testid='nd-start']").text()).toContain("hello");
         expect(lookOf(w)).toBe("community");
     });
 

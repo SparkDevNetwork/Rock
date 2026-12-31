@@ -27,9 +27,12 @@
 //
 // Rock is asked once for each send; a conversation the platform does not hold yet is waited for, on
 // the person's membership signal or after growing waits. The store is the truth between tabs, so it
-// is read again before every post: words another tab sent or deleted meanwhile are left alone. Once
-// the conversation is on screen the message leaves the store and is an ordinary send there, with the
-// same key. Until then it leaves no row, and nothing more can be sent to the same people.
+// is read again before every post: words another tab sent or deleted meanwhile are left alone. New
+// message draws the message as the row it will be in its conversation, whose first page is read
+// before it is shown, so the row, the name and the faces stand in every frame. Once the conversation
+// is on screen the message leaves the store and is an ordinary send there, with the same key. Until
+// then nothing more can be sent to the same people. One that failed where another try can pass stays
+// on its row with Try again and Delete, as any message does; one refused goes back to the box.
 //
 // New message begins afresh or with people chosen, and from then on every change to the people
 // chosen looks up the conversation they already have. Only the newest lookup lands, however the
@@ -41,7 +44,7 @@
 import { reactive, ref, shallowReactive, toRaw } from "vue";
 import { failedWords, isDoorUndecided, messageElsewhere, messageForError, peopleSearchFailed } from "../errors.partial";
 import { computeBackoff } from "../platformCall.partial";
-import { ChatError, ChatPerson, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
+import { ChatError, ChatPerson, FailureWords, PendingMessage, PersonRow, SidebarRow, TimelineMessage } from "../types.partial";
 import { createDrafts, Drafts, peoplePlace } from "./useDrafts.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
@@ -64,8 +67,8 @@ const maxRetriedSends = 5;
 /** How long a lookup runs before New message says it is looking, so a quick answer shows nothing. */
 export const lookupSlowAfter = 300;
 
-/** Shown on a draft whose message could not be sent because the platform does not hold its conversation. */
-const notReadySentence = "The conversation is not ready yet, so your message was not sent. Send it again in a moment.";
+/** Why a first message was not sent where the platform does not hold its conversation yet. */
+const notReady = failedWords("The conversation isn't ready yet.");
 
 /** What Rock's door answers when asked for a conversation. */
 export type DoorResult = {
@@ -92,8 +95,11 @@ export type DirectMessageDraft = {
     /** The first message, while it is on its way and after it could not be sent. */
     body: string;
 
-    /** "starting" from a send until the message is posted or could not be. */
-    status: "draft" | "starting";
+    /** "starting" from a send until the message is posted or could not be; "failed" while one that can go again waits on the person. */
+    status: "draft" | "starting" | "failed";
+
+    /** The first message as the row its conversation will draw, on its way or not sent; null while there is none. */
+    readonly message: PendingMessage | null;
 
     /** The conversation Rock answered, while the platform has not shown it to the person yet. */
     channelGuid: string | null;
@@ -101,15 +107,17 @@ export type DirectMessageDraft = {
     /** Where its first message is, for New message to draw on it: Rock asked, the conversation waited for, or a send on its way. */
     phase?: DraftPhase;
 
-    /**
-     * When the first message's send began, in milliseconds, stamped as its phase leaves idle for
-     * asking, waiting or trying, so New message times its quiet second before Sending… from the
-     * send's start as a conversation does.
-     */
+    /** The key the first message goes under, once it was sent. */
+    localId?: string;
+
+    /** When that send began, in milliseconds, so its row says Sending… after the same quiet second as any other. */
     startedAt?: number;
+
+    /** Why it was not sent, where another try can pass. */
+    failure?: FailureWords;
 };
 
-/** The part of a first message's phase a draft draws. */
+/** Where a first message on its way has got to. */
 export type DraftPhase = "asking" | "waiting" | "trying" | null;
 
 /**
@@ -140,9 +148,15 @@ export type DirectMessageDependencies = {
     recentMessages?: (channelId: string) => Promise<TimelineMessage[]>;
 
     /**
-     * Opens a channel on screen. False when the platform refused it or it could not load. A
-     * conversation a first message is starting names its people, as the platform lists it only
-     * once that message is written.
+     * Reads the first page of a conversation a first message is starting, before anything of it is
+     * shown. False when the platform refused it or it could not load.
+     */
+    readConversation: (channelId: string) => Promise<boolean>;
+
+    /**
+     * Opens a channel, on screen before this returns. Resolves false when the platform refused it
+     * or it could not load. A conversation a first message is starting names its people, as the
+     * platform lists it only once that message is written.
      */
     openChannel: (channelId: string, startedWith?: PersonRow[]) => boolean | Promise<boolean>;
 
@@ -239,7 +253,7 @@ export type DirectMessages = {
     /** Sends a draft's first message, or a message to the conversation found. True when it was sent. */
     sendFirst: (body: string) => Promise<boolean>;
 
-    /** The text in the composer's box changed, so the draft holds what the person sees. */
+    /** The text in the composer's box changed, or a message not sent was deleted, so the draft holds what the person sees. */
     edit: (body: string) => void;
 
     /** The person's membership changed; a conversation Rock made may now be on the platform. */
@@ -378,7 +392,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             return pending.size > 0;
         },
         get boxText(): string {
-            return pending.has(box.value) ? "" : drafts.of(box.value).text;
+            // words on their way, or waiting on the person as not sent, are on the message's row
+            const { draft } = state;
+            return pending.has(box.value) || draft?.message && peoplePlace(draft.people) === box.value ? "" : drafts.of(box.value).text;
         },
         chosen: [] as PersonRow[],
         draft: null as DirectMessageDraft | null,
@@ -474,6 +490,34 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         return drafts.attempt(message.place)?.key === message.localId;
     }
 
+    /** A draft for people, whose first message, once sent, is a row like any other of its conversation. */
+    function newDraft(people: PersonRow[]): DirectMessageDraft {
+        const place = peoplePlace(people);
+        return {
+            people,
+            body: drafts.of(place).text,
+            status: "draft",
+            channelGuid: null,
+            phase: null,
+            get message(): PendingMessage | null {
+                const { status, localId, body, startedAt, channelGuid, failure } = this;
+                // One not sent is only what the store still holds for it: another tab may have sent
+                // or deleted it, and another person may have signed in.
+                if (!localId || status === "draft" || status === "failed" && drafts.of(place).attempt?.key !== localId) {
+                    return null;
+                }
+                return {
+                    localId, body, startedAt,
+                    channelId: channelGuid ?? "",
+                    status: status === "failed" ? "failed" : "sending",
+                    errorCode: null,
+                    isFirstMessage: true,
+                    ...(status === "failed" ? { reason: failure } : {})
+                };
+            }
+        };
+    }
+
     /** Moves a first message to a phase, stamping when its send began. */
     function setPhase({ draft }: FirstMessage, phase: DraftPhase): void {
         if (!draft.phase) {
@@ -499,14 +543,31 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         return false;
     }
 
-    /** Ends one that could not be sent, whose words are in the box again, saying why there or in the toast. */
-    function fail(message: FirstMessage, error: Omit<ChatError, "text">, reason: string, leftReason = reason): false {
+    /** Says one could not be sent to a person who has left it. Its words are in its people's box. */
+    function tellLeft({ people }: FirstMessage, severity: ChatError["severity"], code: string, reason: string): void {
+        tell(namesOf(people), { code, severity }, `could not be sent. ${reason}`);
+    }
+
+    /** Ends one refused, whose words are in the box again, saying why there or in the toast. */
+    function refuse(message: FirstMessage, error: Omit<ChatError, "text">, reason: string, leftReason = reason): false {
         end(message);
         if (isOnScreen(message)) {
             state.error = reason;
         }
         else {
-            tell(namesOf(message.people), error, `could not be sent. ${leftReason}`);
+            tellLeft(message, error.severity, error.code, leftReason);
+        }
+        return false;
+    }
+
+    /** Ends one that could not be sent though another try can pass: its row says so and why, as any message's does. */
+    function fail(message: FirstMessage, failure: FailureWords): false {
+        end(message);
+        if (isOnScreen(message)) {
+            Object.assign(message.draft, { status: "failed", failure });
+        }
+        else {
+            tellLeft(message, "failed", "door.first_message_failed", `${failure.besideRetry} Your text is kept for your next message to them.`);
         }
         return false;
     }
@@ -533,13 +594,14 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     }
 
     /**
-     * Opens a first message's conversation in place of its draft and sends it there.
+     * Opens a first message's conversation in place of its draft and sends it there. The page is
+     * read first and the row goes up in the step that shows the room, so no frame is without the words.
      *
-     * @returns Whether it was sent, or null when the conversation would not open.
+     * @returns Whether it was sent, or null when the conversation would not open or the person has left.
      */
     async function sendOnScreen(message: FirstMessage): Promise<boolean | null> {
-        const isOpened = await dependencies.openChannel(message.channelId, message.people);
-        if (isStopped || !isOpened) {
+        const isRead = await dependencies.readConversation(message.channelId);
+        if (isStopped || !isRead || !isOnScreen(message)) {
             return null;
         }
         if (!isWanted(message)) {
@@ -547,6 +609,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         }
 
         const { place, localId, people, channelId, body } = message;
+        void dependencies.openChannel(channelId, people);
         const sending = sendInRoom(place, localId, namesOf(people), channelId, body);
         end(message);
         if (isOnScreen(message)) {
@@ -573,9 +636,11 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         }
 
         if (result.ok) {
+            // its row stands until the room that holds it is there to show
+            const isRead = isOnScreen(message) && await dependencies.readConversation(channelId);
             end(message);
-            if (isOnScreen(message)) {
-                const isOpened = await dependencies.openChannel(channelId, people);
+            if (isOnScreen(message) && !isStopped) {
+                const isOpened = isRead && await dependencies.openChannel(channelId, people);
                 if (isOpened) {
                     handOver(channelId, people);
                 }
@@ -593,13 +658,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         if (!isWanted(message)) {
             return drop(message);
         }
-        const error = { code: "door.first_message_failed", severity: "failed" } as const;
         // Another try on its own would pass as they agree, unasked for.
         if (isFinalRefusal(result.error, true) || result.error.code === termsNeededCode) {
-            return fail(message, error, messageForError(result.error), messageElsewhere(result.error));
+            return refuse(message, { code: "door.first_message_failed", severity: "failed" }, messageForError(result.error), messageElsewhere(result.error));
         }
         if (isLast) {
-            return fail(message, error, notReadySentence, "The conversation is not ready yet. Your text is kept for your next message to them.");
+            return fail(message, notReady);
         }
         setPhase(message, "waiting");
         return false;
@@ -664,15 +728,21 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             return drop(message);
         }
 
-        // A refusal is Rock's answer and no wait changes it.
         if (!channelId) {
-            const reason = answer.message ?? failedWords("Couldn't start the conversation.").alone;
+            // A door that never answered, or answered without its result, decided nothing, and asking
+            // again gives the same conversation. Any other answer is Rock's refusal, which no wait changes.
+            const notStarted = failedWords("Couldn't start the conversation.");
+            const reason = answer.message ?? notStarted.alone;
+            if (answer.code === "ok" || isDoorUndecided(answer.code)) {
+                return fail(message, answer.message ? { alone: reason, besideRetry: reason, canRetry: true } : notStarted);
+            }
+
             if (isOnScreen(message)) {
                 // One about one of the people names them, for the strip that offers to take them out.
                 const person = people.find(one => one.person_alias_guid.toLowerCase() === answer.personAliasGuid?.toLowerCase());
                 state.refused = person ? { person, text: reason } : null;
             }
-            return fail(message, { code: "door.first_message_refused", severity: "permission" }, reason);
+            return refuse(message, { code: "door.first_message_refused", severity: "permission" }, reason);
         }
 
         message.channelId = channelId;
@@ -761,7 +831,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /** Puts a draft for people with no conversation on screen, or the one whose first message is still on its way to them. */
     function openDraft(people: PersonRow[]): void {
         const place = peoplePlace(people);
-        state.draft = pending.get(place)?.draft ?? { people, body: drafts.of(place).text, status: "draft", channelGuid: null, phase: null };
+        state.draft = pending.get(place)?.draft ?? newDraft(people);
     }
 
     /**
@@ -979,7 +1049,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
                 return sendInRoom(place, localId, namesOf(people), found as string, body, { opening, people });
             }
 
-            draft.status = "starting";
+            Object.assign(draft, { localId, status: "starting" });
             state.error = null;
             state.refused = null;
             const message: FirstMessage = { place, people, body, localId, channelId: "", tries: 0, draft };
@@ -990,6 +1060,9 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         edit: (body: string): void => {
             if (!pending.has(box.value)) {
+                if (state.draft?.status === "failed") {
+                    state.draft.status = "draft";
+                }
                 drafts.write(box.value, body);
             }
         },
