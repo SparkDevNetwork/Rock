@@ -11400,6 +11400,42 @@ describe("a right-click in the conversation", () => {
         expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(dmAnna.channel_id);
     });
 
+    // Message is offered until the profile says otherwise, so it can be chosen before that answer.
+    test.each([
+        ["someone the two may not write to", { can_message: false }, "Direct messages aren't available with Anna."],
+        ["someone the person blocked", { can_message: false, is_blocked: true }, "You blocked Anna."],
+        ["someone no longer active", { is_inactive: true }, "Direct messages aren't available with Anna."]
+    ])("Message chosen before the profile of %s came says why nothing opened", async (_who, extra, words) => {
+        const w = await opened();
+        let arrive: (result: unknown) => void = () => undefined;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => arrive = resolve));
+
+        await rightClick(nameOf(w));
+        choose("Message");
+        await settle();
+        mockShell!.selectChannel.mockClear();
+        arrive({ ok: true, person: { ...answer, ...extra } });
+        await settle();
+
+        expect(document.body.textContent).toContain(words);
+        expect(mockShell!.selectChannel).not.toHaveBeenCalled();
+    });
+
+    test("Message says nothing once the person has gone on to another conversation", async () => {
+        const w = await opened();
+        let arrive: (result: unknown) => void = () => undefined;
+        profileOf().readPerson.mockReturnValue(new Promise(resolve => arrive = resolve));
+
+        await rightClick(nameOf(w));
+        choose("Message");
+        await settle();
+        await openRow(w, dmAnna.channel_id);
+        arrive({ ok: true, person: { ...answer, can_message: false } });
+        await settle();
+
+        expect(document.body.textContent).not.toContain("Direct messages aren't available");
+    });
+
     test("offers no Message to someone whose profile says the two may not write", async () => {
         const w = await opened();
         profileOf().readPerson.mockResolvedValue({ ok: true, person: { ...answer, can_message: false } });

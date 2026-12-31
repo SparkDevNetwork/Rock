@@ -31,7 +31,7 @@ import { failedWords, placeSentence } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, PersonRow, TimelineMessage } from "../types.partial";
-import { personName } from "../ui/face.partial";
+import { calledName, personName } from "../ui/face.partial";
 import type { MenuItem } from "../ui/menu.partial.obs";
 import { ActionNotice, editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
 import { PersonProfileResult } from "./useProfile.partial";
@@ -410,7 +410,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         isPersonMessageable.value = !isSelf && shell.value.isNewMessageShown;
         void read.then(result => {
             if (result.ok && personAsked.value === asked) {
-                isPersonMessageable.value = result.person.can_message && !result.person.is_inactive;
+                isPersonMessageable.value = isMessageable(result.person);
             }
         });
     }
@@ -426,9 +426,15 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
     }
 
+    /** Whether the two may write to each other, as the profile says. */
+    function isMessageable(person: PersonProfile): boolean {
+        return person.can_message && !person.is_inactive;
+    }
+
     /**
-     * Opens the conversation with someone once their profile is read. A slow answer never replaces
-     * what the person went on to: another conversation, another panel, or the box they are typing in.
+     * Opens the conversation with someone once their profile is read, or says why it may not be.
+     * A slow answer never replaces what the person went on to: another conversation, another
+     * panel, or the box they are typing in.
      *
      * @param read Their profile, on its way.
      * @param opener What in the conversation asked, whose focus is no sign of going on; null from the panel.
@@ -450,9 +456,21 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             return;
         }
 
-        // It opens only for a person still where they asked, nor may it cover the conversation
-        // they have gone back to writing in.
-        if (!result.person.can_message || !isHere() || (document.activeElement !== opener && mainElement.value?.contains(document.activeElement))) {
+        if (!isHere()) {
+            return;
+        }
+
+        // Message was offered before the profile could say otherwise, so the refusal is told in
+        // the words their card says it in.
+        if (!isMessageable(result.person)) {
+            const called = calledName(result.person);
+            const text = result.person.is_blocked ? `You blocked ${called}.` : `Direct messages aren't available with ${called}.`;
+            dependencies.showNotice({ code: "member-message", text, icon: "alert", tone: "failure" });
+            return;
+        }
+
+        // It never covers the conversation they have gone back to writing in.
+        if (document.activeElement !== opener && mainElement.value?.contains(document.activeElement)) {
             return;
         }
 
