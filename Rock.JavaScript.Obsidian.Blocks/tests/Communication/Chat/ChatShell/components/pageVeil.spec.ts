@@ -62,15 +62,13 @@ describe("the page veil", () => {
         expect(veil.attributes("inert")).toBeUndefined();
     });
 
-    test.each(["sidebar", "main"] as const)("over the %s, takes no input from the moment the region is revealed, while it fades", async region => {
+    test.each(["sidebar", "main"] as const)("over the %s, is gone the moment the region is revealed, never fading over what it covered", async region => {
         const w = drawVeil(region);
 
         await w.setProps({ isRevealed: true });
         await nextTick();
 
-        const leaving = document.querySelector("[data-testid='page-veil']");
-        expect(leaving).not.toBeNull();
-        expect(leaving?.hasAttribute("inert")).toBe(true);
+        expect(document.querySelector("[data-testid='page-veil']")).toBeNull();
     });
 
     test.each(["sidebar", "main"] as const)("over the %s, draws the status line it is given, hidden from screen readers, and changes its words in place", async region => {

@@ -1,17 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
     <header v-if="!isEmpty" class="chat-header" :class="{ 'is-phone': isPhone }" data-testid="chat-header">
-        <!--
-            The sidebar folded away while a panel is open in a narrow window comes back from here,
-            and focus comes back here as it is put away again.
-        -->
-        <IconButton v-if="isSidebarFolded && !isPhone"
-                    icon="sidebar"
-                    :label="sidebarLabel"
-                    aria-expanded="false"
-                    data-testid="header-sidebar"
-                    data-focus-stop="sidebar-button"
-                    @click="emit('sidebar')" />
         <IconButton v-if="isPhone"
                     class="chat-header-back"
                     icon="left"
@@ -474,8 +463,6 @@ button.chat-header-name-row:hover .chat-header-chev {
         (e: "notify", mode: NotifyMode): void,
         /** Add to or remove from favorites, from the header or the phone's More. */
         (e: "star"): void,
-        /** The sidebar folded away while a panel is open is asked back over the conversation. */
-        (e: "sidebar"): void,
         /** About, which opens or closes the page's side panel where it is offered. */
         (e: "about"): void
     }>();
@@ -660,18 +647,6 @@ button.chat-header-name-row:hover .chat-header-chev {
         isEmpty: {
             type: Boolean,
             default: false
-        },
-
-        /** Whether the sidebar is folded away for an open panel, which draws the button that brings it back. */
-        isSidebarFolded: {
-            type: Boolean,
-            default: false
-        },
-
-        /** What that button says, by what the page's sidebar lists. */
-        sidebarLabel: {
-            type: String as PropType<string>,
-            default: "Show conversations"
         }
     });
 

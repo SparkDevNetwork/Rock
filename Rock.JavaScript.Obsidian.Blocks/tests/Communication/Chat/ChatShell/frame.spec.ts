@@ -1775,9 +1775,9 @@ describe("the compact header on a tablet", () => {
 });
 
 describe("the phone panes", () => {
-    // Reduced motion takes the shared distances to nothing, so panes moved by them are left a
-    // fade, as the folded sidebar and a sheet's pages are; a pane waiting aside is faded out too.
-    test("a waiting pane moves by the shared sheet distance and fades, so reduced motion leaves a fade", () => {
+    // The panes stand on solid ground and none fades, so none is seen through another as they slide.
+    // Reduced motion takes the shared distance to nothing, and the pane in front is simply there.
+    test("a waiting pane moves by the shared sheet distance and never fades", () => {
         const block = join(shellFolder, "frame.partial.obs");
         const waiting = [
             /\[data-phone="true"\] \.chat-frame\[data-pane="list"\] \.chat-frame-main$/,
@@ -1787,7 +1787,7 @@ describe("the phone panes", () => {
 
         for (const selector of waiting) {
             const rules = styleRules(block, selector).join(";");
-            expect(rules).toMatch(/opacity:\s*0;/);
+            expect(rules).not.toMatch(/opacity/);
             expect(rules).toMatch(/transform:\s*translateX\([^;]*var\(--chat-rise-sheet\)/);
             expect(rules).not.toMatch(/translateX\(-?\d+%\)/);
         }
@@ -2355,7 +2355,7 @@ describe("the phone's Back, one screen at a time", () => {
         const block = join(shellFolder, "frame.partial.obs");
 
         const under = styleRules(block, /\[data-phone="true"\] \.chat-frame\[data-under="panel"\] \.chat-frame-panel$/).join(";");
-        expect(under).toMatch(/opacity:\s*0;/);
+        expect(under).not.toMatch(/opacity/);
         expect(under).toMatch(/transform:\s*translateX\(calc\(var\(--chat-rise-sheet\) \/ -4\)\)/);
 
         const over = styleRules(block, /\[data-phone="true"\] \.chat-frame\[data-main-over="true"\] \.chat-frame-main$/).join(";");
@@ -2657,21 +2657,21 @@ describe("with nothing open", () => {
 
         test("runs the column's reveal until its fade ends, so a later room's feed keeps its own rise", async () => {
             const w = await mountLoading();
-            expect(w.get("[data-testid='frame-conversation']").classes()).not.toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).not.toContain("is-revealing");
 
             revealOf().isMainRevealed = true;
             await settle();
-            expect(w.get("[data-testid='frame-conversation']").classes()).toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).toContain("is-revealing");
 
             // a row's own animation ending inside the column says nothing about the reveal
             const ended = (name: string): AnimationEvent => Object.assign(new Event("animationend", { bubbles: true }), { animationName: name }) as AnimationEvent;
             w.get("[data-testid='frame-conversation']").element.dispatchEvent(ended("chat-enter"));
             await settle();
-            expect(w.get("[data-testid='frame-conversation']").classes()).toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).toContain("is-revealing");
 
             w.get("[data-testid='frame-conversation']").element.dispatchEvent(ended("chat-reveal-in"));
             await settle();
-            expect(w.get("[data-testid='frame-conversation']").classes()).not.toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).not.toContain("is-revealing");
         });
 
         // The feed owns its rise: under the veil it stays still, and it rises once the column is revealed.
@@ -2694,25 +2694,25 @@ describe("with nothing open", () => {
             const w = await mountLoading();
             revealOf().isMainRevealed = true;
             await settle();
-            expect(w.get("[data-testid='frame-conversation']").classes()).toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).toContain("is-revealing");
 
             const cancelled = Object.assign(new Event("animationcancel", { bubbles: true }), { animationName: "chat-reveal-in" });
             w.get("[data-testid='frame-conversation']").element.dispatchEvent(cancelled);
             await settle();
 
-            expect(w.get("[data-testid='frame-conversation']").classes()).not.toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).not.toContain("is-revealing");
         });
 
         test("ends the column's reveal when another room is opened, which takes its own rise", async () => {
             const w = await mountLoading();
             revealOf().isMainRevealed = true;
             await settle();
-            expect(w.get("[data-testid='frame-conversation']").classes()).toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).toContain("is-revealing");
 
             (mockShell!.state as { activeChannelId: string | null }).activeChannelId = "c0000009-0000-4000-8000-000000000000";
             await settle();
 
-            expect(w.get("[data-testid='frame-conversation']").classes()).not.toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).not.toContain("is-revealing");
         });
 
         test("keeps the veiled list out of reach and busy until it is revealed, as the column is", async () => {
@@ -2734,7 +2734,7 @@ describe("with nothing open", () => {
         test("never runs a reveal for a frame that was drawn revealed", async () => {
             const w = await mountBlock(1200);
 
-            expect(w.get("[data-testid='frame-conversation']").classes()).not.toContain("is-revealing");
+            expect(w.get("[data-testid='chat-frame']").classes()).not.toContain("is-revealing");
             expect(w.find("[data-testid='page-veil']").exists()).toBe(false);
         });
     });
@@ -3531,7 +3531,7 @@ describe("the panel column", () => {
         expect(source).toMatch(/\.chat-thread-edge::before\s*\{[^}]*inset: 0 auto 0 0;[^}]*width: 12px;/);
     });
 
-    test("only a thread beside the conversation has a separator, clamped without losing the chosen width", async () => {
+    test("only a thread off a phone has a separator, clamped without losing the chosen width", async () => {
         const w = await openWideThread();
         const selector = "[role='separator'][aria-label='Thread width']";
         const edge = w.get(selector);
@@ -3546,12 +3546,15 @@ describe("the panel column", () => {
         expect(edge.attributes("aria-valuemax")).toBe("424");
         expect(edge.attributes("aria-valuenow")).toBe("424");
         expectThreadWidth(w, "424px");
-        for (const width of [740, 390]) {
-            FakeResizeObserver.resize(width);
-            await settle();
-            expect(w.find(selector).exists()).toBe(false);
-            expectThreadWidth(w, "");
-        }
+        // laid over the conversation it is widened from the same edge, and leaves some of it in view
+        FakeResizeObserver.resize(1024);
+        await settle();
+        expect(edge.attributes("aria-valuemax")).toBe("544");
+        expectThreadWidth(w, "520px");
+        FakeResizeObserver.resize(390);
+        await settle();
+        expect(w.find(selector).exists()).toBe(false);
+        expectThreadWidth(w, "");
         FakeResizeObserver.resize(1920);
         await settle();
         expect(w.get(selector).attributes("aria-valuenow")).toBe("520");
@@ -3567,7 +3570,7 @@ describe("the panel column", () => {
     });
 
     // The sidebar's and the panel's widths are the sheet's tokens, 296px and 392px, which the
-    // narrow fold reads too, so the two never disagree.
+    // narrow window reads too, so the two never disagree.
     test("is 0px closed and the panel's width open in the frame's styles, the widths the sheet's", () => {
         const rules = frameRules();
         const sheet = readFileSync(join(__dirname, "../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
@@ -3576,116 +3579,55 @@ describe("the panel column", () => {
         const width = "var(--chat-thread-width, var(--chat-w-panel))";
         expect(rules.some(r => r.selector === "@property --chat-thread-width" && /inherits:\s*false/.test(r.body))).toBe(true);
         expect(rules.some(r => r.selector === ".chat-frame[data-panel-open=\"true\"]" && r.body.includes(`grid-template-columns: var(--chat-w-side) minmax(0, 1fr) ${width}`))).toBe(true);
-        expect(rules.some(r => r.selector === ".chat-frame[data-sidebar]" && r.body.includes(`grid-template-columns: 0px minmax(0, 1fr) ${width}`))).toBe(true);
         expect(rules.some(r => r.selector === ".chat-frame-panel-inner" && r.body.includes(`width: ${width}`))).toBe(true);
         expect(sheet).toMatch(/--chat-w-side: 296px;/);
         expect(sheet).toMatch(/--chat-w-panel: 392px;/);
         expect(sheet).toMatch(/--chat-w-main-min: 480px;/);
     });
 
-    // Below the sidebar, the panel and the conversation's least width, an open panel folds the
-    // sidebar away and the header offers it back over the conversation.
-    test("in a 1100px window, an open panel folds the sidebar, which the header's sidebar button opens over the conversation", async () => {
-        const w = await mountBlock(1100);
-        await openRow(w, team.channel_id);
-        // the room's facts, from which the header draws its members button
-        roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", member_count: 12 });
-        await settle();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBeUndefined();
-        expect(w.find("[data-testid='header-sidebar']").exists()).toBe(false);
-
-        await w.get("[data-testid='frame-main'] [data-testid='header-members']").trigger("click");
-        await settle();
-
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("folded");
-        expect(isPaneHidden(w, "frame-sidebar")).toBe(true);
-
-        await w.get("[data-testid='header-sidebar']").trigger("click");
-        await settle();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("over");
-        expect(isPaneHidden(w, "frame-sidebar")).toBe(false);
-
-        await w.get("[data-testid='panel-close']").trigger("click");
-        await settle();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBeUndefined();
-    });
-
-    /**
-     * The conversation's width in a block of the width given, from what the frame marks and the
-     * sheet's column widths its styles give, 296px for the sidebar and 392px for the panel, since
-     * jsdom lays nothing out.
-     */
-    function conversationWidth(w: VueWrapper, width: number): number {
-        const frame = w.get("[data-testid='chat-frame']");
-        const isSidebarBeside = frame.attributes("data-sidebar") === undefined;
-        const isPanelBeside = frame.attributes("data-panel-open") === "true" && frame.attributes("data-panel-over") !== "true";
-        return width - (isSidebarBeside ? 296 : 0) - (isPanelBeside ? 392 : 0);
-    }
-
-    // A tablet's block, from 660px to under the panel and the conversation's least width beside a
-    // column together, 392px and 364px (a window of about 750 to 845px), has no room for the
-    // conversation beside a panel even with the sidebar folded: the panel is laid over the
-    // conversation as a sheet, the conversation keeping its column beside the sidebar under the
-    // shade. From 756px the panel sits beside the conversation as a laptop's does, the sidebar
-    // folded, so a window of about 900px keeps a conversation to read; from 872px the
-    // conversation has its full least width, 480px, the sidebar folding below 1168px.
-    test("in a window of about 800px an open panel is laid over the conversation, and from about 850px it sits beside it, never squeezing it under its least width", async () => {
-        const w = await mountBlock(1200);
+    // Below the three widths together, 1168px, an open panel lies over part of the conversation,
+    // which keeps its column. The sidebar stays beside it, never folded, and in reach.
+    test("in a window too narrow for three columns an open panel is laid over the conversation, the sidebar in reach beside it", async () => {
+        const w = await mountBlock(1400);
         await openRow(w, team.channel_id);
         await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-activity']").trigger("click");
         await settle();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
+        const frame = w.get("[data-testid='chat-frame']");
+        expect(frame.attributes("data-panel-open")).toBe("true");
 
-        // 712px is the block of a window about 800px wide
-        for (const width of [660, 712, 755]) {
+        for (const [width, isOver] of [[660, true], [712, true], [1024, true], [1167, true], [1168, false], [1400, false]] as const) {
             FakeResizeObserver.resize(width);
             await settle();
-            const frame = w.get("[data-testid='chat-frame']");
 
-            expect({ width, conversation: conversationWidth(w, width) >= 364 }).toEqual({ width, conversation: true });
-            expect({ width, over: frame.attributes("data-panel-over"), sidebar: frame.attributes("data-sidebar") }).toEqual({ width, over: "true", sidebar: undefined });
-            // the conversation and the sidebar lie under the shade, as under the sidebar's own sheet
-            expect(frame.find("[data-testid='scrim']").exists()).toBe(true);
-            expect(isPaneHidden(w, "frame-main")).toBe(true);
-            expect(isPaneHidden(w, "frame-sidebar")).toBe(true);
+            expect({ width, over: frame.attributes("data-panel-over") }).toEqual({ width, over: isOver ? "true" : undefined });
+            expect({ width, shade: frame.find("[data-testid='scrim']").exists() }).toEqual({ width, shade: isOver });
+            expect({ width, main: isPaneHidden(w, "frame-main") }).toEqual({ width, main: isOver });
+            expect(isPaneHidden(w, "frame-sidebar")).toBe(false);
             expect(isPaneHidden(w, "frame-panel")).toBe(false);
         }
 
-        // 812px is the block of a window about 900px wide: the sidebar folds and the conversation
-        // keeps at least its least width beside a column, readable beside the panel
-        for (const width of [756, 812, 871]) {
-            FakeResizeObserver.resize(width);
-            await settle();
-            const frame = w.get("[data-testid='chat-frame']");
-
-            expect({ width, over: frame.attributes("data-panel-over"), sidebar: frame.attributes("data-sidebar") }).toEqual({ width, over: undefined, sidebar: "folded" });
-            expect({ width, conversation: conversationWidth(w, width) >= 364 }).toEqual({ width, conversation: true });
-            expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
-            expect(isPaneHidden(w, "frame-main")).toBe(false);
-            expect(isPaneHidden(w, "frame-panel")).toBe(false);
-        }
-
-        // the neighbours hold: beside the conversation from 872px, the sidebar folded until 1168px
-        for (const width of [872, 1100, 1168, 1400]) {
-            FakeResizeObserver.resize(width);
-            await settle();
-            const frame = w.get("[data-testid='chat-frame']");
-
-            expect({ width, over: frame.attributes("data-panel-over") }).toEqual({ width, over: undefined });
-            expect(conversationWidth(w, width)).toBeGreaterThanOrEqual(480);
-            expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
-            expect(isPaneHidden(w, "frame-main")).toBe(false);
-        }
-
-        // and a phone keeps its panes, the panel one of them, not a sheet
+        // and a phone keeps its panes, the panel one of them, not laid over
         FakeResizeObserver.resize(390);
         await settle();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-over")).toBeUndefined();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-pane")).toBe("panel");
+        expect(frame.attributes("data-panel-over")).toBeUndefined();
+        expect(frame.attributes("data-pane")).toBe("panel");
     });
 
-    // The panel laid over the conversation is put away as the sidebar's sheet is: a press on the
-    // shade closes it, focus going back to what opened it.
+    test("narrowed until the panel lies over the message box holding focus, focus goes into the panel", async () => {
+        const w = await mountBlock(1400, true);
+        await openRow(w, team.channel_id);
+        await w.get("[data-testid='sidebar-activity']").trigger("click");
+        await fadeOut();
+        (w.get("[data-testid='frame-main'] [data-testid='header-search']").element as HTMLElement).focus();
+
+        FakeResizeObserver.resize(1024);
+        await fadeOut();
+
+        expect(w.get("[data-testid='frame-panel']").element.contains(document.activeElement)).toBe(true);
+    });
+
+    // The panel laid over the conversation is put away by a press on what it covers: the shade
+    // closes it, focus going back to what opened it.
     test("on a tablet, a press on the shade beside the panel closes it, focus back on what opened it", async () => {
         const w = await mountBlock(712);
         await openRow(w, team.channel_id);
@@ -3706,166 +3648,49 @@ describe("the panel column", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='sidebar-activity']").element);
     });
 
-    // The sheet is the sidebar's own shape mirrored: the conversation keeps its column, and the
-    // panel stands over the shade at the right edge with the sheet's shadow, waiting off to the
-    // right by the sheet's distance, faded, so reduced motion leaves it a fade.
-    test("lays the panel over the conversation in the sidebar sheet's shape, mirrored", () => {
+    // Placed against the conversation's column, as its shade is, so neither ever reaches the sidebar.
+    // It slides in on solid ground by the sheet's distance, which reduced motion takes to nothing.
+    test("lays the panel and its shade over the conversation's column alone, the panel never faded", () => {
         const rules = frameRules();
-        const columns = rules.find(r => r.selector === ".chat-frame[data-panel-over=\"true\"][data-panel-open=\"true\"]")!;
-        const waiting = rules.find(r => r.selector === ".chat-frame[data-panel-over=\"true\"] .chat-frame-panel")!;
-        const shown = rules.find(r => r.selector === ".chat-frame[data-panel-over=\"true\"][data-panel-open=\"true\"] .chat-frame-panel")!;
-        const sidebarOver = rules.find(r => r.selector === ".chat-frame[data-sidebar=\"over\"] .chat-frame-side")!;
+        const bodyOf = (selector: string): string => rules.find(r => r.selector === selector)?.body ?? "";
+        const waiting = bodyOf(".chat-frame[data-panel-over=\"true\"] .chat-frame-panel");
+        const shown = bodyOf(".chat-frame[data-panel-over=\"true\"][data-panel-open=\"true\"] .chat-frame-panel");
 
-        expect(columns.body).toMatch(/grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\) 0px/);
-        expect(waiting.body).toMatch(/position:\s*absolute/);
-        expect(waiting.body).toMatch(/right:\s*0/);
-        expect(waiting.body).toMatch(/width:\s*var\(--chat-w-panel\)/);
-        expect(waiting.body).toMatch(/z-index:\s*var\(--chat-z-sheet\)/);
-        expect(waiting.body).toMatch(/opacity:\s*0;/);
-        expect(waiting.body).toMatch(/transform:\s*translateX\(var\(--chat-rise-sheet\)\)/);
-        expect(waiting.body).toMatch(/transition:[^;]*transform var\(--chat-t-panel\)[^;]*opacity var\(--chat-t-base\)/);
-        expect(shown.body).toMatch(/opacity:\s*1;/);
-        expect(shown.body).toMatch(/transform:\s*none/);
-        // the sidebar's sheet's own shadow, no new one
-        expect(sidebarOver.body).toMatch(/box-shadow:\s*var\(--chat-shadow-pop\)/);
-        expect(shown.body).toMatch(/box-shadow:\s*var\(--chat-shadow-pop\)/);
+        expect(bodyOf(".chat-frame[data-panel-over=\"true\"][data-panel-open=\"true\"]")).toMatch(/grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\) 0px/);
+        expect(bodyOf(".chat-frame > .chat-frame-shade")).toMatch(/grid-area:\s*main/);
+        expect(waiting).toMatch(/position:\s*absolute/);
+        expect(waiting).toMatch(/grid-area:\s*main/);
+        expect(waiting).toMatch(/max-width:\s*100%/);
+        expect(waiting).toMatch(/z-index:\s*var\(--chat-z-panel\)/);
+        expect(waiting).toMatch(/transform:\s*translateX\(var\(--chat-rise-sheet\)\)/);
+        expect(waiting + shown).not.toMatch(/opacity/);
+        expect(shown).toMatch(/box-shadow:\s*var\(--chat-shadow-pop\)/);
+        expect(reducedMotionTokens()).toMatch(/--chat-rise-sheet:\s*0%;/);
     });
 
-    // The fold slides the sidebar away by a distance the sheet takes to nothing under reduced
-    // motion, and fades it, so a person who asks for less motion sees it fade and never slide.
-    test("folds the sidebar by a slide reduced motion takes to nothing, with a fade that stays", () => {
-        const rules = frameRules();
-        const sheet = readFileSync(join(__dirname, "../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-        const folded = rules.find(r => r.selector === ".chat-frame[data-sidebar] .chat-frame-side")!;
-        const over = rules.find(r => r.selector === ".chat-frame[data-sidebar=\"over\"] .chat-frame-side")!;
-
-        const distance = /transform:\s*translateX\(calc\(-1 \* var\((--chat-[a-z-]+)\)\)\)/.exec(folded.body)?.[1];
-        expect(distance).toBeDefined();
-        expect(folded.body).toMatch(/opacity:\s*0;/);
-        expect(folded.body).toMatch(/transition:[^;]*transform var\(--chat-t-panel\)[^;]*opacity var\(--chat-t-base\)/);
-        expect(over.body).toMatch(/opacity:\s*1;/);
-        expect(over.body).toMatch(/transform:\s*none/);
-
-        expect(reducedMotionTokens()).toMatch(new RegExp(`${distance}:\\s*0%;`));
-    });
-
-    /** A 1100px block with Members open and the sidebar laid over the conversation from the header's button. */
-    async function openSidebarOver(): Promise<VueWrapper> {
-        const w = await mountBlock(1100);
-        await openRow(w, team.channel_id);
-        roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", member_count: 12 });
-        await settle();
-        await w.get("[data-testid='frame-main'] [data-testid='header-members']").trigger("click");
-        await settle();
-        await w.get("[data-testid='header-sidebar']").trigger("click");
-        await settle();
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("over");
-        return w;
-    }
-
-    // Laid over the conversation, the sidebar is put away as the block's other overlays are:
-    // Escape, a press on what it covers, or its own button, and the person can always get back.
-    test("puts the sidebar laid over the conversation away on Escape, focus back on the header's sidebar button", async () => {
-        const w = await openSidebarOver();
-        expect(w.get("[data-testid='frame-sidebar']").element.contains(document.activeElement)).toBe(true);
-
-        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-        await settle();
-
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("folded");
-        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
-        expect(document.activeElement).toBe(w.get("[data-testid='header-sidebar']").element);
-    });
-
-    // The conversation and the panel lie under the chat's shade while the sidebar is over them, so
-    // a press there lands on the shade, which takes the whole tap and puts the sidebar away, as a
-    // sheet's shade does; a press inside the sidebar does not.
-    test("puts the sidebar laid over the conversation away on a press on the shade over the conversation, not on one inside it", async () => {
-        const w = await openSidebarOver();
-        const frame = w.get("[data-testid='chat-frame']");
-        const shade = frame.get("[data-testid='scrim']");
-        // the shade fades out by a Transition of its own, which a test stub draws as an element
-        const stub = shade.element.parentElement?.tagName === "TRANSITION-STUB" ? shade.element.parentElement : shade.element;
-        expect(stub.parentElement).toBe(frame.element);
-
-        await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-search']").trigger("pointerdown");
-        await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-search']").trigger("click");
-        await settle();
-        expect(frame.attributes("data-sidebar")).toBe("over");
-
-        await shade.trigger("pointerdown");
-        await shade.trigger("click");
-        await settle();
-        expect(frame.attributes("data-sidebar")).toBe("folded");
-        expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
-        expect(document.activeElement).toBe(w.get("[data-testid='header-sidebar']").element);
-    });
-
-    test("puts the sidebar laid over the conversation away from its own button, focus back on the header's", async () => {
-        const w = await openSidebarOver();
-
-        await w.get("[data-testid='frame-sidebar'] [data-testid='sidebar-hide']").trigger("click");
-        await settle();
-
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("folded");
-        expect(w.find("[data-testid='sidebar-hide']").exists()).toBe(false);
-        expect(document.activeElement).toBe(w.get("[data-testid='header-sidebar']").element);
-    });
-
-    // The column swaps one panel for another in one crossfade: the old list and title fade out
-    // over the sheet's swap as the new come in, the old one laid over so nothing jumps.
-    test("crossfades from one panel to the next through one transition on the column's slot", () => {
-        const rules = frameRules();
+    // One panel gives way to the next at once: nothing in the column fades out, and only what
+    // comes in under the new one's head fades in. The browser's swap test reads it frame by frame.
+    test("holds one panel at a time, the next one's content alone fading in", async () => {
         const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
+        const host = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/ui/panelHost.partial.obs"), "utf8");
+        expect(source.slice(source.indexOf("<aside ref=\"panelElement\""), source.indexOf("</aside>"))).not.toMatch(/<Transition\b/);
+        expect(host).toMatch(/\.chat-panel-body,\s*\.chat-panel > :slotted\(\*\) \{\s*animation: chat-fade-in var\(--chat-d-swap\)/);
 
-        expect(source).toMatch(/<Transition name="chat-panel-swap" @beforeLeave="onPanelLeave">/);
-        expect(rules.some(r => r.selector.includes(".chat-panel-swap-leave-active") && /position:\s*absolute/.test(r.body))).toBe(true);
-        expect(rules.some(r => r.selector.includes(".chat-panel-swap-enter-active") && /transition:\s*opacity var\(--chat-d-swap\)/.test(r.body))).toBe(true);
-    });
-
-    // The crossfade's leave hook is the one place a panel fading out is taken out of reach, so the
-    // column holds no other Transition: Activity's tabs stay drawn for the column's life, out of
-    // reach while Activity is not shown, and fade by a rule on the same swap duration.
-    test("holds one transition in the panel column, Activity's tabs fading by a rule of their own", () => {
-        const rules = frameRules();
-        const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8");
-        const aside = source.slice(source.indexOf("<aside ref=\"panelElement\""), source.indexOf("</aside>"));
-
-        expect(aside.match(/<Transition\b/g)).toHaveLength(1);
-        expect(rules.some(r => /\.chat-frame-activity\s*$/.test(r.selector) && /transition:\s*opacity var\(--chat-d-swap\)/.test(r.body))).toBe(true);
-    });
-
-    // Through the crossfade the column holds the old panel and the new one together. The old one
-    // is out of reach as it fades, so focus goes into the panel coming in, never onto a control
-    // about to leave the page with its panel.
-    test("puts focus in the panel crossfading in, the one fading out out of reach as it goes", async () => {
         const w = await mountBlock(1200, true);
         roomsOf().state.facts[team.channel_id] = roomFacts({ channel_id: team.channel_id, name: "Worship Team", member_count: 12 });
         await openRow(w, team.channel_id);
-        timelineOf(team.channel_id).messages.push(storedMessage(40, { reply_count: 2 } as Partial<TimelineMessage>));
         await w.get("[data-testid='header-threads']").trigger("click");
-        await fadeOut();
-        const root = timelineOf(team.channel_id).messages[0];
-        (mockShell!.threads as { state: { list: { rows: unknown[] } } }).state.list.rows = [{
-            channel_id: team.channel_id, root, reply_count: 2, last_reply_at: root.created_at, last_reply_id: 42,
-            participant_count: 2, following: true, has_unread: false, mention_count: 0
-        }];
         await settle();
-
         await w.get("[data-testid='frame-main'] [data-testid='header-members']").trigger("click");
         await settle();
 
-        const leaving = w.get("[data-testid='frame-panel'] .chat-panel-swap-leave-active");
-        expect(leaving.attributes("inert")).toBeDefined();
-        expect(leaving.element.contains(document.activeElement)).toBe(false);
-
-        await fadeOut();
+        expect(w.findAll("[data-testid='frame-panel'] [data-testid='panel-host']")).toHaveLength(1);
         expect(document.activeElement).toBe(w.get("[data-testid='members-filter']").element);
     });
 
     // Activity's tabs are one radio group: an arrow chooses the next tab and focus moves with the
     // choice, staying on it as the list under it changes.
-    test("keeps focus on Activity's tab an arrow chose as its list crossfades to the next", async () => {
+    test("keeps focus on Activity's tab an arrow chose as its list gives way to the next", async () => {
         const w = await mountBlock(1200, true);
         await openRow(w, team.channel_id);
         await w.get("[data-testid='sidebar-activity']").trigger("click");
@@ -3907,8 +3732,8 @@ describe("the panel column", () => {
         const rules = frameRules();
         const closedOrAlways = rules.filter(r => /\.chat-frame-panel\s*$/.test(r.selector) && !r.selector.includes("data-panel-open=\"true\"") && !r.selector.includes("data-phone"));
 
-        expect(closedOrAlways.some(r => /border-left:\s*1px/.test(r.body))).toBe(false);
-        expect(rules.some(r => r.selector === ".chat-frame[data-panel-open=\"true\"] .chat-frame-panel" && /border-left:\s*1px solid var\(--chat-line\)/.test(r.body))).toBe(true);
+        expect(closedOrAlways.some(r => /(border|padding)-left:\s*1px/.test(r.body))).toBe(false);
+        expect(rules.some(r => r.selector === ".chat-frame[data-panel-open=\"true\"] .chat-frame-panel" && /padding-left:\s*1px;[^}]*var\(--chat-line\)/.test(r.body))).toBe(true);
     });
 
     test("opens from the header's Threads button on a wide block, for the open conversation", async () => {
@@ -4322,67 +4147,56 @@ describe("focus as the frame changes what it shows", () => {
         expect(isOutOfReach(document.activeElement)).toBe(false);
     });
 
-    /** A 1100px block with Members open and the sidebar laid over the conversation from the header's button. */
-    async function openSidebarOver(): Promise<VueWrapper> {
-        const w = await openTeam(1100);
+    // The panel laid over the conversation leaves the sidebar in reach: a room chosen there, New
+    // message and Browse all take the panel's place, and Escape in the panel closes it.
+    test.each([
+        ["another conversation", `[data-testid='channel-row'][data-channel-id='${dmAnna.channel_id}']`],
+        ["New message", "[data-testid='new-message']"],
+        ["Browse", "[data-testid='sidebar-browse']"]
+    ])("at 1024, %s chosen beside the panel laid over the conversation closes it, the conversation still in view until then", async (_what, row) => {
+        const w = await openTeam(1024);
         await press(w, "[data-testid='frame-main'] [data-testid='header-members']");
-        await press(w, "[data-testid='header-sidebar']");
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("over");
-        return w;
-    }
-
-    // The sidebar laid over the conversation stands over what it covers as a sheet does: the
-    // conversation and the panel are out of reach under the shade, yet still on screen, so the
-    // conversation is not counted as out of view.
-    test("with the sidebar over the conversation, the conversation and the panel are out of reach, the conversation still in view", async () => {
-        const w = await openSidebarOver();
-
         expect(isPaneHidden(w, "frame-main")).toBe(true);
-        expect(isPaneHidden(w, "frame-panel")).toBe(true);
         expect((mockShell!.state as { hiddenPanes: { conversation: boolean } }).hiddenPanes.conversation).toBe(false);
+
+        await press(w, `[data-testid='frame-sidebar'] ${row}`);
+        await fadeOut();
+
+        expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
+        expect(isPaneHidden(w, "frame-main")).toBe(false);
+        expect(isOutOfReach(document.activeElement)).toBe(false);
     });
 
-    test("Escape puts the sidebar over the conversation away, its shade fading out, with focus on the header's sidebar button", async () => {
-        const w = await openSidebarOver();
-        expect(w.get("[data-testid='frame-sidebar']").element.contains(document.activeElement)).toBe(true);
-
+    test("at 1024, Escape closes the panel laid over the conversation, its shade fading out, with focus on the button that opened it", async () => {
+        const w = await openTeam(1024);
+        await press(w, "[data-testid='frame-main'] [data-testid='header-members']");
         document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         await settle();
 
         expect(w.get("[data-testid='scrim']").classes()).toContain("is-leaving");
-        expect(document.activeElement).toBe(w.get("[data-testid='header-sidebar']").element);
+        expect(document.activeElement).toBe(w.get("[data-testid='header-members']").element);
         await fadeOut();
         expect(w.find("[data-testid='scrim']").exists()).toBe(false);
     });
 
-    // Laid over the conversation only while a panel holds the column, the sidebar goes with that
-    // panel whichever way it goes, so the next panel opens with it folded.
-    test("New message from the sidebar over the conversation, closed, then Members: the sidebar is folded", async () => {
-        const w = await openSidebarOver();
+    // Nobody reached for what focus is given back to, so its tooltip stays away.
+    test("Escape from Activity gives focus back to its button without the button's tooltip", async () => {
+        const w = await openTeam();
+        await press(w, "[data-testid='sidebar-activity']");
+        jest.useFakeTimers();
+        try {
+            document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            await nextTick();
+            await nextTick();
+            jest.advanceTimersByTime(2000);
+            await nextTick();
+        }
+        finally {
+            jest.useRealTimers();
+        }
 
-        await press(w, "[data-testid='frame-sidebar'] [data-testid='new-message']");
-        await press(w, "[data-testid='nd-close']");
-        await press(w, "[data-testid='frame-main'] [data-testid='header-members']");
-
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("folded");
-    });
-
-    test("Browse from the sidebar over the conversation, closed, then Members: the sidebar is folded", async () => {
-        const w = await openSidebarOver();
-
-        await press(w, "[data-testid='frame-sidebar'] [data-testid='sidebar-browse']");
-        await press(w, "[data-testid='directory-close']");
-        await press(w, "[data-testid='frame-main'] [data-testid='header-members']");
-
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("folded");
-    });
-
-    test("Activity from the sidebar over the conversation folds it", async () => {
-        const w = await openSidebarOver();
-
-        await press(w, "[data-testid='frame-sidebar'] [data-testid='sidebar-activity']");
-
-        expect(w.get("[data-testid='chat-frame']").attributes("data-sidebar")).toBe("folded");
+        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-activity']").element);
+        expect(document.querySelector("[role='tooltip']")).toBeNull();
     });
 
     test("on a phone, a row's conversation slides in with focus on its title", async () => {
@@ -7770,38 +7584,6 @@ describe("message search", () => {
         expect(document.activeElement).toBe(w.get("[data-testid='header-search']").element);
     });
 
-    // The results take the tabs' place, so the head over the lists grows shorter. The room kept for
-    // it is the shown list's; the list fading out keeps the room it was drawn with and stays put.
-    test("the list the results replace stays where it stood as it fades, though the head over it is shorter", async () => {
-        const w = await mountBlock(1200, true);
-        const column = w.get("[data-testid='frame-panel'] .chat-frame-panel-inner").element as HTMLElement;
-        const head = w.get("[data-testid='frame-panel'] .chat-frame-activity").element as HTMLElement;
-        const measure = async (height: number): Promise<void> => {
-            Object.defineProperty(head, "offsetHeight", { configurable: true, get: () => height });
-            FakeResizeObserver.resize(1200);
-            await nextTick();
-        };
-        await measure(134);
-        // jsdom hands no custom property down, as a browser does from the column to what is in it
-        const read = window.getComputedStyle.bind(window);
-        const inherited = jest.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
-            const style = read(element, pseudo);
-            const own = style.getPropertyValue.bind(style);
-            style.getPropertyValue = name => own(name) || (name === "--chat-activity-top" && column.contains(element) ? column.style.getPropertyValue(name) : "");
-            return style;
-        });
-
-        await searchFromActivity(w, "hike");
-        inherited.mockRestore();
-        await measure(86);
-        expect(column.style.getPropertyValue("--chat-activity-top")).toBe("86px");
-
-        const leaving = w.get("[data-testid='frame-panel'] .chat-panel-swap-leave-active").element as HTMLElement;
-        const coming = w.get("[data-testid='search-panel']").element as HTMLElement;
-        expect(leaving.style.getPropertyValue("--chat-activity-top")).toBe("134px");
-        expect(coming.style.getPropertyValue("--chat-activity-top")).toBe("");
-    });
-
     test("Activity draws its search field over its tabs, and opens with focus on its tab, as a phone's keyboard would cover Mentions", async () => {
         for (const width of [1200, 390]) {
             const w = await mountBlock(width);
@@ -7925,9 +7707,9 @@ describe("message search", () => {
         expect(w.get("[data-testid='frame-panel']").find("[data-testid='search-panel']").exists()).toBe(true);
     });
 
-    // In a window of about 800px the results are laid over the conversation as a sheet, so the
-    // message a result lands on would be beneath it, out of sight: the sheet gives way to the
-    // landing. In one of about 900px the results sit beside the conversation and stay.
+    // In a narrow window the results are laid over the conversation, so the message a result lands
+    // on would be beneath them, out of sight: they give way to the landing. In a wide one they sit
+    // beside the conversation and stay.
     test("on a tablet, a result closes the results laid over the conversation to show its landing, and beside the conversation they stay", async () => {
         const w = await mountBlock(712);
         await openRow(w, team.channel_id);
@@ -7945,7 +7727,7 @@ describe("message search", () => {
         expect(frame.find("[data-testid='scrim']").exists()).toBe(false);
         expect(isPaneHidden(w, "frame-main")).toBe(false);
 
-        FakeResizeObserver.resize(812);
+        FakeResizeObserver.resize(1200);
         await searchFromActivity(w, "hike");
         Object.assign(searchOf().state, { ranQuery: "hike", rows: [found(team.channel_id, 2)] });
         await settle();

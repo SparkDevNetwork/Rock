@@ -321,6 +321,8 @@
     padding: 4px 8px 12px;
     overflow-y: auto;
     scrollbar-width: thin;
+    /* The first load's reveal, while the frame plays it. */
+    animation: var(--chat-side-reveal, none);
 }
 
 /* The foot: who the person is, the one button across it, whose badge is ringed in the sidebar's fill. */

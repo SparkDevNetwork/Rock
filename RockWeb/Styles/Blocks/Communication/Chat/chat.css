@@ -343,7 +343,7 @@
     --chat-d-stagger: 26ms;
     /* The whole of an entrance's cascade: however many rows are in sight, the last starts by then. */
     --chat-d-cascade: 180ms;
-    /* One panel giving way to the next in the column; a fade, so it stays under reduced motion. */
+    /* What a new panel holds, fading in on the column's ground; a fade, so it stays under reduced motion. */
     --chat-d-swap: 180ms;
     --chat-d-row-collapse: 200ms;
     --chat-d-move: 220ms;
@@ -360,12 +360,11 @@
     --chat-d-img-batch: 300ms;
 
     /*
-        The first load: one crossfade of every region over --chat-d-reveal, the skeleton going out over
-        --chat-d-skel-out. The wait before the marks draw and the ceiling on the reveal are script's
+        The first load: the skeleton goes at once and what stood under it fades in over
+        --chat-d-reveal. The wait before the marks draw and the ceiling on the reveal are script's
         own figures (pageLoad), as are the searches' pauses; all are estimates to measure on the sandbox.
     */
     --chat-d-reveal: 240ms;
-    --chat-d-skel-out: 160ms;
     --chat-d-tip-delay: 500ms;
     --chat-d-tip-delay-rx: 350ms;
     --chat-d-long-press: 450ms;

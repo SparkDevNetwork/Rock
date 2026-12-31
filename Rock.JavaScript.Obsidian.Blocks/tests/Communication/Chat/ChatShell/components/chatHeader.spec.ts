@@ -1203,33 +1203,6 @@ describe("the header is this conversation", () => {
         expect(await tipOn(w.get("[data-testid='header-members']").element)).toBe("42 members");
     });
 
-    test("leads with a sidebar button only while the sidebar is folded away, which asks for it back", async () => {
-        const w = mountHeader({ title: "Staff", kind: "channel" });
-        expect(w.find("[data-testid='header-sidebar']").exists()).toBe(false);
-
-        await w.setProps({ isSidebarFolded: true });
-        const button = w.get("[data-testid='header-sidebar']");
-        expect(button.attributes("aria-label")).toBe("Show conversations");
-        const header = w.get("[data-testid='chat-header']").element;
-        expect(header.firstElementChild).toBe(button.element);
-
-        await w.setProps({ sidebarLabel: "Show bots" });
-        expect(button.attributes("aria-label")).toBe("Show bots");
-
-        await button.trigger("click");
-        expect(w.emitted("sidebar")).toHaveLength(1);
-    });
-
-    // The button is a disclosure for the sidebar, and where focus returns when the sidebar laid
-    // over the conversation is put away, found by its own mark.
-    test("names the sidebar folded away as collapsed, and is the sidebar's focus stop", async () => {
-        const w = mountHeader({ title: "Staff", kind: "channel", isSidebarFolded: true });
-
-        const button = w.get("[data-testid='header-sidebar']");
-        expect(button.attributes("aria-expanded")).toBe("false");
-        expect(button.attributes("data-focus-stop")).toBe("sidebar-button");
-    });
-
     // The chat's one voice says the outage and the service's sentence, so no banner talks over it
     // from a live region of its own.
     test("says the service's sentence politely through the chat's one voice, and no outage of its own", async () => {

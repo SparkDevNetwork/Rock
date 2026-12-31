@@ -11,7 +11,6 @@
          :data-panel-open="isPanelShown ? 'true' : 'false'"
          :data-phone="isPhone ? 'true' : 'false'"
          :data-pane="isPhone ? pane : undefined"
-         :data-sidebar="sidebarFold ?? undefined"
          :data-panel-over="isPanelOver ? 'true' : undefined"
          data-testid="chat-bots">
         <!-- Over every pane, as a phone shows one at a time, so what was refused is in view wherever the reader went. -->
@@ -24,7 +23,7 @@
             </InlineNotice>
         </div>
 
-        <div class="chat-bots-side-col" :inert="isPanelSheetOpen || undefined">
+        <div class="chat-bots-side-col">
             <BotList :bots="bots" :selectedIdKey="selectedIdKey" :canCreate="!!config.canCreate" :isCreating="isDialogOpen && !opening.detail" @select="onSelect" @create="openDialog(null)" />
         </div>
 
@@ -47,9 +46,6 @@
                             :subtitle="`What ${shownBot.name} has posted and what is coming up, in every channel you can read`"
                             :isAboutOffered="!!detail"
                             :isAboutOpen="isPanelShown"
-                            :isSidebarFolded="sidebarFold === 'folded'"
-                            sidebarLabel="Show bots"
-                            @sidebar="onSidebarOver"
                             @about="onAbout"
                             @back="pane = 'list'" />
                 <EmptyState v-if="loadError" tone="error" :title="loadError" data-testid="bots-load-error" />
@@ -104,10 +100,10 @@
             </template>
         </div>
 
-        <!-- Under the bots or the panel laid over the feed, the shade that puts it away, as chat's own. -->
-        <Scrim :isShown="sidebarFold === 'over' || isPanelSheetOpen" @dismiss="onShade" />
+        <!-- Over the feed alone, under the panel laid over it: a press on it closes the panel, as chat's own does. -->
+        <Scrim class="chat-bots-shade" :isShown="isPanelSheetOpen" @dismiss="onPanelClose" />
 
-        <div v-if="isPanelShown && detail" ref="panelColumn" class="chat-bots-panel-col" :inert="sidebarFold === 'over' || undefined">
+        <div v-if="isPanelShown && detail" ref="panelColumn" class="chat-bots-panel-col">
             <BotPanel :detail="detail"
                       :workflowHelpUrl="config.workflowHelpUrl ?? null"
                       @close="onPanelClose"
@@ -212,56 +208,29 @@
 }
 
 /*
-    Too narrow for three columns, chat's own two steps: the open panel folds the bots away, laid
-    over the feed when the header's button opens them, and narrower still the panel is laid over
-    the feed. Each lies in the row under what was refused, over the shade.
+    Too narrow for three columns, as chat: the panel lies over part of the feed, on solid ground in
+    the row under what was refused and over a shade of the feed's own, and the bots stay as they were.
 */
-.chat-bots[data-sidebar] {
-    grid-template-columns: minmax(0, 1fr) var(--chat-w-panel);
-}
-
-.chat-bots[data-sidebar] > .chat-bots-main {
-    grid-area: 2 / 1;
-}
-
-.chat-bots[data-sidebar] > .chat-bots-panel-col {
-    grid-area: 2 / 2;
-}
-
-.chat-bots[data-sidebar="folded"] > .chat-bots-side-col {
-    display: none;
-}
-
-.chat-bots[data-sidebar="over"] > .chat-bots-side-col {
-    grid-area: 2 / 1;
-    justify-self: start;
-    width: var(--chat-w-side);
-}
-
 .chat-bots[data-panel-over="true"][data-panel-open="true"] {
     grid-template-columns: var(--chat-w-side) minmax(0, 1fr);
 }
 
-.chat-bots[data-panel-over="true"] > .chat-bots-side-col {
-    grid-area: 2 / 1;
-}
-
-.chat-bots[data-panel-over="true"] > .chat-bots-main {
+.chat-bots[data-panel-over="true"] > .chat-bots-main,
+.chat-bots[data-panel-over="true"] > .chat-bots-shade,
+.chat-bots[data-panel-over="true"] > .chat-bots-panel-col {
     grid-area: 2 / 2;
 }
 
+.chat-bots[data-panel-over="true"] > .chat-bots-shade,
 .chat-bots[data-panel-over="true"] > .chat-bots-panel-col {
-    grid-area: 2 / 1 / auto / -1;
-    justify-self: end;
-    width: var(--chat-w-panel);
-    background: var(--chat-surface);
+    z-index: var(--chat-z-panel);
 }
 
-.chat-bots[data-sidebar="over"] > .chat-bots-side-col,
 .chat-bots[data-panel-over="true"] > .chat-bots-panel-col {
-    z-index: var(--chat-z-sheet);
+    justify-self: end;
+    width: min(var(--chat-w-panel), 100%);
+    background: var(--chat-surface);
     box-shadow: var(--chat-shadow-pop);
-    animation: chat-fade-in var(--chat-t-base) var(--chat-ease-state);
 }
 
 /*
@@ -316,7 +285,7 @@
     import { quoteLine } from "./ChatShell/composables/useAttachments.partial";
     import { noBackStack } from "./ChatShell/composables/useBackStack.partial";
     import { botPlace, createDrafts, DraftPlan } from "./ChatShell/composables/useDrafts.partial";
-    import { foldWidthOf, panelOverWidthOf, phoneWidthOf, SidebarFold } from "./ChatShell/composables/useFrameView.partial";
+    import { panelOverWidthOf, phoneWidthOf } from "./ChatShell/composables/useFrameView.partial";
     import { useMotionAttribute } from "./ChatShell/ui/viewport.partial";
     import { messageText } from "./ChatShell/composables/useMessageActions.partial";
     import { messageDisplay } from "./ChatShell/heldMessage.partial";
@@ -327,7 +296,6 @@
     import Button from "./ChatShell/ui/button.partial.obs";
     import Dialog from "./ChatShell/ui/dialog.partial.obs";
     import EmptyState from "./ChatShell/ui/emptyState.partial.obs";
-    import { EscapeLayer, pullEscapeLayer, pushEscapeLayer } from "./ChatShell/ui/focusTrap.partial";
     import IconButton from "./ChatShell/ui/iconButton.partial.obs";
     import InlineNotice from "./ChatShell/ui/inlineNotice.partial.obs";
     import Scrim from "./ChatShell/ui/scrim.partial.obs";
@@ -385,12 +353,8 @@
     /** The pane a phone shows: the bots, the open bot, or its panel over it. */
     const pane = ref<PhonePane>("list");
 
-    /** Whether the page is too narrow for the bots, the feed and the panel side by side, and whether too narrow for the feed beside the panel alone, as chat measures both. */
-    const isNarrow = ref(false);
+    /** Whether the page is too narrow for the bots, the feed and the panel side by side, so the panel lies over the feed, as chat measures it. */
     const isPanelOver = ref(false);
-
-    /** Set by the header's button while the bots are folded, until one is picked. */
-    const isSidebarOver = ref(false);
 
     /**
      * The church's emoji, the list chat gives its people, read through the block the first time
@@ -525,8 +489,6 @@
     const panelColumn = ref<HTMLElement>();
     let resizeObserver: ResizeObserver | null = null;
 
-    const sidebarLayer: EscapeLayer = { takeEscape: () => onSidebarAway() };
-
     // #endregion Values
 
     /**
@@ -603,23 +565,14 @@
     /** Whether the open bot's post is out, which locks its box. */
     const isPosting = computed((): boolean => !!detail.value && postingIdKeys.value.includes(detail.value.bot.idKey));
 
-    /** The panel beside the feed until closed; where it would take the bots' or the feed's place, only once asked for, and on a phone, only while it is the pane shown. */
-    const isPanelShown = computed((): boolean => !!detail.value && (isPhone.value ? pane.value === "panel" : isAboutAsked.value ?? !isNarrow.value));
+    /** The panel beside the feed until closed; where it would lie over the feed, only once asked for, and on a phone, only while it is the pane shown. */
+    const isPanelShown = computed((): boolean => !!detail.value && (isPhone.value ? pane.value === "panel" : isAboutAsked.value ?? !isPanelOver.value));
 
-    /** The bots folded away for the panel, or laid back over the feed; null while they have their column. */
-    const sidebarFold = computed((): SidebarFold | null => {
-        if (isPhone.value || isPanelOver.value || !isNarrow.value || !isPanelShown.value) {
-            return null;
-        }
-
-        return isSidebarOver.value ? "over" : "folded";
-    });
-
-    /** The panel laid over the feed, open: modal, as the bots laid over it are. */
+    /** The panel laid over the feed, open: the feed under it is out of reach, the bots are not. */
     const isPanelSheetOpen = computed((): boolean => isPanelOver.value && isPanelShown.value);
 
-    /** Whether the feed is out of reach: under a phone's panel, or what is laid over it. */
-    const isMainInert = computed((): boolean => (isPhone.value && isPanelShown.value) || sidebarFold.value === "over" || isPanelSheetOpen.value);
+    /** Whether the feed is out of reach: under a phone's panel, or the panel laid over it. */
+    const isMainInert = computed((): boolean => (isPhone.value && isPanelShown.value) || isPanelSheetOpen.value);
 
     /**
      * What the box's @ picker lists: the people the platform says the bot may mention in the
@@ -656,7 +609,6 @@
                 const width = entries[entries.length - 1]?.contentRect.width;
                 if (width !== undefined) {
                     isPhone.value = width < phoneWidthOf(element);
-                    isNarrow.value = width < foldWidthOf(element);
                     isPanelOver.value = !isPhone.value && width < panelOverWidthOf(element);
                 }
             });
@@ -733,7 +685,6 @@
         // The last bot's failure is its own, so it never shows under this bot's header.
         loadError.value = "";
         isAboutAsked.value = null;
-        isSidebarOver.value = false;
 
         const answer = await reading.read(idKey);
         if (selectedIdKey.value !== idKey) {
@@ -960,28 +911,6 @@
         if (!panelColumn.value?.contains(document.activeElement)) {
             focusOnceDrawn(() => panelColumn.value?.querySelector<HTMLElement>("[data-autofocus]")
                 ?? panelColumn.value?.querySelector<HTMLElement>("[data-focus-stop='panel-back'], [data-focus-stop='panel-close']"));
-        }
-    }
-
-    /** The header's button while the bots are folded: they open over the feed, with focus on the open one. */
-    function onSidebarOver(): void {
-        isSidebarOver.value = true;
-        focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>(".chat-bots-side-col [aria-current='true']"));
-    }
-
-    /** The bots go back out of the way untouched, by Escape or a press on the shade, focus going back to the button that brings them. */
-    function onSidebarAway(): void {
-        isSidebarOver.value = false;
-        focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>("[data-focus-stop='sidebar-button']"));
-    }
-
-    /** A press on the shade puts away what is laid over it. */
-    function onShade(): void {
-        if (sidebarFold.value === "over") {
-            onSidebarAway();
-        }
-        else {
-            onPanelClose();
         }
     }
 
@@ -1313,12 +1242,8 @@
     // The panel laid over the feed puts what is under it out of reach, opened so or narrowed to it.
     watch(isPanelSheetOpen, isOpen => isOpen && focusPanel());
 
-    // Laid over the feed, the bots are on the Escape stack until they fold or take their column back.
-    watch(() => sidebarFold.value === "over", isOver => isOver ? pushEscapeLayer(sidebarLayer) : pullEscapeLayer(sidebarLayer));
-
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
-        pullEscapeLayer(sidebarLayer);
         document.removeEventListener("visibilitychange", onPageBack);
         window.removeEventListener("pageshow", onPageBack);
         window.removeEventListener("focus", onPageBack);

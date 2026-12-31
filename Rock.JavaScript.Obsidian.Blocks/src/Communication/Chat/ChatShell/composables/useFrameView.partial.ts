@@ -24,7 +24,7 @@
 // out in one place from everything that can take a column.
 //
 // Focus has one owner, useFrameFocus, made here. A move asks where focus should go; once the frame
-// has drawn the change, and every part fading out is out of reach, one settle puts it there, else
+// has drawn the change, and every part gone from view is out of reach, one settle puts it there, else
 // leaves it where it is while that is still drawn, else gives it to the start of the column that
 // last held it.
 //
@@ -41,7 +41,7 @@ import { linkedPlaceOf } from "../messageLink.partial";
 import { ChatShell } from "../shell.partial";
 import { FocusStop, PersonRow } from "../types.partial";
 import { tokenDuration, tokenLength } from "../ui/brand.partial";
-import { EscapeLayer, openSurfaces, pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.partial";
+import { openSurfaces } from "../ui/focusTrap.partial";
 import { memberFaces } from "../ui/face.partial";
 import { isMotionReduced } from "../ui/viewport.partial";
 import { firstDrawn, FocusTarget, FocusStopOptions, useFrameFocus } from "./useFrameFocus.partial";
@@ -52,12 +52,6 @@ import { useRoomsView } from "./useRoomsView.partial";
 import { OpenThreadState, ThreadListTab, ThreadPlace } from "./useThreads.partial";
 
 // #region Types
-
-/**
- * Where the sidebar is while a window too narrow for three columns holds a panel: folded away, or
- * opened over the conversation; null while it stands in its own column.
- */
-export type SidebarFold = "folded" | "over";
 
 /** A view that takes the conversation's place in the main column: Browse channels or New message. */
 export type MainViewKind = "directory" | "newdm";
@@ -148,12 +142,9 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     isSidebarHidden: ComputedRef<boolean>;
 
-    /** Whether the sidebar is out of reach: hidden, or still in its column under the panel laid over the conversation. */
-    isSidebarInert: ComputedRef<boolean>;
-
     /**
-     * Whether the conversation's column is out of reach: off a phone's screen, or under the
-     * sidebar or the panel laid over it, where it stays in view, so push still counts it seen.
+     * Whether the conversation's column is out of reach: off a phone's screen, or under the panel
+     * laid over it, where it stays in view, so push still counts it seen.
      */
     isMainInert: ComputedRef<boolean>;
 
@@ -161,9 +152,6 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     /** Whether a phone shows another pane than the conversation's. */
     isConversationHidden: ComputedRef<boolean>;
-
-    /** Whether the panel column is out of reach: hidden, or under the sidebar laid over the conversation. */
-    isPanelInert: ComputedRef<boolean>;
 
     isSidebarGone: Ref<boolean>;
 
@@ -201,24 +189,17 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** Whether Activity's results have taken its tabs' place: a search of every conversation has run, and its field is not cleared. */
     isActivitySearch: ComputedRef<boolean>;
 
-    /** Where the sidebar is while a narrow window holds a panel, or null while it has its column. */
-    sidebarFold: ComputedRef<SidebarFold | null>;
-
     /**
-     * Whether the panel, open or closed, is laid over the conversation as a sheet rather than
-     * given a column: a tablet's block, too narrow for the conversation beside a panel even with
-     * the sidebar folded, short of a phone's panes.
+     * Whether the panel, open or closed, is laid over the conversation rather than given a column:
+     * a block too narrow for three, short of a phone's panes.
      */
     isPanelOver: Readonly<Ref<boolean>>;
 
-    /** Available width beside the conversation, or zero for a sheet or a phone. */
+    /** The widest the thread can be drawn, or zero on a phone. */
     threadMaxWidth: Readonly<Ref<number>>;
 
-    /** Whether the shade is drawn: under the sidebar or the panel while either is laid over the conversation. */
-    isShadeShown: ComputedRef<boolean>;
-
-    /** A press on the shade: it puts away the sheet it lies under, the sidebar's or the panel's. */
-    onShade: () => void;
+    /** Whether an open panel is laid over the conversation, which is out of reach under its shade; the sidebar stays in reach. */
+    isPanelSheetOpen: ComputedRef<boolean>;
 
     /** Whether the open conversation has Members to offer: a channel or a group, never a conversation of two. */
     isMembersOffered: ComputedRef<boolean>;
@@ -271,18 +252,6 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
     /** Activity's Segmented chose its other tab. */
     openScheduled: () => Promise<void>;
     onActivityTab: (tab: ActivityTab) => void;
-
-    /**
-     * The column's crossfade began to fade a panel out: it is out of reach from then on, so the
-     * keyboard and focus go only into the panel coming in, and it stays where it stood.
-     */
-    onPanelLeave: (element: Element) => void;
-
-    /** The header's sidebar button, while the sidebar is folded away: it opens over the conversation. */
-    onSidebarOver: () => void;
-
-    /** The sidebar's own button, while it is laid over the conversation: it folds away again. */
-    onSidebarAway: () => void;
 
     /** The threads list asked for every thread followed, its empty state's way there: Activity on Threads. */
     onThreadsTab: (tab: ThreadListTab) => void;
@@ -399,24 +368,8 @@ export function phoneWidthOf(root: Element | null | undefined): number {
 }
 
 /**
- * The width under which an open panel folds the sidebar: the sidebar, the panel and the
- * conversation's least width, as the sheet names them.
- *
- * @param root The page's root, where the sheet's widths are read; none before it is drawn.
- *
- * @returns The width in pixels.
- */
-export function foldWidthOf(root: Element | null | undefined): number {
-    return root
-        ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
-        : fallbackSidePx + fallbackPanelPx + fallbackMainMinPx;
-}
-
-/**
- * The width under which an open panel is laid over the conversation rather than beside it: a
- * panel and the conversation's least width beside a column, as the sheet names them, the width a
- * page already gives the conversation beside the sidebar alone. From here up the conversation
- * keeps at least that beside the panel, the sidebar folded.
+ * The width under which an open panel is laid over the conversation rather than beside it: the
+ * sidebar, the panel and the conversation's least width, as the sheet names them.
  *
  * @param root The page's root, where the sheet's widths are read; none before it is drawn.
  *
@@ -424,8 +377,8 @@ export function foldWidthOf(root: Element | null | undefined): number {
  */
 export function panelOverWidthOf(root: Element | null | undefined): number {
     return root
-        ? tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-conversation-min", fallbackConversationMinPx)
-        : fallbackPanelPx + fallbackConversationMinPx;
+        ? tokenLength(root, "--chat-w-side", fallbackSidePx) + tokenLength(root, "--chat-w-panel", fallbackPanelPx) + tokenLength(root, "--chat-w-main-min", fallbackMainMinPx)
+        : fallbackSidePx + fallbackPanelPx + fallbackMainMinPx;
 }
 
 /**
@@ -443,32 +396,16 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     const isPhone = ref(false);
 
-    /** Whether the block is narrower than the sidebar, a panel and the conversation's least width side by side. */
-    const isNarrow = ref(false);
-
     /** Whether the block is narrower than a panel and the conversation's least width side by side. */
     const isCompact = ref(false);
 
     /**
-     * The panel sits beside the conversation wherever the conversation keeps its least width
-     * beside a column, the sidebar folding away where all three do not fit, as a laptop's does.
-     * Narrower, a tablet held upright, the conversation beside a panel would be squeezed under
-     * that width, so the panel is laid over the conversation as a sheet instead, the shape the
-     * sidebar takes a step wider: it comes over the conversation, under the shade, and the
-     * conversation keeps its own column beside the sidebar underneath. A phone, narrower still,
-     * shows one pane at a time instead.
-     *
-     * The sheet hides the conversation the panel is about, so it is kept to the width where
-     * nothing else fits: a wider tablet's conversation stays readable beside the panel. The other
-     * way would open the panel across the whole conversation, as a phone's pane does, which needs
-     * the phone's stack of panes and its Back; the sheet's shape, motion and shade are the ones
-     * the sidebar already uses, mirrored, and the block stays a two-column layout.
+     * Where all three columns do not fit, the panel lies over part of the conversation and the
+     * sidebar keeps its place, so nothing on screen moves as a panel opens, and the rooms and what
+     * is unread in them stay in sight and in reach. A phone shows one pane at a time instead.
      */
     const isPanelOver = ref(false);
     const threadMaxWidth = ref(0);
-
-    /** Set by the header's sidebar button while the sidebar is folded, until a conversation is chosen. */
-    const isSidebarOver = ref(false);
 
     // The page's first paint seeds the panes from the room the page load opens first, a link's or
     // the one this browser opened last, so a reload or a push opens on that conversation with the
@@ -579,9 +516,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     const landings = useLandings({ shell, activeChannelId, isPhone, openThreadDrawer, closeThreadDrawer, uncoverConversation, threadOpenCount: () => threadOpenCount, showNotice: dependencies.showNotice });
     const { landingReplyId, landOnReply, landInConversation } = landings;
 
-    /** The sidebar laid over the conversation on the Escape stack, under anything opened over it since. */
-    const sidebarLayer: EscapeLayer = { takeEscape: () => onSidebarAway() };
-
     // #endregion Values
 
     // #region Computed Values
@@ -589,29 +523,10 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** Which pane a phone shows: the front of the stack. */
     const pane = computed((): FramePane => paneOrder.value[paneOrder.value.length - 1]);
 
-    /**
-     * A panel open in a window too narrow for three columns folds the sidebar away, and the header
-     * offers it back over the conversation; a phone has panes instead, a tablet too narrow for the
-     * conversation beside the panel lays the panel over it, where folding the sidebar would gain
-     * nothing, and a full view has no panel.
-     */
-    const sidebarFold = computed((): SidebarFold | null => {
-        if (isPhone.value || isPanelOver.value || !isNarrow.value || !panelKind.value || mainView.value) {
-            return null;
-        }
-
-        return isSidebarOver.value ? "over" : "folded";
-    });
-
-    /** The panel laid over the conversation, open: modal, as the sidebar laid over it is. */
+    /** The panel laid over the conversation, open: the conversation under it is out of reach, the sidebar is not. */
     const isPanelSheetOpen = computed((): boolean => isPanelOver.value && !!panelKind.value && !mainView.value);
 
-    const isShadeShown = computed((): boolean => sidebarFold.value === "over" || isPanelSheetOpen.value);
-
-    const isSidebarHidden = computed((): boolean => (isPhone.value && pane.value !== "list") || sidebarFold.value === "folded");
-
-    // Under the panel's sheet the sidebar stays drawn in its column, in view and out of reach.
-    const isSidebarInert = computed((): boolean => isSidebarHidden.value || isPanelSheetOpen.value);
+    const isSidebarHidden = computed((): boolean => isPhone.value && pane.value !== "list");
 
     /**
      * Members is offered where the header draws the room's faces: a channel the reader is in and
@@ -658,9 +573,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** A closed panel is out of reach everywhere; an open one only while a phone shows another pane. */
     const isPanelHidden = computed((): boolean => !panelKind.value || (isPhone.value && pane.value !== "panel"));
 
-    // The sidebar or the panel laid over the conversation is modal, as a sheet is: what it covers is out of reach.
-    const isMainInert = computed((): boolean => isConversationHidden.value || sidebarFold.value === "over" || isPanelSheetOpen.value);
-    const isPanelInert = computed((): boolean => isPanelHidden.value || sidebarFold.value === "over");
+    const isMainInert = computed((): boolean => isConversationHidden.value || isPanelSheetOpen.value);
 
     // #endregion Computed Values
 
@@ -671,19 +584,18 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         const width = entries[entries.length - 1]?.contentRect.width;
         if (width !== undefined) {
             isPhone.value = width < phoneWidth();
-            const threeColumns = foldWidthOf(rootElement.value);
+            const threeColumns = panelOverWidthOf(rootElement.value);
             const twoColumns = compactWidth();
-            isNarrow.value = width < threeColumns;
             // A phone's header leads with Back and folds its panels into More whatever the sheet's
             // widths add up to, so a phone is compact by rule; a tablet is compact by width.
             isCompact.value = isPhone.value || width < twoColumns;
-            isPanelOver.value = !isPhone.value && width < panelOverWidthOf(rootElement.value);
+            isPanelOver.value = !isPhone.value && width < threeColumns;
 
-            // Only a thread can take the spare space. A compact header already needs the
-            // conversation's full share beside a standard panel, so nothing is spare there.
-            const spare = width - (isNarrow.value ? twoColumns : threeColumns);
+            // Only a thread can take the spare space. Laid over the conversation it leaves enough
+            // of it in view to press, which closes the panel.
+            const spare = width - (isPanelOver.value ? twoColumns : threeColumns);
             const panel = rootElement.value ? tokenLength(rootElement.value, "--chat-w-panel", fallbackPanelPx) : fallbackPanelPx;
-            threadMaxWidth.value = isPhone.value || isPanelOver.value ? 0 : Math.floor(panel + Math.max(0, spare));
+            threadMaxWidth.value = isPhone.value ? 0 : Math.floor(panel + Math.max(0, spare));
         }
     }
 
@@ -697,15 +609,14 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
             visits.value++;
         }
         leaveMainView();
+        uncoverConversation();
         if (from === "activity") {
-            uncoverConversation();
             showResult();
         }
         else {
             // A panel open beside a wider block's conversation stays its own pane over it.
             movePanes(panelKind.value ? ["list", "conversation", "panel"] : ["list", "conversation"]);
         }
-        isSidebarOver.value = false;
         void shell.value.selectChannel(channelId);
 
         // The shell shows the chosen room before its history answers. A later answer must
@@ -814,8 +725,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         shownPanel.value = kind;
         const opened = openList(listOf(kind));
         // The column may still be 0px wide, so a focus that scrolled would drag the content in
-        // from its edge; a back chevron or X takes focus without its tooltip, as nobody reached for it.
-        await askFocus(["panel-start"], { preventScroll: true, isQuiet: true });
+        // from its edge.
+        await askFocus(["panel-start"], { preventScroll: true });
 
         // A first control that comes with the list's first page, as a phone's first member, takes
         // focus once that page is drawn, while focus is still on the back chevron or X the panel
@@ -842,20 +753,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         void openList(tabList(tab));
     }
 
-    /**
-     * The panel fading out is out of reach and unread while the next fades in over its place. It
-     * keeps the room for Activity's head it was drawn with, since the head may change height with
-     * the panel shown, as when a search's results take the tabs' place, and would move it.
-     */
-    function onPanelLeave(element: Element): void {
-        element.setAttribute("inert", "");
-        element.setAttribute("aria-hidden", "true");
-        const room = getComputedStyle(element).getPropertyValue("--chat-activity-top");
-        if (room) {
-            (element as HTMLElement).style.setProperty("--chat-activity-top", room);
-        }
-    }
-
     /** The conversation's empty threads list asked for every thread followed, which Activity's Threads lists. */
     function onThreadsTab(tab: ThreadListTab): void {
         if (tab === "all") {
@@ -863,36 +760,11 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         }
     }
 
-    /** The header's sidebar button, shown while the sidebar is folded: it opens over the conversation, with focus in it. */
-    function onSidebarOver(): void {
-        isSidebarOver.value = true;
-        void askFocus([activeRow(), "new-message"]);
-    }
-
     /**
-     * The sidebar laid over the conversation goes back out of the way, as a sheet does: its own
-     * button, Escape or a press on the shade over what it covers, focus going back to the
-     * header's button, which brings it back.
-     */
-    function onSidebarAway(): void {
-        isSidebarOver.value = false;
-        void askFocus(["sidebar-button", "header"]);
-    }
-
-    function onShade(): void {
-        if (sidebarFold.value === "over") {
-            onSidebarAway();
-        }
-        else if (isPanelSheetOpen.value) {
-            closePanel();
-        }
-    }
-
-    /**
-     * A landing in the conversation, a pin's, a result's, a mention's, a link's or a quote's, is
-     * made beneath the panel laid over it, so the sheet gives way, as a phone's conversation comes
-     * over its panel; beside the conversation the panel stays to choose the next. Search's
-     * results go with the sheet, since a tablet has no Back to uncover them.
+     * A conversation chosen, or a landing in one, a pin's, a result's, a mention's, a link's or a
+     * quote's, is made beneath the panel laid over it, so the panel gives way, as a phone's
+     * conversation comes over its panel; beside the conversation the panel stays to choose the
+     * next. Search's results go with it, since only a phone has a Back to uncover them.
      */
     function uncoverConversation(): void {
         if (isPanelSheetOpen.value) {
@@ -1007,7 +879,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
         // The view is still rising in, and on a phone its pane still sliding from the right, so
         // the focus leaves what holds it unscrolled; the first field is at the view's top.
-        await askFocus([isPhone.value && kind === "directory" ? "view-back" : "view-start"], { preventScroll: true, isQuiet: true, ...focus });
+        await askFocus([isPhone.value && kind === "directory" ? "view-back" : "view-start"], { preventScroll: true, ...focus });
     }
 
     /**
@@ -1243,14 +1115,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /**
      * Lets go of whatever the column holds: an open thread, and the list it was opened from or the
-     * list open. The sidebar is laid over the conversation only for the panel it made room for,
-     * so it folds again with that panel, whichever way the panel goes.
+     * list open.
      */
     function releasePanel(): void {
         const isPerson = panelKind.value === "person";
         const held = panelKind.value === "person" ? personOrigin.value : panelKind.value;
         const kind = held === "thread" ? threadOrigin.value : held;
-        isSidebarOver.value = false;
         leaveThread();
         // The profile in the column is the open profile, so it closes with the column.
         if (isPerson) {
@@ -1325,10 +1195,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     /**
      * The width under which the header is compact: a panel and the conversation's least width, as
-     * the sheet names them. The header's full row needs the conversation's least width, and from
-     * this width up the block keeps it in every layout: beside the sidebar alone, beside a panel
-     * with the sidebar folded, and with all three columns, which the fold width guards. Narrower,
-     * a tablet held upright or a phone, the title would be squeezed out by the buttons.
+     * the sheet names them, whichever way the panel is drawn. Narrower, a tablet held upright or a
+     * phone, the title would be squeezed out by the buttons.
      */
     function compactWidth(): number {
         const root = rootElement.value;
@@ -1924,18 +1792,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // Focus is settled after every change of what the frame shows, the conversation included: a
     // closing drawer or a list read afresh for another conversation takes focus away with it.
-    watch([pane, sidebarFold, mainView, panelKind, shownList, () => drawnThread.value?.rootId, activeChannelId, isMainRevealed], () => void scheduleSettle());
-
-    // Laid over the conversation, the sidebar is on the Escape stack until it folds or takes its
-    // column back; the shade the frame draws under it answers a press.
-    watch(() => sidebarFold.value === "over", isOver => {
-        if (isOver) {
-            pushEscapeLayer(sidebarLayer);
-        }
-        else {
-            pullEscapeLayer(sidebarLayer);
-        }
-    });
+    watch([pane, isPanelSheetOpen, mainView, panelKind, shownList, () => drawnThread.value?.rootId, activeChannelId, isMainRevealed], () => void scheduleSettle());
 
     // #endregion Watchers
 
@@ -1943,7 +1800,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         wentOn();
         window.clearTimeout(paneGoneTimer);
         window.clearTimeout(panelClearTimer);
-        pullEscapeLayer(sidebarLayer);
     });
 
     return {
@@ -1960,11 +1816,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         askedHere,
         wentOn,
         isSidebarHidden,
-        isSidebarInert,
         isMainInert,
         isPanelHidden,
         isConversationHidden,
-        isPanelInert,
         isSidebarGone,
         isConversationGone,
         visits,
@@ -1977,11 +1831,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         activityTab,
         shownList,
         isActivitySearch,
-        sidebarFold,
         isPanelOver,
         threadMaxWidth,
-        isShadeShown,
-        onShade,
+        isPanelSheetOpen,
         isMembersOffered,
         panelElement,
         sidebarElement,
@@ -2001,9 +1853,6 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         openActivitySearch,
         openScheduled: () => openPanel("activity", "scheduled"),
         onActivityTab,
-        onPanelLeave,
-        onSidebarOver,
-        onSidebarAway,
         onThreadsTab,
         openThreadFromList,
         onOpenThread,

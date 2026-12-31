@@ -1813,58 +1813,16 @@ describe("the Chat Bots page on a phone", () => {
             const wrapper = await drawAt(width);
 
             expect(page(wrapper).attributes("data-panel-open")).toBe("false");
-            expect(page(wrapper).attributes("data-sidebar")).toBeUndefined();
             expect(wrapper.get("[data-testid='header-about']").attributes("aria-expanded")).toBe("false");
         });
 
-        test("at 1024 About folds the bots away, and the header's button lays them over the feed until one is picked", async () => {
-            const wrapper = await drawAt(1024);
-            expect(wrapper.find("[data-testid='header-sidebar']").exists()).toBe(false);
-
-            await press(wrapper, "header-about");
-            expect(page(wrapper).attributes("data-sidebar")).toBe("folded");
-            expect(wrapper.get("[data-testid='header-sidebar']").attributes("aria-label")).toBe("Show bots");
-            expect(isInert(wrapper, ".chat-bots-main")).toBe(false);
-
-            await press(wrapper, "header-sidebar");
-            expect(page(wrapper).attributes("data-sidebar")).toBe("over");
-            expect(isInert(wrapper, ".chat-bots-main")).toBe(true);
-            expect(isInert(wrapper, ".chat-bots-panel-col")).toBe(true);
-            expect(document.activeElement?.getAttribute("aria-current")).toBe("true");
-
-            await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
-            await flushPromises();
-            expect(page(wrapper).attributes("data-sidebar")).toBeUndefined();
-            expect(page(wrapper).attributes("data-panel-open")).toBe("false");
-        });
-
-        test.each([
-            ["Escape", (): boolean => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))],
-            ["a press on the shade", (): void => {
-                const shade = document.querySelector("[data-testid='scrim']")!;
-                shade.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
-                shade.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-            }]
-        ])("at 1024 %s folds the bots away again, focus back on the button that brings them", async (_how, putAway) => {
-            const wrapper = await drawAt(1024);
-            await press(wrapper, "header-about");
-            await press(wrapper, "header-sidebar");
-
-            putAway();
-            await flushPromises();
-
-            expect(page(wrapper).attributes("data-sidebar")).toBe("folded");
-            expect(document.activeElement).toBe(wrapper.get("[data-testid='header-sidebar']").element);
-        });
-
-        test("at 700 About is laid over the feed, takes focus, and gives it back as it closes", async () => {
-            const wrapper = await drawAt(700);
+        test.each([1024, 700])("at %i About is laid over the feed, the bots in reach, takes focus, and gives it back as it closes", async width => {
+            const wrapper = await drawAt(width);
 
             await press(wrapper, "header-about");
             expect(page(wrapper).attributes("data-panel-over")).toBe("true");
-            expect(page(wrapper).attributes("data-sidebar")).toBeUndefined();
             expect(isInert(wrapper, ".chat-bots-main")).toBe(true);
-            expect(isInert(wrapper, ".chat-bots-side-col")).toBe(true);
+            expect(isInert(wrapper, ".chat-bots-side-col")).toBe(false);
             expect(document.activeElement).toBe(wrapper.get("[data-testid='panel-close']").element);
 
             await press(wrapper, "panel-close");
@@ -1872,22 +1830,42 @@ describe("the Chat Bots page on a phone", () => {
             expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
         });
 
-        // What had focus goes out of reach under the panel, so focus goes where the reader now is.
-        test("narrowed from 1024 to 700 with About open, focus goes into About as it comes to lie over the feed", async () => {
+        test("at 1024 a press on the covered feed closes About, and so does picking another bot", async () => {
             const wrapper = await drawAt(1024);
+            await press(wrapper, "header-about");
+            const shade = document.querySelector("[data-testid='scrim']")!;
+            shade.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+            shade.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            await flushPromises();
+            expect(page(wrapper).attributes("data-panel-open")).toBe("false");
+            expect(document.activeElement).toBe(wrapper.get("[data-testid='header-about']").element);
+
+            await press(wrapper, "header-about");
+            await wrapper.findAll("[data-testid='bot-row']")[1].trigger("click");
+            await flushPromises();
+            expect(page(wrapper).attributes("data-panel-open")).toBe("false");
+        });
+
+        // What had focus goes out of reach under the panel, so focus goes where the reader now is.
+        test("narrowed from 1200 to 1024 with About open, focus goes into About as it comes to lie over the feed", async () => {
+            const wrapper = await drawAt(1200);
+            // closed and opened again, so it is asked for rather than only there for the room
+            await press(wrapper, "header-about");
             await press(wrapper, "header-about");
             wrapper.get<HTMLElement>("[data-testid='header-about']").element.focus();
 
-            widths.forEach(told => told([{ contentRect: { width: 700 } }]));
+            widths.forEach(told => told([{ contentRect: { width: 1024 } }]));
             await flushPromises();
 
             expect(document.activeElement).toBe(wrapper.get("[data-testid='panel-close']").element);
         });
 
-        test("the open panel takes the bots' column, and where it lies over the feed it takes none", () => {
+        test("a panel laid over the feed takes no column, and it and its shade stand over the feed alone", () => {
             const rules = (selector: string): string => styleRules(join(__dirname, "../../../src/Communication/Chat/chatBots.obs"), new RegExp(`^${selector.replace(/[.[\]]/g, "\\$&")}$`)).join(";");
 
-            expect(rules(".chat-bots[data-sidebar]")).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) var\(--chat-w-panel\)/);
+            for (const part of ["main", "shade", "panel-col"]) {
+                expect(rules(`.chat-bots[data-panel-over="true"] > .chat-bots-${part}`)).toMatch(/grid-area:\s*2 \/ 2/);
+            }
             expect(rules(".chat-bots[data-panel-over=\"true\"][data-panel-open=\"true\"]")).toMatch(/grid-template-columns:\s*var\(--chat-w-side\) minmax\(0, 1fr\)/);
         });
     });

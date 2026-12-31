@@ -1,90 +1,87 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <Transition name="chat-veil" @beforeLeave="onBeforeLeave">
-        <div v-if="!isRevealed"
-             class="chat-veil"
-             :class="`is-${region}`"
-             data-testid="page-veil"
-             :data-region="region"
-             :data-look="kind">
-            <!--
-                The first load's stand-in for a region: opaque over it until the region is revealed, so
-                the frame is at its final layout from mount and the real content crossfades in under
-                it. The marks wait (the caller's) so a quick load never flashes them. The region under
-                it is out of reach until then, and once revealed the leaving veil takes no input, so no
-                click or key is ever lost between the two.
-            -->
-            <span class="chat-sr-only">{{ region === "sidebar" ? "Loading conversations" : "Loading the conversation" }}</span>
+    <div v-if="!isRevealed"
+         class="chat-veil"
+         :class="`is-${region}`"
+         data-testid="page-veil"
+         :data-region="region"
+         :data-look="kind">
+        <!--
+            The first load's stand-in for a region: opaque over it until the region is revealed, so
+            the frame is at its final layout from mount. It goes at once as the region is revealed, and
+            the frame fades the real content in on the same ground, so the two are never seen
+            through each other. The marks wait (the caller's) so a quick load never flashes them.
+        -->
+        <span class="chat-sr-only">{{ region === "sidebar" ? "Loading conversations" : "Loading the conversation" }}</span>
 
-            <template v-if="region === 'sidebar'">
-                <!-- A phone's start that is waiting says so above the rows, wrapping rather than cut. -->
-                <div v-if="statusLine" class="chat-veil-status is-list" aria-hidden="true" data-testid="veil-status">
-                    <Dot class="chat-veil-dot" tone="info" pulse />
-                    <span :key="statusLine" class="chat-veil-status-words">{{ statusLine }}</span>
+        <template v-if="region === 'sidebar'">
+            <!-- A phone's start that is waiting says so above the rows, wrapping rather than cut. -->
+            <div v-if="statusLine" class="chat-veil-status is-list" aria-hidden="true" data-testid="veil-status">
+                <Dot class="chat-veil-dot" tone="info" pulse />
+                <span :key="statusLine" class="chat-veil-status-words">{{ statusLine }}</span>
+            </div>
+            <!-- The list's own sections, so nothing changes shape when it arrives: channels, then direct messages. -->
+            <div v-if="isMarksShown" class="chat-veil-marks" aria-hidden="true" data-testid="veil-marks">
+                <div class="chat-veil-sec" data-testid="veil-section">
+                    <h3 class="chat-veil-heading chat-section-label chat-list-heading" data-testid="veil-heading">Channels</h3>
+                    <Skeleton v-for="width in channelWidths" :key="width" shape="channel" :widths="[width]" />
                 </div>
-                <!-- The list's own sections, so nothing changes shape when it arrives: channels, then direct messages. -->
-                <div v-if="isMarksShown" class="chat-veil-marks" aria-hidden="true" data-testid="veil-marks">
-                    <div class="chat-veil-sec" data-testid="veil-section">
-                        <h3 class="chat-veil-heading chat-section-label chat-list-heading" data-testid="veil-heading">Channels</h3>
-                        <Skeleton v-for="width in channelWidths" :key="width" shape="channel" :widths="[width]" />
-                    </div>
-                    <div class="chat-veil-sec" data-testid="veil-section">
-                        <h3 class="chat-veil-heading chat-section-label chat-list-heading" data-testid="veil-heading">Direct messages</h3>
-                        <Skeleton v-for="width in personWidths" :key="width" shape="person" :widths="[width, 32]" />
-                    </div>
+                <div class="chat-veil-sec" data-testid="veil-section">
+                    <h3 class="chat-veil-heading chat-section-label chat-list-heading" data-testid="veil-heading">Direct messages</h3>
+                    <Skeleton v-for="width in personWidths" :key="width" shape="person" :widths="[width, 32]" />
                 </div>
-            </template>
+            </div>
+        </template>
 
-            <template v-else>
-                <!-- The header's rule and the composer's box are the frame's own, so they stand from mount. -->
-                <div class="chat-veil-header" aria-hidden="true" data-testid="veil-header">
-                    <!-- A start that is waiting says so in the second line's place, where the catch-up line sits once chat has started. -->
-                    <Skeleton v-if="isMarksShown" shape="header" :isTile="kind === 'channel'" :widths="kind === 'channel' && !statusLine ? [22, 40] : [22]">
-                        <span v-if="statusLine" class="chat-veil-status" aria-hidden="true" data-testid="veil-status">
-                            <Dot class="chat-veil-dot" tone="info" pulse />
-                            <span :key="statusLine" class="chat-veil-status-words">{{ statusLine }}</span>
-                        </span>
-                    </Skeleton>
-                </div>
+        <template v-else>
+            <!-- The header's rule and the composer's box are the frame's own, so they stand from mount. -->
+            <div class="chat-veil-header" aria-hidden="true" data-testid="veil-header">
+                <!-- A start that is waiting says so in the second line's place, where the catch-up line sits once chat has started. -->
+                <Skeleton v-if="isMarksShown" shape="header" :isTile="kind === 'channel'" :widths="kind === 'channel' && !statusLine ? [22, 40] : [22]">
+                    <span v-if="statusLine" class="chat-veil-status" aria-hidden="true" data-testid="veil-status">
+                        <Dot class="chat-veil-dot" tone="info" pulse />
+                        <span :key="statusLine" class="chat-veil-status-words">{{ statusLine }}</span>
+                    </span>
+                </Skeleton>
+            </div>
 
-                <div class="chat-veil-feed" aria-hidden="true">
-                    <template v-if="isMarksShown">
-                        <!-- Every other row shorter, so the column reads as messages rather than stripes. -->
-                        <template v-if="kind === 'channel'">
-                            <Skeleton v-for="index in 5" :key="index" shape="group" :widths="index % 2 === 0 ? [46, 30] : [64, 40]" data-testid="veil-row" />
-                        </template>
-                        <template v-else>
-                            <Skeleton v-for="index in 5" :key="index" shape="bubble" :isOwn="index % 3 === 0" :widths="[index % 2 === 0 ? 100 : 72]" data-testid="veil-row" />
-                        </template>
+            <div class="chat-veil-feed" aria-hidden="true">
+                <template v-if="isMarksShown">
+                    <!-- Every other row shorter, so the column reads as messages rather than stripes. -->
+                    <template v-if="kind === 'channel'">
+                        <Skeleton v-for="index in 5" :key="index" shape="group" :widths="index % 2 === 0 ? [46, 30] : [64, 40]" data-testid="veil-row" />
                     </template>
-                </div>
+                    <template v-else>
+                        <Skeleton v-for="index in 5" :key="index" shape="bubble" :isOwn="index % 3 === 0" :widths="[index % 2 === 0 ? 100 : 72]" data-testid="veil-row" />
+                    </template>
+                </template>
+            </div>
 
-                <!--
-                    The composer's resting place from the sheet, so the real box takes over where it
-                    stands. Its box holds the words of the opening room's draft, unseen, drawn as
-                    the box will draw them and between a place for each of its controls, so they
-                    wrap as they will there and the box stands as tall as the box holding it. Plain
-                    elements, so the first paint waits on no editor.
-                -->
-                <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
-                    <div class="chat-composer-box chat-veil-composer">
-                        <span class="chat-veil-place" data-part="emoji"></span>
-                        <!-- A phone's plus is there whether or not files can go, since it holds Send later. -->
-                        <span v-if="isPhone || isAttachOffered" class="chat-veil-place" :data-part="isPhone ? 'add' : 'attach'"></span>
-                        <div class="chat-ed-host chat-veil-draft" data-part="draft" data-testid="veil-draft">
-                            <div class="chat-ed" :class="{ 'is-phone': isPhone }">
-                                <div v-for="(line, index) in draftLines" :key="index" :data-line="line.kind"><template v-for="(part, at) in line.parts" :key="at"><span v-if="part.isChip" class="chat-mn"><span class="chat-av chat-mn-av"></span>{{ part.text }}</span><template v-else>{{ part.text }}</template></template><br v-if="line.parts.length === 0" /></div>
-                            </div>
+            <!--
+                The composer's resting place from the sheet, so the real box takes over where it
+                stands. Its box holds the words of the opening room's draft, unseen, drawn as
+                the box will draw them and between a place for each of its controls, so they
+                wrap as they will there and the box stands as tall as the box holding it. Plain
+                elements, so the first paint waits on no editor.
+            -->
+            <div class="chat-composer" :class="{ 'is-phone': isPhone }" aria-hidden="true">
+                <div class="chat-composer-box chat-veil-composer">
+                    <span class="chat-veil-place" data-part="emoji"></span>
+                    <!-- A phone's plus is there whether or not files can go, since it holds Send later. -->
+                    <span v-if="isPhone || isAttachOffered" class="chat-veil-place" :data-part="isPhone ? 'add' : 'attach'"></span>
+                    <div class="chat-ed-host chat-veil-draft" data-part="draft" data-testid="veil-draft">
+                        <div class="chat-ed" :class="{ 'is-phone': isPhone }">
+                            <div v-for="(line, index) in draftLines" :key="index" :data-line="line.kind"><template v-for="(part, at) in line.parts" :key="at"><span v-if="part.isChip" class="chat-mn"><span class="chat-av chat-mn-av"></span>{{ part.text }}</span><template v-else>{{ part.text }}</template></template><br v-if="line.parts.length === 0" /></div>
                         </div>
-                        <span class="chat-veil-place" data-part="format"></span>
-                        <span v-if="!isPhone" class="chat-veil-place" data-part="later"></span>
-                        <span class="chat-veil-place" data-part="send"></span>
                     </div>
-                    <div class="chat-composer-foot"></div>
+                    <span class="chat-veil-place" data-part="format"></span>
+                    <span v-if="!isPhone" class="chat-veil-place" data-part="later"></span>
+                    <span class="chat-veil-place" data-part="send"></span>
                 </div>
-            </template>
-        </div>
-    </Transition>
+                <div class="chat-composer-foot"></div>
+            </div>
+        </template>
+    </div>
 </template>
 
 <style scoped>
@@ -181,14 +178,6 @@
     visibility: hidden;
 }
 
-/* The veil goes as the content under it comes in. */
-.chat-veil-leave-active {
-    transition: opacity var(--chat-d-skel-out) var(--chat-ease-out);
-}
-
-.chat-veil-leave-to {
-    opacity: 0;
-}
 </style>
 
 <script setup lang="ts">
@@ -253,13 +242,4 @@
             })
         }));
     });
-
-    /**
-     * The region is revealed and the veil fades out over it: inert from that moment, to pointer
-     * and focus alike, so the first click on what it uncovers reaches it rather than the veil.
-     */
-    function onBeforeLeave(element: Element): void {
-        element.setAttribute("inert", "");
-    }
-
 </script>

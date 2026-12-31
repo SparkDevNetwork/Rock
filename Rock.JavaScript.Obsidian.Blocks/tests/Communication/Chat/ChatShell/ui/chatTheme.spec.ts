@@ -1585,8 +1585,8 @@ describe("the components' own styles", () => {
     test("the first load's reveal only fades the column's parts and leaves the feed's rise to the feed", () => {
         const shellPath = resolve(components, "../frame.partial.obs");
 
-        expect(declarationOf(shellPath, ".chat-frame-under.is-revealing > *", "animation")).toBe(normalize("chat-reveal-in var(--chat-d-reveal) var(--chat-ease-in) both"));
-        expect(declarationOf(shellPath, ".chat-frame-under.is-revealing :deep(.chat-feed)", "animation")).toBe("");
+        expect(declarationOf(shellPath, ".chat-frame.is-revealing .chat-frame-under > *", "animation")).toBe(normalize("chat-reveal-in var(--chat-d-reveal) var(--chat-ease-in) both"));
+        expect(declarationOf(shellPath, ".chat-frame.is-revealing :deep(.chat-feed)", "animation")).toBe("");
         expect(keyframesBody(sheetPath, "chat-reveal-lift")).toBeNull();
     });
 });

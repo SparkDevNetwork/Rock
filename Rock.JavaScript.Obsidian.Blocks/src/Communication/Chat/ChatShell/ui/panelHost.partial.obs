@@ -75,6 +75,15 @@
     border-bottom: 1px solid var(--chat-line);
 }
 
+/*
+    One panel gives way to the next as one room does: the old goes at once, the head says the new
+    one's name from the first frame on the column's own ground, and what is under it fades in.
+*/
+.chat-panel-body,
+.chat-panel > :slotted(*) {
+    animation: chat-fade-in var(--chat-d-swap) var(--chat-ease-state);
+}
+
 /* Reached through the button's own root, which a scoped rule here does not mark. */
 .chat-panel-hdr :deep(.chat-panel-back) {
     margin-left: -8px;

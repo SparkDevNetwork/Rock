@@ -15,7 +15,7 @@
 // </copyright>
 //
 // Where focus goes in the frame, with one owner. A move asks where focus should go; once the frame
-// has drawn the change, and every part fading out is out of reach, one settle puts it there, else
+// has drawn the change, and every part gone from view is out of reach, one settle puts it there, else
 // leaves it where it is while that is still drawn, else gives it to the start of the column that
 // last held it. The frame (useFrameView) makes it from its columns and decides each move; it keeps
 // its own record of the column focus was last in and of the settle due, so it lives beside the
@@ -45,9 +45,6 @@ export type FocusStopOptions = {
 
     /** Leaves what holds the stop unscrolled, for a pane or column still sliding in. */
     preventScroll?: boolean;
-
-    /** Without the tooltip a focused button shows, as a panel opening puts focus on its X only so the keyboard starts inside it. */
-    isQuiet?: boolean;
 
     /**
      * The person asked to type there, as a quote or a closed editor hands typing back, so a
@@ -186,14 +183,8 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
                 continue;
             }
 
-            // with no scroll to hold, the focus is the plain one every other part of the chat makes
-            const focusOptions = options.preventScroll ? { preventScroll: true } : undefined;
-            if (options.isQuiet) {
-                focusQuietly(element, focusOptions);
-            }
-            else {
-                element.focus(focusOptions);
-            }
+            // Nobody reached for what the frame gives focus to, so its tooltip stays away.
+            focusQuietly(element, options.preventScroll ? { preventScroll: true } : undefined);
 
             // A place that cannot hold focus, as a plain box, is not where focus went.
             if (document.activeElement === element) {
@@ -219,8 +210,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         }
 
         // A panel's start is its first control, else its back chevron, drawn before its X, else
-        // its X; a full view's is the place it marks, else its Back. A part fading out is out of reach, so only
-        // the one coming in is looked in.
+        // its X; a full view's is the place it marks, else its Back.
         if (stop === "panel-start") {
             return firstDrawn(panelElement.value, "[data-autofocus]") ?? firstDrawn(panelElement.value, "[data-focus-stop='panel-back'], [data-focus-stop='panel-close']");
         }
@@ -309,7 +299,8 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
         // A sidebar with no rows yet still has her own menu. A full view stands in the conversation's
         // place, and on a phone its Back comes first, since a field nobody asked for raises the keyboard.
         const start: FocusTarget[] = focusRegion === "panel" ? ["panel-start"] : focusRegion === "sidebar" ? [activeRow(), "new-message", "sidebar-me"] : ["view-back", "view-start"];
-        focusStop([...start, "header"], { preventScroll: true, isQuiet: true });
+        // The panel laid over the conversation is what stands where the conversation's column cannot be reached.
+        focusStop([...start, "header", "panel-start"], { preventScroll: true });
     }
 
     return { askFocus, returnFocus, focusConversation, scheduleSettle, focusStop, stopElement, onFocusIn, onFocusOut };
@@ -317,7 +308,7 @@ export function useFrameFocus(dependencies: FrameFocusDependencies): FrameFocus 
 
 /**
  * The first element in a place that matches and is drawn for the keyboard, past any in a pane out
- * of reach, as a phone's panes behind the front one and a panel fading out are.
+ * of reach, as a phone's panes behind the front one are.
  *
  * @param place Where to look.
  * @param selector What to look for.

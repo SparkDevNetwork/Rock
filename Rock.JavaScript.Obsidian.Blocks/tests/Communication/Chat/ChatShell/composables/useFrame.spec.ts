@@ -1094,90 +1094,52 @@ describe("the compact header", () => {
 
 // In a window too narrow for the sidebar, the conversation and a panel side by side (narrower
 // than the sidebar, the panel and the conversation's least width, as the sheet names them), an
-// open panel folds the sidebar away; closing the panel brings it back. While folded, the header's
-// sidebar button opens it over the conversation, and choosing a conversation folds it again.
-describe("the narrow fold", () => {
-    test("folds the sidebar while a panel is open below the sidebar, panel and conversation's least width, and restores it on close", async () => {
+// open panel lies over the conversation, and the sidebar stays in its column and in reach.
+describe("the narrow window", () => {
+    test("lays the panel over the conversation below the three widths together, as the sheet names them, the sidebar in reach throughout", async () => {
         mounted = mountFrame();
-        const { frame, state } = mounted;
+        const { frame, state, wrapper } = mounted;
         state.activeChannelId = team;
         await settle();
-        resize(frame, 1100);
+        resize(frame, 1167);
+        expect([frame.isPanelOver.value, frame.isPanelSheetOpen.value, frame.isMainInert.value]).toEqual([true, false, false]);
 
-        expect(frame.sidebarFold.value).toBeNull();
         await frame.onListPanel("members");
-        expect(frame.sidebarFold.value).toBe("folded");
-
-        frame.closePanel();
-        expect(frame.sidebarFold.value).toBeNull();
-    });
-
-    test("does not fold where all three fit, nor on a phone", async () => {
-        mounted = mountFrame();
-        const { frame, state } = mounted;
-        state.activeChannelId = team;
-        await settle();
-        await frame.onListPanel("members");
+        for (const width of [660, 712, 1024, 1167]) {
+            resize(frame, width);
+            expect([width, frame.isPanelSheetOpen.value, frame.isMainInert.value]).toEqual([width, true, true]);
+            expect([width, frame.isSidebarHidden.value, frame.isPanelHidden.value]).toEqual([width, false, false]);
+        }
+        // the covered conversation is still in view, so it is not counted as out of it
+        expect(frame.isConversationHidden.value).toBe(false);
 
         resize(frame, 1168);
-        expect(frame.sidebarFold.value).toBeNull();
-        resize(frame, 1167);
-        expect(frame.sidebarFold.value).toBe("folded");
+        expect([frame.isPanelOver.value, frame.isMainInert.value]).toEqual([false, false]);
         resize(frame, 600);
-        expect(frame.sidebarFold.value).toBeNull();
-    });
+        expect([frame.isPanelOver.value, frame.isPanelSheetOpen.value]).toEqual([false, false]);
 
-    test("the header's sidebar button opens it over the conversation, and choosing a conversation folds it again", async () => {
-        mounted = mountFrame();
-        const { frame, state } = mounted;
-        state.activeChannelId = team;
-        await settle();
-        resize(frame, 1100);
-        await frame.onListPanel("threads");
-
-        frame.onSidebarOver();
-        expect(frame.sidebarFold.value).toBe("over");
-
-        await frame.onSelect(volunteers);
-        expect(frame.sidebarFold.value).toBe("folded");
-        expect(frame.isSidebarHidden.value).toBe(true);
-    });
-
-    // A tablet's block has no room for a panel beside the conversation even with the sidebar
-    // folded, so the panel is laid over the conversation as a sheet instead, under which the
-    // conversation keeps its column beside the sidebar; folding the sidebar there would gain the
-    // conversation nothing it could use.
-    test("does not fold on a tablet, where the panel is laid over the conversation and the sidebar under the shade", async () => {
-        mounted = mountFrame();
-        const { frame, state } = mounted;
-        state.activeChannelId = team;
-        await settle();
-        resize(frame, 712);
-
+        // the line moves with the sheet's widths
+        (wrapper.element as HTMLElement).style.setProperty("--chat-w-panel", "400px");
+        resize(frame, 1175);
         expect(frame.isPanelOver.value).toBe(true);
-        expect(frame.isShadeShown.value).toBe(false);
-        expect(frame.isMainInert.value).toBe(false);
-
-        await frame.onListPanel("members");
-        expect(frame.sidebarFold.value).toBeNull();
-        expect(frame.isShadeShown.value).toBe(true);
-        expect(frame.isMainInert.value).toBe(true);
-        expect(frame.isSidebarInert.value).toBe(true);
-        expect(frame.isSidebarHidden.value).toBe(false);
-        expect(frame.isPanelInert.value).toBe(false);
-
-        // the shade closes the panel, as it puts the sidebar's own sheet away
-        frame.onShade();
-        expect(frame.panelKind.value).toBeNull();
-        expect(frame.isShadeShown.value).toBe(false);
-        expect(frame.isMainInert.value).toBe(false);
-        expect(frame.isSidebarInert.value).toBe(false);
-
-        // from a panel and the conversation's least width the panel sits beside it again
-        resize(frame, 872);
+        resize(frame, 1176);
         expect(frame.isPanelOver.value).toBe(false);
-        resize(frame, 390);
-        expect(frame.isPanelOver.value).toBe(false);
+
+        resize(frame, 1024);
+        frame.closePanel();
+        expect([frame.panelKind.value, frame.isMainInert.value]).toEqual([null, false]);
+    });
+
+    test("a thread laid over the conversation can be widened, and leaves some of it in view to press", async () => {
+        mounted = mountFrame();
+        const { frame } = mounted;
+
+        resize(frame, 1024);
+        expect(frame.threadMaxWidth.value).toBe(544);
+        resize(frame, 712);
+        expect(frame.threadMaxWidth.value).toBe(392);
+        resize(frame, 600);
+        expect(frame.threadMaxWidth.value).toBe(0);
     });
 
     // A pin's landing is in the conversation the sheet covers, so the sheet gives way to it, as
@@ -1199,43 +1161,6 @@ describe("the narrow fold", () => {
         expect(frame.panelKind.value).toBeNull();
     });
 
-    // The panel is laid over the conversation only where, beside it, the conversation would fall
-    // under its least width beside a column. From the panel and that width together the sidebar
-    // folds instead, as a laptop's does, and the conversation keeps that width beside the panel,
-    // so a window of about 900px keeps a conversation to read. Both widths are the sheet's own.
-    test("lays the panel over the conversation only below the panel and the conversation's least width beside a column, as the sheet names them, and folds the sidebar from there", async () => {
-        mounted = mountFrame();
-        const { frame, state, wrapper } = mounted;
-        state.activeChannelId = team;
-        await settle();
-        await frame.onListPanel("members");
-
-        resize(frame, 755);
-        expect(frame.isPanelOver.value).toBe(true);
-        expect(frame.sidebarFold.value).toBeNull();
-
-        resize(frame, 756);
-        expect(frame.isPanelOver.value).toBe(false);
-        expect(frame.sidebarFold.value).toBe("folded");
-        expect(frame.isShadeShown.value).toBe(false);
-        expect(frame.isMainInert.value).toBe(false);
-        expect(frame.isSidebarInert.value).toBe(true);
-
-        // still a compact header, which needs the conversation's full least width
-        resize(frame, 871);
-        expect(frame.isPanelOver.value).toBe(false);
-        expect(frame.isCompact.value).toBe(true);
-
-        // the line moves with the sheet's widths: a 400px panel beside a 400px conversation
-        const root = wrapper.element as HTMLElement;
-        root.style.setProperty("--chat-w-panel", "400px");
-        root.style.setProperty("--chat-w-conversation-min", "400px");
-        resize(frame, 799);
-        expect(frame.isPanelOver.value).toBe(true);
-        resize(frame, 800);
-        expect(frame.isPanelOver.value).toBe(false);
-    });
-
     // Every landing in the conversation, a result's, a mention's, a link's, is made in the column
     // the sheet covers, so the sheet gives way to it, as a pin's does; beside the conversation
     // the panel stays to choose the next.
@@ -1245,7 +1170,7 @@ describe("the narrow fold", () => {
         state.activeChannelId = team;
         await settle();
 
-        resize(frame, 812);
+        resize(frame, 1200);
         await frame.onListPanel("threads");
         await frame.landInConversation(team, 2);
         expect(frame.panelKind.value).toBe("threads");
@@ -1264,7 +1189,7 @@ describe("the narrow fold", () => {
         state.activeChannelId = team;
         await settle();
 
-        resize(frame, 812);
+        resize(frame, 1200);
         await frame.openSearch();
         searchFinds(shell, [{ channel_id: team, parent_id: null, message: { id: 2 } }]);
         frame.onSearchOpen(2);
@@ -1301,7 +1226,7 @@ describe("the narrow fold", () => {
         state.activeChannelId = team;
         await settle();
 
-        resize(frame, 812);
+        resize(frame, 1200);
         await frame.onListPanel("threads");
         frame.openPlace(team, null, null);
         await settle();
@@ -1313,23 +1238,24 @@ describe("the narrow fold", () => {
         expect(frame.panelKind.value).toBeNull();
     });
 
-    // The row chosen folds away with the sidebar and out of reach, so focus goes to the
-    // message box, as it does when the sidebar remains visible.
-    test("a conversation chosen from the sidebar over the conversation gives focus to its message box as the sidebar folds", async () => {
+    // A conversation chosen beside the panel would open under it, so the panel gives way and focus
+    // goes to the conversation's message box; in a wide window the panel stays beside it.
+    test("a conversation chosen in the sidebar closes the panel laid over it, with focus in its message box", async () => {
         mounted = mountFrame();
         const { frame, state, wrapper } = mounted;
         state.activeChannelId = team;
         await settle();
-        resize(frame, 1100);
+        resize(frame, 1200);
         await frame.onListPanel("threads");
-        frame.onSidebarOver();
-        await settle();
-        (wrapper.get("[data-testid='browse-channels']").element as HTMLElement).focus();
+        await frame.onSelect(team);
+        expect(frame.panelKind.value).toBe("threads");
 
+        resize(frame, 1024);
+        (wrapper.get("[data-testid='browse-channels']").element as HTMLElement).focus();
         await frame.onSelect(volunteers);
         await settle();
 
-        expect(frame.sidebarFold.value).toBe("folded");
+        expect(frame.panelKind.value).toBeNull();
         expect(state.activeChannelId).toBe(volunteers);
         expect(focused()).toBe("composer-input");
     });
