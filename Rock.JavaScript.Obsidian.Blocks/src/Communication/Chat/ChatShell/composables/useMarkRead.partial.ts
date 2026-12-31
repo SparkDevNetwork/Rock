@@ -961,7 +961,8 @@ function isTypingTarget(target: unknown): boolean {
  * client nothing of the lines after its first unread, so the newest id the client holds is often
  * behind the room's, and marking to it would leave the room bold. The person asked for every
  * conversation read. Hidden rooms and rooms not joined are left alone, as are threads and the
- * Mentions inbox, which have their own read state.
+ * Mentions inbox, which have their own read state. One room asked for by name is read whether or
+ * not it is hidden, since the person pointed at it: hidden while it is open, it keeps its row.
  *
  * @param dependencies What it reaches outside itself.
  *
@@ -1000,8 +1001,9 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
     /**
      * Clears the rows and asks the platform to read their rooms. A failure's Try again names the
      * rooms the failed call named, as the reread that follows a failure may not have landed and
-     * until it does the rows still show cleared. One row asked for alone says nothing once it is
-     * read, since the row itself shows it, and leaves the room open where it is among the unread.
+     * until it does the rows still show cleared; the rooms hidden since are left alone, but not
+     * one asked for by name. One row asked for alone says nothing once it is read, since the row
+     * itself shows it, and leaves the room open where it is among the unread.
      */
     async function mark(rows: SidebarRow[], isOne: boolean = false): Promise<void> {
         if (rows.length === 0) {
@@ -1039,12 +1041,15 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             settleVisit();
             dependencies.reload();
             const ids = new Set(rows.map(row => row.channel_id));
+            const again = (): SidebarRow[] => isOne
+                ? rows.map(row => dependencies.channels.rowOf(row.channel_id) ?? row)
+                : dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id));
             dependencies.notify({
                 code: "mark-all-failed",
                 text: isOne ? "Couldn't mark it as read." : "Couldn't mark them as read.",
                 icon: "alert",
                 tone: "failure",
-                action: { label: "Try again", onPress: () => void mark(dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id)), isOne) },
+                action: { label: "Try again", onPress: () => void mark(again(), isOne) },
                 // carried so the toast is held while the whole chat's connection state explains it
                 error: result.ok ? undefined : result.error
             });
@@ -1082,7 +1087,8 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
         confirm,
         readOne: async (channelId: string): Promise<void> => {
             if (!dependencies.isConnectionDown()) {
-                await mark(unreadRows().filter(row => row.channel_id === channelId), true);
+                const view = dependencies.view();
+                await mark(dependencies.channels.listed.filter(row => row.channel_id === channelId && isShownUnread(row, view)), true);
             }
         },
         attach: (targets: PageEventTargets): (() => void) => {

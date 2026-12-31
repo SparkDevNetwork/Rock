@@ -1128,6 +1128,25 @@ describe("mark all read", () => {
         expect(h.calls[1]).toEqual({ name: "chat_mark_all_read", args: { p_channel_ids: [youth] } });
     });
 
+    // Hidden while it is open, a room keeps its row, and that row's menu offers Mark as read.
+    test("one room asked for by name is read though it is hidden, and its Try again asks for it still", async () => {
+        const h = harness();
+        h.channels.setActive(gone);
+        h.view.activeChannelId = gone;
+        h.view.isActiveHeld = true;
+        const done = h.markAll.readOne(gone);
+
+        expect(h.calls).toEqual([{ name: "chat_mark_all_read", args: { p_channel_ids: [gone] } }]);
+        expect(h.channels.rowOf(gone)?.is_unread).toBe(false);
+        h.answer({ ok: false, error: { code: "rpc.transport", severity: "degraded" } });
+        await done;
+
+        // another conversation opened since, which takes the hidden one out of the list
+        h.channels.setActive(quiet);
+        h.notices[0].action?.onPress();
+        expect(h.calls[1]).toEqual({ name: "chat_mark_all_read", args: { p_channel_ids: [gone] } });
+    });
+
     test("one room already read, or asked while chat is offline, calls nothing", async () => {
         const h = harness();
         await h.markAll.readOne(quiet);
