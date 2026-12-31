@@ -8589,6 +8589,58 @@ describe("the profile card", () => {
         expect(card.getAttribute("aria-label")).toBe("Profile, Anna Kim");
     });
 
+    // The face a message gives up to the one sent after it goes from the row, and the row stays.
+    test("Escape once the face that opened it has gone gives focus to its message, as a dialog asked there does", async () => {
+        const w = await mountBlock(1200, true);
+        await openRow(w, team.channel_id);
+        timelineOf(team.channel_id).messages.push(storedMessage(7, { person_alias_guid: annaPerson.person_alias_guid }));
+        await settle();
+        const row = w.get("[data-testid='frame-main'] [data-message-id='7']").element;
+        const face = document.createElement("button");
+        row.appendChild(face);
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "person", personAliasGuid: annaPerson.person_alias_guid, anchor: face });
+        face.remove();
+        profileOf().state.card = { personAliasGuid: annaPerson.person_alias_guid, channelId: team.channel_id, person: annaProfile() } as never;
+        await settle();
+        const card = document.querySelector<HTMLElement>("[data-testid='profile-card']")!;
+        expect(card.parentElement).toBe(shellRoot(w));
+
+        card.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await settle();
+
+        expect(document.activeElement).toBe(row);
+    });
+
+    test("Escape once the message it was opened from was deleted gives focus to the message that follows, or to the box with none left", async () => {
+        const w = await mountBlock(1200, true);
+        await openRow(w, team.channel_id);
+        const messages = timelineOf(team.channel_id).messages;
+        messages.push(storedMessage(7, { person_alias_guid: annaPerson.person_alias_guid }), storedMessage(8));
+        await settle();
+
+        /** Opens the card from a face in a message, deletes the message under it and presses Escape. */
+        const closeOver = async (index: number): Promise<void> => {
+            const face = document.createElement("button");
+            w.get(`[data-testid='frame-main'] [data-message-id='${messages[index].id}']`).element.appendChild(face);
+            w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "person", personAliasGuid: annaPerson.person_alias_guid, anchor: face });
+            profileOf().state.card = { personAliasGuid: annaPerson.person_alias_guid, channelId: team.channel_id, person: annaProfile() } as never;
+            await settle();
+            messages[index].deleted_at = new Date().toISOString();
+            await settle();
+            face.remove();
+            document.querySelector("[data-testid='profile-card']")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await settle();
+            profileOf().state.card = null as never;
+            await settle();
+        };
+
+        await closeOver(0);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='8']").element);
+
+        await closeOver(1);
+        expect(document.activeElement?.closest("[data-focus-stop='composer']")).not.toBeNull();
+    });
+
     test("is not drawn while the person is still being read", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);

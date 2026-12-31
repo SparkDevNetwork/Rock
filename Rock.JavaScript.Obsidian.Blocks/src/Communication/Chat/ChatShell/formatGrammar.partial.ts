@@ -1089,6 +1089,32 @@ export function bareHost(url: string, address: URL): string | undefined {
     return typed === address.host ? undefined : plainAddress(address.hostname);
 }
 
+/**
+ * The embeddings, overrides and isolates a link's words may never hold: a link and its host
+ * are isolated as one pair, and a closer typed in the words would end that isolate early and
+ * lay the host out before the words.
+ */
+const directionControls = /[\u202a-\u202e\u2066-\u2069]/;
+
+/**
+ * The address a link opens, as the browser reads it, or null where chat draws its words alone:
+ * only the web is opened, never script or another scheme. An address the browser cannot read has
+ * no host to show, and words holding a direction control would draw the host before them, so
+ * neither is opened. The server makes no such link; stored history and a hostile piece meet the
+ * same rule here.
+ */
+export function drawnAddress(words: string, url: string): URL | null {
+    if (!/^https?:\/\/./i.test(url) || directionControls.test(words)) {
+        return null;
+    }
+    try {
+        return new URL(url);
+    }
+    catch {
+        return null;
+    }
+}
+
 /** The entire address must fit one link. A pasted closing bracket must
  * never turn the rest of the clipboard into message text. */
 export function labelledLink(label: string, url: string): string | null {

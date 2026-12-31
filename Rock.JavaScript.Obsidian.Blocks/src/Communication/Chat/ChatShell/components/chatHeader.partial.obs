@@ -919,7 +919,7 @@ button.chat-header-name-row:hover .chat-header-chev {
         }
 
         titleTip.hideTip();
-        emit("person", { kind: "person", personAliasGuid: inactivePeer.value.person_alias_guid, anchor: event.currentTarget as HTMLElement, place: "opener" });
+        emit("person", { kind: "person", personAliasGuid: inactivePeer.value.person_alias_guid, anchor: event.currentTarget as HTMLElement });
     }
 
     function openDetails(): void {

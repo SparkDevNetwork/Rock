@@ -150,7 +150,7 @@ button.chat-mn {
     import { avatarHue } from "../ui/brand.partial";
     import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
     import { isActionCall } from "../composables/useMessageActions.partial";
-    import { bareHost, labelHost } from "../formatGrammar.partial";
+    import { bareHost, drawnAddress, labelHost } from "../formatGrammar.partial";
     import { isRoomMention, pointSuffix } from "../heldMessage.partial";
     import { useChatSession } from "../chatSession.partial";
     import { problemReportKey } from "../problemReport.partial";
@@ -388,13 +388,6 @@ button.chat-mn {
     const lineKinds: readonly LineKind[] = ["quote", "bullet", "ordered"];
 
     /**
-     * The embeddings, overrides and isolates a link's words may never hold: a link and its host
-     * are isolated as one pair, and a closer typed in the words would end that isolate early and
-     * lay the host out before the words.
-     */
-    const directionControls = /[‪-‮⁦-⁩]/;
-
-    /**
      * Wraps what it holds in the given elements, outermost first, the value on a list's item; with
      * none it draws what it holds as it is. Its elements carry no look of their own.
      */
@@ -551,11 +544,6 @@ button.chat-mn {
         return piece.mention === "you" || (piece.mention === "all" && props.isReaching);
     }
 
-    /** Whether an address may be opened as a link: only the web, never script or another scheme. */
-    function isWebAddress(value: unknown): value is string {
-        return typeof value === "string" && /^https?:\/\/./i.test(value);
-    }
-
     /** Whether an address may be loaded as an image: only https, so a page never mixes content. */
     function isSecureAddress(value: unknown): value is string {
         return typeof value === "string" && /^https:\/\/./i.test(value);
@@ -589,20 +577,14 @@ button.chat-mn {
         // Every link draws the host it opens beside its words unless the words already show it. A
         // bare link's words are its address; a labelled one's are the person's, whose whole
         // address is shown on a rest too.
-        if (piece.type === "link" && isWebAddress(piece.url)) {
-            // An address the browser cannot read has no host to show, and words holding a direction
-            // control would draw the host before them, so neither is opened at all. The server
-            // makes no such link; stored history and a hostile piece meet the same rule here.
-            const address = readAddress(piece.url);
-            if (!address || directionControls.test(text)) {
-                return { ...marked(piece, true), kind: "text", text };
+        const url = textOf(piece.url);
+        const address = piece.type === "link" ? drawnAddress(text, url) : null;
+        if (address) {
+            if (text === url) {
+                return { ...marked(piece, false), kind: "link", text: labelText(linkText(text)), url, host: bareHost(text, address), isWrapped: true };
             }
 
-            if (text === piece.url) {
-                return { ...marked(piece, false), kind: "link", text: labelText(linkText(text)), url: piece.url, host: bareHost(text, address), isWrapped: true };
-            }
-
-            return { ...marked(piece, false), kind: "link", text: labelText(text), url: piece.url, isLabelled: true, host: labelHost(text, address), isWrapped: true };
+            return { ...marked(piece, false), kind: "link", text: labelText(text), url, isLabelled: true, host: labelHost(text, address), isWrapped: true };
         }
 
         if (piece.type === "line") {
@@ -685,16 +667,6 @@ button.chat-mn {
      */
     function linkText(text: string): string {
         return text.replace(/^https?:\/\//i, "") || text;
-    }
-
-    /** An address as the browser reads it, or null where it cannot. */
-    function readAddress(url: string): URL | null {
-        try {
-            return new URL(url);
-        }
-        catch {
-            return null;
-        }
     }
 
     /**

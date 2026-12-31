@@ -127,6 +127,27 @@ describe("the popover", () => {
         expect(pop.floatingStyles.value.top).toBe("60px");
     });
 
+    // As the face a message gives up to the one sent after it. Its box is then all zeros, which would
+    // throw the surface to the window's corner.
+    it("stays where it is once what it opened from leaves the page", async () => {
+        Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1000 });
+        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
+        const pop = host({ options: { placement: "bottom-start", offset: 0 } });
+        await pop.open();
+        const anchor = find("a-anchor");
+        anchor.getBoundingClientRect = (): DOMRect => {
+            const [x, y, width, height] = anchor.isConnected ? [120, 40, 40, 20] : [0, 0, 0, 0];
+            return { x, y, left: x, top: y, right: x + width, bottom: y + height, width, height, toJSON: () => ({}) } as DOMRect;
+        };
+        await pop.place();
+        expect(pop.floatingStyles.value).toMatchObject({ left: "120px", top: "60px" });
+
+        anchor.remove();
+        await pop.place();
+
+        expect(pop.floatingStyles.value).toMatchObject({ left: "120px", top: "60px" });
+    });
+
     // A menu's item that opens a menu beside it: whatever closes the first, the second has nothing
     // left to stand beside.
     it("closes with the popover its anchor is in, whose own way back takes the focus", async () => {
@@ -376,7 +397,7 @@ describe("the popover", () => {
         expect(pop.isOpen.value).toBe(true);
     });
 
-    it("places beside a rect it is given rather than its anchor's own, as a card under a whole message row", async () => {
+    it("places beside a rect it is given rather than its anchor's own, as a card level with a face in a panel", async () => {
         const rect = { x: 0, y: 0, top: 0, left: 0, right: 10, bottom: 10, width: 10, height: 10, toJSON: () => ({}) } as DOMRect;
         const asked = jest.fn(() => rect);
         const pop = host({ options: { virtualAnchor: asked } });
