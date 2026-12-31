@@ -307,7 +307,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const written = new Set<string>();
     const hasWords = ref(false);
 
-    /** The words this page last wrote at each place, or found at New message's when it loaded. Another tab's are never among them, so what is no longer the same is not this page's. */
+    /** The words this page last wrote at each place, or found at New message's when it loaded. A place another tab writes to is let go of. Words no longer the same are another tab's too, its write not yet heard of here. */
     const ownWords = new Map<string, string>();
     let isDeviceCounted = false;
     let confirmed = new Set<string>();
@@ -783,6 +783,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 }
                 continue;
             }
+            // Another tab's from here on, even the very same words: it may be writing on.
+            ownWords.delete(place);
             noteWords(place, fresh?.text ?? "");
             if (!draft) {
                 continue;

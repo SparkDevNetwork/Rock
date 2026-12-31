@@ -1903,6 +1903,10 @@ describe("words another tab writes to the people a first message is on its way t
             there.write(place, "");
             there.write(place, "tomorrow then,");
         }, "tomorrow then,", []],
+        ["deleted here and the very same begun", there => {
+            there.write(place, "");
+            there.write(place, "see you");
+        }, "see you", []],
         ["added to", there => there.write(place, "see you at six,"), "see you at six,", ["see you"]]
     ])("%s, stay in the box they are written in, whichever way the conversation opens here", async (_how, change, words, posted) => {
         const { dm, there, held, calls, tell } = await sentWhile(change);
