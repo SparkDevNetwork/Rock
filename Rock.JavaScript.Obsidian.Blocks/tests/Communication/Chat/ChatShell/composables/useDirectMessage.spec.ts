@@ -1780,7 +1780,7 @@ describe("a first message not sent", () => {
 });
 
 /** Two tabs of one person on one device, each hearing the other's writes once it is told of them. */
-function twoTabs(): { here: Drafts, there: Drafts, tell: () => void, reload: () => Drafts } {
+function twoTabs(): { here: Drafts, there: Drafts, tell: () => void, reload: () => Drafts, held: Map<string, string> } {
     const held = new Map<string, string>();
     const storage = {
         get length() {
@@ -1796,7 +1796,7 @@ function twoTabs(): { here: Drafts, there: Drafts, tell: () => void, reload: () 
         storage, tenantId: "t", personAliasGuid: "p", signInMark: () => ({ owner: "p", kept: true }),
         window: { addEventListener: (type, listener) => void (isTold && type === "storage" && listeners.push(listener)), removeEventListener: () => undefined }
     });
-    return { here: tab(true), there: tab(false), tell: () => held.forEach((newValue, key) => listeners.forEach(listener => listener({ key, newValue }))), reload: () => tab(false) };
+    return { here: tab(true), there: tab(false), tell: () => held.forEach((newValue, key) => listeners.forEach(listener => listener({ key, newValue }))), reload: () => tab(false), held };
 }
 
 // The store holds one text for a set of people, and New message shows that text: as the row it
@@ -1880,7 +1880,7 @@ describe("words another tab writes to the people a first message is on its way t
     const place = peoplePlace([person(1)]);
 
     /** This tab's first message is out, and what each tab's words and the room's box hold once it is over. */
-    async function sentWhile(change: (there: Drafts) => void): Promise<{ dm: DirectMessages, there: Drafts, held: string[], calls: string[], tell: () => void }> {
+    async function sentWhile(change: (there: Drafts) => void, isHeard: boolean): Promise<{ dm: DirectMessages, there: Drafts, held: string[], calls: string[], tell: () => void }> {
         const { here, there, tell } = twoTabs();
         const answer = deferred<DoorResult>();
         const held: string[] = [];
@@ -1890,7 +1890,9 @@ describe("words another tab writes to the people a first message is on its way t
         there.of(place);
         change(there);
         there.flush();
-        tell();
+        if (isHeard) {
+            tell();
+        }
 
         answer.resolve({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
         await sending;
@@ -1898,18 +1900,22 @@ describe("words another tab writes to the people a first message is on its way t
         return { dm, there, held, calls, tell };
     }
 
-    test.each<[string, (there: Drafts) => void, string, string[]]>([
+    test.each<[string, (there: Drafts) => void, string, string[], boolean]>([
         ["deleted here and others begun", there => {
             there.write(place, "");
             there.write(place, "tomorrow then,");
-        }, "tomorrow then,", []],
+        }, "tomorrow then,", [], true],
         ["deleted here and the very same begun", there => {
             there.write(place, "");
             there.write(place, "see you");
-        }, "see you", []],
-        ["added to", there => there.write(place, "see you at six,"), "see you at six,", ["see you"]]
-    ])("%s, stay in the box they are written in, whichever way the conversation opens here", async (_how, change, words, posted) => {
-        const { dm, there, held, calls, tell } = await sentWhile(change);
+        }, "see you", [], true],
+        ["added to", there => there.write(place, "see you at six,"), "see you at six,", ["see you"], true],
+        ["deleted here and the very same begun, not yet heard of there", there => {
+            there.write(place, "");
+            there.write(place, "see you");
+        }, "see you", [], false]
+    ])("%s, stay in the box they are written in, whichever way the conversation opens here", async (_how, change, words, posted, isHeard) => {
+        const { dm, there, held, calls, tell } = await sentWhile(change, isHeard);
 
         await dm.conversationShown(created, [person(1)], 1);
         dm.handOver(created, [person(1)]);
@@ -1919,6 +1925,47 @@ describe("words another tab writes to the people a first message is on its way t
         expect(there.of(place).text).toBe(words);
         expect(held).toEqual([]);
         expect(sends(calls)).toEqual(posted.map(body => `send ${created} ${body}`));
+    });
+
+    test("are another tab's from its first write on, typed the very same or put after by this one, until this one types again", () => {
+        const { here, there } = twoTabs();
+        here.write(place, "see you");
+        expect(here.isOwn(place)).toBe(true);
+        here.flush();
+        expect(here.isOwn(place)).toBe(true);
+
+        // retyped inside one pause, so the device never saw it empty
+        there.write(place, "");
+        there.write(place, "see you");
+        there.flush();
+        expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, true]);
+
+        here.append(place, "at six");
+        here.flush();
+        expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, true]);
+
+        here.write(place, "see you at seven");
+        here.flush();
+        expect([here.isOwn(place), there.isOwn(place)]).toEqual([true, false]);
+    });
+
+    test("a draft kept from before writes were stamped is the page's that finds it, until another tab writes", () => {
+        const { here, held, reload } = twoTabs();
+        here.write(place, "see you");
+        here.flush();
+        held.forEach((value, key) => {
+            const { stamp, ...old } = JSON.parse(value);
+            expect(stamp).toEqual(expect.any(String));
+            held.set(key, JSON.stringify(old));
+        });
+
+        const later = reload();
+        expect(later.isOwn(place)).toBe(true);
+        const other = reload();
+        other.write(place, "");
+        other.write(place, "see you");
+        other.flush();
+        expect(later.isOwn(place)).toBe(false);
     });
 
     test.each(["written here", "kept from before the page loaded"])("this tab's own, %s, follow into the conversation once it is shown", async how => {
