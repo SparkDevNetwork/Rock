@@ -707,6 +707,25 @@ describe("a list the box continues", () => {
         expect(textOf(w)).toBe("- Lobby\n- 2. floor");
     });
 
+    test.each([
+        ["with the next word begun at once", ["2. ", "two"]],
+        ["in one word with what follows", ["2. two"]]
+    ])("a phone keyboard's marker takes the box's place %s", async (_when, words) => {
+        const w = draw("1. one\n2. ", null);
+        caretAtEnd(w);
+        const view = EditorView.findFromDOM(editor(w))!;
+        for (const word of words) {
+            editor(w).dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+            // The keyboard writes its word whole, which jsdom has no way to do.
+            view.dispatch({ ...view.state.replaceSelection(word), userEvent: "input.type.compose" });
+            editor(w).dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: word }));
+        }
+        await new Promise(resolve => setTimeout(resolve, 150));
+
+        expect(textOf(w)).toBe("1. one\n2. two");
+        expect(view.state.selection.main.head).toBe("1. one\n2. two".length);
+    });
+
     test("a marker typed twice by hand on the first line is left as typed", () => {
         const w = draw("", null);
         typeKeys(w, "- 1. floor");

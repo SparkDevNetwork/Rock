@@ -682,7 +682,7 @@
             annotations: [ours.of(true), quiet.of(true)]
         });
         reportFormats();
-        settleTyped();
+        settleTyped(made.before.from);
     }
 
     /** The last letters may still be on their way from the page, so CodeMirror reads it first. */
@@ -708,10 +708,11 @@
     /**
      * What typing has just finished is put as it is meant: a list's marker typed after the box's own,
      * and an emoji's code. The spelling as typed stays a separate undo entry, so one undo has it back.
+     * An input method's words are known by where they began, since the next may have followed already.
      */
-    function settleTyped(): void {
+    function settleTyped(begun?: number): void {
         const edit = readEdit();
-        const marked = edit.text[edit.from - 1] === " " ? ownMarker(edit, view!.state.field(drawing).doc) : null;
+        const marked = ownMarker(edit, begun ?? edit.from - 1, view!.state.field(drawing).doc);
         if (marked) {
             commit(edit, marked);
             return;

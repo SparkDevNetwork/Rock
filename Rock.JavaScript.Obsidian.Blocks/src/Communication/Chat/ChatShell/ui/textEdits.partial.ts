@@ -357,9 +357,10 @@ function listOf(line: FormatLine | undefined): "list" | "quote" | null {
 
 /**
  * A marker the person typed right after the one the box continued the list with is theirs, so the
- * box's own goes. The line before tells the box's: the same mark, or the next number.
+ * box's own goes. The line before tells the box's: the same mark, or the next number. Only words
+ * just written count, from where they began to the caret, so a marker undone to stays.
  */
-export function ownMarker({ text, from, to }: TextEdit, { lines }: FormatDoc): TextEdit | null {
+export function ownMarker({ text, from, to }: TextEdit, begun: number, { lines }: FormatDoc): TextEdit | null {
     const index = lines.findIndex(each => each.to >= from);
     const line = lines[index];
     const above = lines[index - 1];
@@ -369,7 +370,7 @@ export function ownMarker({ text, from, to }: TextEdit, { lines }: FormatDoc): T
     }
 
     const typed = parseFormat(text.slice(line.markerTo, from)).lines[0];
-    return typed.markerTo === typed.to && listOf(typed) === listOf(line)
+    return typed.markerTo !== undefined && line.markerTo + typed.markerTo > begun && listOf(typed) === listOf(line)
         ? caret(text.slice(0, line.from) + text.slice(line.markerTo), line.from + typed.to) : null;
 }
 
