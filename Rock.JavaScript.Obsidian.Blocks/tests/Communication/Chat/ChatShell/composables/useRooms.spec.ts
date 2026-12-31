@@ -1209,6 +1209,35 @@ describe("Leave", () => {
         expect(s.toasts).toEqual([{ code: "room.left", text: "You left Caleb and Hannah", icon: "door" }]);
     });
 
+    test("left while Browse channels lists it, whose row says so, it is spoken and draws no notice; a leave that failed there is still told", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+        await opened(s, [directoryRow(volunteers, "Volunteers", { is_member: true })]);
+
+        void s.rooms.leave(volunteers);
+        s.leaveCalls[0].answer.reject(new Error("server"));
+        await settle();
+        expect(s.toasts.map(toast => toast.text)).toEqual(["Couldn't leave Volunteers. Try again in a moment."]);
+
+        void s.rooms.leave(volunteers);
+        s.leaveCalls[1].answer.resolve(door("ok"));
+        await settle();
+        expect(s.toasts).toHaveLength(1);
+        expect(s.lastSaid()).toEqual(expect.objectContaining({ text: "You left Volunteers" }));
+        expect(s.rooms.state.directory.rows[0].is_member).toBe(false);
+    });
+
+    test("a room left that Browse channels does not list keeps its notice, though Browse is open", async () => {
+        const s = setup();
+        sidebarOfThree(s);
+        await opened(s, [directoryRow(team, "Tech Team")]);
+
+        void s.rooms.leave(volunteers);
+        s.leaveCalls[0].answer.resolve(door("ok"));
+        await settle();
+        expect(s.toasts).toEqual([{ code: "room.left", text: "You left Volunteers", icon: "door" }]);
+    });
+
     test("a room left while another is on screen opens nothing", async () => {
         const s = setup();
         sidebarOfThree(s);

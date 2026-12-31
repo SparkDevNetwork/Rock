@@ -938,7 +938,15 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         if (!answer.isPending && channels.rowOf(channelId)?.is_member) {
             dependencies.reloadSidebar();
         }
-        dependencies.notify({ code: "room.left", text: `You left ${title}`, icon: "door" });
+
+        // As with a join, a room Browse channels lists says so in its row there, so it is only spoken.
+        const text = `You left ${title}`;
+        if (state.directory.isOpen && state.directory.rows.some(row => row.channel_id === channelId)) {
+            dependencies.announce(text);
+        }
+        else {
+            dependencies.notify({ code: "room.left", text, icon: "door" });
+        }
 
         // Unless the person has gone to another conversation meanwhile.
         const now = dependencies.activeChannelId();
