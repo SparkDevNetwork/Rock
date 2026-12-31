@@ -239,6 +239,12 @@ export type SidebarRow = {
      * out, so only a row the person hid here, while it is open, carries it.
      */
     hidden?: boolean;
+
+    /**
+     * A row the client made for a message of the person's that was not sent, in a conversation the
+     * platform does not list, so there is nothing of it to star, hide or mute.
+     */
+    is_stand_in?: boolean;
 };
 
 /** A leader of a channel, as chat_get_channel lists up to three of them by name. */
@@ -1493,6 +1499,9 @@ export type PendingMessage = {
 
     /** Set until its first try begins: it only waited so far, so it cannot have been posted. */
     isUntried?: boolean;
+
+    /** Set once it is tried again after a failure: until it goes, the list still says it was not sent. */
+    isRetry?: boolean;
 
     /** Written in a room the page knew the person was not in: sending it may join them. Any other never does. */
     isGuest?: boolean;

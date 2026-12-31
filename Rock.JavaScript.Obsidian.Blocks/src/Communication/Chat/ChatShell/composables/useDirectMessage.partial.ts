@@ -202,6 +202,9 @@ export type DirectMessages = {
     /** First messages that Reload could interrupt, including after their draft closed. */
     readonly hasPending: boolean;
 
+    /** The first messages that were not sent to people with no conversation, by where their words wait. Each stays until it goes or its words are deleted, in whichever tab. */
+    readonly notSent: Array<{ place: string, people: PersonRow[] }>;
+
     /** The words in the box: the draft of the people chosen, or none while they are on their way. */
     readonly boxText: string;
 
@@ -394,12 +397,21 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /** The first message on its way to each set of people, by their place: one at a time, so neither can end the other. */
     const pending = shallowReactive(new Map<string, FirstMessage>());
 
+    /** The people whose first message was not sent, by their place. The words and their key say whether it still waits. */
+    const failed = shallowReactive(new Map<string, PersonRow[]>());
+
     /** The place the box types into: its people's, or with nobody chosen yet, nobody's. */
     const box = ref(peoplePlace([]));
 
     const state = reactive({
         get hasPending(): boolean {
             return pending.size > 0;
+        },
+        get notSent(): Array<{ place: string, people: PersonRow[] }> {
+            return [...failed].filter(([place]) => {
+                const { attempt, text } = drafts.of(place);
+                return attempt?.to === place && text.trim() !== "";
+            }).map(([place, people]) => ({ place, people }));
         },
         get boxText(): string {
             // words on their way, or waiting on the person as not sent, are on the message's row
@@ -435,7 +447,15 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     let slowTimer: ReturnType<typeof setTimeout> | null = null;
 
     // Sent by a page that never saw the answer.
-    drafts.attempts().forEach(({ names }) => tell(names, { code: "door.first_message_failed", severity: "failed" }, "may not have sent. It's kept in New message to them."));
+    drafts.attempts().forEach(({ names, body, to, people }) => {
+        if (people) {
+            failed.set(to, people);
+        }
+        // words changed since are a draft she knows of
+        if (drafts.of(to).text === body) {
+            tell(names, { code: "door.first_message_failed", severity: "failed" }, "may not have sent. It's kept in New message to them.");
+        }
+    });
 
     function tell(names: string, error: Omit<ChatError, "text">, what: string): void {
         dependencies.report?.({ ...error, text: `Your message to ${names} ${what}` });
@@ -566,6 +586,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /** Ends one refused, whose words are in the box again, saying why there or in the toast. */
     function refuse(message: FirstMessage, error: Omit<ChatError, "text">, reason: string, leftReason = reason): false {
         end(message);
+        failed.set(message.place, message.people);
         if (isOnScreen(message)) {
             state.error = reason;
         }
@@ -578,6 +599,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /** Ends one that could not be sent though another try can pass: its row says so and why, as any message's does, or the box does where newer words stand in it. */
     function fail(message: FirstMessage, failure: FailureWords): false {
         end(message);
+        failed.set(message.place, message.people);
         if (isOnScreen(message)) {
             Object.assign(message.draft, { status: "failed", failure });
             if (!message.draft.message) {
@@ -603,6 +625,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             drafts.settle(place, localId);
         }
         else if (drafts.attempt(place)) {
+            failed.set(place, people);
             tell(namesOf(people), { code: "door.first_message_failed", severity: "failed" }, "could not be sent. It's kept in New message to them.");
         }
         try {
@@ -972,7 +995,10 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             state.error = noKeySentence;
             return false;
         }
-        drafts.startAttempt(place, { key: localId, body, names: namesOf(people) });
+        if (!earlier) {
+            failed.delete(place);
+        }
+        drafts.startAttempt(place, { key: localId, body, names: namesOf(people), people });
         if (!draft) {
             const opening = openShared(people, found as string);
             return sendInRoom(place, localId, people, found as string, body, opening);

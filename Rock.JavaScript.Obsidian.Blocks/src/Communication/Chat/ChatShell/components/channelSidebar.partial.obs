@@ -131,8 +131,8 @@
                         the ones not listed, a row of the list's keys like the rooms. Each row is the
                         shared sidebar row: its face column holds a channel's tile, a person's face or
                         a group's mark; beside its name, a person's status in words, heard before the
-                        time, a private channel's lock, the pencil of a draft and the muted mark; at
-                        its end, the mention badge or the dot.
+                        time, a private channel's lock, "Not sent" or the pencil of a draft, and the
+                        muted mark; at its end, the mention badge or the dot.
                     -->
                     <TransitionGroup moveClass="chat-move" :css="false">
                         <div v-for="row in section.rows"
@@ -160,7 +160,7 @@
                                      data-focus-stop="row"
                                      v-bind="listKeys.itemAttrs(row.channel_id)"
                                      :data-channel-id="row.channel_id"
-                                     :data-long-press="row.is_member ? '' : undefined"
+                                     :data-long-press="hasMenu(row) ? '' : undefined"
                                      :data-layout="lookOf(row)"
                                      :data-unread="isUnread(row) ? 'true' : 'false'"
                                      :data-muted="isMuted(row) ? 'true' : 'false'"
@@ -179,7 +179,8 @@
                                 <template #marks>
                                     <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
                                     <ChannelLock v-if="lookOf(row) === 'community' && !row.is_public" data-testid="row-lock" />
-                                    <Icon v-if="isDraftShown(row)" name="pencil" class="chat-row-mute" data-testid="row-draft-icon" />
+                                    <span v-if="unsentOf(row) === 'message'" class="chat-row-not-sent" aria-hidden="true" data-testid="row-not-sent"><span class="chat-row-not-sent-mark"><Icon name="bang" /></span>Not sent</span>
+                                    <Icon v-else-if="unsentOf(row) === 'draft'" name="pencil" class="chat-row-mute" data-testid="row-draft-icon" />
                                     <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
                                 </template>
 
@@ -454,7 +455,7 @@
 
 /*
     The rows are the shared sidebar row, which owns their box, lines, states and density; the
-    sidebar styles the muted mark and the draft's pencil beside a name and the channel tile in the face column.
+    sidebar styles the marks beside a name and the channel tile in the face column.
 */
 .chat-row .chat-row-mute {
     flex: none;
@@ -462,6 +463,33 @@
     width: 13px;
     height: 13px;
     color: var(--chat-icon);
+}
+
+/* A message's own Not sent marker, in the row's smaller words: the disc and the words in the failure's color. */
+.chat-row-not-sent {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
+    font-size: var(--chat-fs-small);
+    font-weight: 700;
+    line-height: 20px;
+    color: var(--chat-danger-ink);
+    white-space: nowrap;
+}
+
+.chat-row-not-sent-mark {
+    --chat-ic-size: 10px;
+    --chat-ic-stroke: 3;
+
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    color: var(--chat-on-danger);
+    background: var(--chat-danger);
+    border-radius: var(--chat-r-full);
 }
 
 /*
@@ -788,6 +816,12 @@
 
         /** Whether a conversation's box holds words not sent, which marks its row with a pencil. */
         isWritten: {
+            type: Function as PropType<(channelId: string) => boolean>,
+            default: () => false
+        },
+
+        /** Whether a conversation holds a message that was not sent, which its row says until it goes or is deleted. */
+        isNotSent: {
             type: Function as PropType<(channelId: string) => boolean>,
             default: () => false
         },
@@ -1196,14 +1230,27 @@
         }
     }
 
-    /** Whether a row shows its "…": under the pointer or a keyboard's focus, or while its menu is open. */
-    function isMoreShown(row: SidebarRow): boolean {
-        return row.is_member && !isTouchLayout.value && [hoveredId.value, focusedId.value, menuId.value].includes(row.channel_id);
+    /** Whether a row's conversation has choices of the person's: one they are in, which the platform lists. */
+    function hasMenu(row: SidebarRow): boolean {
+        return row.is_member && !row.is_stand_in;
     }
 
-    /** Whether a row says its box holds words not sent: not while that box is on screen, where they are read. */
-    function isDraftShown(row: SidebarRow): boolean {
-        return !(isActive(row) && !props.isActiveHidden) && props.isWritten(row.channel_id);
+    /** Whether a row shows its "…": under the pointer or a keyboard's focus, or while its menu is open. */
+    function isMoreShown(row: SidebarRow): boolean {
+        return hasMenu(row) && !isTouchLayout.value && [hoveredId.value, focusedId.value, menuId.value].includes(row.channel_id);
+    }
+
+    /**
+     * What a row says beside its name that the person has not sent, the one owner of it. A message
+     * that failed comes first, and is said while its conversation is on screen too, where it may be
+     * scrolled away or in a closed thread. A draft is said only while its box is out of sight. What
+     * the conversation holds unread is said beside either, by the name's weight and the row's end.
+     */
+    function unsentOf(row: SidebarRow): "message" | "draft" | null {
+        if (props.isNotSent(row.channel_id)) {
+            return "message";
+        }
+        return !(isActive(row) && !props.isActiveHidden) && props.isWritten(row.channel_id) ? "draft" : null;
     }
 
     /**
@@ -1331,7 +1378,7 @@
             mentions > 0 ? `${mentions} mention${mentions === 1 ? "" : "s"}` : "",
             isUnread(row) ? "unread" : "",
             isMuted(row) ? "notifications off" : "",
-            isDraftShown(row) ? "unsent draft" : ""
+            { message: "message not sent", draft: "unsent draft" }[unsentOf(row) ?? ""] ?? ""
         ].filter(part => part !== "");
 
         return parts.map(part => `, ${part}`).join("");

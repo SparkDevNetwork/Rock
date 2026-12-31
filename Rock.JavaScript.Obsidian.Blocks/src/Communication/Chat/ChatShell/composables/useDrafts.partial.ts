@@ -72,8 +72,8 @@ export type ComposerDraft = {
 /** The channel a bot's words were written for, and the time chosen for them on the organization's clock. */
 export type DraftPlan = { channelId: string | null, at: string | null };
 
-/** One send of a New message's words: its key, the words it stands for, the place of the people it was to, and their names. */
-export type Attempt = { key: string, body: string, to: string, names: string };
+/** One send of a New message's words: its key, the words it stands for, the place of the people it was to, their names, and the people themselves, for a list that has no row for them. */
+export type Attempt = { key: string, body: string, to: string, names: string, people?: PersonRow[] };
 
 /** The part of the browser's storage drafts use, every call of which may throw. */
 export type DraftStorage = {
@@ -120,11 +120,16 @@ type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parent
 
 type SendAction = "submit" | "keep" | "remove";
 
+/** What naming people again needs of them, and drawing them. */
+function savedPeople(people: PersonRow[]): PersonRow[] {
+    return people.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
+}
+
 /** Keep the retry arguments, never the quote preview, file links or a GIF's token. */
 function savedSend(row: PendingMessage, at: number): SavedSend {
     const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, isGuest } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
-    const people = row.people?.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
+    const people = row.people && savedPeople(row.people);
     return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
 }
 
@@ -145,7 +150,7 @@ export type Drafts = {
     /** The unanswered send of a place's words as they are now, on the device where it keeps them, whichever tab made or ended it. */
     attempt: (place: string) => Attempt | undefined;
 
-    /** The unanswered sends whose words are still as they were sent. */
+    /** The unanswered sends to people whose words still wait, changed since or not. */
     attempts: () => Attempt[];
 
     /** Puts a send's key with its place's words, at once, before it leaves. */
@@ -581,7 +586,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
                 && (row.people === undefined || isPeople(row.people))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
-            const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string") ? draft.attempt : undefined;
+            const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string")
+                ? { ...draft.attempt, people: isPeople(draft.attempt.people) ? draft.attempt.people : undefined } : undefined;
             const people = isPeople(draft.people) ? draft.people : undefined;
             const plan = isPlan(draft.plan) ? draft.plan : undefined;
             const stamp = typeof draft.stamp === "string" ? draft.stamp : undefined;
@@ -942,9 +948,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         },
         attempt: attemptOf,
         attempts: () => ownsDrafts()
-            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
+            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && text.trim() && key === personPrefix + attempt.to ? [attempt] : [])
             : [],
-        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }, "here"),
+        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place, ...(attempt.people ? { people: savedPeople(attempt.people) } : {}) }, "here"),
         settle,
         release,
         setPlan: (place, change) => {
