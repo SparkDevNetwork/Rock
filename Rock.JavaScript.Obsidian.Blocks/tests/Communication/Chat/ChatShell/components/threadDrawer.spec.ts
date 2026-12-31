@@ -23,7 +23,8 @@
 // The component these tests are written to, threadDrawer.partial.obs:
 //
 //   props: root: TimelineMessage | null, replies: TimelineMessage[] (oldest first),
-//          pending: PendingMessage[] (default []), isFollowing: boolean, conversationTitle: string,
+//          pending: PendingMessage[] (default []), isFollowing: boolean, notifyMode: string | null,
+//          conversationTitle: string,
 //          isChannel: boolean, isDirectMessage: boolean, isPhone: boolean, isFromList: boolean,
 //          personAliasGuid: string (required)
 //   slots: composer (the reply composer, filled by the drawer's owner)
@@ -772,12 +773,18 @@ describe("the Follow toggle", () => {
     });
 
     test.each([
-        [false, "Follow to be notified about every reply."],
-        [true, "You're notified about every reply."]
-    ])("following %s, is described by what following means, and shows it as its tooltip on hover", async (isFollowing, words) => {
+        [false, null, "Follow to be notified about every reply."],
+        [true, null, "You're notified about every reply."],
+        [false, "all", "Follow to be notified about every reply."],
+        [true, "all", "You're notified about every reply."],
+        [false, "mentions", "Follow to be notified about every reply."],
+        [true, "mentions", "You're notified about every reply."],
+        [false, "silent", "Notifications off for this conversation."],
+        [true, "silent", "Notifications off for this conversation."]
+    ])("following %s in a conversation heard at %s, is described by what following means there, and shows it as its tooltip on hover", async (isFollowing, notifyMode, words) => {
         jest.useFakeTimers();
         try {
-            const w = draw({ isFollowing });
+            const w = draw({ isFollowing, notifyMode });
             const toggle = w.get("[data-testid='thread-follow']");
 
             expect(document.getElementById(toggle.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe(words);
@@ -796,6 +803,23 @@ describe("the Follow toggle", () => {
         finally {
             jest.useRealTimers();
         }
+    });
+
+    test("still follows and stops in a conversation at Off, and says so again once its notifications are back on", async () => {
+        const w = draw({ isFollowing: false, notifyMode: "silent" });
+        const toggle = w.get("[data-testid='thread-follow']");
+        const described = (): string => plain(document.getElementById(toggle.attributes("aria-describedby") ?? "")?.textContent);
+
+        await toggle.trigger("click");
+        await w.setProps({ isFollowing: true });
+        await toggle.trigger("click");
+
+        expect(w.emitted("follow")).toEqual([[true], [false]]);
+        expect(described()).toBe("Notifications off for this conversation.");
+
+        await w.setProps({ notifyMode: "mentions" });
+
+        expect(described()).toBe("You're notified about every reply.");
     });
 
     test("is not offered while the thread's first page is on its way, since whether the reader follows is not known yet", () => {

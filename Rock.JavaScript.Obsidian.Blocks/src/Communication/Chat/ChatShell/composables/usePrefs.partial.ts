@@ -337,11 +337,14 @@ export type Prefs = {
     stop: () => void;
 };
 
+/** What Off means, in the one sentence the choice, its toast and a thread's Follow all say. */
+export const notificationsOffText = "Notifications off for this conversation.";
+
 /** Each mode's name and the toast a change from the header's menu shows. */
 const notifyWords: Record<NotifyMode, { title: string, toast: string, icon: string }> = {
     all: { title: "All messages", toast: "You'll be notified about every message", icon: "bell" },
     mentions: { title: "Mentions only", toast: "You'll be notified only when mentioned", icon: "bell-at" },
-    silent: { title: "Off", toast: "Notifications off for this conversation.", icon: "bell-off" }
+    silent: { title: "Off", toast: notificationsOffText, icon: "bell-off" }
 };
 
 /**

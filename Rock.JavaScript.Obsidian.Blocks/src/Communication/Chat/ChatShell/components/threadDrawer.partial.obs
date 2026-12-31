@@ -271,6 +271,7 @@
     import { Typing } from "../composables/usePresence.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { useSentHold, useSlowSend } from "../composables/useSend.partial";
+    import { notificationsOffText } from "../composables/usePrefs.partial";
     import { FollowError } from "../composables/useThreads.partial";
     import { failureWords, messageForError } from "../errors.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
@@ -315,6 +316,12 @@
         isFollowing: {
             type: Boolean,
             default: false
+        },
+
+        /** How the reader hears the thread's conversation, as the platform settled it. At Off a followed thread notifies nobody. */
+        notifyMode: {
+            type: String as PropType<string | null>,
+            default: null
         },
 
         /** This thread's newest refused follow change: the change asked, which Try again asks again, and why. */
@@ -555,8 +562,14 @@
 
     // #region Computed Values
 
-    /** What following a thread means, which the room's own notify setting does not say. */
-    const followText = computed((): string => props.isFollowing ? "You're notified about every reply." : "Follow to be notified about every reply.");
+    /** What following a thread means for the reader's notifications. In a conversation at Off it brings none, so it says that instead. */
+    const followText = computed((): string => {
+        if (props.notifyMode === "silent") {
+            return notificationsOffText;
+        }
+
+        return props.isFollowing ? "You're notified about every reply." : "Follow to be notified about every reply.";
+    });
 
     /** This root's replies the person is still sending, as the conversation draws its own. */
     const pendingReplies = computed((): PendingMessage[] => props.root ? props.pending.filter(row => row.parentId === props.root?.id) : []);
