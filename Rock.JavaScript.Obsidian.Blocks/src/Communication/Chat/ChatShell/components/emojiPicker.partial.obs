@@ -38,8 +38,7 @@
                             @focus="onTabFocus($event, tab.label)"
                             @blur="onTabBlur"
                             @click="onTabClick(tab.id)">
-                        <Icon v-if="tab.id === recentId" name="clock" size="sm" />
-                        <span v-else class="chat-picker-tab-glyph" aria-hidden="true">{{ tab.glyph }}</span>
+                        <Icon :name="tab.icon" />
                     </button>
 
                     <!-- One tip for the tabs, moved to whichever the pointer rests on or a key reaches. -->
@@ -137,6 +136,21 @@
 /* In a sheet the body takes the sheet's height, whatever the section. */
 .chat-picker.is-sheet .chat-picker-body {
     height: auto;
+}
+
+/* On a phone the eight columns share the width between the search field's own margins. */
+.chat-picker.is-sheet .chat-picker-body {
+    padding-right: 10px;
+}
+
+.chat-picker.is-sheet .chat-picker-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 0;
+}
+
+.chat-picker.is-sheet .chat-picker-cell {
+    width: 100%;
+    height: 46px;
 }
 
 .chat-picker-label {
@@ -266,6 +280,8 @@ img.chat-picker-glyph {
 }
 
 .chat-picker-tabs button {
+    --chat-ic-size: 20px;
+
     position: relative;
     display: grid;
     place-items: center;
@@ -277,33 +293,12 @@ img.chat-picker-glyph {
     background: none;
     border: 0;
     border-radius: var(--chat-r-control);
-    opacity: .75;
-    transition: background-color var(--chat-t-fast) var(--chat-ease-state);
-}
-
-/* The category glyphs sit quiet in grey until hovered or chosen, so the row reads as chrome. */
-.chat-picker-tab-glyph {
-    font-size: var(--chat-emoji-sm);
-    line-height: 1;
-    opacity: .62;
-    filter: grayscale(1);
-    transition: filter var(--chat-t-fast) var(--chat-ease-state), opacity var(--chat-t-fast) var(--chat-ease-state);
-}
-
-.chat-picker-tabs button:hover,
-.chat-picker-tabs button[aria-selected="true"] {
-    opacity: 1;
+    transition: background-color var(--chat-t-fast) var(--chat-ease-state), color var(--chat-t-fast) var(--chat-ease-state);
 }
 
 .chat-picker-tabs button:hover {
     color: var(--chat-text);
     background: var(--chat-hover);
-}
-
-.chat-picker-tabs button:hover .chat-picker-tab-glyph,
-.chat-picker-tabs button[aria-selected="true"] .chat-picker-tab-glyph {
-    opacity: 1;
-    filter: none;
 }
 
 .chat-picker-tabs button[aria-selected="true"] {
@@ -465,16 +460,16 @@ img.chat-picker-prev {
 
     // #region Values
 
-    /** The categories in the catalog's order, named and marked as the design draws their tabs. */
+    /** The categories in the catalog's order, each with its tab's icon. */
     const categories = [
-        { id: "smileys", label: "Smileys", glyph: "😀" },
-        { id: "people", label: "People and gestures", glyph: "👋" },
-        { id: "symbols", label: "Hearts and symbols", glyph: "❤️" },
-        { id: "nature", label: "Nature", glyph: "🌻" },
-        { id: "food", label: "Food and drink", glyph: "🍎" },
-        { id: "activities", label: "Activities and celebrations", glyph: "🎉" },
-        { id: "travel", label: "Travel and places", glyph: "✈️" },
-        { id: "objects", label: "Objects", glyph: "💡" }
+        { id: "smileys", label: "Smileys", icon: "smile" },
+        { id: "people", label: "People and gestures", icon: "users" },
+        { id: "symbols", label: "Hearts and symbols", icon: "heart" },
+        { id: "nature", label: "Nature", icon: "leaf" },
+        { id: "food", label: "Food and drink", icon: "apple" },
+        { id: "activities", label: "Activities and celebrations", icon: "ball" },
+        { id: "travel", label: "Travel and places", icon: "pin" },
+        { id: "objects", label: "Objects", icon: "bulb" }
     ];
 
     const recentId = "recent";
@@ -566,9 +561,9 @@ img.chat-picker-prev {
     const favoritesLabel = computed(() => `${props.source.churchName} favorites`);
 
     /** A tab per section: Recently used while there are any, the favorites, and every category. */
-    const tabs = computed((): Array<{ id: string, label: string, glyph: string }> => [
-        ...(recents.value.length > 0 ? [{ id: recentId, label: "Recently used", glyph: "" }] : []),
-        { id: favoritesId, label: favoritesLabel.value, glyph: "⭐" },
+    const tabs = computed((): Array<{ id: string, label: string, icon: string }> => [
+        ...(recents.value.length > 0 ? [{ id: recentId, label: "Recently used", icon: "clock" }] : []),
+        { id: favoritesId, label: favoritesLabel.value, icon: "star" },
         ...categories
     ]);
 

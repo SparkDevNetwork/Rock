@@ -212,7 +212,7 @@ describe("the column's stand-in box", () => {
         expect(linesOf(draft)).toEqual([[undefined, "all hi"]]);
     });
 
-    const partsOf = (w: VueWrapper): (string | undefined)[] => Array.from(w.get(".chat-veil-composer").element.children).map(child => (child as HTMLElement).dataset.part);
+    const partsOf = (w: VueWrapper): (string | undefined)[] => Array.from(w.get(".chat-veil-composer").element.querySelectorAll<HTMLElement>("[data-part]")).map(place => place.dataset.part);
 
     test("sets the editor between places for the box's controls, the files' place only where files can go", async () => {
         const w = drawStandIn({ draft: null, isAttachOffered: true });

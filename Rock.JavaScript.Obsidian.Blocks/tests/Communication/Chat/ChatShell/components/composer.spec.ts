@@ -297,13 +297,79 @@ describe("the composer's lead", () => {
     test("draws what its owner gives at the box's start, before the emoji button", () => {
         const wrapper = mountComposer({ slots: { lead: "<span data-testid='lead-face'>Chip</span>" } });
 
-        const box = wrapper.get("form").element;
-        expect(box.firstElementChild?.getAttribute("data-testid")).toBe("lead-face");
-        expect(box.firstElementChild?.nextElementSibling?.getAttribute("data-testid")).toBe("composer-emoji");
+        const start = wrapper.get("form").element.firstElementChild;
+        expect(start?.firstElementChild?.getAttribute("data-testid")).toBe("lead-face");
+        expect(start?.firstElementChild?.nextElementSibling?.getAttribute("data-testid")).toBe("composer-emoji");
     });
 
     test("draws nothing there when given nothing", () => {
-        expect(mountComposer().get("form").element.firstElementChild?.getAttribute("data-testid")).toBe("composer-emoji");
+        expect(mountComposer().get("form").element.firstElementChild?.firstElementChild?.getAttribute("data-testid")).toBe("composer-emoji");
+    });
+});
+
+// Beside a phone's buttons a message has under half the box, so once it takes a second line there
+// it has the whole first row. A copy of it, unseen and always as wide as that place, says so, and
+// the layout it chooses never changes the copy, so the two cannot answer each other back and forth.
+describe("a phone's box once its words wrap", () => {
+    type Observed = { element: Element, tell: (height: number) => void };
+    const realObserver = window.ResizeObserver;
+    let observed: Observed[] = [];
+
+    beforeEach(() => {
+        observed = [];
+        window.ResizeObserver = class {
+            constructor(private readonly callback: ResizeObserverCallback) {}
+
+            observe(element: Element): void {
+                observed.push({ element, tell: height => this.callback([{ target: element, contentRect: { height } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver) });
+            }
+
+            unobserve(): void {}
+
+            disconnect(): void {}
+        } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => {
+        window.ResizeObserver = realObserver;
+    });
+
+    const gaugeOf = (): Observed => {
+        const gauge = observed.find(each => each.element.closest(".chat-composer-gauge"));
+        (gauge!.element as HTMLElement).style.lineHeight = "23px";
+        return gauge!;
+    };
+
+    test("gives the words the first row and keeps the box they are typed in", async () => {
+        const wrapper = mountComposer({ attachTo: document.body, global: { provide: providedSession({ isPhone: true }) } });
+        const editor = editorOf(wrapper);
+        await type(wrapper, "Looking forward to Saturday");
+        const box = wrapper.get("form");
+        expect(gaugeOf().element.textContent).toBe("Looking forward to Saturday");
+        expect(box.classes()).not.toContain("is-wrapped");
+
+        gaugeOf().tell(46);
+        await nextTick();
+        expect(box.classes()).toContain("is-wrapped");
+        expect(editorOf(wrapper)).toBe(editor);
+        expect(boxText(wrapper)).toBe("Looking forward to Saturday");
+
+        gaugeOf().tell(23);
+        await nextTick();
+        expect(box.classes()).not.toContain("is-wrapped");
+        wrapper.unmount();
+    });
+
+    test("asks a copy whose place is the same in either layout", () => {
+        expect(styleRules(chatSheet, /^\.chat-composer-box$/).join(";")).toMatch(/grid-template-columns:\s*auto minmax\(0, 1fr\) auto/);
+        const [gauge] = styleRules(chatSheet, /^\.chat-composer-gauge$/);
+        expect(gauge).toMatch(/grid-area:\s*1 \/ 2;/);
+        expect(gauge).toMatch(/height:\s*0;/);
+        expect(gauge).toMatch(/visibility:\s*hidden;/);
+    });
+
+    test("is a phone's alone", () => {
+        expect(mountComposer().find(".chat-composer-gauge").exists()).toBe(false);
     });
 });
 

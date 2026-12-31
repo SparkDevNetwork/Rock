@@ -2258,6 +2258,8 @@ describe("the phone's Back, one screen at a time", () => {
         await systemBack();
         expect(paneOf(w)).toBe("list");
         expect(depthNow()).toBe(0);
+        // nothing is open beside the list, so its way in reads as any other row
+        expect(w.get("[data-testid='sidebar-browse']").attributes("aria-current")).toBeUndefined();
     });
 
     test("the full view's chevron over a conversation shows the conversation, one entry back, as the system Back does", async () => {

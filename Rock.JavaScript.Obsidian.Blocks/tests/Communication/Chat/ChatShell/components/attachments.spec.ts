@@ -26,6 +26,7 @@ import InlineNotice from "../../../../../src/Communication/Chat/ChatShell/ui/inl
 import { AttachmentTray, attachmentViewsKey, createAttachments, TrayFile } from "../../../../../src/Communication/Chat/ChatShell/composables/useAttachments.partial";
 import { AttachmentItem, FileItem, GifItem } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { pageRevealKey } from "../../../../../src/Communication/Chat/ChatShell/pageLoad.partial";
+import { providedSession, SessionShape } from "../sessionShapes";
 import { fakeCodec, harness, Harness, picked, projectUrl, settle, tenant } from "../attachmentFakes";
 
 function image(n: number, extra: Partial<FileItem> = {}): FileItem {
@@ -54,7 +55,7 @@ afterEach(() => {
 });
 
 /** Mounts a message's files inside a chat shell, as a row draws them, with the session's link cache. */
-async function mountFiles(items: AttachmentItem[], h: Harness = harness(), props: Record<string, unknown> = {}): Promise<{ wrapper: VueWrapper, h: Harness }> {
+async function mountFiles(items: AttachmentItem[], h: Harness = harness(), props: Record<string, unknown> = {}, session: SessionShape = {}): Promise<{ wrapper: VueWrapper, h: Harness }> {
     shell = document.createElement("div");
     shell.className = "chat-shell";
     document.body.appendChild(shell);
@@ -62,7 +63,7 @@ async function mountFiles(items: AttachmentItem[], h: Harness = harness(), props
     wrapper = mount(Attachments, {
         props: { items, ...props },
         attachTo: shell,
-        global: { provide: { [attachmentViewsKey as symbol]: attachments } }
+        global: { provide: { ...providedSession(session), [attachmentViewsKey as symbol]: attachments } }
     });
     await settle();
     await nextTick();
@@ -1007,6 +1008,71 @@ describe("the viewer", () => {
     });
 });
 
+describe("the viewer on a phone", () => {
+    async function openOnPhone(count: number, at: number): Promise<void> {
+        const files = Array.from({ length: count }, (_each, index) => image(index + 1));
+        const { wrapper } = await mountFiles(files, harness(), {}, { isPhone: true });
+        await wrapper.findAll("[data-testid='attachment-image']")[at].trigger("click");
+        await nextTick();
+        await nextTick();
+    }
+
+    const part = <T extends HTMLElement>(name: string): T | null => document.querySelector<T>(`[data-testid='attachment-viewer-${name}']`);
+
+    /** A finger down, along and up, as the browser tells it. */
+    async function draw(points: [number, number][], options: { type?: string, isCancelled?: boolean } = {}): Promise<void> {
+        const send = (name: string, [x, y]: [number, number], at: number): void => {
+            const event = new MouseEvent(name, { bubbles: true, clientX: x, clientY: y });
+            Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true }, pointerType: { value: options.type ?? "touch" }, timeStamp: { value: at } });
+            part("stage")!.dispatchEvent(event);
+        };
+        points.forEach((point, index) => send(index === 0 ? "pointerdown" : "pointermove", point, 1000 + index * 200));
+        send(options.isCancelled ? "pointercancel" : "pointerup", points[points.length - 1], 1000 + points.length * 200);
+        await nextTick();
+    }
+
+    test("starts its head with Close, says which of how many under the name, and keeps the steps for a screen reader", async () => {
+        await openOnPhone(3, 1);
+
+        const head = document.querySelector(".chat-dialog-head")!;
+        expect(head.querySelector("button")).toBe(part("close"));
+        expect(head.querySelector(".chat-dialog-title")?.textContent).toBe("photo-2.jpg 2 of 3");
+        expect(part("next")?.getAttribute("aria-label")).toBe("Next photo");
+        expect(part("image")?.getAttribute("alt")).toBe("photo-2.jpg");
+        // the ones beside it are ready, and read by nobody
+        expect([...document.querySelectorAll("[data-testid='attachment-viewer-beside']")].map(each => each.getAttribute("aria-hidden"))).toEqual(["true", "true"]);
+    });
+
+    test("a swipe goes to the next photo and back, and never round from an end", async () => {
+        await openOnPhone(2, 0);
+
+        await draw([[900, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-2.jpg");
+        await draw([[900, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-2.jpg");
+        await draw([[100, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-1.jpg");
+        await draw([[100, 300], [500, 310]]);
+        expect(part("image")?.getAttribute("alt")).toBe("photo-1.jpg");
+    });
+
+    test("a drag down closes it, and a short one or one the browser takes puts the photo back", async () => {
+        await openOnPhone(1, 0);
+        const rest = part("image")!.style.transform;
+
+        await draw([[200, 200], [200, 230]]);
+        expect(part("image")!.style.transform).toBe(rest);
+        await draw([[200, 200], [200, 600]], { isCancelled: true });
+        expect(part("image")!.style.transform).toBe(rest);
+        await draw([[200, 200], [200, 600]], { type: "mouse" });
+        expect(part("image")).not.toBeNull();
+
+        await draw([[200, 200], [200, 600]]);
+        await nextTick();
+        expect(part("image")).toBeNull();
+    });
+});
+
 /** The declarations a component's styles give a selector, comments left out. */
 function ruleOf(file: string, selector: string): Record<string, string> {
     const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell", file), "utf8");
@@ -1128,6 +1194,35 @@ describe("the composer's strip", () => {
         const chip = wrapper.get("[data-testid='attachment-tray-file']");
         expect(chip.get("[data-testid='attachment-tray-failure']").text()).toBe("Files can be up to 25 MB.");
         expect(chip.find("[data-testid='attachment-tray-retry']").exists()).toBe(false);
+    });
+
+    test("on a phone a failed file is only marked on its square, and each one's name, words and Try again stand whole in a notice of its own", async () => {
+        const failure = { alone: "Couldn't upload. Try again later.", besideRetry: "Couldn't upload.", canRetry: true };
+        const tray = trayOf([
+            { name: "Lake.jpg", kind: "image", localCopyUrl: "blob:lake" },
+            { name: "Chairs and sound plan by the lake.jpg", status: "failed", progress: 0, failure },
+            { name: "video.mov", status: "failed", progress: 0, failure: { alone: "Files can be up to 25 MB.", besideRetry: "Files can be up to 25 MB.", canRetry: false } }
+        ]);
+        const { wrapper } = await mountFiles([], harness(), { tray }, { isPhone: true });
+
+        const squares = wrapper.findAll("[data-testid='attachment-tray-file']");
+        expect(squares).toHaveLength(3);
+        expect(squares.map(square => square.find(".chat-attach-chip-bad").exists())).toEqual([false, true, true]);
+        expect(squares[1].find("[data-testid='attachment-tray-failure']").exists()).toBe(false);
+        // a photo stands in place of its name, which is still read
+        expect(squares[0].get("[data-testid='attachment-tray-name']").classes()).toContain("chat-sr-only");
+
+        const notices = wrapper.findAll("[data-testid='attachment-tray-failed']");
+        expect(notices.map(notice => notice.get(".chat-set-note-words").text())).toEqual([
+            "Chairs and sound plan by the lake.jpg: Couldn't upload.",
+            "video.mov: Files can be up to 25 MB."
+        ]);
+        expect(notices[1].find("[data-testid='attachment-tray-retry']").exists()).toBe(false);
+        await notices[0].get("[data-testid='attachment-tray-retry']").trigger("click");
+        expect(tray.retry).toHaveBeenCalledWith("local-1");
+
+        await squares[1].get("[data-testid='attachment-tray-remove']").trigger("click");
+        expect(tray.remove).toHaveBeenCalledWith("local-1");
     });
 
     // A name or a failure the chip cut short shows whole in the chat's one tooltip on a resting
