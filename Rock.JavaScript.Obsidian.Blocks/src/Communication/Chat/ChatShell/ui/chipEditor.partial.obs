@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div ref="host" class="chat-ed-host" :class="[$attrs.class, { 'has-more-below': hasMoreBelow }]" @keydown.capture="onKeydown" @keyup.capture="onKeyup"></div>
+    <div ref="host" class="chat-ed-host" :class="[$attrs.class, { 'has-more-above': hasMoreAbove, 'has-more-below': hasMoreBelow }]" @keydown.capture="onKeydown" @keyup.capture="onKeyup"></div>
 </template>
 
 <!-- Not scoped: CodeMirror makes every element in the box, so none carries the component's mark. -->
@@ -30,10 +30,20 @@
     font: inherit;
 }
 
-/* and how its foot says that words wait below it */
+/*
+    Words wait past an edge behind a fade, so no line is cut through there: the head on the editor
+    and the foot on its scroller, one mask each. A box may say how its own foot fades.
+*/
+.chat-ed-host.has-more-above .cm-editor {
+    --chat-ed-less: linear-gradient(to bottom, transparent 0, var(--chat-mask-solid) 12px);
+    -webkit-mask-image: var(--chat-ed-less);
+    mask-image: var(--chat-ed-less);
+}
+
 .chat-ed-host.has-more-below .cm-scroller {
-    -webkit-mask-image: var(--chat-ed-more, none);
-    mask-image: var(--chat-ed-more, none);
+    --chat-ed-foot: var(--chat-ed-more, linear-gradient(to top, transparent 0, var(--chat-mask-solid) 12px));
+    -webkit-mask-image: var(--chat-ed-foot);
+    mask-image: var(--chat-ed-foot);
 }
 
 .chat-ed-host .cm-line {
@@ -117,7 +127,7 @@
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { MentionChip } from "./mentionChip.partial";
-    import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, markerPairs, OpenRun, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
+    import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, listPasted, markerPairs, OpenRun, ownMarker, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
 
     // What the host gives the box goes on the element a person types in, not on the one around it.
     defineOptions({ inheritAttrs: false });
@@ -244,7 +254,8 @@
 
     const host = ref<HTMLElement>();
 
-    /** Whether words wait below the last line in sight. */
+    /** Whether words wait above the first line in sight, and below the last. */
+    const hasMoreAbove = ref(false);
     const hasMoreBelow = ref(false);
 
     /** The element a person types in, which the @ picker takes as its combobox; a new one for each conversation. */
@@ -671,7 +682,7 @@
             annotations: [ours.of(true), quiet.of(true)]
         });
         reportFormats();
-        swapCode();
+        settleTyped();
     }
 
     /** The last letters may still be on their way from the page, so CodeMirror reads it first. */
@@ -694,10 +705,19 @@
         endComposed();
     }
 
-    /** The grammar already excludes code spans and fences. Keep the typed
-     * spelling as a separate undo entry, just before the picker character. */
-    function swapCode(): void {
+    /**
+     * What typing has just finished is put as it is meant: a list's marker typed after the box's own,
+     * and an emoji's code. The spelling as typed stays a separate undo entry, so one undo has it back.
+     */
+    function settleTyped(): void {
         const edit = readEdit();
+        const marked = edit.text[edit.from - 1] === " " ? ownMarker(edit, view!.state.field(drawing).doc) : null;
+        if (marked) {
+            commit(edit, marked);
+            return;
+        }
+
+        // The grammar already excludes code spans and fences.
         const range = edit.from === edit.to && edit.text[edit.from - 1] === ":"
             && view!.state.field(drawing).doc.ranges.find(each => each.role === "shortcode" && each.to === edit.from - 1);
         if (!range) {
@@ -1066,7 +1086,7 @@
         const making = update.state.field(composed);
         if (!making) {
             if (update.docChanged && update.transactions.some(tr => tr.isUserEvent("input.type"))) {
-                swapCode();
+                settleTyped();
             }
         }
         else if (making.original || update.view.compositionStarted) {
@@ -1149,6 +1169,8 @@
                     // An open format is no part of the words, so the history is told of it.
                     invertedEffects.of(tr => tr.docChanged ? [setRun.of(tr.startState.field(drawing).run)] : []),
                     EditorView.lineWrapping,
+                    // The caret's own line stops clear of the fade at either edge.
+                    EditorView.scrollMargins.of(() => ({ top: 12, bottom: 12 })),
                     EditorView.contentAttributes.of(attributesOf),
                     EditorView.domEventHandlers({
                         beforeinput: onBeforeInput,
@@ -1218,7 +1240,7 @@
             return;
         }
         nameChips(normalized, names);
-        change(readEdit(), { insert: normalized });
+        change(listPasted(readEdit(), normalized, view.state.field(drawing).doc), { insert: normalized });
     }
 
     /**
@@ -1489,10 +1511,11 @@
     watch(editorElement, (words, _old, onCleanup) => {
         const scroller = words?.closest(".cm-scroller");
         if (!words || !scroller) {
-            hasMoreBelow.value = false;
+            hasMoreAbove.value = hasMoreBelow.value = false;
             return;
         }
         const measure = (): void => {
+            hasMoreAbove.value = scroller.scrollTop > 1;
             hasMoreBelow.value = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1;
         };
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;

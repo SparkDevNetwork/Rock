@@ -350,6 +350,64 @@ export function continued(edit: TextEdit, read: Read = parseFormat): TextEdit | 
     return null;
 }
 
+/** The list or quote a line belongs to: a bullet and a number are both a list's. */
+function listOf(line: FormatLine | undefined): "list" | "quote" | null {
+    return line?.kind === "bullet" || line?.kind === "ordered" ? "list" : line?.kind === "quote" ? "quote" : null;
+}
+
+/**
+ * A marker the person typed right after the one the box continued the list with is theirs, so the
+ * box's own goes. The line before tells the box's: the same mark, or the next number.
+ */
+export function ownMarker({ text, from, to }: TextEdit, { lines }: FormatDoc): TextEdit | null {
+    const index = lines.findIndex(each => each.to >= from);
+    const line = lines[index];
+    const above = lines[index - 1];
+    if (from !== to || line?.markerTo === undefined || from <= line.markerTo || above?.kind !== line.kind
+        || line.number !== (above.number === undefined ? undefined : above.number + 1)) {
+        return null;
+    }
+
+    const typed = parseFormat(text.slice(line.markerTo, from)).lines[0];
+    return typed.markerTo === typed.to && listOf(typed) === listOf(line)
+        ? caret(text.slice(0, line.from) + text.slice(line.markerTo), line.from + typed.to) : null;
+}
+
+/** A list pasted right after a list's marker brings its own, so the line's marker goes with what the paste replaces. */
+export function listPasted(edit: TextEdit, words: string, { lines }: FormatDoc): TextEdit {
+    const line = lines.find(each => each.markerTo === edit.from);
+    const list = listOf(line);
+    return line && list && listOf(parseFormat(words).lines[0]) === list ? { ...edit, from: line.from } : edit;
+}
+
+/**
+ * Words written in a block of code. A closing fence among them ends the block there: the fence the
+ * box closed the block with goes, and what followed in the block follows it as plain lines. A whole
+ * block written into one is its code. Null where the words hold no fence.
+ */
+function writtenInBlock({ text, from, to }: TextEdit, words: string, { lines }: FormatDoc): TextEdit | null {
+    const index = lines.findIndex(line => line.to >= from);
+    const closing = lines.slice(index).find(line => line.kind === "fence");
+    if (!words.includes("`") || lines[index].kind !== "code" || !closing || to >= closing.from) {
+        return null;
+    }
+
+    const whole = /^```[^`<\n]*\n([\s\S]*)\n```\s*$/.exec(words);
+    const isWhole = !!whole && !/^```/m.test(whole[1]);
+    const insert = isWhole ? whole[1] : words;
+    const end = from + insert.length;
+    const block = text.slice(0, from) + insert + text.slice(to, closing.from - 1);
+    const fence = /^```[ \t\r]*$/m.exec(block.slice(lines[index].from));
+    if (!fence) {
+        return isWhole ? caret(block + text.slice(closing.from - 1), end) : null;
+    }
+
+    const at = lines[index].from + fence.index;
+    const rest = at + fence[0].length + 1;
+    const ended = block.slice(0, at) + "```\n";
+    return caret(ended + block.slice(rest) + text.slice(closing.to), ended.length + Math.max(0, end - rest));
+}
+
 /** Each half of a split mark must parse on its own line. */
 function splitItem(text: string, at: number, prefix: string, doc: FormatDoc): TextEdit {
     const left = text.split("").fill("", at);
@@ -620,6 +678,10 @@ export function addressLabels(before: TextEdit, edit: TextEdit, run: OpenRun | n
 
 /** All edits share the same boundary decisions, including the words an input method made. */
 export function editAtCaret(before: TextEdit, action: Change, doc: FormatDoc, held: OpenRun | null, read: Read = parseFormat): { edit: TextEdit, run: OpenRun | null } {
+    const inBlock = "insert" in action ? writtenInBlock(before, action.insert, doc) : null;
+    if (inBlock) {
+        return { edit: inBlock, run: null };
+    }
     const isDeletion = "erase" in action || ("insert" in action && !action.insert && before.from !== before.to);
     // Joining two halves of the same mark is the inverse of splitting
     // it. The keyboard range may include either invisible edge.

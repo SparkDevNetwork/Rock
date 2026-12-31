@@ -140,6 +140,25 @@ describe("Shift and Enter", () => {
 });
 
 
+describe("a closing fence written in a block", () => {
+    test.each([
+        ["typed on the line after the code", "```\nx\n``|\n```", "`", "```\nx\n```\n|"],
+        ["typed over words that follow the block", "```\nx\n``|\n```\nafter", "`", "```\nx\n```\n|\nafter"],
+        ["typed above more of the code, which leaves the block", "```\nx\n``|\ny\n```", "`", "```\nx\n```\n|y"],
+        ["pasted under the code", "```\n|\n```", "x\n```", "```\nx\n```\n|"],
+        ["pasted with words after it", "```\n|\n```", "x\n```\nsee you", "```\nx\n```\nsee you|"],
+        ["pasted with its opening fence, as a whole block", "```\n|\n```", "```js\nx\n```", "```\nx|\n```"]
+    ])("%s ends it, with no fence left over", (_way, before, insert, after) => {
+        const start = edit(before);
+        expect(editAtCaret(start, { insert }, parseFormat(start.text), null).edit).toEqual(edit(after));
+    });
+
+    test("three backticks beside other letters of the code are code", () => {
+        const start = edit("```\nx ``|\n```");
+        expect(editAtCaret(start, { insert: "`" }, parseFormat(start.text), null).edit).toEqual(edit("```\nx ```|\n```"));
+    });
+});
+
 describe("deleting and cutting", () => {
     test.each(["backward", "forward", "wordBackward", "wordForward", "lineBackward"] as const)("%s takes the other marker on either side of a cut", kind => {
         expect(deleted(edit("a |**Sun|day**!"), kind)).toEqual(edit("a |day!"));

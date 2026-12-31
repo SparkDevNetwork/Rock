@@ -672,6 +672,87 @@ async function press(w: VueWrapper, init: KeyboardEventInit & { key: string }): 
     return key(w, name, extra);
 }
 
+describe("a list the box continues", () => {
+    async function line(w: VueWrapper, words: string): Promise<void> {
+        await key(w, "Enter", { shiftKey: true });
+        typeKeys(w, words);
+    }
+
+    test.each([
+        ["numbers", ["1. Unlock", "2. Lights", "3. Coffee"], "1. Unlock\n2. Lights\n3. Coffee"],
+        ["dashes", ["- Badges", "- Coffee"], "- Badges\n- Coffee"],
+        ["no markers", ["1. Unlock", "Lights"], "1. Unlock\n2. Lights"],
+        ["a number of the person's own", ["1. Unlock", "5. Coffee"], "1. Unlock\n5. Coffee"],
+        ["quotes", ["> one", "> two"], "> one\n> two"],
+        ["a dash in a quote, which is the quote's words", ["> one", "- two"], "> one\n> - two"]
+    ])("typed with %s reads as typed", async (_what, [first, ...rest], stored) => {
+        const w = draw("", null);
+        typeKeys(w, first);
+        for (const words of rest) {
+            await line(w, words);
+        }
+
+        expect(textOf(w)).toBe(stored);
+    });
+
+    test("words that begin as a marker does can be had back with one undo", async () => {
+        const w = draw("", null);
+        typeKeys(w, "- Lobby");
+        await line(w, "2. ");
+        expect(textOf(w)).toBe("- Lobby\n2. ");
+
+        undo(EditorView.findFromDOM(editor(w))!);
+        typeKeys(w, "floor");
+
+        expect(textOf(w)).toBe("- Lobby\n- 2. floor");
+    });
+
+    test("a marker typed twice by hand on the first line is left as typed", () => {
+        const w = draw("", null);
+        typeKeys(w, "- 1. floor");
+
+        expect(textOf(w)).toBe("- 1. floor");
+    });
+
+    test.each([
+        ["a continued line", "1. a\n2. ", "2. b\n3. c", "1. a\n2. b\n3. c"],
+        ["a line just begun", "- ", "- a\n- b", "- a\n- b"],
+        ["a quote, whose words it is", "> ", "- a", "> - a"]
+    ])("a list pasted into %s keeps its own markers alone", (_where, held, pasted, stored) => {
+        const w = draw(held, null);
+        caretAtEnd(w);
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": pasted }));
+
+        expect(textOf(w)).toBe(stored);
+    });
+});
+
+test("a block typed out with its own fences is the block, and one undo has the closing fence back", async () => {
+    const w = draw("", null);
+    typeKeys(w, "```");
+    await key(w, "Enter", { shiftKey: true });
+    typeKeys(w, "8:30");
+    await key(w, "Enter", { shiftKey: true });
+    typeKeys(w, "```");
+    expect(textOf(w)).toBe("```\n8:30\n```\n");
+
+    typeKeys(w, "after");
+    expect(textOf(w)).toBe("```\n8:30\n```\nafter");
+});
+
+test("fades at its head while words wait above, so no line is cut through at the edge", async () => {
+    const w = draw("words", null);
+    await nextTick();
+    const scroller = w.get(".cm-scroller");
+    scroller.element.scrollTop = 40;
+    await scroller.trigger("scroll");
+    expect(w.get(".chat-ed-host").classes()).toContain("has-more-above");
+
+    scroller.element.scrollTop = 0;
+    await scroller.trigger("scroll");
+    expect(w.get(".chat-ed-host").classes()).not.toContain("has-more-above");
+});
+
 describe("formatting with the keys", () => {
     afterEach(() => {
         wrapper?.unmount();
