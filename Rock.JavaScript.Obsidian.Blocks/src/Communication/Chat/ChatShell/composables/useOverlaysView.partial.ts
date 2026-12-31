@@ -41,6 +41,7 @@ import { RoomChoice } from "./usePrefs.partial";
 import { leaveSentence } from "./useRooms.partial";
 import { Frame } from "./useFrameView.partial";
 import { FocusStopOptions } from "./useFrameFocus.partial";
+import { rowBeside } from "./useGoneMessages.partial";
 
 /** What the overlays read from the block: the shell and the open room, and the frame's panes, views and focus helper. */
 export type OverlaysViewDependencies = {
@@ -878,7 +879,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     // More leaves with the action bar. Return directly to its message, even when the
     // browser left focus in the composer during a pointer click on More.
     function deleteReturnTarget(): HTMLElement | null {
-        const target = returnTarget(deleteReturn);
+        const { messageId, isInThread } = deleteReturn;
+        // a delete answered before the question has closed has taken the message with it
+        const target = returnTarget(deleteReturn)
+            ?? (messageId === null ? null : rowBeside(isInThread ? panelElement.value : mainElement.value, messageId));
         deleteReturn.messageId = null;
         return target;
     }

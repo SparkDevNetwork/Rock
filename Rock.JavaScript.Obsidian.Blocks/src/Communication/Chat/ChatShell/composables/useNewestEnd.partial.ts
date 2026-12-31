@@ -103,6 +103,16 @@ export type NewestEnd = {
     keepTop: (attribute: string) => (() => void) | null;
 
     /**
+     * Reads, before rows leave the view, what keeps the reader's place once they have gone: at the
+     * newest message they stay there, a row held elsewhere stays held, and anyone else keeps the
+     * first row on screen that stays, among those carrying the attribute given. One write, which
+     * holds nothing after it and never takes a reader further up to the newest message. `from` is
+     * where that row stands: what goes above it closes at once, with the write, since a room
+     * closing slowly there would move what they read. Null where the reader is kept through any move.
+     */
+    keepWithout: (attribute: string, isLeaving: (row: HTMLElement) => boolean) => { from: number | null, keep: () => void };
+
+    /**
      * Keeps the reader's place through a change that draws every row at another height, as the
      * text size does: at the newest message they stay there, and anywhere else the first row on
      * screen among those carrying the attribute given stays where it stood.
@@ -255,6 +265,34 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         return null;
     }
 
+    function keepWithout(attribute: string, isLeaving: (row: HTMLElement) => boolean): { from: number | null, keep: () => void } {
+        const element = scroller();
+        const heldRow = held && element?.querySelector<HTMLElement>(held.row);
+        if (!element || (isAtNewest.value && isEndNewest()) || (heldRow && !isLeaving(heldRow))) {
+            return { from: null, keep: () => element && held ? place(element) : follow() };
+        }
+
+        const top = element.scrollTop;
+        for (const row of element.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
+            const at = topIn(element, row);
+            if (at + row.offsetHeight > top && !isLeaving(row)) {
+                const name = `[${attribute}='${row.getAttribute(attribute)}']`;
+                const keep = (): void => {
+                    const kept = element.querySelector<HTMLElement>(name);
+                    const moved = kept ? topIn(element, kept) - at : 0;
+                    // A pixel is the browser's rounding, not a move.
+                    if (Math.abs(moved) >= 1) {
+                        letGo();
+                        element.scrollTop = top + moved;
+                    }
+                    readerTop = element.scrollTop;
+                };
+                return { from: at, keep };
+            }
+        }
+        return { from: null, keep: () => undefined };
+    }
+
     function keepThrough(change: () => unknown, attribute: string): void {
         let keep: (() => void) | null = null;
         // read the moment it changes, before any row is drawn again, and held once they all are;
@@ -373,6 +411,8 @@ export function useNewestEnd(scroller: () => HTMLElement | null, content: Ref<HT
         hold,
 
         keepTop,
+
+        keepWithout,
 
         keepThrough,
 

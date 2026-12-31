@@ -9,7 +9,7 @@
                :isRefreshing="isRefreshing"
                :error="error"
                :skeletonCount="4"
-               :isEmpty="rows.length === 0"
+               :isEmpty="drawnRows.length === 0"
                emptyIcon="at"
                emptyTitle="No mentions yet"
                emptyText="When someone @mentions you or uses @all, it shows up here so you can jump straight to it."
@@ -164,7 +164,7 @@
     import { placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
     import { dayLabel, timeLabel } from "../feedLayout.partial";
-    import { messageDisplay, spokenText } from "../heldMessage.partial";
+    import { isGone, messageDisplay, spokenText } from "../heldMessage.partial";
     import { ChatError, DisplayPiece, MentionRow, MessageBlock, RoomKind } from "../types.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
@@ -321,10 +321,13 @@
 
     // #region Computed Values
 
+    /** The mentions drawn, which leaves out one whose message was deleted since. */
+    const drawnRows = computed((): MentionRow[] => props.rows.filter(row => !isGone(row.message)));
+
     const days = computed((): DrawnDay[] => {
         const now = new Date();
         const drawn: DrawnDay[] = [];
-        props.rows.forEach(row => {
+        drawnRows.value.forEach(row => {
             const label = dayOf(row.message.created_at, now);
             let day = drawn[drawn.length - 1];
             if (day?.label !== label) {
@@ -340,13 +343,13 @@
 
     /** What a screen reader hears as the first page lands: how many, and how many of them are new. */
     const loadedSentence = computed((): string => {
-        const count = props.rows.length;
+        const count = drawnRows.value.length;
         const newCount = props.newIds.length;
         return `${count} ${count === 1 ? "mention" : "mentions"}${newCount > 0 ? `, ${newCount} new` : ""}`;
     });
 
     /** The inbox's rows for the panel's entrance, none while its first page loads or a refresh is out, so the refresh enters again. */
-    const entranceKeys = computed((): string[] | null => props.isLoading || props.isRefreshing ? null : props.rows.map(row => String(row.message.id)));
+    const entranceKeys = computed((): string[] | null => props.isLoading || props.isRefreshing ? null : drawnRows.value.map(row => String(row.message.id)));
 
     // #endregion Computed Values
 
@@ -467,7 +470,7 @@
 
     watch(() => props.isLoadingOlder, isLoadingOlder => {
         if (isLoadingOlder) {
-            olderFrom = props.rows.length;
+            olderFrom = drawnRows.value.length;
             isOlderFromRow = !!moreRow.value?.hasFocus();
         }
     });
@@ -489,8 +492,8 @@
         }
 
         // A refresh took the page's place, so nothing was added after the rows it asked from.
-        const first = props.rows[from];
-        const added = props.rows.length - from;
+        const first = drawnRows.value[from];
+        const added = drawnRows.value.length - from;
         if (first) {
             announce(`${added} older ${added === 1 ? "mention" : "mentions"} loaded`);
             if (isOlderFromRow) {

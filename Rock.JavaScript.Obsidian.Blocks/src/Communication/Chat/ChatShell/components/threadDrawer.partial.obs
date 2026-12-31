@@ -77,6 +77,7 @@
             <template v-for="item in items" :key="item.key">
                 <div v-if="item.kind === 'thread-divider'"
                      class="chat-th-div chat-enter"
+                     :data-mark-key="item.key"
                      data-testid="thread-divider">{{ dividerText }}</div>
 
                 <MessageRow v-else-if="item.kind === 'blocked'"
@@ -278,6 +279,7 @@
     import { useViewArrivals } from "../messageMotion.partial";
     import { useFeedTail } from "../composables/useFeedTail.partial";
     import { provideRowKeys, useListKeys } from "../composables/useListKeys.partial";
+    import { useDrawnMessages, useGoneMessages } from "../composables/useGoneMessages.partial";
     import { useNewestEnd } from "../composables/useNewestEnd.partial";
 
     import { useSeenObserver } from "../composables/useSeenObserver.partial";
@@ -405,6 +407,12 @@
             default: false
         },
 
+        /** Whether that reply is the one beside a reply that was deleted, which wears no ring, since it is not what was asked for. */
+        isLandingBeside: {
+            type: Boolean,
+            default: false
+        },
+
         /** The reply a push or a link opened the thread at, once the replies hold it; scrolled to and flashed once. */
         landOnId: {
             type: Number as PropType<number | null>,
@@ -483,6 +491,9 @@
         /** A failed reply's own Try again: the replies to send again, oldest first. */
         (e: "retry", localIds: string[]): void,
         (e: "discard", localId: string): void,
+
+        /** The keyboard was on a message that was deleted, and no message is left to take it. */
+        (e: "focusLost"): void,
         (e: "jump", quotedMessageId: number): void,
         (e: "messageAction", request: MessageActionRequest): void
     }>();
@@ -571,6 +582,12 @@
         return props.isFollowing ? "You're notified about every reply." : "Follow to be notified about every reply.";
     });
 
+    /** The replies drawn, which leaves out the ones deleted. */
+    const drawnReplies = useDrawnMessages(() => props.replies);
+
+    /** The first message, as a list of its own; none once it is deleted and its last reply has gone too. */
+    const drawnRoot = useDrawnMessages(() => props.root ? [props.root] : []);
+
     /** This root's replies the person is still sending, as the conversation draws its own. */
     const pendingReplies = computed((): PendingMessage[] => props.root ? props.pending.filter(row => row.parentId === props.root?.id) : []);
 
@@ -591,7 +608,7 @@
 
     const repliesLaidOut = computed((): FeedLayoutResult | null => {
         void layoutTick.value;
-        return props.root ? layOut(props.replies, pendingReplies.value, drawnTyping.value) : null;
+        return props.root ? layOut(drawnReplies.value, pendingReplies.value, drawnTyping.value) : null;
     });
 
     const items = computed((): DrawerItem[] => {
@@ -604,9 +621,13 @@
             .filter((item): item is Exclude<FeedItem, { kind: "divider" }> => item.kind !== "divider")
             .map(item => ({ ...item, isReply }));
 
+        // with its first message gone nothing heads a thread, and the reply box's place says why
+        const head: DrawerItem[] = drawnRoot.value.length > 0
+            ? [...flatten(layOut(drawnRoot.value, [], null), false), { kind: "thread-divider", key: "thread-divider" }]
+            : [];
+
         return [
-            ...flatten(layOut([props.root], [], null), false),
-            { kind: "thread-divider", key: "thread-divider" },
+            ...head,
             ...flatten(repliesLaidOut.value, true)
         ];
     });
@@ -636,7 +657,7 @@
         follow: reader.follow,
         arrives,
         // the newest reply's link preview changes the tail's height after it was drawn
-        drawn: () => [drawnTyping.value, newestReplyId(), pendingReplies.value.length, repliesLaidOut.value?.typing?.isInRun, props.replies[props.replies.length - 1]?.metadata]
+        drawn: () => [drawnTyping.value, newestReplyId(), pendingReplies.value.length, repliesLaidOut.value?.typing?.isInRun, drawnReplies.value[drawnReplies.value.length - 1]?.metadata]
     });
 
     /** The thread's parts for the panel's entrance, none until the root is there to draw. */
@@ -751,7 +772,7 @@
     }
 
     function newestReplyId(): number | null {
-        return props.replies.length > 0 ? props.replies[props.replies.length - 1].id : null;
+        return drawnReplies.value.length > 0 ? drawnReplies.value[drawnReplies.value.length - 1].id : null;
     }
 
     /** Opens at the newest reply, once the root is there to open at. */
@@ -780,7 +801,7 @@
         }
 
         landedId = id;
-        flashingId.value = id;
+        flashingId.value = props.isLandingBeside ? null : id;
         await nextTick();
 
         const row = bodyElement.value?.querySelector<HTMLElement>(`[data-reply-id='${id}']`);
@@ -838,8 +859,8 @@
         else if (control === "row") {
             olderRow.value?.focus();
         }
-        else if (props.replies.length > 0) {
-            bodyElement.value?.querySelector<HTMLElement>(`[data-reply-id='${props.replies[0].id}']`)?.focus({ preventScroll: true });
+        else if (drawnReplies.value.length > 0) {
+            bodyElement.value?.querySelector<HTMLElement>(`[data-reply-id='${drawnReplies.value[0].id}']`)?.focus({ preventScroll: true });
         }
     });
 
@@ -855,9 +876,9 @@
     // until the person scrolls; a landing's reply already held stays the one held. Newer ones, and
     // someone starting to type, are followed when the reader is at the bottom, and the reader's own
     // replies always are.
-    watch([() => props.replies[0]?.id, newestReplyId, () => pendingReplies.value.length, () => !!drawnTyping.value], async ([firstId, newestId, pendingCount], [oldFirstId, oldNewestId, oldPendingCount]) => {
+    watch([() => drawnReplies.value[0]?.id, newestReplyId, () => pendingReplies.value.length, () => !!drawnTyping.value], async ([firstId, newestId, pendingCount], [oldFirstId, oldNewestId, oldPendingCount]) => {
         const element = scroller();
-        const isOlderAbove = firstId !== oldFirstId && oldFirstId !== undefined && newestId === oldNewestId;
+        const isOlderAbove = firstId !== undefined && oldFirstId !== undefined && firstId < oldFirstId && newestId === oldNewestId;
         const keepTop = isOlderAbove && isPlaced.value ? reader.keepTop("data-reply-id") : null;
         // the tail reads the reader too, before the same render, and either may run first; a
         // second read with no scroll between changes nothing
@@ -878,6 +899,16 @@
         else {
             reader.follow();
         }
+    });
+
+    // A message deleted while the thread is open closes up, the reader's place kept.
+    useGoneMessages(computed(() => [...drawnRoot.value, ...drawnReplies.value]), {
+        held: () => props.root ? [props.root, ...props.replies] : props.replies,
+        content: bodyElement,
+        scroller,
+        reader,
+        onClosed: observeRows,
+        onFocusLost: () => emit("focusLost")
     });
 
     // A landing the shell lets go of is done, so the next request for the same reply, a second

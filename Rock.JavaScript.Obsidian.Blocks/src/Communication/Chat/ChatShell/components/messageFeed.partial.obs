@@ -83,13 +83,14 @@
                     <div class="chat-feed-fill" data-testid="feed-fill" aria-hidden="true"></div>
 
                     <section v-for="section in sections" :key="section.key" class="chat-day" data-testid="day-section">
-                        <div class="chat-day-pill" :class="{ 'is-carried': section.key === carried?.key }" role="separator" data-testid="day-pill"><span>{{ section.label }}</span></div>
+                        <div class="chat-day-pill" :class="{ 'is-carried': section.key === carried?.key }" :data-mark-key="section.key" role="separator" data-testid="day-pill"><span>{{ section.label }}</span></div>
 
                         <template v-for="item in section.items" :key="item.key">
                             <div v-if="item.kind === 'divider'"
                                  :ref="setDivider"
                                  class="chat-new-divider"
                                  :class="{ 'is-read': isMarkedRead }"
+                                 data-mark-key="divider"
                                  role="separator"
                                  data-testid="unread-divider">
                                 <span>New</span>
@@ -673,6 +674,7 @@
     import { useFeedTail } from "../composables/useFeedTail.partial";
     import { topIn, useNewestEnd } from "../composables/useNewestEnd.partial";
     import { isMotionReduced } from "../ui/viewport.partial";
+    import { useDrawnMessages, useGoneMessages } from "../composables/useGoneMessages.partial";
     import { useActionBar } from "../composables/useActionBar.partial";
     import { provideRowKeys, useListKeys } from "../composables/useListKeys.partial";
 
@@ -845,6 +847,15 @@
         },
 
         /**
+         * Whether the landing is on the row beside a message that was deleted: it stands where
+         * that message stood, and nothing flashes, since it is not what was asked for.
+         */
+        isLandingBeside: {
+            type: Boolean,
+            default: false
+        },
+
+        /**
          * Whether the feed gives its newest row focus as it paints: it was drawn afresh at the
          * newest by Jump to latest pressed from the keyboard in a window far back, whose pill went
          * with the feed it was drawn in.
@@ -916,7 +927,10 @@
         /** Open the conversation at its first unread, older than every message held: the unread strip pressed. */
         (e: "jumpToUnread", firstUnreadId: number): void,
         /** Read the room again after its first page failed: the failure's Try again pressed. */
-        (e: "reload"): void
+        (e: "reload"): void,
+
+        /** The keyboard was on a message that was deleted, and no message is left to take it. */
+        (e: "focusLost"): void
     }>();
 
     // #region Values
@@ -952,12 +966,15 @@
 
     const announcer = useAnnouncer();
 
-    /** The rows drawn: a window's far back, alone, or the live timeline's; never the two together, so no row is drawn twice. */
-    const drawnMessages = computed((): TimelineMessage[] => props.feedWindow?.messages ?? props.timeline.messages);
+    /** The rows' messages: a window's far back, alone, or the live timeline's; never the two together, so no row is drawn twice. */
+    const heldMessages = computed((): TimelineMessage[] => props.feedWindow?.messages ?? props.timeline.messages);
+
+    /** Those of them drawn, which leaves out the ones deleted. */
+    const drawnMessages = useDrawnMessages(() => heldMessages.value);
 
     // Only a marked reply also sent to the channel needs the asker. The
     // question may be outside the feed window but open in the drawer.
-    const questions = computed(() => new Map(drawnMessages.value.map(message => [message.id, message])));
+    const questions = computed(() => new Map(heldMessages.value.map(message => [message.id, message])));
     function questionFor(id: number): TimelineMessage | null {
         const open = session.openQuestion?.value;
         return open?.id === id ? open : questions.value.get(id) ?? null;
@@ -1015,7 +1032,8 @@
 
     // Take the visit's position before rows report as seen. Saves leave its line standing.
     // Sending raises it, Mark unread lowers it, and jumping back to New keeps the old line.
-    const last = props.timeline.messages[props.timeline.messages.length - 1];
+    // A message since deleted is nobody's last word, so it reads nothing for anybody.
+    const last = [...props.timeline.messages].reverse().find(message => !message.deleted_at);
     const pastId = ref<number | null>(props.isLandingUnread && props.landOnId !== null && props.readCursor !== null
         ? Math.min(props.readCursor, props.landOnId - 1)
         : props.readCursor);
@@ -1048,8 +1066,8 @@
 
     const isScrolledUp = computed((): boolean => !isAtNewest.value);
 
-    /** Messages that arrived while the reader was scrolled up, for Jump to latest. */
-    const newCount = ref(0);
+    /** The newest message held as the reader left the newest end, which what has arrived since is counted from; null with nothing new. */
+    const newSinceId = ref<number | null>(null);
 
     /**
      * What this feed has drawn new since it mounted: a message sent here or heard arriving live
@@ -1122,6 +1140,9 @@
 
     /** The look the conversation's kind picks: a channel's flat rows, a direct message's bubbles. */
     const layout = computed((): FeedLayout => props.isChannel ? "community" : "conversational");
+
+    /** How many messages arrived while the reader was scrolled up, for Jump to latest; one deleted since is not among them. */
+    const newCount = computed((): number => newSinceId.value === null ? 0 : newsAfter(newSinceId.value).length);
 
     const newsAfter = (cursor: number): TimelineMessage[] => newsPast(props.timeline.messages, cursor, session.me.value.personAliasGuid);
 
@@ -1264,7 +1285,7 @@
      */
     const senderNames = computed((): ReadonlyMap<string, string> => {
         const names = new Map<string, string>();
-        for (const message of drawnMessages.value) {
+        for (const message of heldMessages.value) {
             if (message.person_alias_guid && message.sender_nick_name) {
                 const name = [message.sender_nick_name, message.sender_last_name].filter(part => !!part).join(" ");
                 names.set(message.person_alias_guid.toLowerCase(), name);
@@ -1328,7 +1349,7 @@
     const unreadCountText = computed((): string => newMessagesText(unread.value.unreadCount));
 
     const unreadSince = computed(() => {
-        const first = drawnMessages.value.find(m => m.id === unread.value.firstUnreadId);
+        const first = heldMessages.value.find(m => m.id === unread.value.firstUnreadId);
         return first ? new Date(first.created_at) : null;
     });
 
@@ -1351,7 +1372,7 @@
         placeTopDay();
         reader.read();
         if (isAtNewest.value && !props.feedWindow) {
-            newCount.value = 0;
+            newSinceId.value = null;
         }
     }
 
@@ -1373,7 +1394,7 @@
         // rows in above it a page or two at a time. The conversation is opened at the first
         // unread instead, in one step however far back.
         const firstUnreadId = unread.value.firstUnreadId;
-        const oldest = drawnMessages.value[0];
+        const oldest = heldMessages.value[0];
         if (firstUnreadId !== null && oldest && firstUnreadId < oldest.id && (props.feedWindow?.hasMore ?? props.timeline.hasMore)) {
             emit("jumpToUnread", firstUnreadId);
             return;
@@ -1413,7 +1434,7 @@
         }
 
         reader.glideToNewest();
-        newCount.value = 0;
+        newSinceId.value = null;
         if (isFocused) {
             focusNewest();
         }
@@ -1465,7 +1486,7 @@
      */
     function onLineInView(): void {
         const firstUnreadId = unread.value.firstUnreadId;
-        const isHeldBack = firstUnreadId !== null && firstUnreadId < (drawnMessages.value[0]?.id ?? 0)
+        const isHeldBack = firstUnreadId !== null && firstUnreadId < (heldMessages.value[0]?.id ?? 0)
             && (props.feedWindow?.hasMore ?? props.timeline.hasMore);
         if (!props.isHidden && !props.isReadHeld && !isHeldBack) {
             seenLineId.value = dividerBeforeId.value;
@@ -1483,7 +1504,7 @@
      */
     /** Gives the newest message drawn focus, without moving the reader. */
     function focusNewest(): void {
-        const rows = feed.value?.querySelectorAll<HTMLElement>(".chat-msg") ?? [];
+        const rows = feed.value?.querySelectorAll<HTMLElement>("[data-row-key]") ?? [];
         rows[rows.length - 1]?.focus({ preventScroll: true });
     }
 
@@ -1529,7 +1550,7 @@
         const isUnread = props.isLandingUnread;
         flashingId.value = null;
         await nextTick();
-        if (!isUnread) {
+        if (!isUnread && !props.isLandingBeside) {
             flashingId.value = id;
             await nextTick();
         }
@@ -1663,7 +1684,7 @@
         const previous = newestSeenInTimeline;
         newestSeenInTimeline = liveNewestId();
         if (isReaderUp && previous !== null) {
-            newCount.value += newsAfter(previous).length;
+            newSinceId.value ??= previous;
         }
     }
 
@@ -1696,7 +1717,7 @@
         // scrolling would keep it, and through what settles above it after, until the person
         // scrolls; the mark at the top leaves view until they scroll up again. A landing's row
         // already held stays the one held.
-        const keepTop = !shouldFollow && (isJoin || (first !== oldFirst && newest === oldNewest)) ? reader.keepTop("data-message-id") : null;
+        const keepTop = !shouldFollow && (isJoin || (Number(first) < Number(oldFirst) && newest === oldNewest)) ? reader.keepTop("data-message-id") : null;
         // a window's arrivals are counted from the live timeline as they come
         if (!shouldFollow && !props.feedWindow) {
             noteArrivals(true);
@@ -1770,6 +1791,17 @@
         if (first) {
             announcer.announce(`Marked unread from ${timeLabel(new Date(first.created_at))}`);
         }
+    });
+
+    // A message deleted while the feed is open closes up, the reader's place kept.
+    useGoneMessages(drawnMessages, {
+        held: () => heldMessages.value,
+        content,
+        scroller: () => feed.value,
+        reader,
+        // a group whose first message went is drawn afresh, so its rows are watched again
+        onClosed: observeRows,
+        onFocusLost: () => emit("focusLost")
     });
 
     // The person's own send takes them to it, at the newest end: a send leaves a window far back

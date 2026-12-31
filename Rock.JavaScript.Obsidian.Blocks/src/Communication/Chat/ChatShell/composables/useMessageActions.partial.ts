@@ -1010,7 +1010,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            // The dialog closes on the press; the tombstone comes with the answer. A delete is
+            // The dialog closes on the press; the message goes with the answer. A delete is
             // not overtaken by a switch: it took place, and the timeline it lands in is held.
             state.confirmingDelete = null;
             const isRemove = confirming.kind === "remove";

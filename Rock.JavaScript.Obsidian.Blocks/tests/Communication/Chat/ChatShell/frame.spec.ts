@@ -6690,8 +6690,8 @@ describe("the message box", () => {
     });
 });
 
-// The delete confirm, however it closes, gives focus to the message it was opened for, the
-// tombstone after a delete, since the More button that opened it left with its bar. The dialog
+// The delete confirm, however it closes, gives focus to the message it was opened for, or after a
+// delete to the one beside it, since the More button that opened it left with its bar. The dialog
 // fades out, so its buttons are still on the page while focus is put back.
 describe("delete confirm", () => {
     const messages = (): Record<string, jest.Mock> => mockShell!.messageActions as Record<string, jest.Mock>;
@@ -6703,8 +6703,8 @@ describe("delete confirm", () => {
     async function openConfirm(asked: Record<string, unknown> = {}): Promise<{ w: VueWrapper, row: Element }> {
         const w = await mountBlock(1200, true);
         await openRow(w, team.channel_id);
-        const target = storedMessage(7);
-        timelineOf(team.channel_id).messages.push(target);
+        timelineOf(team.channel_id).messages.push(storedMessage(6), storedMessage(7), storedMessage(8));
+        const target = timelineOf(team.channel_id).messages[1];
         const actions = mockShell!.messageActions as Record<string, unknown>;
         const state = actions.state as { confirmingDelete: unknown };
         actions.cancelDelete = jest.fn(() => {
@@ -6759,7 +6759,7 @@ describe("delete confirm", () => {
         expect(document.activeElement).toBe(row);
     });
 
-    test("Delete pressed from the keyboard gives focus to the message's tombstone", async () => {
+    test("Delete pressed from the keyboard gives focus to the message that follows the one deleted", async () => {
         const { w } = await openConfirm();
         const confirm = w.get("[data-testid='dialog-confirm']").element as HTMLElement;
         confirm.focus();
@@ -6769,8 +6769,23 @@ describe("delete confirm", () => {
         await fadeOut();
 
         expect(messages().confirmDelete).toHaveBeenCalledTimes(1);
-        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='7']").element);
-        expect(document.activeElement).not.toBe(document.body);
+        expect(w.find("[data-testid='frame-main'] [data-message-id='7']").exists()).toBe(false);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='8']").element);
+    });
+
+    test("a delete refused leaves the message where it was, with the keyboard on it", async () => {
+        const { w, row } = await openConfirm();
+        const actions = mockShell!.messageActions as Record<string, unknown>;
+        actions.confirmDelete = jest.fn(async () => {
+            (actions.state as { confirmingDelete: unknown }).confirmingDelete = null;
+            return false;
+        });
+
+        await w.get("[data-testid='dialog-confirm']").trigger("click");
+        await fadeOut();
+
+        expect(w.get("[data-testid='frame-main'] [data-message-id='7']").element).toBe(row);
+        expect(document.activeElement).toBe(row);
     });
 
     /**
