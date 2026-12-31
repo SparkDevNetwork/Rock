@@ -264,7 +264,9 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
     function place(): Promise<void> {
         const beside = reference.value;
         const element = floating.value;
-        if (!beside || !element) {
+        // An anchor that left the page, as the face a message gives up to the one sent after it, has
+        // no place to stand beside: the surface keeps the one it has.
+        if (!beside || !element || !anchor.value?.isConnected) {
             return latest;
         }
 
