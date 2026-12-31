@@ -211,7 +211,9 @@ namespace Rock.Communication.Chat.Platform.Doors
                     var question = new JObject { ["p_person_alias_guid"] = personAliasGuid.ToString( "D" ) };
                     var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( viewer, "chat_shows_details", question, timeout.Token, false ).ConfigureAwait( false );
 
-                    return answer.IsOk && answer.Value?.Type == JTokenType.Boolean && ( bool ) answer.Value;
+                    var isShown = answer.IsOk ? ( answer.Value as JObject )?["shows_details"] : null;
+
+                    return isShown?.Type == JTokenType.Boolean && ( bool ) isShown;
                 }
                 catch ( OperationCanceledException )
                 {

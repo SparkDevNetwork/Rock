@@ -1004,7 +1004,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                 return IsShowsDetailsFailing
                     ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
-                    : Answer( Blocks.Contains( (person, viewer) ) ? "false" : "true" );
+                    : Answer( new Newtonsoft.Json.Linq.JObject { ["shows_details"] = !Blocks.Contains( (person, viewer) ) }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path == ChatDoorScene.ErasedPeoplePath )
