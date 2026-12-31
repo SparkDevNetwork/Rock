@@ -7,10 +7,10 @@
              data-testid="unread-strip"
              :aria-hidden="isStripShown ? undefined : 'true'"
              :inert="!isStripShown || undefined">
-            <button type="button" class="chat-strip-jump" :aria-label="`${stripText}. Jump to the first`" @click="onStripJump">
-                <Icon :name="isDividerAbove ? 'arrow-up' : 'arrow-down'" size="xs" />
-                <b>{{ unreadCountText }}</b>
-                <span v-if="unreadSince">since {{ timeLabel(unreadSince) }}</span>
+            <button type="button" class="chat-strip-jump" :aria-label="`${strip.text}. Jump to the first`" @click="onStripJump">
+                <Icon :name="strip.isAbove ? 'arrow-up' : 'arrow-down'" size="xs" />
+                <b>{{ strip.count }}</b>
+                <span v-if="strip.since">since {{ timeLabel(strip.since) }}</span>
             </button>
             <Button kind="ghost" size="sm" data-testid="mark-read" @click="onMarkRead">Mark as read</Button>
         </div>
@@ -215,12 +215,12 @@
         <!-- Always drawn, so it fades out the way it came in; out of reach while it is off. -->
         <button type="button"
                 class="chat-jump"
-                :class="{ 'is-on': isJumpShown, 'has-count': newCount > 0 }"
+                :class="{ 'is-on': isJumpShown, 'has-count': jumpCount > 0 }"
                 data-testid="jump-latest"
                 :aria-hidden="isJumpShown ? undefined : 'true'"
                 :inert="!isJumpShown || undefined"
                 @click="onJump">
-            <Icon name="arrow-down" size="sm" />{{ jumpText }}
+            <Icon name="arrow-down" size="sm" />{{ jumpLabel(jumpCount) }}
         </button>
     </div>
 </template>
@@ -651,7 +651,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
+    import { computed, inject, nextTick, onBeforeUnmount, onMounted, PropType, Ref, ref, watch } from "vue";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import ActionBar from "./actionBar.partial.obs";
     import ChannelIntro from "./channelIntro.partial.obs";
@@ -999,7 +999,7 @@
     let dividerElement: Element | null = null;
 
     /** Whether the New divider is out of view, and on which side, so the strip can point to it. */
-    const dividerPlace = usePlaceInView(() => feed.value);
+    const dividerPlace = usePlaceInView(() => feed.value, onLineInView);
     const isDividerOffScreen = dividerPlace.isOffScreen;
     const isDividerAbove = dividerPlace.isAbove;
 
@@ -1026,8 +1026,14 @@
         pastId.value = last.id;
     }
 
+    /**
+     * The message whose New line has been on screen in this visit. The strip is there to bring the
+     * reader to the line, so once they have been at it the strip has nothing left to say.
+     */
+    const seenLineId = ref<number | null>(null);
+
     /** How the visit's line stood before its last Mark unread, which an undo of that mark puts back. */
-    let beforeMark: { at: number, pastId: number | null, isMarkedRead: boolean } | null = null;
+    let beforeMark: { at: number, pastId: number | null, isMarkedRead: boolean, seenLineId: number | null } | null = null;
 
     /**
      * Whether the reader is at the newest message, kept there through the feed's own box and the
@@ -1286,8 +1292,9 @@
         return id !== null && isDrawn.value && isHeld(id) ? id : null;
     });
 
-    /** Shown only while the divider is off screen, and gone once the person marks the channel read. */
-    const isStripShown = computed((): boolean => dividerBeforeId.value !== null && isDividerOffScreen.value && !isMarkedRead.value);
+    /** Shown only while the divider is off screen and has not been on it, and gone once the person marks the channel read. */
+    const isStripShown = computed((): boolean => dividerBeforeId.value !== null && dividerBeforeId.value !== seenLineId.value
+        && isDividerOffScreen.value && !isMarkedRead.value);
 
     /** Whether the strip may show, so the feed keeps room for it at its top whether or not it does. */
     const isStripRoomKept = computed((): boolean => dividerBeforeId.value !== null && !isMarkedRead.value);
@@ -1324,9 +1331,14 @@
         return first ? new Date(first.created_at) : null;
     });
 
-    const stripText = computed(() => unreadSince.value ? unreadStripText(unread.value.unreadCount, unreadSince.value) : unreadCountText.value);
-
-    const jumpText = computed((): string => jumpLabel(newCount.value));
+    /** What the strip says, and what Jump to latest counts: each keeps it while it fades out. */
+    const strip = whileShown(() => isStripShown.value, () => ({
+        count: unreadCountText.value,
+        since: unreadSince.value,
+        text: unreadSince.value ? unreadStripText(unread.value.unreadCount, unreadSince.value) : unreadCountText.value,
+        isAbove: isDividerAbove.value
+    }));
+    const jumpCount = whileShown(() => isJumpShown.value, () => newCount.value);
 
     // #endregion Computed Values
 
@@ -1432,6 +1444,31 @@
             isNewerFailed.value = true;
             throw error;
         });
+    }
+
+    /** A value for a part that fades out as it goes: read while the part is shown, and as it last was from then. */
+    function whileShown<T>(isShown: () => boolean, read: () => T): Readonly<Ref<T>> {
+        let last: { value: T } | null = null;
+        return computed((): T => {
+            if (!last || isShown()) {
+                last = { value: read() };
+            }
+            return last.value;
+        });
+    }
+
+    /**
+     * The New line is on screen. Counted as a row's being seen is: not under another view, nor in
+     * a visit holding a position marked unread. A line at the top of what is loaded, standing for
+     * a first unread further back, is not where reading stopped.
+     */
+    function onLineInView(): void {
+        const firstUnreadId = unread.value.firstUnreadId;
+        const isHeldBack = firstUnreadId !== null && firstUnreadId < (drawnMessages.value[0]?.id ?? 0)
+            && (props.feedWindow?.hasMore ?? props.timeline.hasMore);
+        if (!props.isHidden && !props.isReadHeld && !isHeldBack) {
+            seenLineId.value = dividerBeforeId.value;
+        }
     }
 
     /** Whether the rows drawn hold a message. */
@@ -1700,6 +1737,14 @@
         }
     });
 
+    // The line is told once, as it comes into view, as a row is: one that stood there under
+    // another view, or while the visit was held, is told again once neither is so.
+    watch(() => props.isHidden || props.isReadHeld, isUnseen => {
+        if (!isUnseen) {
+            dividerPlace.reportInView();
+        }
+    });
+
     watch(() => props.timeline.unreadMark, mark => {
         if (!mark) {
             return;
@@ -1709,12 +1754,14 @@
             if (beforeMark?.at === mark.undoes) {
                 pastId.value = beforeMark.pastId;
                 isMarkedRead.value = beforeMark.isMarkedRead;
+                seenLineId.value = beforeMark.seenLineId;
                 beforeMark = null;
             }
             return;
         }
 
-        beforeMark = { at: mark.at, pastId: pastId.value, isMarkedRead: isMarkedRead.value };
+        beforeMark = { at: mark.at, pastId: pastId.value, isMarkedRead: isMarkedRead.value, seenLineId: seenLineId.value };
+        seenLineId.value = null;
         pastId.value = mark.cursor;
         isMarkedRead.value = false;
 

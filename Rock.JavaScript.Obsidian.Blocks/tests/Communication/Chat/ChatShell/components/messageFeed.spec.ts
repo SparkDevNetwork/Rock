@@ -1411,6 +1411,37 @@ describe("the New divider and the unread strip", () => {
         expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(false);
     });
 
+    // The strip is there to bring the reader to the line, so once they were at it it is done for the visit.
+    test("the strip does not come back once the line has been on screen, until a message is marked unread", async () => {
+        const state = timeline([4, 5, 6].map(id => message(id, anna, at(11, 30 + id))), { firstUnreadId: 4, unreadCount: 3 });
+        const wrapper = draw({ timeline: state, readCursor: 3 });
+        const divider = (): Element => wrapper.get("[data-testid='unread-divider']").element;
+        FakeIntersectionObserver.report(divider(), false);
+        FakeIntersectionObserver.report(divider(), true);
+        FakeIntersectionObserver.report(divider(), false);
+        await nextTick();
+        expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(false);
+
+        state.firstUnreadId = 5;
+        state.unreadCount = 2;
+        state.unreadMark = { at: 1, cursor: 4, undoes: null } as TimelineState["unreadMark"];
+        await wrapper.setProps({ isReadHeld: true });
+        FakeIntersectionObserver.report(divider(), true);
+        FakeIntersectionObserver.report(divider(), false);
+        await nextTick();
+        expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+    });
+
+    test("a line at the top of the page, for a first unread further back, is not where reading stopped, so the strip comes back", async () => {
+        const wrapper = draw({ timeline: timeline([message(14, anna, at(11, 34))], { firstUnreadId: 4, unreadCount: 11, hasMore: true }), readCursor: 3 });
+        const divider = wrapper.get("[data-testid='unread-divider']").element;
+        FakeIntersectionObserver.report(divider, true);
+        FakeIntersectionObserver.report(divider, false);
+        await nextTick();
+
+        expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
+    });
+
     // It leaves the way it came, so it stays drawn as it goes, in its off state and out of reach.
     test("the strip stays drawn as it goes, switched off and out of reach rather than removed", async () => {
         const wrapper = unread();
@@ -1646,6 +1677,18 @@ describe("Jump to latest", () => {
         await nextTick();
 
         expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("3 new messages");
+
+        // pressed, it fades out as it was, and counts from nothing when it is next needed
+        await wrapper.get("[data-testid='jump-latest']").trigger("click");
+        placeScroll(wrapper, 1500);
+        await nextTick();
+        expect(isShown(wrapper, "[data-testid='jump-latest']")).toBe(false);
+        expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("3 new messages");
+        expect(wrapper.get("[data-testid='jump-latest']").classes()).toContain("has-count");
+
+        placeScroll(wrapper, 0);
+        await nextTick();
+        expect(wrapper.get("[data-testid='jump-latest']").text()).toBe("Jump to latest");
     });
 
     test("a message by someone the reader blocked, arriving collapsed, is not news and is not counted", async () => {
@@ -2635,21 +2678,13 @@ describe("a feed holding its reader at the newest message", () => {
 
         // Only a landing cuts it: the person scrolling the divider into view, or the strip coming
         // back after a landing, keeps its fade both ways.
-        test("after the press, the strip comes back and goes again with its fade as the person scrolls", async () => {
+        test("after the press, the strip is done for the visit: scrolling away from the line does not bring it back", async () => {
             const { wrapper } = await unreadRoom();
             await press(wrapper);
-            const divider = wrapper.get("[data-testid='unread-divider']").element;
-            const strip = (): ReturnType<VueWrapper["get"]> => wrapper.get("[data-testid='unread-strip']");
-
-            FakeIntersectionObserver.report(divider, false);
+            FakeIntersectionObserver.report(wrapper.get("[data-testid='unread-divider']").element, false);
             await nextTick();
-            expect(strip().classes()).toContain("is-on");
-            expect(strip().classes()).not.toContain("is-cut");
 
-            FakeIntersectionObserver.report(divider, true);
-            await nextTick();
-            expect(strip().classes()).not.toContain("is-on");
-            expect(strip().classes()).not.toContain("is-cut");
+            expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(false);
         });
 
         test("a find that leaves the New divider off screen keeps the strip", async () => {

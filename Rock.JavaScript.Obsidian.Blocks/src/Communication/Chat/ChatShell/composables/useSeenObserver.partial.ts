@@ -154,6 +154,9 @@ export type PlaceInView = {
      * reports. The browser's report after it says the same.
      */
     read: () => void;
+
+    /** Tells of the mark again if it was last found in view, once what kept it from counting is over. */
+    reportInView: () => void;
 };
 
 /**
@@ -164,14 +167,25 @@ export type PlaceInView = {
  * Called in a component's setup; it stops as the component goes.
  *
  * @param root The list's scroller, the view the mark is placed against.
+ * @param onInView Told each time the mark drawn now is found in view, by the browser or by a read.
  *
  * @returns The mark's place, and how to tell it which element the mark is.
  */
-export function usePlaceInView(root: () => HTMLElement | null): PlaceInView {
+export function usePlaceInView(root: () => HTMLElement | null, onInView?: () => void): PlaceInView {
     const isOffScreen = ref(false);
     const isAbove = ref(false);
     let mark: Element | null = null;
     let observer: IntersectionObserver | null = null;
+
+    // Whether the mark drawn now was last found in view; not before anything has said where it is.
+    let isFound = false;
+
+    function find(isInView: boolean): void {
+        isFound = isInView;
+        if (isInView) {
+            onInView?.();
+        }
+    }
 
     onMounted(() => {
         if (typeof IntersectionObserver === "undefined") {
@@ -182,6 +196,9 @@ export function usePlaceInView(root: () => HTMLElement | null): PlaceInView {
             for (const entry of entries) {
                 isOffScreen.value = !entry.isIntersecting;
                 isAbove.value = !!entry.rootBounds && entry.boundingClientRect.bottom < entry.rootBounds.top;
+                if (entry.target === mark) {
+                    find(entry.isIntersecting);
+                }
             }
         }, { root: root() });
 
@@ -208,6 +225,7 @@ export function usePlaceInView(root: () => HTMLElement | null): PlaceInView {
             }
 
             mark = element;
+            isFound = false;
             if (element) {
                 observer?.observe(element);
             }
@@ -224,6 +242,9 @@ export function usePlaceInView(root: () => HTMLElement | null): PlaceInView {
             const top = topIn(view, mark) - view.scrollTop;
             isOffScreen.value = top + mark.offsetHeight < 0 || top > view.clientHeight;
             isAbove.value = top + mark.offsetHeight < 0;
-        }
+            find(!isOffScreen.value);
+        },
+
+        reportInView: (): void => find(isFound)
     };
 }
