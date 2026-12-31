@@ -21,6 +21,7 @@ using System.Data.Entity;
 using System.Data.SqlClient;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -98,6 +99,11 @@ namespace Rock.Communication.Chat.Platform.Doors
             ["rpc.read_only"] = "Chat is read only right now. You can read posts but not post.",
             ["rpc.maintenance"] = "Chat is down for maintenance. Try again soon."
         };
+
+        /// <summary>
+        /// The codes Rock's own security roles are named with.
+        /// </summary>
+        private static readonly Regex RoleCode = new Regex( "^(RSR|APP|WEB) - ", RegexOptions.Compiled );
 
         // Every page call's wait, the platform's own reads well under it.
         private static readonly TimeSpan BotCallWait = TimeSpan.FromSeconds( 10 );
@@ -1076,7 +1082,8 @@ WHERE av.[AttributeId] = @AttributeId
         /// The plain names of the rules that allow, in their order, each once: a role's or group's
         /// name, a person's full name, or a special role's words. Never Rock's own display name for
         /// a rule, which is markup ("&lt;small&gt;(Role)&lt;/small&gt;") a page would show as text; a
-        /// sentence reads the name alone. A rule for someone Rock no longer has names nobody.
+        /// sentence reads the name alone, without the code Rock puts before its roles' names
+        /// ("RSR - "). A rule for someone Rock no longer has names nobody.
         /// </summary>
         /// <param name="rules">The rules, in Rock security's order.</param>
         /// <param name="rockContext">The context the names are read in.</param>
@@ -1101,7 +1108,7 @@ WHERE av.[AttributeId] = @AttributeId
                     .Where( g => groupIds.Contains( g.Id ) )
                     .Select( g => new { g.Id, g.Name } )
                     .ToList()
-                    .ToDictionary( g => g.Id, g => g.Name )
+                    .ToDictionary( g => g.Id, g => RoleCode.Replace( g.Name ?? string.Empty, string.Empty ) )
                 : new Dictionary<int, string>();
 
             string NameOf( AuthRule rule )

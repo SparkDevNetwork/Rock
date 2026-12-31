@@ -490,7 +490,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Doors
 
             // Rock's own display name for a rule is markup ("<small>(Role)</small>") the page would
             // show as text; the role's or the person's own name is what a sentence reads.
-            CollectionAssert.AreEqual( new[] { "RSR - Rock Administration", "Ted Decker", "All Authenticated Users" }, names );
+            CollectionAssert.AreEqual( new[] { "Rock Administration", "Ted Decker", "All Authenticated Users" }, names );
             Assert.IsFalse( names.Any( name => name.Contains( "<" ) || name.Contains( ">" ) ) );
         }
 

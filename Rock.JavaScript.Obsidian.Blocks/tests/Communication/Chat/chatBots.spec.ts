@@ -726,7 +726,7 @@ describe("the Chat Bots page", () => {
             const row = wrapper.get("[data-testid='bot-dialog-posters']");
             expect(row.element.tagName).toBe("DIV");
             expect(row.text()).toContain("Chat Administrators");
-            expect(row.text()).not.toContain("Create and change");
+            expect(row.text()).not.toContain("Change");
             await row.trigger("click");
             await wrapper.get("[data-testid='dialog-cancel']").trigger("click");
         }

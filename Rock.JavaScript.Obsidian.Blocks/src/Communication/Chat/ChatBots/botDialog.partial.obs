@@ -48,9 +48,9 @@
             <SettingGroup>
                 <SettingRow icon="lock"
                             :title="bot ? `Who can post as ${bot.name}` : 'Who can post as this bot'"
-                            :sub="posterNames.join(', ')"
+                            :sub="postersText"
                             :isLink="canChangeSecurity"
-                            :value="securityValue"
+                            :value="canChangeSecurity ? 'Change' : null"
                             :busy="canChangeSecurity && !bot && isHeld"
                             data-testid="bot-dialog-posters"
                             @click="onSecurity" />
@@ -195,13 +195,11 @@
     /** Save waits for the photo being uploaded, which it would otherwise go without, and for a save already out; so does Who can post on a new bot, which saves it first. */
     const isHeld = computed((): boolean => isUploading.value || props.isSaving);
 
-    /** The row's value where it opens Rock's security, which holds rules only for a bot that exists, so a new one is made first. */
-    const securityValue = computed((): string | null => {
-        if (!props.canChangeSecurity) {
-            return null;
-        }
+    /** Who can post, and for a new bot that Change makes it first, since Rock's security holds rules only for a bot that exists. */
+    const postersText = computed((): string => {
+        const names = props.posterNames.join(", ");
 
-        return props.bot ? "Rock security" : "Create and change";
+        return props.canChangeSecurity && !props.bot ? `${names ? `${names}. ` : ""}Change creates the bot first.` : names;
     });
 
     /** Reads a picked file for the face shown while the dialog is open. */

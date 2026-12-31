@@ -125,6 +125,8 @@ describe("the bot dialog", () => {
 
     test("opens Rock security from who can post, for someone who may change it", async () => {
         const wrapper = draw({ bot: chip, canChangeSecurity: true });
+        expect(wrapper.get("[data-testid='bot-dialog-posters']").text()).toContain("Change");
+        expect(wrapper.get("[data-testid='bot-dialog-posters']").text()).not.toContain("creates the bot");
         await wrapper.get("[data-testid='bot-dialog-posters']").trigger("click");
         expect(wrapper.emitted("security")).toHaveLength(1);
 
@@ -136,7 +138,7 @@ describe("the bot dialog", () => {
     test("makes a new bot from what was typed before who can post is changed, once it has a name", async () => {
         const wrapper = draw({ canChangeSecurity: true });
         const row = wrapper.get("[data-testid='bot-dialog-posters']");
-        expect(row.text()).toContain("Create and change");
+        expect(row.text()).toContain("Rock Administrators, Chat Administrators. Change creates the bot first.");
 
         await row.trigger("click");
         expect(wrapper.emitted("security")).toBeUndefined();
