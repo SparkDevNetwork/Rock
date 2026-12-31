@@ -160,7 +160,7 @@
     // from inside it. It has two heights: as tall as its content, or the taller picker height.
     // A choice that leads to another turns it in place into that page (the pages slot), never a
     // second sheet over it; the page asks for one of the two heights, and the sheet grows or shrinks
-    // to it as the pages slide.
+    // to it.
 
     const props = defineProps({
         isOpen: {

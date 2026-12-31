@@ -3464,7 +3464,7 @@ describe("the panel column", () => {
 
         expect(panelOpen(w)).toBe("false");
         expectThreadWidth(w, "504px");
-        expect(w.get(".chat-thread-edge").attributes("inert")).toBeDefined();
+        expect(w.get(".chat-thread-edge").element.closest("[inert]")).toBe(w.get("[data-testid='frame-panel']").element);
         await new Promise(resolve => setTimeout(resolve, 350));
         await settle();
         expectThreadWidth(w, "");
@@ -3527,7 +3527,7 @@ describe("the panel column", () => {
 
     test("the thread divider's entire 12px target starts on the panel side of the scrollbar", () => {
         const source = readFileSync(join(__dirname, "../../../../src/Communication/Chat/ChatShell/components/threadSplitter.partial.obs"), "utf8");
-        expect(source).toMatch(/\.chat-thread-edge\s*\{[^}]*grid-area: panel;[^}]*inset: 0 auto 0 0;/);
+        expect(source).toMatch(/\.chat-thread-edge\s*\{[^}]*position: absolute;[^}]*inset: 0 auto 0 0;/);
         expect(source).toMatch(/\.chat-thread-edge::before\s*\{[^}]*inset: 0 auto 0 0;[^}]*width: 12px;/);
     });
 

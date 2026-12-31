@@ -3,13 +3,6 @@
     <div ref="rootElement" class="chat-side" :class="{ 'is-phone': isPhone }" data-testid="channel-sidebar">
         <!-- One row to find a conversation or start one; the page above already names the church. -->
         <div class="chat-side-top" :class="{ 'is-scrolled': isScrolled }" data-testid="sidebar-top">
-            <!-- Laid over the conversation, the sidebar covers the header's button, so this one, in its place, puts it away. -->
-            <IconButton v-if="isOver"
-                        icon="sidebar"
-                        label="Hide conversations"
-                        aria-expanded="true"
-                        data-testid="sidebar-hide"
-                        @click="emit('hide')" />
             <Field v-model="query"
                    class="chat-side-search"
                    :size="isPhone ? 'lg' : 'md'"
@@ -250,7 +243,7 @@
         <!--
             Mark all as read's confirm, asked by the Unread heading's button or Shift+Esc. Drawn over
             the whole chat, as the delete confirm is, so it is carried to the chat's root: the
-            sidebar may be folded away or out of reach when the key asks. The dialog's own actions:
+            sidebar may be out of reach when the key asks. The dialog's own actions:
             brand, not danger, as nothing is destroyed; Cancel, its first control, takes focus, as the
             delete confirm's does, so Enter right after the key never marks by accident. Focus goes
             back to what opened it, or to the list's first row when that left with the section the
@@ -716,12 +709,6 @@
             default: false
         },
 
-        /** Whether the sidebar is laid over the conversation in a narrow window, which its head offers to put away. */
-        isOver: {
-            type: Boolean,
-            default: false
-        },
-
         /** Whether the person keeps their unread conversations on top, in a first section of their own. */
         isUnreadFirst: {
             type: Boolean,
@@ -764,8 +751,6 @@
         (e: "retry"): void,
         /** Activity was pressed: Mentions and the Threads the person follows. */
         (e: "activity"): void,
-        /** The sidebar laid over the conversation was asked to go back out of the way. */
-        (e: "hide"): void,
         /** The Unread heading's Mark all as read was pressed: the block asks to confirm. */
         (e: "markAll"): void,
         /** The confirm's Mark all as read. */

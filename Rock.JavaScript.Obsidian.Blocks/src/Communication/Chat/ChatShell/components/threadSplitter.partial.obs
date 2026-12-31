@@ -2,7 +2,6 @@
 <template>
     <div ref="edge"
          class="chat-thread-edge"
-         :inert="isInert || undefined"
          role="separator"
          tabindex="0"
          aria-label="Thread width"
@@ -20,11 +19,10 @@
 </template>
 
 <style scoped>
-/* The line follows the grid edge. Its hit area extends only into the thread so the
+/* The line follows the panel's edge. Its hit area extends only into the thread so the
    conversation's scrollbar remains usable all the way to its right edge. */
 .chat-thread-edge {
     position: absolute;
-    grid-area: panel;
     inset: 0 auto 0 0;
     z-index: var(--chat-z-bar);
     width: 2px;
@@ -48,11 +46,10 @@
 </style>
 
 <script setup lang="ts">
-    import { onBeforeUnmount, ref, watch } from "vue";
+    import { onBeforeUnmount, ref } from "vue";
     import { pullEscapeLayer, pushEscapeLayer } from "../ui/focusTrap.partial";
 
     const props = defineProps<{
-        isInert: boolean;
         size: { minimum: number, maximum: number, width: number };
     }>();
     const emit = defineEmits<{
@@ -138,9 +135,6 @@
             edge.value.releasePointerCapture(pointer);
         }
     }
-
-    // The closing drawer keeps its width while the column narrows, but no longer takes input.
-    watch(() => props.isInert, onCancel);
 
     onBeforeUnmount(onCancel);
 </script>

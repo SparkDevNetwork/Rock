@@ -391,7 +391,6 @@
                    :inert="isPanelHidden || undefined"
                    :style="isPanelGone ? goneStyle : undefined">
                 <ThreadSplitter v-if="hasThreadSplitter"
-                                :isInert="isPanelHidden"
                                 :size="threadSize"
                                 @preview="threadPreview = $event"
                                 @change="onThreadWidth"

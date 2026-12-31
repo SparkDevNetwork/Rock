@@ -45,7 +45,6 @@ export type FocusStop =
     | "search-button"
     | "sidebar-me"
     | "activity-button"
-    | "sidebar-button"
     | "member"
     | "more"
     | "panel-close"

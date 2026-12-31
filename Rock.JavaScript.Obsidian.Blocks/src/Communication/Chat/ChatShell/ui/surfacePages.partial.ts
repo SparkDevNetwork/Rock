@@ -19,10 +19,9 @@
 // another, as the plus menu's GIF or settings' Blocked people, turns the same surface into the
 // next page instead of stacking a second surface over it. The surface holds the stack and draws
 // the head (Back and the top page's title); each page registers itself as it opens and closes.
-// A turn is one motion: the pages slide while the surface grows or shrinks from the height of the
-// page it leaves to the height of the page it turns to. Where the pages share one scroller, as a
-// panel's body, the page sliding out of front is drawn as the view the person last saw of it, so
-// the slide never shows its top or blank space below its end.
+// The new page takes the other's place at once, while the surface grows or shrinks from the height
+// of the page it leaves to the height of the page it turns to. Where the pages share one scroller,
+// as a panel's body, the page out of front keeps the view the person last saw of it.
 
 import { computed, ComputedRef, inject, InjectionKey, nextTick, onScopeDispose, provide, shallowReactive, watch } from "vue";
 import { useChatSession } from "../chatSession.partial";
@@ -66,10 +65,7 @@ export type SurfaceParts = {
 /** A surface's height and side inset as drawn, which a turn moves from one page's to the next's. */
 type SurfaceBox = { height: number, paddingLeft: string, paddingRight: string };
 
-/**
- * The view a page was last seen in, which it is drawn as while it is out of front, set aside or
- * going back, so its slide shows what the person saw rather than its own top.
- */
+/** The view a page was last seen in, which it is drawn as while it is set aside out of front. */
 export type SurfacePageView = {
     /** Where the page's box stands in the pages, in pixels, so it sits where it was seen at the scroll the turn sets. */
     top: number;
@@ -228,8 +224,8 @@ export function provideSurfacePages(parts: SurfaceParts): SurfacePages {
 
     /**
      * After the patch, puts the page on top at its place, then grows or shrinks the surface from
-     * its old height and inset to the ones that page gives it, over the panel's own duration as
-     * the pages slide. Where less motion is asked for both change at once and the pages only fade.
+     * its old height and inset to the ones that page gives it, over the panel's own duration.
+     * Where less motion is asked for both change at once.
      */
     function settleTurn(before: SurfaceBox | null, place: number): void {
         const surface = parts.surface();
@@ -360,7 +356,7 @@ export function provideSurfacePages(parts: SurfaceParts): SurfacePages {
         openers.set(entry, document.activeElement instanceof HTMLElement ? document.activeElement : null);
         places.set(entry, parts.scroller?.()?.scrollTop ?? 0);
         const before = boxOf();
-        // the page under slides away as it was seen, while the new page starts at its top
+        // the page under is set aside as it was seen, while the new page starts at its top
         holdView(top.value, 0);
         views.delete(entry);
         stack.push(entry);
