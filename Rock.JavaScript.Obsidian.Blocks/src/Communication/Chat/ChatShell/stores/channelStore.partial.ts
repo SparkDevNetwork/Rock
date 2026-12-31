@@ -1081,17 +1081,38 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
     });
 }
 
+/** How many of a conversation's people its row draws and a group's title names, as the platform cuts them. */
+const titledPeopleMax = 4;
+
+/** What a group's title calls a person: their first name, or the last where it is all they have. */
+function groupLabel(person: ChatPerson): string {
+    return person.nick_name ?? person.last_name ?? "";
+}
+
 /**
- * The title of a conversation being started, before the platform has titled it: the other
- * person's full name, or a group's first names. New message draws it and the open conversation's
- * stand-in row carries it, so the name never changes as the conversation starts.
+ * The people a conversation is drawn by before the platform lists it: by first name, the first
+ * four, in the order its row will have them, whatever order they were chosen in.
+ *
+ * @param people The others in the conversation.
+ *
+ * @returns The ones its face and its title show.
+ */
+export function startedPeople(people: ChatPerson[]): ChatPerson[] {
+    // the platform's own collation, so an accent or a capital sorts the same in both
+    return [...people].sort((a, b) => groupLabel(a).localeCompare(groupLabel(b), "en-US")).slice(0, titledPeopleMax);
+}
+
+/**
+ * The title of a conversation being started, before the platform has titled it, by the platform's
+ * own rule: the other person's full name, or a group's first names. New message draws it and the
+ * open conversation's stand-in row carries it, so the name never changes as the conversation starts.
  *
  * @param people The others in the conversation.
  *
  * @returns The title.
  */
 export function startedTitle(people: ChatPerson[]): string {
-    return people.length === 1 ? personName(people[0]) : joinNames(people.map(person => person.nick_name ?? ""), 0);
+    return people.length === 1 ? personName(people[0]) : joinNames(startedPeople(people).map(groupLabel), Math.max(0, people.length - titledPeopleMax));
 }
 
 /**

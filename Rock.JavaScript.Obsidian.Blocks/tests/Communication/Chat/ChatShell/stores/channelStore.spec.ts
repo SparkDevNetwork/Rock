@@ -17,8 +17,8 @@
 // The sidebar: bold on the person's own signal, reloaded for a channel it does not hold, and
 // kept in step with the platform after each save of the read position.
 import { watch } from "vue";
-import { createChannelStore, isUnreadAfterSave, isUnreadPlaced } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
-import { MarkReadResult, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { createChannelStore, isUnreadAfterSave, isUnreadPlaced, startedPeople, startedTitle } from "../../../../../src/Communication/Chat/ChatShell/stores/channelStore.partial";
+import { ChatPerson, MarkReadResult, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const one = "c0000001-0000-4000-8000-000000000000";
 const two = "c0000002-0000-4000-8000-000000000000";
@@ -1712,5 +1712,25 @@ describe("room.rang", () => {
         s.applyMarkRead(one, { read_cursor: 12, last_message_id: 12 });
 
         expect(s.rowOf(one)).toEqual(expect.objectContaining({ is_unread: false, all_mention_count: 0 }));
+    });
+});
+
+// The platform's own rule for a conversation with no name, by its first names in its own order.
+describe("the name of a conversation being started", () => {
+    const people = (...names: (string | null)[]): ChatPerson[] => names.map((name, index) => ({ person_alias_guid: `a${index}`, nick_name: name, last_name: "Lee", avatar_url: null }));
+
+    test.each([
+        ["one other person, in full", people("Anna"), "Anna Lee"],
+        ["two, whatever order they were chosen in", people("Bradley", "Alisha"), "Alisha and Bradley"],
+        ["four", people("Ted", "Naomi", "Hector", "Alisha"), "Alisha, Hector, Naomi and Ted"],
+        ["more than four", people("Alisha", "Hector", "Bradley", "Rachel", "Naomi", "Ted"), "Alisha, Bradley, Hector, Naomi and 2 more"],
+        ["an accent and a small letter, sorted as the platform does", people("Zoe", "bella", "Ben", "Ánna"), "Ánna, bella, Ben and Zoe"],
+        ["somebody with a last name alone", people("Zoe", null), "Lee and Zoe"]
+    ])("%s", (_case, chosen, title) => {
+        expect(startedTitle(chosen)).toBe(title);
+    });
+
+    test("the people its row draws are the ones named first, in the same order", () => {
+        expect(startedPeople(people("Ted", "Naomi", "Hector", "Alisha", "Bradley")).map(person => person.nick_name)).toEqual(["Alisha", "Bradley", "Hector", "Naomi"]);
     });
 });

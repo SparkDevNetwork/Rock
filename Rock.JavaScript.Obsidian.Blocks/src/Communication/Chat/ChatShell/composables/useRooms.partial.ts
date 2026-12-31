@@ -29,7 +29,7 @@
 /* eslint-disable @typescript-eslint/naming-convention */
 import { reactive } from "vue";
 import { failedWords, isConnectionCause, isDoorUndecided } from "../errors.partial";
-import { ChannelStore, startedTitle } from "../stores/channelStore.partial";
+import { ChannelStore, startedPeople, startedTitle } from "../stores/channelStore.partial";
 import { ChannelFacts, ChatError, ChatPerson, DirectoryPage, DirectoryRow, SearchRoom, SidebarRow } from "../types.partial";
 import type { Politeness } from "../ui/announcer.partial";
 import { useLatestSearch } from "./useLatestSearch.partial";
@@ -438,8 +438,8 @@ function previewRow(source: Pick<ChannelFacts, "channel_id" | "name" | "icon_url
 
 /**
  * A stand-in row for a direct message the person is starting, which the platform's sidebar lists
- * only once a message is written in it: held for the header and the composer, never drawn in the
- * list, titled as New message titled it.
+ * only once a message is written in it: held for the header, the feed and the composer, never drawn
+ * in the list. New message draws the conversation it is starting from the same row.
  *
  * @param channelId The conversation.
  * @param people The others in it.
@@ -447,14 +447,14 @@ function previewRow(source: Pick<ChannelFacts, "channel_id" | "name" | "icon_url
  *
  * @returns The row.
  */
-function startedRow(channelId: string, people: ChatPerson[], facts?: ChannelFacts): SidebarRow {
+export function startedRow(channelId: string, people: ChatPerson[], facts?: ChannelFacts): SidebarRow {
     return {
         ...previewRow({ channel_id: channelId, name: null, icon_url: null, is_member: true, channel_type: "dm", is_public: false }),
         // the people in a direct message are each other's to name
         can_mention: true,
         // until its facts are read, nothing is known that would refuse a send
         ...(facts ? { is_read_only: facts.is_read_only, can_post: facts.can_post, can_post_code: facts.can_post_code, can_post_reason: facts.can_post_reason, max_length: facts.max_length } : {}),
-        dm_people: people.map(person => ({ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url })),
+        dm_people: startedPeople(people).map(person => ({ person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url })),
         dm_other_count: people.length,
         room_kind: people.length === 1 ? "person" : "group",
         title: startedTitle(people)
