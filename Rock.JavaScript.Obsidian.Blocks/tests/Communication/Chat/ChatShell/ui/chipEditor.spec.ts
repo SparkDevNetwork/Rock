@@ -727,17 +727,25 @@ describe("a list the box continues", () => {
     });
 });
 
-test("a block typed out with its own fences is the block, and one undo has the closing fence back", async () => {
+test("a block typed out with its own fences is the block, with words under it, and undo takes it back", async () => {
     const w = draw("", null);
     typeKeys(w, "```");
     await key(w, "Enter", { shiftKey: true });
     typeKeys(w, "8:30");
     await key(w, "Enter", { shiftKey: true });
-    typeKeys(w, "```");
-    expect(textOf(w)).toBe("```\n8:30\n```\n");
+    typeKeys(w, "```after");
+    const typed = "```\n8:30\n```\nafter";
+    expect(textOf(w)).toBe(typed);
 
-    typeKeys(w, "after");
-    expect(textOf(w)).toBe("```\n8:30\n```\nafter");
+    const view = EditorView.findFromDOM(editor(w))!;
+    while (undo(view)) {
+        // Back to the empty box, one step at a time.
+    }
+    expect(textOf(w)).toBe("");
+    while (redo(view)) {
+        // And forward again to all that was typed.
+    }
+    expect(textOf(w)).toBe(typed);
 });
 
 test("fades at its head while words wait above, so no line is cut through at the edge", async () => {
