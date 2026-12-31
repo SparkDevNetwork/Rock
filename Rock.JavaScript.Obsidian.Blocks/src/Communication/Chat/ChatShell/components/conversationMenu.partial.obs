@@ -154,10 +154,9 @@
         }
     }
 
-    /** A level chosen closes both menus, the choices first, so focus ends where the menu was asked. */
+    /** A level chosen closes the menu and its choices with it, so focus ends where the menu was asked. */
     function onNotify(mode: string): void {
         emit("choice", { kind: "notify", mode: mode as NotifyMode });
-        notifyMenu.value?.close();
         menu.value?.close();
     }
 

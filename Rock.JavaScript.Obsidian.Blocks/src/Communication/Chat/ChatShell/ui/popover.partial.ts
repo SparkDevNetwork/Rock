@@ -137,6 +137,9 @@ export function tabPastEnd(event: KeyboardEvent, tabbable: HTMLElement[], leave:
 
 type OpenPopover = EscapeLayer & {
     contains: (node: Node) => boolean;
+
+    /** Whether it was opened from inside a surface, as a menu beside another menu's item. */
+    isFrom: (surface: HTMLElement) => boolean;
     close: (isFocusReturned: boolean) => void;
     onTab: (event: KeyboardEvent) => void;
     isSheet: () => boolean;
@@ -319,6 +322,7 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
 
     const entry: OpenPopover = {
         contains: node => !!floating.value?.contains(node) || (!options.isAnchorOutside?.() && !!anchor.value?.contains(node)) || !!options.alsoInside?.()?.contains(node),
+        isFrom: surface => !!anchor.value && surface.contains(anchor.value),
         close: isFocusReturned => close({ isFocusReturned }),
         takeEscape: () => close({ isFocusReturned: true }),
         onTab,
@@ -370,6 +374,13 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
         pull(entry);
         if (!isOpen.value) {
             return;
+        }
+
+        // What was opened from inside it goes with it, having nothing left to stand beside. The
+        // way back is this one's, so it gives focus to nothing here.
+        const closing = floating.value;
+        if (closing) {
+            openStack.filter(other => other.isFrom(closing)).forEach(other => other.close(false));
         }
 
         isOpen.value = false;

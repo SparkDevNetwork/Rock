@@ -127,6 +127,44 @@ describe("the popover", () => {
         expect(pop.floatingStyles.value.top).toBe("60px");
     });
 
+    // A menu's item that opens a menu beside it: whatever closes the first, the second has nothing
+    // left to stand beside.
+    it("closes with the popover its anchor is in, whose own way back takes the focus", async () => {
+        const outer = host();
+        find("a-anchor").focus();
+        await outer.open();
+        const inner = mount(defineComponent({
+            setup(_props, { expose }) {
+                const floating = ref<HTMLElement>();
+                const pop = usePopover(ref(find("a-first")), floating);
+                expose({ pop });
+                return () => pop.isOpen.value ? h("div", { ref: floating }, [h("button", { "data-testid": "inner" }, "level")]) : null;
+            }
+        }), { attachTo: document.body });
+        wrappers.push(inner);
+        const innerPop = (inner.vm as unknown as { pop: PopoverControl }).pop;
+        await innerPop.open();
+        find("inner").focus();
+
+        outer.close({ isFocusReturned: true });
+        await settle();
+
+        expect(innerPop.isOpen.value).toBe(false);
+        expect(isFloatingLayerOpen()).toBe(false);
+        expect(document.activeElement).toBe(find("a-anchor"));
+    });
+
+    it("leaves open a popover whose anchor is elsewhere", async () => {
+        const older = host();
+        const newer = host({ name: "b" });
+        await older.open();
+        await newer.open();
+
+        older.close();
+
+        expect(newer.isOpen.value).toBe(true);
+    });
+
     it("closed while it was still opening, stays closed and says the open did not land", async () => {
         const pop = host();
         const opening = pop.open();

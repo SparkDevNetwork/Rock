@@ -2266,6 +2266,18 @@ describe("a conversation's own menu", () => {
         expect(document.activeElement).toBe(row);
     });
 
+    test("the levels close with the menu when its room leaves the list", async () => {
+        const w = mountSidebar();
+        await rightClick(w, team);
+        await choose("Notifications");
+        expect(document.querySelectorAll("[role='menu']")).toHaveLength(2);
+
+        await w.setProps({ rows: allRows.filter(row => row !== team) });
+        await settled();
+
+        expect(document.querySelector("[role='menu']")).toBeNull();
+    });
+
     test("Favorites and Hide are told for the room asked about", async () => {
         const w = mountSidebar();
         await rightClick(w, starred);
