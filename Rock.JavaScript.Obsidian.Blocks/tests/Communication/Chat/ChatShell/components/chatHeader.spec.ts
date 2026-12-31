@@ -1071,19 +1071,6 @@ describe("the faces in the header", () => {
         expect(faces[0].get("img").attributes("src")).toBe("https://photos.example/anna.jpg");
     });
 
-    // Back stands in the mark's place, so the title starts where a panel's and a page's title does.
-    test.each([
-        ["channel", {}],
-        ["person", { people: [anna] }],
-        ["group", { people: [anna, ben] }]
-    ])("is left out on a phone, whose title follows Back at once: a %s", (kind, room) => {
-        const w = mountHeader({ title: "Here", kind, isPhone: true, ...room });
-
-        const id = w.get(".chat-header-id");
-        expect(Array.from(id.element.children).map(child => child.className)).toEqual(["chat-header-title"]);
-        expect(id.element.previousElementSibling?.getAttribute("data-testid")).toBe("header-back");
-    });
-
     test("is a group's diagonal pair in a person's 36px slot, photos and one initial for one with none", () => {
         const w = mountHeader({ title: "Anna and Ben", kind: "group", people: [anna, ben] });
 

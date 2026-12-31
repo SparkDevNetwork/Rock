@@ -9,16 +9,13 @@
                     @click="emit('back')" />
 
         <div class="chat-header-id">
-            <!-- A phone has Back in the mark's place, so a room's title starts where every page's does. -->
-            <template v-if="!isPhone">
-                <ChannelMark v-if="kind === 'channel'" class="chat-header-ic" :isPublic="isPublic" :imageUrl="iconUrl" :tileName="title" />
-                <button v-else-if="inactivePeer" type="button" class="chat-header-person" :aria-label="`Profile, ${title}`"
-                        data-testid="header-person" @click="openIdentity">
-                    <Avatar :people="faces" :size="36" />
-                </button>
-                <Avatar v-else-if="kind === 'person' && faces.length > 0" :key="otherAlias ?? undefined" :people="faces" :size="36" :status="otherStatus" />
-                <GroupFace v-else-if="kind === 'group'" :people="faces" :count="groupOtherCount" :size="36" />
-            </template>
+            <ChannelMark v-if="kind === 'channel'" class="chat-header-ic" :isPublic="isPublic" :imageUrl="iconUrl" :tileName="title" />
+            <button v-else-if="inactivePeer" type="button" class="chat-header-person" :aria-label="`Profile, ${title}`"
+                    data-testid="header-person" @click="openIdentity">
+                <Avatar :people="faces" :size="36" />
+            </button>
+            <Avatar v-else-if="kind === 'person' && faces.length > 0" :key="otherAlias ?? undefined" :people="faces" :size="36" :status="otherStatus" />
+            <GroupFace v-else-if="kind === 'group'" :people="faces" :count="groupOtherCount" :size="36" />
 
             <span class="chat-header-title">
                 <!--
@@ -280,6 +277,10 @@ button.chat-header-name-row:active::before {
 button.chat-header-name-row:hover .chat-header-chev {
     opacity: 1;
     transform: translateY(var(--chat-nudge));
+}
+
+.is-phone .chat-header-id {
+    gap: 10px;
 }
 
 .chat-header-ic {
