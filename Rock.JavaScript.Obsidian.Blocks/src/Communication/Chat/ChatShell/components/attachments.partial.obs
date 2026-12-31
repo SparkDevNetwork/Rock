@@ -222,15 +222,13 @@
     animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
 }
 
-/*
-    A chip is wide enough that a failed file's "Couldn't upload." reads whole beside Try again; at
-    240px it read "Couldn't ...".
-*/
+/* A chip grows with what is said under the file's name, so a failure reads whole beside Try again. */
 .chat-attach-chip {
     display: flex;
     gap: 8px;
     align-items: center;
-    width: min(272px, 100%);
+    min-width: min(240px, 100%);
+    max-width: 100%;
     padding: 6px 4px 6px 6px;
     background: var(--chat-surface);
     border: 1px solid var(--chat-line);
@@ -269,7 +267,10 @@
     line-height: 1.3;
 }
 
+/* A long name is cut short to the chip, never the chip stretched to the name. */
 .chat-attach-chip-name {
+    width: 0;
+    min-width: 100%;
     overflow: hidden;
     font-size: var(--chat-fs-ui);
     font-weight: 600;
@@ -284,8 +285,8 @@
 }
 
 /*
-    A failed file's line under its name, as its size would be: the words give way, cut short, before
-    Try again does, so the chip stays one size and Try again stays in reach.
+    A failed file's line under its name, as its size would be. Only where the page itself is too
+    narrow do the words give way, cut short, before Try again does, so Try again stays in reach.
 */
 .chat-attach-chip-line {
     display: flex;

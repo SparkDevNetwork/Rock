@@ -1095,23 +1095,16 @@ describe("the composer's strip", () => {
         expect(words["min-width"]).toBe("0");
         expect(ruleOf("components/attachments.partial.obs", ".chat-attach-chip-retry").flex).toBe("none");
 
-        // ...but the chip leaves "Couldn't upload." room to read whole beside Try again, which
-        // jsdom cannot lay out, so the room is summed from the chip's own rules; it read
-        // "Couldn't ..." on the sandbox (2026-12-14).
-        const px = (value: string | undefined): number => Number(/(\d+)px/.exec(value ?? "")?.[1] ?? NaN);
-        const chipRule = ruleOf("components/attachments.partial.obs", ".chat-attach-chip");
-        const [padTop, padRight = padTop, , padLeft = padRight] = (chipRule.padding ?? "").split(/\s+/).map(px);
-        const removeWidth = 32; // the icon button's own size
-        const retryWidth = 76; // Try again at the small size, measured in the sandbox capture
-        const wordsWidth = 90; // "Couldn't upload." at the small type, an estimate with a few pixels spare
-        const room = px(chipRule.width) - 2 - padLeft - padRight
-            - px(ruleOf("components/attachments.partial.obs", ".chat-attach-chip-thumb").width)
-            - 2 * px(chipRule.gap) - removeWidth
-            - px(ruleOf("components/attachments.partial.obs", ".chat-attach-chip-line").gap) - retryWidth;
-        expect(room).toBeGreaterThanOrEqual(wordsWidth);
-
         await retry.trigger("click");
         expect(tray.retry).toHaveBeenCalledWith("local-0");
+    });
+
+    // jsdom lays nothing out; the browser test measures that the words are whole.
+    test("a chip grows with what is said under the name, and never with the name", () => {
+        const chip = ruleOf("components/attachments.partial.obs", ".chat-attach-chip");
+        expect(chip.width).toBeUndefined();
+        expect(chip["max-width"]).toBe("100%");
+        expect(ruleOf("components/attachments.partial.obs", ".chat-attach-chip-name")).toMatchObject({ "width": "0", "min-width": "100%" });
     });
 
     test("a file refused for good says why alone on that line, with no Try again", async () => {
