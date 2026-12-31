@@ -1039,9 +1039,9 @@
 
     /** Unblock asks by the full name, as Block does. */
     function onAsk(person: ChatPerson): void {
-        const name = nameOf(person) || `${unnamedBlocked.charAt(0).toLowerCase()}${unnamedBlocked.slice(1)}`;
+        const whole = nameOf(person) || `${unnamedBlocked.charAt(0).toLowerCase()}${unnamedBlocked.slice(1)}`;
         ask({
-            title: `Unblock ${name}?`,
+            title: `Unblock ${whole}?`,
             body: "They can message you, and you'll see their messages.",
             confirmLabel: "Unblock",
             onYes: () => {

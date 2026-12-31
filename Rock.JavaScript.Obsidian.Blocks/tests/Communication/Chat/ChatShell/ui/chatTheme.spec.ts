@@ -1662,7 +1662,7 @@ describe("the composer's resting place", () => {
     test("is one place in the sheet: each kind's padding, the gap, a box one editor line tall and a foot one line tall", () => {
         expect(rule(sheetPath, /^\.chat-composer$/)).toMatch(/gap:\s*6px;/);
         expect(rule(sheetPath, /^\.chat-composer$/)).toMatch(/padding:\s*6px 20px 14px;/);
-        expect(rule(sheetPath, /^\.chat-composer\.is-thread$/)).toMatch(/padding:\s*6px 14px 12px;/);
+        expect(rule(sheetPath, /^\.chat-composer\.is-thread$/)).toMatch(/padding:\s*6px 14px;/);
         expect(rule(sheetPath, /^\.chat-composer\.is-phone$/)).toMatch(/padding:\s*6px 10px 10px;/);
 
         // The editor's one line inside the box's 6px padding and 1px ring, so an empty box is as tall as a box holding the editor.

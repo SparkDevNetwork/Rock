@@ -113,7 +113,7 @@ describe("what is coming up in the bot's feed", () => {
         await flushPromises();
         expect(writeText).toHaveBeenCalledWith("Scheduled 5");
         expect(rowsOf(wrapper).map(row => row.find("[data-testid='queued-copy-status']").exists())).toEqual([true, false]);
-        expect(rowsOf(wrapper)[0].get("[data-testid='queued-copy-status']").text()).toBe("Copied");
+        expect(rowsOf(wrapper)[0].get("[data-testid='queued-copy-status']").text()).toBe("Text copied");
 
         writeText.mockRejectedValue(new Error("denied"));
         await rowsOf(wrapper)[0].get("[data-testid='queued-copy']").trigger("click");
