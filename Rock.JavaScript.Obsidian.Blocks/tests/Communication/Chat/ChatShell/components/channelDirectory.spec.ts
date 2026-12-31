@@ -559,6 +559,21 @@ describe("a row", () => {
         expect(rowOf(w, volunteers.channel_id).get("[data-testid='directory-row-desc']").text()).toBe("Serve teams across the church");
     });
 
+    test("counts a room's members as its facts do once they are read, in its row and its preview alike", async () => {
+        const facts = reactive<Record<string, number>>({});
+        const w = mountDirectory({ previewId: volunteers.channel_id, memberCountOf: (channelId: string) => facts[channelId] ?? null });
+        const rowMeta = (): string => rowOf(w, volunteers.channel_id).get("[data-testid='directory-row-meta']").text();
+        expect(rowMeta()).toContain("1,248 members");
+
+        // The person joined: the count the list was given is from before.
+        facts[volunteers.channel_id] = 1249;
+        await nextTick();
+
+        expect(rowMeta()).toContain("1,249 members");
+        expect(w.get("[data-testid='directory-preview-meta']").text()).toContain("1,249 members");
+        expect(rowOf(w, outreach.channel_id).get("[data-testid='directory-row-meta']").text()).toContain("1 member");
+    });
+
     test("draws its campus alone from a platform that sends no count", () => {
         const w = mountDirectory();
 
@@ -856,6 +871,23 @@ describe("the preview", () => {
 
         expect(w.get("[data-testid='channel-directory']").classes()).toContain("is-split");
         expect(w.emitted("preview")).toEqual([[volunteers.channel_id]]);
+    });
+
+    test("drops the preview's side in a wide view once an answer holds no channel, and keeps it while a page is on its way", async () => {
+        const w = mountDirectory({ directory: directory({ show: "notJoined", rows: [], total: 0, emptyKind: "allJoined" }) });
+        const view = w.get("[data-testid='channel-directory']");
+
+        await layOut(w, 1200);
+        expect(view.classes()).toEqual(expect.arrayContaining(["is-split", "is-listless"]));
+
+        await w.setProps({ directory: directory({ rows: [], total: 0, error: { code: "x", text: "No." } as DirectoryState["error"] }) });
+        expect(view.classes()).toContain("is-listless");
+
+        await w.setProps({ directory: directory({ rows: [], total: 0, isLoading: true }) });
+        expect(view.classes()).not.toContain("is-listless");
+
+        await w.setProps({ directory: directory() });
+        expect(view.classes()).not.toContain("is-listless");
     });
 
     test("chooses the first row again in a wide view when a search or filter leaves the chosen one out", async () => {

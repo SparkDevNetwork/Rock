@@ -2,7 +2,7 @@
 <template>
     <div ref="viewElement"
          class="chat-fd"
-         :class="{ 'is-phone': isPhone, 'is-split': isSplit }"
+         :class="{ 'is-phone': isPhone, 'is-split': isSplit, 'is-listless': isListless }"
          role="region"
          :aria-labelledby="titleId"
          data-testid="channel-directory"
@@ -286,6 +286,28 @@
 
 .chat-fd.is-split .chat-fd-tools {
     padding: 14px 16px 4px;
+}
+
+/*
+    An answer with no channel has no preview to stand beside: its words take the whole view, while
+    the search, the filters and the count keep their place, so nothing moves under the typing.
+*/
+.chat-fd.is-split.is-listless .chat-fd-col {
+    grid-column: 1 / -1;
+    border-right: 0;
+}
+
+.chat-fd.is-split.is-listless .chat-fd-tools {
+    max-width: 400px;
+    margin: 0;
+}
+
+.chat-fd.is-split.is-listless .chat-fd-wrap {
+    max-width: none;
+}
+
+.chat-fd.is-split.is-listless .chat-fd-count {
+    max-width: 384px;
 }
 
 .chat-fd.is-split .chat-fd-wrap {
@@ -796,6 +818,12 @@
             required: true
         },
 
+        /** How many are in a room by its facts, once they are read; the listed row's count is from before the person joined or left. */
+        memberCountOf: {
+            type: Function as PropType<(channelId: string) => number | null>,
+            default: () => null
+        },
+
         /** The room whose preview is shown, as the frame holds it; null for none. */
         previewId: {
             type: String as PropType<string | null>,
@@ -920,8 +948,9 @@
             // channel by. The campus stands alone where no count came: a platform from before the
             // count sends none, and a room made since its last count is sent null, never a 0.
             const meta = hasCampuses.value ? [campusNameOf(row.campus_id) ?? "Whole organization"] : [];
-            if (row.member_count !== undefined && row.member_count !== null) {
-                meta.push(`${row.member_count.toLocaleString()} ${row.member_count === 1 ? "member" : "members"}`);
+            const count = props.memberCountOf(row.channel_id) ?? row.member_count ?? null;
+            if (count !== null) {
+                meta.push(`${count.toLocaleString()} ${count === 1 ? "member" : "members"}`);
             }
 
             return {
@@ -940,6 +969,9 @@
 
     /** The row previewed, while the list holds it. */
     const previewRow = computed((): ListedChannel | null => drawnRows.value.find(row => row.id === props.previewId) ?? null);
+
+    /** Whether the answer holds no channel, so there is no preview for the list to stand beside. */
+    const isListless = computed((): boolean => drawnRows.value.length === 0 && (isWaiting.value || !props.directory.isLoading));
 
     /** Whether the preview lies over the list, which is then out of reach. */
     const isCovered = computed((): boolean => !!previewRow.value && !isSplit.value);

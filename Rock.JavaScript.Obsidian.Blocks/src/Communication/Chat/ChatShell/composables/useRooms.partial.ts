@@ -750,9 +750,15 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
             channels.setPreview({ ...preview, is_member: true });
         }
 
-        const name = nameOf(channelId);
-        // The notice is said as it is drawn, by the notices' host, so nothing is said beside it.
-        dependencies.notify({ code: "room.joined", text: `Joined ${name}`, icon: "check" });
+        // Browse channels draws it in the room's row and the preview's footer, so there it is only
+        // spoken. A notice is said as it is drawn, by the notices' host, so nothing is said beside it.
+        const text = `Joined ${nameOf(channelId)}`;
+        if (state.directory.isOpen) {
+            dependencies.announce(text);
+        }
+        else {
+            dependencies.notify({ code: "room.joined", text, icon: "check" });
+        }
     }
 
     /** A room on screen, or in doubt since, has yet to lose its read, which a leave answers for until it does. */

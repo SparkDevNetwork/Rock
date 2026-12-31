@@ -800,6 +800,7 @@ describe("Join", () => {
         jest.useRealTimers();
         s.channels.setSidebar([sidebarRow(team)]);
         s.rooms.previewRoom(volunteers);
+        s.rooms.closeDirectory();
         s.active.value = volunteers;
         void s.rooms.channelOpened(volunteers);
         s.channelCalls[0].answer.resolve({ ok: true, facts: facts(volunteers, "Volunteers") });
@@ -827,6 +828,19 @@ describe("Join", () => {
 
         // what the room now allows is read again
         expect(s.channelCalls.map(c => c.channelId)).toEqual([volunteers, volunteers]);
+    });
+
+    test("joined while Browse channels is open, whose footer and row say so, it is spoken and draws no notice", async () => {
+        const s = await previewing();
+        await opened(s, [directoryRow(volunteers, "Volunteers")]);
+
+        void s.rooms.join(volunteers);
+        s.joinCalls[0].answer.resolve(door("ok"));
+        await settle();
+
+        expect(s.rooms.joinOf(volunteers)).toEqual({ kind: "joined", isFresh: true });
+        expect(s.toasts).toEqual([]);
+        expect(s.lastSaid()).toEqual(expect.objectContaining({ text: "Joined Volunteers" }));
     });
 
     test("a second press while joining asks the door once", async () => {
