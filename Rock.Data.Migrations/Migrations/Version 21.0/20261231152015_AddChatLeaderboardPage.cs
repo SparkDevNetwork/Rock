@@ -24,7 +24,9 @@ namespace Rock.Data.Migrations;
 /// <remarks>
 /// It stands under chat's page and has no rules of its own, so whoever may view that page may view this
 /// one, whatever the organization changes there. Like chat's other pages it has no address until chat
-/// is on. A page that is there already is left as it is.
+/// is on. A page that is there already is left as it is. Nothing is added to an organization that removed
+/// chat's page, layout or site, or gave the site another theme: the page would have no rules to follow,
+/// or nothing to be drawn on.
 /// </remarks>
 [SqlMigration( 20261231152015, "21.0" )]
 internal class AddChatLeaderboardPage : Migration
@@ -33,7 +35,9 @@ internal class AddChatLeaderboardPage : Migration
     internal const string BlockGuid = "5E1F7C38-0B9D-4C62-8E0A-B7D24A91F3C5";
     internal const string BlockTypeGuid = "C334BA0C-A171-47B5-A392-A92220E2AD27";
 
-    private const string LayoutGuid = "6B2EB01B-3DAF-43F0-9503-750B505FBC89";
+    internal const string LayoutGuid = "A94D2E17-83C6-4F0B-9B5D-2C61E7F8A035";
+
+    private const string ChatLayoutGuid = "6B2EB01B-3DAF-43F0-9503-750B505FBC89";
 
     /// <summary>
     /// Applies the upgrade.
@@ -49,6 +53,17 @@ internal class AddChatLeaderboardPage : Migration
             return;
         }
 
+        var isChatsSiteWhole = SqlScalar( $@"
+SELECT 1 FROM [Site] s JOIN [Layout] l ON l.[SiteId] = s.[Id]
+WHERE s.[Guid] = '{AddChatSite.SiteGuid}' AND s.[Theme] = '{AddChatSite.ThemeName}' AND l.[Guid] = '{ChatLayoutGuid}'
+    AND EXISTS (SELECT 1 FROM [Page] WHERE [Guid] = '{AddChatSite.ChatPageGuid}')" ) != null;
+
+        if ( !isChatsSiteWhole )
+        {
+            return;
+        }
+
+        RockMigrationHelper.AddLayout( AddChatSite.SiteGuid, "Page", "Page", "A page beside chat, with its title and the way back.", LayoutGuid );
         RockMigrationHelper.AddPage( true, AddChatSite.ChatPageGuid, LayoutGuid, "Leaderboard", "", PageGuid, "ti ti-trophy" );
         RockMigrationHelper.AddBlock( true, PageGuid, "", BlockTypeGuid, "Chat Leaderboard", "Main", "", "", 0, BlockGuid );
 

@@ -75,13 +75,15 @@ WHERE s.[Guid] = '{AddChatSite.SiteGuid}' AND s.[Theme] = 'RockChatFullWindow' A
     }
 
     [TestMethod]
-    public void AnonymousChatRequestReturnsThroughChatLogin()
+    [DataRow( AddChatSite.ChatPageGuid, "/chat", DisplayName = "chat" )]
+    [DataRow( AddChatLeaderboardPage.PageGuid, "/chat/leaderboard", DisplayName = "the leaderboard" )]
+    public void AnonymousChatRequestReturnsThroughChatLogin( string pageGuid, string address )
     {
         using var context = new RockContext();
         var site = SiteCache.Get( new Guid( AddChatSite.SiteGuid ) );
-        var page = PageCache.Get( site.DefaultPageId.Value );
+        var page = PageCache.Get( new Guid( pageGuid ) );
         var login = PageCache.Get( site.LoginPageId.Value );
-        Assert.IsFalse( page.IncludeAdminFooter );
+        Assert.IsFalse( PageCache.Get( site.DefaultPageId.Value ).IncludeAdminFooter );
         Assert.IsFalse( page.IsAuthorized( Authorization.VIEW, null ) );
         Assert.IsTrue( login.IsAuthorized( Authorization.VIEW, null ) );
 
@@ -102,14 +104,14 @@ WHERE s.[Guid] = '{AddChatSite.SiteGuid}' AND s.[Theme] = 'RockChatFullWindow' A
         RouteTable.Routes.Add( route );
         try
         {
-            HttpContext.Current = new HttpContext( new HttpRequest( "", "https://church.example/chat", "" ), new HttpResponse( new StringWriter() ) );
+            HttpContext.Current = new HttpContext( new HttpRequest( "", "https://church.example" + address, "" ), new HttpResponse( new StringWriter() ) );
             var request = new RockRequestContext();
             request.SetPersonSession( null );
             request.PrepareRequestForPage( PageCache.Get( page.Id ) );
             var redirect = RockPageHelper.GetLoginPageUrl( request );
             StringAssert.StartsWith( redirect, "/chat/login?returnurl=" );
             var query = HttpUtility.ParseQueryString( redirect.Substring( redirect.IndexOf( '?' ) + 1 ) );
-            Assert.AreEqual( "/chat", HttpUtility.UrlDecode( query["returnurl"] ) );
+            Assert.AreEqual( address, HttpUtility.UrlDecode( query["returnurl"] ) );
         }
         finally
         {
@@ -180,6 +182,29 @@ DELETE FROM [Block] WHERE [Guid] = '{AddChatLeaderboardPage.BlockGuid}';" );
 
         scene.AddLeaderboard();
         Assert.AreEqual( changed, scene.LeaderboardPage(), "a second run changes nothing" );
+    }
+
+    /// <summary>
+    /// An organization may have taken chat's site apart. The page would then fail the whole update, or
+    /// stand at a site's root, open to everyone.
+    /// </summary>
+    [TestMethod]
+    [DataRow( "page", DisplayName = "chat's page is gone" )]
+    [DataRow( "layout", DisplayName = "chat's layout is gone" )]
+    [DataRow( "site", DisplayName = "chat's site is gone" )]
+    [DataRow( "theme", DisplayName = "chat's site has another theme, which has no such layout" )]
+    public void WhereWhatTheLeaderboardStandsOnIsMissingTheUpdateGoesOnAndAddsNothing( string missing )
+    {
+        using var scene = new Scene();
+        scene.RemoveLeaderboardPage();
+        scene.TakeApart( missing );
+        var before = scene.PagesAndLayouts();
+
+        scene.AddLeaderboard();
+        scene.AddLeaderboard();
+
+        Assert.AreEqual( before, scene.PagesAndLayouts() );
+        Assert.AreEqual( 0, scene.Count( $"[Block] WHERE [Guid] = '{AddChatLeaderboardPage.BlockGuid}'" ) );
     }
 
     #endregion An update that brings the leaderboard
@@ -519,7 +544,7 @@ UPDATE [AIAgent] SET [Instructions] = 'Ours', [ModifiedDateTime] = GETDATE() WHE
         public int LeaderboardPages()
         {
             return Count( $@"[Page] p JOIN [Page] c ON c.[Id] = p.[ParentPageId] JOIN [Layout] l ON l.[Id] = p.[LayoutId] JOIN [Site] s ON s.[Id] = l.[SiteId] AND s.[Id] = p.[SiteId]
-JOIN [Block] b ON b.[PageId] = p.[Id] AND b.[Zone] = 'Main' JOIN [BlockType] t ON t.[Id] = b.[BlockTypeId]
+JOIN [Block] b ON b.[PageId] = p.[Id] AND b.[Zone] = 'Main' AND l.[FileName] = 'Page' JOIN [BlockType] t ON t.[Id] = b.[BlockTypeId]
 WHERE p.[Guid] = '{AddChatLeaderboardPage.PageGuid}' AND c.[Guid] = '{AddChatSite.ChatPageGuid}' AND s.[Guid] = '{AddChatSite.SiteGuid}' AND t.[Guid] = '{AddChatLeaderboardPage.BlockTypeGuid}'
     AND p.[PageTitle] = 'Leaderboard' AND p.[AllowIndexing] = 0 AND p.[DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never}
     AND NOT EXISTS (SELECT 1 FROM [Auth] a WHERE a.[EntityId] = p.[Id] AND a.[EntityTypeId] = (SELECT [Id] FROM [EntityType] WHERE [Name] = 'Rock.Model.Page'))" );
@@ -535,7 +560,39 @@ WHERE p.[Guid] = '{AddChatLeaderboardPage.PageGuid}' AND c.[Guid] = '{AddChatSit
             Migration.Sql( $@"
 DECLARE @PageId int = (SELECT [Id] FROM [Page] WHERE [Guid] = '{AddChatLeaderboardPage.PageGuid}');
 DELETE FROM [Block] WHERE [PageId] = @PageId;
-DELETE FROM [Page] WHERE [Id] = @PageId;" );
+DELETE FROM [Page] WHERE [Id] = @PageId;
+DELETE FROM [Layout] WHERE [Guid] = '{AddChatLeaderboardPage.LayoutGuid}';" );
+        }
+
+        /// <summary>
+        /// Removes one thing the leaderboard stands on, with what the database asks to go before it.
+        /// </summary>
+        public void TakeApart( string part )
+        {
+            var site = $"(SELECT [Id] FROM [Site] WHERE [Guid] = '{AddChatSite.SiteGuid}')";
+            var elsewhere = $"(SELECT TOP 1 [Id] FROM [Layout] WHERE [SiteId] <> {site} ORDER BY [Id])";
+
+            if ( part == "page" )
+            {
+                RemoveChatPage();
+            }
+            else if ( part == "theme" )
+            {
+                Migration.Sql( $"UPDATE [Site] SET [Theme] = 'Stark' WHERE [Id] = {site};" );
+            }
+            else
+            {
+                // Chat's page moved to a layout elsewhere, so that only the layout or the site is missing.
+                Migration.Sql( $@"
+UPDATE [Page] SET [LayoutId] = {elsewhere}, [SiteId] = (SELECT [SiteId] FROM [Layout] WHERE [Id] = {elsewhere}) WHERE [LayoutId] IN (SELECT [Id] FROM [Layout] WHERE [SiteId] = {site});
+DELETE FROM [Layout] WHERE [SiteId] = {site} AND ( '{part}' = 'site' OR [FileName] = 'Chat' );
+IF '{part}' = 'site' DELETE FROM [Site] WHERE [Id] = {site};" );
+            }
+        }
+
+        public string PagesAndLayouts()
+        {
+            return Rows( "SELECT [Guid], [ParentPageId], [LayoutId] FROM [Page] ORDER BY [Id]" ) + Rows( "SELECT [Guid], [SiteId], [FileName] FROM [Layout] ORDER BY [Id]" );
         }
 
         public int Count( string from )

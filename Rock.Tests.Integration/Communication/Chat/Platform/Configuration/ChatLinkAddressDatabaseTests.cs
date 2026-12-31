@@ -248,6 +248,16 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
 
                 Save( "menuLinks", new ChatMenuLink { Title = "Kudos", Url = "/CHAT/Leaderboard?a=b" }, new ChatMenuLink { Title = "Handbook", Url = "/Content/handbook.pdf" } );
                 Assert.AreEqual( "Kudos|/CHAT/Leaderboard?a=b|True, Handbook|/Content/handbook.pdf|False", Given(), "it is known by the page, whatever staff write" );
+
+                // A church without the page, as where the update found nothing to put it on.
+                rockContext.Database.ExecuteSqlCommand( "DELETE FROM [PageRoute] WHERE [Guid] = @p0", ChatAddress.LeaderboardRouteGuid );
+                rockContext.Database.ExecuteSqlCommand( "DELETE FROM [Block] WHERE [PageId] = (SELECT [Id] FROM [Page] WHERE [Guid] = @p0); DELETE FROM [Page] WHERE [Guid] = @p0", ChatAddress.LeaderboardPageGuid );
+                PageCache.Clear();
+                PageRouteService.RefreshRouteTable();
+
+                Assert.AreEqual( 0, ChatMenuLink.OrShipped( null ).Count, "no link ships to a page that is not there" );
+                Assert.AreEqual( 0, ChatMenuLink.Read( null, plain ).Count );
+                Assert.AreEqual( "Handbook|/Content/handbook.pdf|False", string.Join( ", ", ChatMenuLink.Read( new List<ChatMenuLink> { new ChatMenuLink { Title = "Handbook", Url = "/Content/handbook.pdf" } }, plain ).Select( l => $"{l.Title}|{l.Url}|{l.IsForPoints}" ) ), "what staff saved stays" );
             }
         }
 
