@@ -1734,3 +1734,18 @@ describe("the name of a conversation being started", () => {
         expect(startedPeople(people("Ted", "Naomi", "Hector", "Alisha", "Bradley")).map(person => person.nick_name)).toEqual(["Alisha", "Bradley", "Hector", "Naomi"]);
     });
 });
+
+describe("a hidden room", () => {
+    test("leaves the list as it is hidden, the one open staying until another opens", () => {
+        const s = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+        s.setSidebar([row(one), row(two)]);
+        s.activeChannelId = one;
+
+        s.applyPrefs(one, { hidden: true });
+        s.applyPrefs(two, { hidden: true });
+        expect(s.listed.map(r => r.channel_id)).toEqual([one]);
+
+        s.activeChannelId = null;
+        expect(s.listed).toEqual([]);
+    });
+});

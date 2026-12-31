@@ -206,7 +206,8 @@
                             @send="onSubmit"
                             @upWhenEmpty="emit('editLast')"
                             @escape="onEscape"
-                            @mentionQuery="onMentionQuery" />
+                            @mentionQuery="onMentionQuery"
+                            @emojiQuery="onEmojiQuery" />
                 <IconButton icon="type"
                             label="Formatting"
                             :isOpen="isFormatOpen"
@@ -268,20 +269,22 @@
                        @pick="onGifPick"
                        @close="onGifClose" />
 
-            <!-- The @ picker, open while the caret ends an @ query; kept mounted so its way out plays as it closes. -->
-            <MentionPicker v-if="mentionSource"
-                           :isOpen="isMentionOpen"
-                           :query="mentionQuery"
+            <!-- The picker of people for an @ query and of emoji for a ":" one, open while the caret ends it; kept mounted so its way out plays as it closes. -->
+            <MentionPicker v-if="mentionSource || emojiSource"
+                           :isOpen="isMentionOpen || isEmojiListOpen"
+                           :query="emojiQuery ?? mentionQuery"
+                           :emoji="emojiFound"
                            :target="editorElement"
                            :anchor="boxElement ?? null"
-                           :people="mentionSource.canMention ? mentionSource.people : []"
-                           :isAllOffered="mentionSource.isAllOffered"
-                           :isAllRefused="mentionSource.isAllRefused"
-                           :isSearchFailed="mentionSource.isSearchFailed"
-                           :isAwaitingAnswer="mentionSource.canMention && mentionSource.isAwaitingAnswer === true"
-                           :isAwaitingFirstAnswer="mentionSource.canMention && mentionSource.isAwaitingFirstAnswer === true"
+                           :people="mentionSource?.canMention ? mentionSource.people : []"
+                           :isAllOffered="mentionSource?.isAllOffered"
+                           :isAllRefused="!emojiFound && mentionSource?.isAllRefused"
+                           :isSearchFailed="!emojiFound && mentionSource?.isSearchFailed"
+                           :isAwaitingAnswer="!emojiFound && mentionSource?.canMention && mentionSource.isAwaitingAnswer === true"
+                           :isAwaitingFirstAnswer="!emojiFound && mentionSource?.canMention && mentionSource.isAwaitingFirstAnswer === true"
                            :isConversation="!isChannel"
                            @choose="onMentionChoose"
+                           @chooseEmoji="onEmojiListChoose"
                            @enter="editor?.enter($event)"
                            @close="isMentionDismissed = true" />
         </template>
@@ -626,7 +629,8 @@
     import { newGuid } from "@Obsidian/Utility/guid";
     import { computed, inject, nextTick, PropType, ref, watch } from "vue";
     import Attachments from "./attachments.partial.obs";
-    import EmojiPicker, { PickerSource } from "./emojiPicker.partial.obs";
+    import { emojiMatching } from "../composables/useReactions.partial";
+    import EmojiPicker, { PickerEmoji, PickerSource } from "./emojiPicker.partial.obs";
     import GifPicker from "./gifPicker.partial.obs";
     import LaterMenu from "./laterMenu.partial.obs";
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
@@ -931,6 +935,9 @@
     /** The @ query the caret ends, or null when it ends none. */
     const mentionQuery = ref<string | null>(null);
 
+    /** The ":" query the caret ends, or null when it ends none. */
+    const emojiQuery = ref<string | null>(null);
+
     /** Escape or a press elsewhere closed the picker; the next change in the box may open it again. */
     const isMentionDismissed = ref(false);
 
@@ -1154,6 +1161,12 @@
         const isOffered = source?.canMention || source?.isAllOffered || source?.isAllRefused === true;
         return isOffered && mentionQuery.value !== null && !isMentionDismissed.value && !props.isDisabled;
     });
+
+    /** The emoji a ":" query suggests, null while the caret ends none. */
+    const emojiFound = computed((): PickerEmoji[] | null => emojiQuery.value === null ? null : emojiMatching(props.emojiSource?.catalog ?? null, emojiQuery.value));
+
+    /** Only where something matches: a colon followed by other words is not a search, so nothing says it found none. */
+    const isEmojiListOpen = computed((): boolean => !!emojiFound.value?.length && !isMentionDismissed.value && !props.isDisabled);
 
     // #endregion Computed Values
 
@@ -1439,6 +1452,12 @@
         }
     }
 
+    /** The editor's ":" query after a change, whose picker a change may reopen as an @ query's. */
+    function onEmojiQuery(query: string | null): void {
+        isMentionDismissed.value = false;
+        emojiQuery.value = query;
+    }
+
     /** A format's button: the box makes the edit and takes focus back, the selection on what was formatted. */
     function onFormat(kind: FormatKind): void {
         formatStop.value = kind;
@@ -1478,6 +1497,12 @@
     /** A row was chosen: its chip and a space replace the @ query, which closes the picker. */
     function onMentionChoose(token: string, name: string, photoUrl: string | null): void {
         editor.value?.insertMention(token, name, photoUrl);
+    }
+
+    /** An emoji was chosen from the list: it takes the query's place, and is kept as recently used as the picker's are. */
+    function onEmojiListChoose(text: string, code: string): void {
+        editor.value?.insertEmoji(text);
+        emit("emojiChosen", code);
     }
 
     defineExpose({ editorElement });

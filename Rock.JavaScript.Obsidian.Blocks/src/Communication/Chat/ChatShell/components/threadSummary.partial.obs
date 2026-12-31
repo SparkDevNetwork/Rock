@@ -202,8 +202,9 @@
         return `Helped by ${names[0]}${extra}`;
     });
 
-    /** The pill has room for three faces. */
+    /** The pill has room for three faces. Someone blocked comes with no name or photo and has none here; the count keeps their replies. */
     const faces = computed((): AvatarPerson[] => (props.message.repliers ?? [])
+        .filter(person => !!(person.nick_name || person.last_name || person.avatar_url))
         .slice(0, 3)
         .map(person => ({
             name: [person.nick_name, person.last_name].filter(part => !!part).join(" "),

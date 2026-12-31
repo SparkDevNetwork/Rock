@@ -1319,6 +1319,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         asksTerms: terms.asks,
         fetch: options.fetch,
         onDownloadFailed: () => options.notify?.({ code: "download", text: "Couldn't download this file. Try again.", tone: "failure", icon: "alert" }),
+        onPhotoCopied: isCopied => options.notify?.(isCopied
+            ? { code: "photo-copied", text: "Photo copied", icon: "copy" }
+            : { code: "photo-copied", text: "Couldn't copy this photo. Try again.", tone: "failure", icon: "alert" }),
         isPostingLocked: channelId => channels.rowOf(channelId)?.can_post_code === "authz.leaders_only",
         onPostingClosed: refusePosting,
         whyClosed: channelId => rooms.isMember(channelId) && !state.lostRooms.includes(channelId)

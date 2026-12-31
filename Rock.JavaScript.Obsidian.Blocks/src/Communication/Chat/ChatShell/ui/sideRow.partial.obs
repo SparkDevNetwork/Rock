@@ -12,6 +12,7 @@
                 'is-browse': isBrowse,
                 'is-dimmed': isDimmed,
                 'is-marked': isMarked,
+                'is-held': isHeld,
                 'is-compact': isCompact,
                 'is-phone': isPhone
             }"
@@ -62,7 +63,7 @@
     align-items: center;
     width: 100%;
     height: 52px;
-    padding: 0 8px;
+    padding: 0 var(--chat-row-end-room, 8px) 0 8px;
     font: inherit;
     color: inherit;
     text-align: left;
@@ -70,9 +71,13 @@
     border: 0;
     border-radius: var(--chat-r-row);
     transition: background-color var(--chat-t-fast) var(--chat-ease-state);
+    /* A press held on a row, or a right-click, is the row's own, never a selection of its words. */
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
 .chat-row:hover,
+.chat-row.is-held,
 .chat-row.is-marked {
     --chat-row-fill: var(--chat-hover);
 }
@@ -114,8 +119,10 @@
     text-overflow: ellipsis;
 }
 
+/* A list that stands a button at the row's end sets --chat-row-ends to hidden, which gives it the time's and the badge's place, and the room the name leaves it. */
 .chat-row-time {
     flex: none;
+    visibility: var(--chat-row-ends, visible);
     font-size: var(--chat-fs-small);
     line-height: 20px;
     font-variant-numeric: tabular-nums;
@@ -144,6 +151,7 @@
 .chat-row-end {
     display: flex;
     flex: none;
+    visibility: var(--chat-row-ends, visible);
     align-items: center;
     justify-content: flex-end;
     min-width: 18px;
@@ -292,6 +300,12 @@
 
         /** The row Enter opens from the search over the list, washed as a hovered row is. */
         isMarked: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Washed as a hovered row while the pointer is on a button the list stands over it, or that row's menu is open. */
+        isHeld: {
             type: Boolean,
             default: false
         },

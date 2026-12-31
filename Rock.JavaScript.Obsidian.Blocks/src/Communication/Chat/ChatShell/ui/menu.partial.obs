@@ -249,12 +249,14 @@ a.chat-sheet-item:is(:hover, :focus) {
 </style>
 
 <script setup lang="ts">
-    import { computed, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
+    import { computed, onBeforeUnmount, onMounted, PropType, ref, shallowRef, watch } from "vue";
     import { newGuid } from "@Obsidian/Utility/guid";
     import Dot from "./dot.partial.obs";
     import Icon from "./icon.partial.obs";
     import IconButton from "./iconButton.partial.obs";
     import Popover from "./popoverSurface.partial.obs";
+    import { MenuPlace } from "./contextMenu.partial";
+    import { focusQuietly } from "./focusTrap.partial";
     import { usePopover } from "./popover.partial";
     import { useChatSession } from "../chatSession.partial";
 
@@ -372,16 +374,18 @@ a.chat-sheet-item:is(:hover, :focus) {
          * Where the menu opens from its button: below it at its end by default; above it at its
          * start, as at the foot of the chat, or at its end, as at the end of the composer's box; or
          * below it at its start, as for a button that leads a row, such as Browse channels' campus;
-         * or beside it with their feet level, as for a menu an item of another leads to.
+         * or beside it, for a menu an item of another leads to, with their feet level where that menu
+         * stands at the foot of the chat and their heads level anywhere else.
          */
         placement: {
-            type: String as PropType<"bottom-end" | "top-start" | "top-end" | "bottom-start" | "right-end">,
+            type: String as PropType<"bottom-end" | "top-start" | "top-end" | "bottom-start" | "right-end" | "right-start">,
             default: "bottom-end"
         },
 
         /**
          * The item of another menu this one opens beside, in place of a button of its own: null
-         * until it is first opened, and left out for a menu with its own button.
+         * until it is first opened, or for a menu only ever opened at a place; left out for a menu
+         * with its own button.
          */
         beside: {
             type: Object as PropType<HTMLElement | null>,
@@ -422,7 +426,16 @@ a.chat-sheet-item:is(:hover, :focus) {
         (e: "openChange", isOpen: boolean): void;
     }>();
 
+    /** A point in the window as the box a menu hangs from. */
+    function pointBox(point: MenuPlace["point"]): DOMRect | null {
+        return point && { x: point.x, y: point.y, left: point.x, right: point.x, top: point.y, bottom: point.y, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
+    }
+
     // #region Values
+
+    /** How far the menu stands off its button, and off the pointer that asked for it. */
+    const besideGapPx = 8;
+    const pointGapPx = 2;
 
     const session = useChatSession();
     const anchor = ref<InstanceType<typeof IconButton>>();
@@ -430,7 +443,11 @@ a.chat-sheet-item:is(:hover, :focus) {
     /** What holds a trigger of the screen's own, whose first element is the button. */
     const triggerHost = ref<HTMLElement>();
 
-    const anchorElement = computed((): HTMLElement | undefined => props.beside
+    /** What the menu was opened on by a right-click or by a button shared by many rows; null while its own control opens it. */
+    const place = shallowRef<MenuPlace | null>(null);
+
+    const anchorElement = computed((): HTMLElement | undefined => place.value?.owner
+        ?? props.beside
         ?? anchor.value?.buttonElement
         ?? (triggerHost.value?.firstElementChild as HTMLElement | null)
         ?? undefined);
@@ -438,7 +455,10 @@ a.chat-sheet-item:is(:hover, :focus) {
     // Beside its button, or a sheet on a phone. Escape, a press outside, Tab and the sheet's scrim
     // close it, as every popover closes; a choice closes it here, with focus back on the button.
     const pop = usePopover(anchorElement, ref<HTMLElement>(), {
-        placement: props.placement,
+        placement: () => place.value?.point ? "bottom-start" : props.placement,
+        offset: () => place.value?.point ? pointGapPx : besideGapPx,
+        virtualAnchor: () => pointBox(place.value?.point ?? null),
+        isAnchorOutside: () => !!place.value?.point,
         isSheet: () => props.isSheet ?? session.isPhone.value
     });
 
@@ -530,7 +550,14 @@ a.chat-sheet-item:is(:hover, :focus) {
 
     // #region Functions
 
+    /** Opens it from its own control. */
     async function open(at: "first" | "last" = "first"): Promise<void> {
+        place.value = null;
+        await show(at);
+    }
+
+    /** Draws it where it was asked and puts focus on its first item, or its last. */
+    async function show(at: "first" | "last"): Promise<void> {
         if (!await pop.open()) {
             return;
         }
@@ -540,6 +567,17 @@ a.chat-sheet-item:is(:hover, :focus) {
         const items = menuItems();
         const checked = at === "first" ? items.find(item => item.getAttribute("aria-checked") === "true") : undefined;
         (checked ?? items[at === "first" ? 0 : items.length - 1])?.focus();
+    }
+
+    /**
+     * Opens it where a right-click asked, or beside a button many rows share, in place of its own
+     * control. Its owner takes focus first, with no tip, so focus comes back there however it closes.
+     */
+    async function openAt(at: MenuPlace): Promise<void> {
+        pop.close();
+        place.value = at;
+        focusQuietly(at.owner, { preventScroll: true });
+        await show("first");
     }
 
     function menuItems(): HTMLElement[] {
@@ -574,6 +612,13 @@ a.chat-sheet-item:is(:hover, :focus) {
 
     watch(isOpen, open => emit("openChange", open));
 
+    // An item that goes while the menu is open, as one found not to apply, never takes focus with it.
+    watch(() => props.items, () => {
+        if (isOpen.value && document.activeElement === document.body) {
+            menuItems()[0]?.focus();
+        }
+    }, { flush: "post" });
+
     // #endregion Watchers
 
     // #region Lifecycle Hooks
@@ -596,5 +641,5 @@ a.chat-sheet-item:is(:hover, :focus) {
 
     // Opened from outside by what a choice led to, as Back from the picker that took the menu's place,
     // and closed by a choice made in the menu one of its items led to.
-    defineExpose({ buttonElement, open, close });
+    defineExpose({ buttonElement, open, openAt, close });
 </script>

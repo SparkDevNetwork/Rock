@@ -357,7 +357,8 @@ export function isReadByOwnLast(row: Pick<SidebarRow, "last_message_is_own" | "l
 export function createChannelStore(dependencies: ChannelStoreDependencies): ChannelStore {
     const store = reactive({
         rows: [] as SidebarRow[],
-        listed: computed((): SidebarRow[] => store.rows.filter(row => row.channel_id !== store.previewChannelId || row.room_kind === "channel")),
+        listed: computed((): SidebarRow[] => store.rows.filter(row => (row.channel_id !== store.previewChannelId || row.room_kind === "channel")
+            && (!row.hidden || row.channel_id === store.activeChannelId))),
         loadState: "loading" as SidebarLoadState,
         hasLanded: false,
         activeChannelId: null as string | null,

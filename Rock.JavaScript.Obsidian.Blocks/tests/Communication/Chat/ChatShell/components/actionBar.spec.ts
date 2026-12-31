@@ -43,7 +43,7 @@
 // only while it shows. A quick reaction is read "React with thumbs up" or "Remove your thumbs up";
 // Add reaction is read "More reactions" and opens the picker; the separator between the reactions
 // and the tools is data-testid="action-bar-separator". The column is the nearest element marked
-// data-chat-scroller, narrow at 560px wide or less.
+// data-chat-scroller; the bar takes the widest form that fits the room it has there.
 import { mount, VueWrapper } from "@vue/test-utils";
 import { readFileSync } from "fs";
 import { join } from "path";
@@ -735,38 +735,6 @@ describe("the bar's quick reactions", () => {
     });
 });
 
-// The thread drawer, or a feed squeezed by a panel: the bar keeps one quick reaction and drops
-// the separator, so it fits the narrower column.
-describe("the bar in a narrow column", () => {
-    async function shownIn(columnWidth: number): Promise<VueWrapper> {
-        const scroller = document.createElement("div");
-        scroller.setAttribute("data-chat-scroller", "");
-        scroller.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: columnWidth, bottom: 600, width: columnWidth, height: 600, toJSON: () => ({}) }) as DOMRect;
-        const host = document.createElement("div");
-        scroller.append(host);
-        document.body.append(scroller);
-
-        wrapper = mount(ActionBar, { props: { message: message(), isShown: true, favorites }, attachTo: host });
-        await settle();
-        await settle();
-        return wrapper;
-    }
-
-    test("of 560px or less keeps only the first quick reaction and no separator", async () => {
-        const w = await shownIn(560);
-
-        expect(toolLabels(w)).toEqual(["React with thumbs up", "More reactions", "Reply in thread", "Quote", "More actions"]);
-        expect(w.find("[data-testid='action-bar-separator']").exists()).toBe(false);
-    });
-
-    test("wider than 560px keeps all three", async () => {
-        const w = await shownIn(561);
-
-        expect(toolLabels(w)).toEqual([...reactionLabels, "Reply in thread", "Quote", "More actions"]);
-        expect(w.find("[data-testid='action-bar-separator']").exists()).toBe(true);
-    });
-});
-
 /** The bar's style rules outside any at-rule, by selector, each as its declarations. */
 function barRules(): Map<string, Record<string, string>> {
     const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/actionBar.partial.obs"), "utf8").replace(/\r\n/g, "\n");
@@ -1011,19 +979,19 @@ describe("the bar beside a bubble", () => {
         expect(standing(above, tight, true)).toBe("over");
     });
 
-    test("in a narrow column never takes more than the first quick reaction, beside or over", async () => {
-        const roomy = { left: 60, right: 200, top: 200 };
-        const beside = await shownBeside(roomy, false, 560);
-        expect(toolLabels(beside)[0]).toBe("React with thumbs up");
-        expect(toolLabels(beside)[1]).toBe("More reactions");
+    // The thread drawer, or a feed squeezed by a panel: the form is the room's, never the column's.
+    test.each([320, 440, 560])("in a column %ipx wide keeps all three quick reactions wherever they fit, beside or over", async columnWidth => {
+        const roomy = { left: 20, right: columnWidth - (full + gap + inset), top: 200 };
+        const beside = await shownBeside(roomy, false, columnWidth);
+        expect(toolLabels(beside)).toEqual([...reactionLabels, "Reply in thread", "Quote", "More actions"]);
         expect(standing(beside, roomy)).toBe("beside");
         beside.unmount();
         document.body.innerHTML = "";
 
-        const tight = { left: 60, right: 560 - inset, top: 200 };
-        const above = await shownBeside(tight, false, 560);
+        const tight = { left: 20, right: columnWidth - inset, top: 200 };
+        const above = await shownBeside(tight, false, columnWidth);
         expect(standing(above, tight)).toBe("over");
-        expect(toolLabels(above)[1]).toBe("More reactions");
+        expect(toolLabels(above)).toEqual([...reactionLabels, "Reply in thread", "Quote", "More actions"]);
     });
 
     test("a bubble beside which it fits is not dropped near the column's top, since it never rises over the bubble", async () => {
@@ -1117,7 +1085,7 @@ describe("the bar beside a bubble", () => {
         // narrows the column under a still pointer: no scroll and no window resize happens, only
         // the column's size changes. The box goes with its row's new end and takes the narrow
         // column's form, never left at the old end, over the panel now drawn there.
-        test.each(["row", "bar"])("follows its row and takes the narrow form as the column shrinks under the %s", async target => {
+        test.each(["row", "bar"])("follows its row and takes a narrower form once the column no longer holds the wide one, under the %s", async target => {
             const watched: { callback: ResizeObserverCallback, targets: Element[] }[] = [];
             const was = window.ResizeObserver;
             window.ResizeObserver = class {
@@ -1166,9 +1134,9 @@ describe("the bar beside a bubble", () => {
                     await wrapper.get("[data-testid='message-box']").trigger("pointerover");
                     (wrapper.get("[aria-label='Reply in thread']").element as HTMLElement).focus();
                 }
-                // The thread panel takes the column's right part: the column and its row end at 520.
-                width = 520;
-                row.right = 520;
+                // The thread panel takes the column's right part: the column and its row end a pixel short of the wide form.
+                width = full + 2 * inset + endInset - 1;
+                row.right = width;
                 for (const { callback, targets } of watched.filter(entry => entry.targets.includes(scroller))) {
                     callback(targets.map(target => ({ target, contentRect: target.getBoundingClientRect() }) as unknown as ResizeObserverEntry), {} as ResizeObserver);
                 }

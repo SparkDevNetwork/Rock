@@ -33,6 +33,7 @@ import { computed, ComputedRef, inject, InjectionKey, onScopeDispose, provide, r
 import { PickerSource } from "../components/emojiPicker.partial.obs";
 import { ChatShell } from "../shell.partial";
 import { ColumnKind, TimelineMessage } from "../types.partial";
+import { MenuPlace, useContextMenu } from "../ui/contextMenu.partial";
 import { isFloatingLayerOpen } from "../ui/popover.partial";
 import { isKeyboardFocus } from "../ui/tooltip.partial";
 import { topIn } from "./useNewestEnd.partial";
@@ -49,6 +50,9 @@ export type ActionBarDock = {
 
     /** The bar's handlers for the row's message. */
     handlers: Record<string, (...args: never[]) => void>;
+
+    /** Opens the message's sheet for what was asked on, where the row acts from a sheet; false where it acts from the bar. */
+    askSheet?: (target: Element) => boolean;
 };
 
 /** One column's box, and the handlers its scroller binds. */
@@ -81,6 +85,9 @@ export type ColumnActionBar = {
     onScroll: () => void;
     onFocusIn: (event: FocusEvent) => void;
     onFocusOut: (event: FocusEvent) => void;
+
+    /** Where a right-click asked for the menu of the message the box is on, until the box has opened it there. */
+    menuAt: ShallowRef<MenuPlace | null>;
 
     /** The box reports its menu or its picker holding it, and letting go. */
     onHoldChange: (isHeld: boolean) => void;
@@ -345,6 +352,23 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
     }
 
     const box = ref<HTMLElement>();
+    const menuAt = shallowRef<MenuPlace | null>(null);
+
+    // A right-click on a message opens the menu its bar's More opens, at the pointer: the bar goes
+    // to that message and its menu opens there. A person named in it answers with their own menu.
+    useContextMenu(computed(() => timingElement() as HTMLElement | null | undefined), {
+        ownerOf: target => {
+            const row = target.closest("[data-person-opener]") ? null : target.closest<HTMLElement>("[data-message-id]");
+            return row && docks.has(Number(row.dataset.messageId)) ? row : null;
+        },
+        onAsk: (place, target) => {
+            const messageId = Number(place.owner.dataset.messageId);
+            if (!docks.get(messageId)?.askSheet?.(target)) {
+                show(messageId);
+                menuAt.value = place;
+            }
+        }
+    });
 
     /** The message the pointer is over, or the one a keyboard reached. */
     let hotId: number | null = null;
@@ -575,7 +599,7 @@ export function useActionBar(timingElement: () => Element | null | undefined): C
         }
     });
 
-    const bar: ColumnActionBar = { dock, isShown, isOn, isInstant, box, offer, withdraw, onPointerOver, onPointerLeave, onPointerMove, onScroll, onFocusIn, onFocusOut, onHoldChange, stop };
+    const bar: ColumnActionBar = { dock, isShown, isOn, isInstant, box, menuAt, offer, withdraw, onPointerOver, onPointerLeave, onPointerMove, onScroll, onFocusIn, onFocusOut, onHoldChange, stop };
     provide(actionBarKey, bar);
     return bar;
 }

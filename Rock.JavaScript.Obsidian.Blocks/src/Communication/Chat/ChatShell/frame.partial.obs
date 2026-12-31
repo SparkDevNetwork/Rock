@@ -80,6 +80,7 @@
                                 :heldUnreadId="shell.channels.heldUnreadId"
                                 :isCompact="shell.prefs.state.sidebar.sidebar_density === 'compact'"
                                 :searchPeople="shell.directMessages.search"
+                                :isWritten="shell.drafts.isWritten"
                                 @activity="onListPanel('activity')"
                                 @select="onSelect"
                                 @status="onStatusChoice"
@@ -90,7 +91,9 @@
                                 @retry="shell.channels.retryLoad"
                                 @markAll="shell.markAll.ask"
                                 @markAllConfirm="shell.markAll.confirm"
-                                @markAllCancel="shell.markAll.cancel">
+                                @markAllCancel="shell.markAll.cancel"
+                                @markRead="shell.markAll.readOne"
+                                @choice="onRoomChoice">
                     <template #waiting>
                         <AiWaiting v-if="aiLine" :message="aiLine" :title="aiLineTitle" :now="aiNow" @open="onAiLine" />
                     </template>
@@ -163,8 +166,8 @@
                                 @members="onListPanel('members')"
                                 @membersIntent="activeChannelId && shell.members.readAhead(activeChannelId)"
                                 @turnOnPush="onTurnOnPush"
-                                @notify="onRoomChoice({ kind: 'notify', mode: $event })"
-                                @star="onRoomChoice({ kind: 'star' })"
+                                @notify="onRoomChoice(activeChannelId, { kind: 'notify', mode: $event })"
+                                @star="onRoomChoice(activeChannelId, { kind: 'star' })"
                                 @back="stepBack"
                                 @person="onMessageAction($event, null)"
                                 @details="openDetails" />
@@ -768,6 +771,9 @@
                          @unblock="onCardUnblock"
                          @report="onCardReport" />
 
+            <!-- A person's menu, by a right-click on their name, face or mention anywhere in the frame; a phone's tap opens their profile. -->
+            <Menu ref="personMenu" label="Person" :items="personMenuItems" :beside="null" @select="onPersonMenu" />
+
             <!-- A phone's details, a sheet, kept mounted while the room's facts are held so closing plays its exit. -->
             <ConversationDetails v-if="detailsView && (isPhone || isDetailsOpen)"
                                  v-bind="detailsView"
@@ -1241,6 +1247,8 @@
     import ChatSettings from "./components/chatSettings.partial.obs";
     import ScheduledPanel from "./components/scheduledPanel.partial.obs";
     import InlineNotice from "./ui/inlineNotice.partial.obs";
+    import Menu from "./ui/menu.partial.obs";
+    import { useContextMenu } from "./ui/contextMenu.partial";
     import Button from "./ui/button.partial.obs";
     import Dot from "./ui/dot.partial.obs";
     import { useLaterClock } from "./sendLater.partial";
@@ -1297,7 +1305,7 @@
     import { provideChatSession } from "./chatSession.partial";
     import { useComputerChoices } from "./composables/useComputerChoices.partial";
     import { useDesktopApp } from "./composables/useDesktopApp.partial";
-    import { useMotionAttribute } from "./ui/viewport.partial";
+    import { isHoverless, useMotionAttribute } from "./ui/viewport.partial";
     import { createBackStack } from "./composables/useBackStack.partial";
     import { isHeldByConnection } from "./connection.partial";
     import { unlinkedAddressOf } from "./messageLink.partial";
@@ -1799,13 +1807,24 @@
      */
     const {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers, personMenuItems, onPersonAsked, onPersonMenu,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,
         canReportAlsoBlock, reportReturnTarget, onCancelReport, onConfirmReport,
         forwardReturnTarget
     } = useOverlaysView({ shell, activeChannelId, personAliasGuid, rootElement, frame, openReactionPicker, closeReactionPicker, showNotice, churchName: organizationName });
+
+    /** The one menu a right-click on anybody named in the frame opens. */
+    const personMenu = ref<InstanceType<typeof Menu>>();
+    const isScreenHoverless = isHoverless();
+    useContextMenu(rootElement, {
+        ownerOf: target => isPhone.value || isScreenHoverless ? null : target.closest<HTMLElement>("[data-person-opener]"),
+        onAsk: place => {
+            onPersonAsked(place.owner);
+            void personMenu.value?.openAt(place);
+        }
+    });
 
     /** The open conversation's details, drawn in the panel or in a phone's sheet; null until its facts are read. */
     const detailsView = computed(() => {
@@ -1858,9 +1877,9 @@
         leave: onLeave,
         rename: onRename,
         typeName: onTypeName,
-        notify: (mode: NotifyMode) => onRoomChoice({ kind: "notify", mode, isFromMenu: false }),
-        star: (isStarred: boolean) => onRoomChoice({ kind: "star", isStarred, isFromMenu: false }),
-        hide: (isHidden: boolean) => onRoomChoice({ kind: "hide", isHidden })
+        notify: (mode: NotifyMode) => onRoomChoice(activeChannelId.value, { kind: "notify", mode, isFromMenu: false }),
+        star: (isStarred: boolean) => onRoomChoice(activeChannelId.value, { kind: "star", isStarred, isFromMenu: false }),
+        hide: (isHidden: boolean) => onRoomChoice(activeChannelId.value, { kind: "hide", isHidden })
     };
 
     const {

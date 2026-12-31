@@ -18,8 +18,8 @@
                     as the picker closes, unless a row was chosen or it never showed.
                 -->
                 <template v-if="drawnRows.length > 0">
-                    <div v-if="hasPeopleDrawn" class="chat-mention-head chat-section-label" aria-hidden="true">People in this {{ place }}</div>
-                    <div :id="listId" class="chat-mention-list" role="listbox" aria-label="People to mention">
+                    <div v-if="hasHeading" class="chat-mention-head chat-section-label" aria-hidden="true">{{ emoji ? "Emoji" : `People in this ${place}` }}</div>
+                    <div :id="listId" class="chat-mention-list" role="listbox" :aria-label="listLabel">
                         <button v-for="(row, index) in drawnRows"
                                 :id="`${listId}-${index}`"
                                 :key="row.token"
@@ -33,17 +33,22 @@
                                 @mousedown.prevent
                                 @click="choose(row)">
                             <span v-if="row.isAll" class="chat-all-mark" :style="{ '--chat-all-mark-s': `${faceSize}px` }" aria-hidden="true"><Icon name="users" size="xs" /></span>
+                            <span v-else-if="row.emoji" class="chat-mention-glyph" aria-hidden="true">
+                                <img v-if="!row.emoji.emoji && row.emoji.image_url" :src="row.emoji.image_url" alt="" />
+                                <template v-else>{{ row.emoji.emoji }}</template>
+                            </span>
                             <Avatar v-else :people="[{ name: row.name, photoUrl: row.photoUrl }]" :size="faceSize" />
                             <span class="chat-mention-main">
                                 <b>{{ row.isAll ? "@all" : row.name }}</b>
                                 <span v-if="row.isAll">Notify everyone in this {{ place }}</span>
+                                <span v-else-if="row.emoji">:{{ row.emoji.code }}:</span>
                                 <span v-else-if="row.campus" data-testid="mention-option-campus">{{ row.campus }}</span>
                             </span>
                         </button>
                     </div>
                 </template>
 
-                <div v-else-if="!isAwaitingAnswer" :id="listId" role="listbox" aria-label="People to mention" class="chat-mention-empty">{{ notice ?? `No one in this ${place} matches.` }}</div>
+                <div v-else-if="!isAwaitingAnswer" :id="listId" role="listbox" :aria-label="listLabel" class="chat-mention-empty">{{ notice ?? `No one in this ${place} matches.` }}</div>
                 <div v-if="notice && drawnRows.length > 0" class="chat-mention-empty">{{ notice }}</div>
             </div>
         </Transition>
@@ -107,6 +112,22 @@
     background: var(--chat-brand-tint);
 }
 
+/* An emoji in a face's place, as wide as one, so its name starts where a person's does. */
+.chat-mention-glyph {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    font-size: var(--chat-emoji-md);
+    line-height: 1;
+}
+
+.chat-mention-glyph img {
+    width: 1em;
+    height: 1em;
+    object-fit: contain;
+}
+
 .chat-mention-main {
     display: flex;
     flex: 1;
@@ -135,6 +156,7 @@
 <script setup lang="ts">
     import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import { MentionPerson } from "../types.partial";
+    import type { PickerEmoji } from "./emojiPicker.partial.obs";
     import { peopleSearchFailed } from "../errors.partial";
     import { personName } from "../ui/face.partial";
     import Avatar from "../ui/avatar.partial.obs";
@@ -173,6 +195,9 @@
 
         /** The person's campus by name, as New message's people rows name it; empty for none. */
         campus: string;
+
+        /** The emoji a row of the emoji list puts in the box, drawn in a face's place. */
+        emoji?: PickerEmoji;
     };
 
     // #endregion Types
@@ -209,6 +234,12 @@
         people: {
             type: Array as PropType<MentionPerson[]>,
             default: () => []
+        },
+
+        /** The emoji whose codes match what was typed after a colon, listed in place of people; null for an @ query. */
+        emoji: {
+            type: Array as PropType<PickerEmoji[] | null>,
+            default: null
         },
 
         /** Whether the @all row leads the list. */
@@ -251,6 +282,8 @@
     const emit = defineEmits<{
         /** A row was chosen: its token, and the name and photo its chip shows. */
         (e: "choose", token: string, name: string, photoUrl: string | null): void;
+        /** An emoji was chosen: what goes in the box, the character or an image emoji's code, and its code. */
+        (e: "chooseEmoji", text: string, code: string): void;
         /** An Enter pressed before the answer, which found nobody, so it means what it does in the box. */
         (e: "enter", event: KeyboardEvent): void;
         /** Escape, a press outside the picker and its editor, or Tab with nothing to choose. */
@@ -323,6 +356,10 @@
     const campusNames = computed((): Readonly<Record<string, string>> => session.campusNames?.value ?? {});
 
     const rows = computed((): PickerRow[] => {
+        if (props.emoji) {
+            return props.emoji.map(item => ({ token: item.code, name: capitalized(item.label), photoUrl: null, isAll: false, campus: "", emoji: item }));
+        }
+
         const people = props.people.map(person => ({
             token: `<@${person.person_alias_guid}>`,
             name: personName(person),
@@ -342,7 +379,10 @@
 
     const drawnRows = computed((): PickerRow[] => isHoldingLastRows.value ? lastRows.value : rows.value);
 
-    const hasPeopleDrawn = computed((): boolean => drawnRows.value.some(row => !row.isAll));
+    /** Whether the list is named over its rows: not over the @all row alone. */
+    const hasHeading = computed((): boolean => drawnRows.value.some(row => !row.isAll));
+
+    const listLabel = computed((): string => props.emoji ? "Emoji to insert" : "People to mention");
 
     /** Whether closing plays the way out: not after a choice, which the chip answers at once, nor for a picker never shown. */
     const isWayOutPlayed = computed((): boolean => !isChosen.value && !props.isAwaitingFirstAnswer);
@@ -392,7 +432,16 @@
 
     function choose(row: PickerRow): void {
         isChosen.value = true;
+        if (row.emoji) {
+            // an image emoji has no character to put in the text, so it goes in as the code the message draws it from
+            emit("chooseEmoji", row.emoji.emoji ?? `:${row.emoji.code}:`, row.emoji.code);
+            return;
+        }
         emit("choose", row.token, row.name, row.photoUrl);
+    }
+
+    function capitalized(text: string): string {
+        return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
     /** Marks the editor as this picker's combobox, pointing at the active row. */

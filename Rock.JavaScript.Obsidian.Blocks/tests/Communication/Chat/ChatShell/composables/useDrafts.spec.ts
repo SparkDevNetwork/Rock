@@ -984,3 +984,26 @@ test("a refused time keeps a returned caption with the draft through reload and 
     expect(drafts(storage).of(team).text).toBe("Original words\n\nReturned caption");
     third.stop();
 });
+
+describe("whether a conversation's box holds words", () => {
+    test("counts its own box alone, one kept on the device before this page included, and follows what is typed", () => {
+        const storage = memoryStorage();
+        const before = drafts(storage);
+        before.write(youth, "See you at six");
+        before.flush();
+
+        const d = drafts(storage);
+        const seen: boolean[][] = [];
+        const stop = watchEffect(() => seen.push([d.isWritten(team), d.isWritten(youth)]), { flush: "sync" });
+        expect(seen).toEqual([[false, true]]);
+
+        d.write(team, "Bring the");
+        d.write(team, "Bring the keys");
+        // a key past the first draws nothing again
+        expect(seen).toEqual([[false, true], [true, true]]);
+
+        d.write(team, "");
+        expect(seen[seen.length - 1]).toEqual([false, true]);
+        stop();
+    });
+});

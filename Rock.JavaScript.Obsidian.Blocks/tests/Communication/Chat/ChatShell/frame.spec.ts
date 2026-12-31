@@ -11331,3 +11331,79 @@ describe("chat closed to everybody", () => {
         expect(document.querySelector(".alert")).not.toBeNull();
     });
 });
+
+// Right-clicks in the conversation, through the whole frame: a message's menu is its bar's own, a
+// person's is the frame's, and neither opens anything by itself.
+describe("a right-click in the conversation", () => {
+    const annaGuid = "a0000002-0000-4000-8000-000000000000";
+    const answer = { person_alias_guid: annaGuid, nick_name: "Anna", last_name: "Kim", avatar_url: null, is_self: false, is_leader: false, details: null, can_message: true, dm_channel_id: dmAnna.channel_id };
+
+    async function opened(): Promise<VueWrapper> {
+        const w = await mountBlock(1200);
+        await openRow(w, team.channel_id);
+        timelineOf(team.channel_id).messages.push(storedMessage(40));
+        await settle();
+        return w;
+    }
+
+    async function rightClick(target: Element): Promise<void> {
+        target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 300, clientY: 200 }));
+        for (let i = 0; i < 6; i++) {
+            await settle();
+        }
+    }
+
+    function menuItems(): HTMLElement[] {
+        return Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']"));
+    }
+
+    function choose(words: string): void {
+        menuItems().find(item => item.textContent?.trim() === words)!.click();
+    }
+
+    const nameOf = (w: VueWrapper): HTMLElement => w.get("[data-message-id='40'] [data-person-opener]").element as HTMLElement;
+
+    test("on a message opens the menu its bar's More opens, on that message", async () => {
+        const w = await opened();
+
+        await rightClick(w.get("[data-message-id='40'] [data-testid='message-body']").element);
+
+        const labels = menuItems().map(item => item.textContent?.trim());
+        expect(labels).toContain("Copy text");
+        expect(labels).not.toContain("View profile");
+    });
+
+    test("on a person offers Message and View profile, and reads nothing out until one is chosen", async () => {
+        const w = await opened();
+        profileOf().readPerson.mockResolvedValue({ ok: true, person: answer });
+
+        await rightClick(nameOf(w));
+
+        expect(menuItems().map(item => item.textContent?.trim())).toEqual(["Message", "View profile"]);
+        expect(profileOf().openCard).not.toHaveBeenCalled();
+
+        choose("View profile");
+        await settle();
+        expect(profileOf().openCard).toHaveBeenCalledWith(annaGuid, team.channel_id);
+    });
+
+    test("Message opens the conversation the two already have", async () => {
+        const w = await opened();
+        profileOf().readPerson.mockResolvedValue({ ok: true, person: answer });
+
+        await rightClick(nameOf(w));
+        choose("Message");
+        await settle();
+
+        expect(mockShell!.selectChannel).toHaveBeenLastCalledWith(dmAnna.channel_id);
+    });
+
+    test("offers no Message to someone whose profile says the two may not write", async () => {
+        const w = await opened();
+        profileOf().readPerson.mockResolvedValue({ ok: true, person: { ...answer, can_message: false } });
+
+        await rightClick(nameOf(w));
+
+        expect(menuItems().map(item => item.textContent?.trim())).toEqual(["View profile"]);
+    });
+});

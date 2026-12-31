@@ -1,6 +1,6 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-attach" :class="{ 'is-strip': !!tray, 'is-own': isOwn }">
+    <div ref="rootElement" class="chat-attach" :class="{ 'is-strip': !!tray, 'is-own': isOwn }">
         <template v-if="tray">
             <div v-if="tray.files.length > 0 || tray.notice" class="chat-attach-strip" data-testid="attachment-strip">
                 <div v-for="file in tray.files"
@@ -167,6 +167,7 @@
                        :href="isPending ? undefined : linkOf(item)?.downloadUrl ?? undefined"
                        :rel="isPending || !linkOf(item)?.downloadUrl ? undefined : 'noopener'"
                        :aria-label="isPending || !linkOf(item)?.downloadUrl ? undefined : `Download ${item.name}, ${formatFileSize(item.size)}`"
+                       :data-file-id="item.id"
                        @click="downloads.follow($event, item)"
                        @auxclick="downloads.follow($event, item)"
                        @pointerenter="downloads.renew(item)"
@@ -181,6 +182,9 @@
             </component>
 
             <PhotoViewer ref="viewer" :photos="images" :isPending="isPending" />
+
+            <!-- A photo's or a file's own menu, by a right-click; drawn from the first one asked for. -->
+            <Menu v-if="asked" ref="menu" :label="`Actions for ${asked.item.name}`" :items="menuItems" :beside="null" @select="onMenuSelect" />
         </template>
     </div>
 </template>
@@ -620,10 +624,13 @@ a.chat-attach-file:focus-visible {
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, onBeforeUnmount, PropType, reactive, ref, watch } from "vue";
+    import { computed, inject, nextTick, onBeforeUnmount, PropType, reactive, ref, shallowRef, watch } from "vue";
+    import { useChatSession } from "../chatSession.partial";
     import { fileOpenerKey } from "../../ChatReports/fileOpener.partial";
-    import { AttachmentLink, attachmentViewsKey, AttachmentTray, formatFileSize, isStoredPreview, photoSource, TrayFile, useFileDownloads } from "../composables/useAttachments.partial";
-    import { useIsMotionReduced } from "../ui/viewport.partial";
+    import { AttachmentLink, attachmentViewsKey, AttachmentTray, canCopyPhotos, canOpenFile, formatFileSize, isStoredPreview, photoSource, TrayFile, useFileDownloads } from "../composables/useAttachments.partial";
+    import { useContextMenu } from "../ui/contextMenu.partial";
+    import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import { isHoverless, useIsMotionReduced } from "../ui/viewport.partial";
     import { AttachmentItem, FileItem, GifItem, isGifItem } from "../types.partial";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -691,6 +698,16 @@ a.chat-attach-file:focus-visible {
 
     // The cards' download links, renewed as they are reached and held while a link is fresh-signed.
     const downloads = useFileDownloads(views, () => props.isPending);
+
+    const { isPhone } = useChatSession();
+    const rootElement = ref<HTMLElement>();
+
+    /** The photo or file a right-click asked about, with what it was asked on. */
+    const asked = shallowRef<{ item: FileItem, owner: HTMLElement } | null>(null);
+    const menu = ref<InstanceType<typeof Menu>>();
+
+    /** A touch screen acts from the message's sheet, which offers what it holds first. */
+    const isScreenHoverless = isHoverless();
 
     /** The photo viewer the tiles open. */
     const viewer = ref<{ open: (photoId: string) => void }>();
@@ -776,9 +793,70 @@ a.chat-attach-file:focus-visible {
 
     const gridStyle = computed((): Record<string, string> | undefined => images.value.length === 1 ? { width: singleStyle.value.width } : undefined);
 
+    const menuItems = computed((): MenuItem[] => {
+        const item = asked.value?.item;
+        if (!item) {
+            return [];
+        }
+
+        const download: MenuItem = { key: "download", label: "Download", icon: "download" };
+        if (item.kind === "image") {
+            return [
+                { key: "open", label: "Open photo", icon: "monitor" },
+                download,
+                ...(canCopyPhotos() ? [{ key: "copy", label: "Copy photo", icon: "copy" }] : [])
+            ];
+        }
+
+        // a link, so the browser opens the tab itself
+        const url = canOpenFile(item) ? linkOf(item)?.url : null;
+        return [...(url ? [{ key: "view", label: "Open file", icon: "monitor", href: url }] : []), download];
+    });
+
     // #endregion Computed Values
 
+    useContextMenu(rootElement, {
+        isLink: true,
+        ownerOf: target => {
+            const owner = isPhone.value || isScreenHoverless ? null : target.closest<HTMLElement>("button[data-attachment-id], a[data-file-id]");
+            const item = owner && fileOf(owner);
+            return item && !props.isPending && !linkOf(item)?.isUnavailable ? owner : null;
+        },
+        onAsk: async place => {
+            const item = fileOf(place.owner);
+            if (item) {
+                downloads.renew(item);
+                asked.value = { item, owner: place.owner };
+                await nextTick();
+                void menu.value?.openAt(place);
+            }
+        }
+    });
+
     // #region Event Handlers
+
+    function onMenuSelect(key: string): void {
+        const { item, owner } = asked.value ?? {};
+        if (!item) {
+            return;
+        }
+
+        if (key === "open") {
+            viewer.value?.open(item.id);
+        }
+        else if (key === "copy") {
+            void views?.links.copyPhoto(item);
+        }
+        else if (key === "download") {
+            // a file's card is its download, so the choice is a press on it
+            if (item.kind === "file") {
+                owner?.click();
+            }
+            else {
+                void views?.links.download(item);
+            }
+        }
+    }
 
     function onPhotoError(item: FileItem): void {
         if (props.isPending || !views?.links.photoFailed(item)) {
@@ -854,6 +932,12 @@ a.chat-attach-file:focus-visible {
         catch {
             // a browser with no media playback keeps the still
         }
+    }
+
+    /** The photo or file a tile or a card draws. */
+    function fileOf(owner: HTMLElement): FileItem | null {
+        const id = owner.dataset.attachmentId ?? owner.dataset.fileId;
+        return [...images.value, ...files.value].find(item => item.id === id) ?? null;
     }
 
     function linkOf(item: FileItem): AttachmentLink | null {

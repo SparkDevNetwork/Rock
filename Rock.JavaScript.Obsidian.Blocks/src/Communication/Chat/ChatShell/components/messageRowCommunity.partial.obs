@@ -32,6 +32,7 @@
                         type="button"
                         class="chat-cm-av chat-person-opener"
                         data-testid="sender-avatar"
+                        :data-person-opener="view.authorGuid"
                         :aria-label="view.displayName"
                         @click="on.author"><Avatar :people="[view.face]" :size="faceSize" /></button>
                 <span v-else class="chat-cm-av"><Avatar :people="[view.face]" :size="faceSize" /></span>
@@ -48,6 +49,7 @@
                                class="chat-cm-name"
                                :class="{ 'chat-person-opener': !!view.authorGuid }"
                                data-testid="sender-name"
+                               :data-person-opener="view.authorGuid || undefined"
                                @click="view.authorGuid && on.author($event)">{{ view.displayName }}</component>
                     <Badge v-if="isBotShown" tone="tag" label="Bot" isSpoken class="chat-cm-pill" data-testid="bot-pill" />
                     <Badge v-else-if="view.isHead && isLeaderShown" tone="tag" label="Leader" isSpoken class="chat-cm-pill" data-testid="leader-pill" />

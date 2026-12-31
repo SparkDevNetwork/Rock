@@ -13,6 +13,7 @@
                        :type="view.authorGuid ? 'button' : undefined"
                        :class="{ 'chat-person-opener': !!view.authorGuid }"
                        data-testid="sender-name"
+                       :data-person-opener="view.authorGuid || undefined"
                        @click="view.authorGuid && on.author($event)">{{ view.displayName }}</component>
         </div>
         <button v-if="view.isThreadReply"
@@ -31,6 +32,7 @@
                             type="button"
                             class="chat-person-opener"
                             data-testid="sender-avatar"
+                            :data-person-opener="view.authorGuid"
                             :aria-label="view.displayName"
                             @click="on.author"><Avatar :people="[view.face]" :size="34" class="chat-msg-face-pile" /></button>
                     <Avatar v-else :people="[view.face]" :size="34" class="chat-msg-face-pile" />

@@ -131,56 +131,77 @@
                         the ones not listed, a row of the list's keys like the rooms. Each row is the
                         shared sidebar row: its face column holds a channel's tile, a person's face or
                         a group's mark; beside its name, a person's status in words, heard before the
-                        time, a private channel's lock and the muted mark; at its end, the mention
-                        badge or the dot.
+                        time, a private channel's lock, the pencil of a draft and the muted mark; at
+                        its end, the mention badge or the dot.
                     -->
                     <TransitionGroup moveClass="chat-move" :css="false">
-                        <SideRow v-for="row in section.rows"
-                                 :key="row.channel_id"
-                                 :name="row.title"
-                                 :time="timeOf(row)"
-                                 :preview="row.preview_line"
-                                 :isOneLine="isOneLine(row)"
-                                 :isCurrent="isActive(row) && !isBrowseOpen && !isNewMessageOpen"
-                                 :isUnread="isUnread(row)"
-                                 :isMuted="isMuted(row)"
-                                 :isMention="mentionsOf(row) > 0"
-                                 :isOut="!row.is_member"
-                                 :isMarked="row.channel_id === markedKey"
-                                 :isCompact="isCompact"
-                                 :hitRef="listKeys.itemRef(row.channel_id)"
-                                 data-testid="channel-row"
-                                 data-focus-stop="row"
-                                 v-bind="listKeys.itemAttrs(row.channel_id)"
-                                 :data-channel-id="row.channel_id"
-                                 :data-layout="lookOf(row)"
-                                 :data-unread="isUnread(row) ? 'true' : 'false'"
-                                 :data-muted="isMuted(row) ? 'true' : 'false'"
-                                 :data-mentioned="mentionsOf(row) > 0 ? 'true' : 'false'"
-                                 @mouseenter="onRowEnter($event, row.title)"
-                                 @mouseleave="nameTip.hideTip"
-                                 @focus="onRowFocus($event, row.title)"
-                                 @blur="nameTip.onBlur"
-                                 @click="openRoom(row.channel_id)">
-                            <template #face>
-                                <ChannelMark v-if="lookOf(row) === 'community'" class="chat-ch-tile" :isPublic="row.is_public" :imageUrl="row.icon_url" :tileName="row.title" />
-                                <Avatar v-else-if="row.room_kind === 'person'" :people="[personFaceOf(row)]" :size="faceSize" :status="rowStatus(row)" />
-                                <GroupFace v-else :people="rowPeople(row).map(personFace)" :count="row.dm_other_count" :size="faceSize" />
-                            </template>
+                        <div v-for="row in section.rows"
+                             :key="row.channel_id"
+                             class="chat-side-row"
+                             :class="{ 'is-more': isMoreShown(row) }"
+                             @pointerenter="onRowPointerEnter($event, row)"
+                             @pointerleave="hoveredId = null"
+                             @focusin="onRowFocusIn($event, row)"
+                             @focusout="focusedId = null">
+                            <SideRow :name="row.title"
+                                     :time="timeOf(row)"
+                                     :preview="row.preview_line"
+                                     :isOneLine="isOneLine(row)"
+                                     :isCurrent="isActive(row) && !isBrowseOpen && !isNewMessageOpen"
+                                     :isUnread="isUnread(row)"
+                                     :isMuted="isMuted(row)"
+                                     :isMention="mentionsOf(row) > 0"
+                                     :isOut="!row.is_member"
+                                     :isMarked="row.channel_id === markedKey"
+                                     :isHeld="row.channel_id === menuId || row.channel_id === hoveredId"
+                                     :isCompact="isCompact"
+                                     :hitRef="listKeys.itemRef(row.channel_id)"
+                                     data-testid="channel-row"
+                                     data-focus-stop="row"
+                                     v-bind="listKeys.itemAttrs(row.channel_id)"
+                                     :data-channel-id="row.channel_id"
+                                     :data-long-press="row.is_member ? '' : undefined"
+                                     :data-layout="lookOf(row)"
+                                     :data-unread="isUnread(row) ? 'true' : 'false'"
+                                     :data-muted="isMuted(row) ? 'true' : 'false'"
+                                     :data-mentioned="mentionsOf(row) > 0 ? 'true' : 'false'"
+                                     @mouseenter="onRowEnter($event, row.title)"
+                                     @mouseleave="nameTip.hideTip"
+                                     @focus="onRowFocus($event, row.title)"
+                                     @blur="nameTip.onBlur"
+                                     @click="openRoom(row.channel_id)">
+                                <template #face>
+                                    <ChannelMark v-if="lookOf(row) === 'community'" class="chat-ch-tile" :isPublic="row.is_public" :imageUrl="row.icon_url" :tileName="row.title" />
+                                    <Avatar v-else-if="row.room_kind === 'person'" :people="[personFaceOf(row)]" :size="faceSize" :status="rowStatus(row)" />
+                                    <GroupFace v-else :people="rowPeople(row).map(personFace)" :count="row.dm_other_count" :size="faceSize" />
+                                </template>
 
-                            <template #marks>
-                                <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
-                                <ChannelLock v-if="lookOf(row) === 'community' && !row.is_public" data-testid="row-lock" />
-                                <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
-                            </template>
+                                <template #marks>
+                                    <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
+                                    <ChannelLock v-if="lookOf(row) === 'community' && !row.is_public" data-testid="row-lock" />
+                                    <Icon v-if="isDraftShown(row)" name="pencil" class="chat-row-mute" data-testid="row-draft-icon" />
+                                    <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
+                                </template>
 
-                            <template #end>
-                                <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
-                                <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
-                            </template>
+                                <template #end>
+                                    <Badge v-if="mentionsOf(row) > 0" icon="at" :count="mentionsOf(row)" :tone="isMuted(row) ? 'muted' : 'brand'" data-testid="row-mention-badge" />
+                                    <Dot v-else-if="isDotShown(row)" data-testid="row-dot" />
+                                </template>
 
-                            <span class="chat-sr-only" data-testid="row-label-suffix">{{ labelSuffixOf(row) }}</span>
-                        </SideRow>
+                                <span class="chat-sr-only" data-testid="row-label-suffix">{{ labelSuffixOf(row) }}</span>
+                            </SideRow>
+                            <IconButton v-if="isMoreShown(row)"
+                                        class="chat-side-more"
+                                        icon="dots"
+                                        :label="`More for ${row.title}`"
+                                        tooltip="More"
+                                        :tabindex="listKeys.itemAttrs(row.channel_id).tabindex"
+                                        aria-haspopup="menu"
+                                        :aria-expanded="menuOwner === 'button' && menuId === row.channel_id ? 'true' : 'false'"
+                                        :isTooltipDisabled="menuId === row.channel_id"
+                                        data-testid="row-more"
+                                        @click="onMore($event, row)" />
+                        </div>
 
                         <SideRow v-if="section.key === 'channels'"
                                  key="browse"
@@ -239,6 +260,14 @@
         </nav>
 
         <Tip :tip="nameTip">{{ nameTipText }}</Tip>
+
+        <!-- The one menu every row opens, by a right-click, its "…" or a press held on a touch screen. -->
+        <ConversationMenu ref="rowMenu"
+                          :row="menuRow"
+                          :isUnread="!!menuRow && isUnread(menuRow)"
+                          @openChange="onMenuOpenChange"
+                          @markRead="onMenuMarkRead"
+                          @choice="onMenuChoice" />
 
         <!--
             Mark all as read's confirm, asked by the Unread heading's button or Shift+Esc. Drawn over
@@ -425,7 +454,7 @@
 
 /*
     The rows are the shared sidebar row, which owns their box, lines, states and density; the
-    sidebar styles the muted mark beside a name and the channel tile in the face column.
+    sidebar styles the muted mark and the draft's pencil beside a name and the channel tile in the face column.
 */
 .chat-row .chat-row-mute {
     flex: none;
@@ -433,6 +462,28 @@
     width: 13px;
     height: 13px;
     color: var(--chat-icon);
+}
+
+/*
+    A row and its "…", which stands in the time's and the badge's place while the pointer or a
+    keyboard is on the row, or its menu is open. The row stays washed under it.
+*/
+.chat-side-row {
+    position: relative;
+}
+
+.chat-side-row.is-more {
+    --chat-row-ends: hidden;
+    --chat-row-end-room: 44px;
+}
+
+.chat-side-more {
+    --chat-icon-btn-s: 28px;
+
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
 }
 
 /*
@@ -536,6 +587,7 @@
 <script setup lang="ts">
     import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
+    import ConversationMenu from "./conversationMenu.partial.obs";
     import OwnMenu from "./ownMenu.partial.obs";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
@@ -556,14 +608,18 @@
     import { peopleSearchFailed } from "../errors.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
-    import { notifyIconFor, StatusChoice } from "../composables/usePrefs.partial";
+    import { useLongPress } from "../composables/useLongPress.partial";
+    import { notifyIconFor, RoomChoice, StatusChoice } from "../composables/usePrefs.partial";
     import { markAllSentence } from "../composables/useMarkRead.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { isShownUnread, isUnreadPlaced, mentionsShown, RowView, SidebarLoadState } from "../stores/channelStore.partial";
     import { ChatError, FaceStatus, PersonRow, SidebarRow } from "../types.partial";
     import { useAnnouncer } from "../ui/announcer.partial";
+    import { MenuPlace, useContextMenu } from "../ui/contextMenu.partial";
+    import { focusQuietly } from "../ui/focusTrap.partial";
     import Tip from "../ui/tip.partial.obs";
-    import { overlayHostOf, useNameTip } from "../ui/tooltip.partial";
+    import { isKeyboardFocus, overlayHostOf, useNameTip } from "../ui/tooltip.partial";
+    import { isHoverless } from "../ui/viewport.partial";
     import { useChatSession } from "../chatSession.partial";
 
     // #region Types
@@ -730,6 +786,12 @@
             default: false
         },
 
+        /** Whether a conversation's box holds words not sent, which marks its row with a pencil. */
+        isWritten: {
+            type: Function as PropType<(channelId: string) => boolean>,
+            default: () => false
+        },
+
         /** Whether Mark all as read's confirm is open. */
         isMarkAllAsked: {
             type: Boolean,
@@ -756,7 +818,11 @@
         /** The confirm's Mark all as read. */
         (e: "markAllConfirm"): void,
         /** The confirm was put away unanswered. */
-        (e: "markAllCancel"): void
+        (e: "markAllCancel"): void,
+        /** Mark as read in one conversation's own menu. */
+        (e: "markRead", channelId: string): void,
+        /** Notifications, Favorite or Hide in one conversation's own menu. */
+        (e: "choice", channelId: string, choice: RoomChoice): void
     }>();
 
     // #region Values
@@ -801,6 +867,22 @@
 
     /** A muted room's mark, the glyph Off is drawn with everywhere. */
     const mutedIcon = notifyIconFor("silent");
+
+    const rowMenu = ref<InstanceType<typeof ConversationMenu>>();
+
+    /** The room whose menu is open, and the one it was last opened on, which it keeps drawing as it goes. */
+    const menuId = ref<string | null>(null);
+    const askedId = ref<string | null>(null);
+
+    /** What the menu was opened on: the row itself, or its "…", which says it is expanded. */
+    const menuOwner = ref<"row" | "button">("row");
+
+    /** The rows the pointer and a keyboard's focus are on, each of which shows its "…". */
+    const hoveredId = ref<string | null>(null);
+    const focusedId = ref<string | null>(null);
+
+    /** Whether a row's menu is asked for by a held press, where there is no pointer to rest on it. */
+    const isScreenHoverless = isHoverless();
 
     /** Browse channels' place in the list's keys, which no room's id can be. */
     const browseKey = "browse";
@@ -936,7 +1018,29 @@
         return !isSearchFocused.value || !first ? null : "channel_id" in first ? first.channel_id : personKey(first);
     });
 
+    /** The conversation the menu is about, as the list holds it now; null once it has gone. */
+    const menuRow = computed((): SidebarRow | null => props.rows.find(row => row.channel_id === askedId.value) ?? null);
+
+    const isTouchLayout = computed((): boolean => isPhone.value || isScreenHoverless);
+
     // #endregion Computed Values
+
+    // A room not joined has none of the menu's choices, so its row keeps the browser's own.
+    useContextMenu(listElement, {
+        ownerOf: joinedRowAt,
+        onAsk: place => openMenu(place, "row")
+    });
+
+    useLongPress(listElement, {
+        isOn: () => isTouchLayout.value,
+        heldOf: joinedRowAt,
+        onPress: target => {
+            const owner = joinedRowAt(target);
+            if (owner) {
+                openMenu({ owner, point: null }, "row");
+            }
+        }
+    });
 
     // The conversations are one list to the keyboard, as every list of rows in chat is: one Tab stop,
     // so Tab from the search reaches the conversation in a press or two rather than one per room, and
@@ -1014,9 +1118,93 @@
         emit("person", person);
     }
 
+    function onRowPointerEnter(event: PointerEvent, row: SidebarRow): void {
+        hoveredId.value = event.pointerType === "touch" ? null : row.channel_id;
+    }
+
+    /**
+     * A keyboard's focus shows the row's "…"; a press on the row leaves focus there and shows none.
+     * The "…" itself keeps its place while it has focus, which its menu gives back to it.
+     */
+    function onRowFocusIn(event: FocusEvent, row: SidebarRow): void {
+        const isOnMore = event.target instanceof Element && !event.target.closest(".chat-row");
+        focusedId.value = isOnMore || isKeyboardFocus(event.target) ? row.channel_id : null;
+    }
+
+    /** The row's "…" opens its menu under it, and pressed again closes it. */
+    function onMore(event: MouseEvent, row: SidebarRow): void {
+        if (menuOwner.value === "button" && menuId.value === row.channel_id) {
+            rowMenu.value?.close();
+            return;
+        }
+
+        askedId.value = row.channel_id;
+        openMenu({ owner: event.currentTarget as HTMLElement, point: null }, "button");
+    }
+
+    function onMenuOpenChange(isOpen: boolean): void {
+        menuId.value = isOpen ? askedId.value : null;
+    }
+
+    function onMenuMarkRead(): void {
+        if (askedId.value) {
+            emit("markRead", askedId.value);
+            void keepPlace(askedId.value);
+        }
+    }
+
+    function onMenuChoice(choice: RoomChoice): void {
+        if (askedId.value) {
+            emit("choice", askedId.value, choice);
+            void keepPlace(askedId.value);
+        }
+    }
+
     // #endregion Event Handlers
 
     // #region Functions
+
+    /** The row of a room the person is in, from what was pressed inside it. */
+    function joinedRowAt(target: Element): HTMLElement | null {
+        return target.closest<HTMLElement>(".chat-side-row")?.querySelector<HTMLElement>(".chat-row[data-long-press]") ?? null;
+    }
+
+    /** Opens the one menu about the room it is asked on. */
+    function openMenu(place: MenuPlace, owner: "row" | "button"): void {
+        askedId.value = place.owner.dataset.channelId ?? askedId.value;
+        menuOwner.value = owner;
+        menuId.value = askedId.value;
+        nameTip.hideTip();
+        void rowMenu.value?.openAt(place);
+    }
+
+    /**
+     * Keeps a keyboard where it was once a choice has moved the room to another section or taken it
+     * from the list: on the room, or on the row now standing in its place.
+     */
+    async function keepPlace(channelId: string): Promise<void> {
+        const at = rowKeys.value.indexOf(channelId);
+        await nextTick();
+        if (document.activeElement && document.activeElement !== document.body) {
+            return;
+        }
+
+        const rows = rowElements();
+        const next = rows.find(row => row.dataset.channelId === channelId) ?? rows[Math.min(Math.max(at, 0), rows.length - 1)];
+        if (next) {
+            focusQuietly(next, { preventScroll: true });
+        }
+    }
+
+    /** Whether a row shows its "…": under the pointer or a keyboard's focus, or while its menu is open. */
+    function isMoreShown(row: SidebarRow): boolean {
+        return row.is_member && !isTouchLayout.value && [hoveredId.value, focusedId.value, menuId.value].includes(row.channel_id);
+    }
+
+    /** Whether a row says its box holds words not sent: not while that box is on screen, where they are read. */
+    function isDraftShown(row: SidebarRow): boolean {
+        return !(isActive(row) && !props.isActiveHidden) && props.isWritten(row.channel_id);
+    }
 
     /**
      * Where focus goes as Mark all as read's confirm closes. What opened it, while it is still on
@@ -1142,7 +1330,8 @@
             lookOf(row) === "community" && !row.is_public ? "private" : "",
             mentions > 0 ? `${mentions} mention${mentions === 1 ? "" : "s"}` : "",
             isUnread(row) ? "unread" : "",
-            isMuted(row) ? "notifications off" : ""
+            isMuted(row) ? "notifications off" : "",
+            isDraftShown(row) ? "unsent draft" : ""
         ].filter(part => part !== "");
 
         return parts.map(part => `, ${part}`).join("");
@@ -1175,6 +1364,13 @@
             listKeys.current.value = channelId;
         }
     }, { immediate: true });
+
+    // Its room gone, as one left on another device, the menu has nothing to be about.
+    watch(menuRow, row => {
+        if (!row) {
+            rowMenu.value?.close();
+        }
+    });
 
     // Before the confirm draws and takes focus, so what opened it is still what has focus.
     watch(() => props.isMarkAllAsked, isAsked => {
