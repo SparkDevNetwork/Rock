@@ -361,6 +361,11 @@
     object-fit: scale-down;
 }
 
+/* It needs no stand-in, whose blur would show as a glow around it. */
+.chat-attach-grid[data-small] .chat-attach-blur {
+    display: none;
+}
+
 .chat-attach-grid[data-layout="2"] {
     grid-template-columns: 1fr 1fr;
 }

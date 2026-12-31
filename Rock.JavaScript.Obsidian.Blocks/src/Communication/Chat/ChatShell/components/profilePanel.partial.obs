@@ -138,7 +138,7 @@
                         <template #lead>
                             <ChannelMark class="chat-pp-tile" :isPublic="room.kind === 'channel'" :imageUrl="room.icon_url" :tileName="room.name" />
                         </template>
-                        <span class="chat-pp-room">{{ room.name }}<ChannelLock v-if="room.kind === 'channel' && publicRooms[room.channel_id] === false" class="chat-pp-lock" data-testid="profile-shared-lock" /></span>
+                        <span class="chat-pp-shared"><span class="chat-pp-room">{{ room.name }}</span><ChannelLock v-if="room.kind === 'channel' && publicRooms[room.channel_id] === false" data-testid="profile-shared-lock" /></span>
                     </ListRow>
                 </ul>
                 <p v-if="hasMoreShared" class="chat-pp-more" data-testid="profile-shared-more">and more</p>
@@ -432,8 +432,11 @@
     white-space: nowrap;
 }
 
-.chat-pp-lock {
-    margin-left: 5px;
+/* A long name is cut before its lock. */
+.chat-pp-shared {
+    display: flex;
+    gap: 5px;
+    align-items: center;
 }
 
 .chat-pp-more {
