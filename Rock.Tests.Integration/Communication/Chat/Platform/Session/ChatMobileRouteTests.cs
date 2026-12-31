@@ -830,7 +830,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 };
 
                 bool MayManage( Guid? owner ) => ( ( ChatMemberRightsBag ) block.GetMemberRights( room, owner ).Content ).CanManageMembers;
-                bool IsShown( Guid? owner ) => ( ( ChatProfileDetailsBag ) block.GetProfileDetails( target, owner ).Content ).IsShown;
+                bool IsShown( Guid? owner ) => ( ( ChatProfileDetailsBag ) block.GetProfileDetails( target, owner ).GetAwaiter().GetResult().Content ).IsShown;
 
                 foreach ( var owner in new Guid?[] { scene.Alias( ann ), Guid.Empty, null } )
                 {

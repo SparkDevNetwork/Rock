@@ -18,11 +18,16 @@ using System;
 using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 using Microsoft.Extensions.Logging;
 
+using Newtonsoft.Json.Linq;
+
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Data;
 using Rock.Lava;
 using Rock.Logging;
@@ -87,15 +92,16 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <summary>
         /// Reads the plain facts and the profile address for the app, without the church's template.
         /// </summary>
-        internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, RockContext rockContext )
+        internal static Task<ChatProfileDetailsBag> GetProfileDetailsAsync( Person viewer, Guid personAliasGuid, RockContext rockContext )
         {
-            return ReadProfileDetails( viewer, personAliasGuid, ChatPlatformConfigurationService.Read(), null, rockContext, includeWebContent: false );
+            return ReadProfileDetailsAsync( viewer, personAliasGuid, ChatPlatformConfigurationService.Read(), null, rockContext, includeWebContent: false );
         }
 
         /// <summary>
         /// The contact details and template output a person shows on their profile card, for the
-        /// person looking. Everything is decided here from Rock: the browser names only whose card
-        /// it is, and nothing it or the chat platform says about that person is trusted.
+        /// person looking. The browser names only whose card it is. Rock decides everything but a
+        /// block, which only the chat platform holds: its answer can take the details away and never
+        /// give them.
         /// </summary>
         /// <param name="viewer">The person looking.</param>
         /// <param name="personAliasGuid">The person on the card, by any of their aliases.</param>
@@ -103,15 +109,15 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <param name="mergeFields">Makes the page's common merge fields for the person looking, which the template sees beside the person on the card; called only when the template runs.</param>
         /// <param name="rockContext">The context read in.</param>
         /// <returns>The details, or an empty answer wherever chat would not show this person to this viewer.</returns>
-        internal static ChatProfileDetailsBag GetProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, Func<IDictionary<string, object>> mergeFields, RockContext rockContext )
+        internal static Task<ChatProfileDetailsBag> GetProfileDetailsAsync( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, Func<IDictionary<string, object>> mergeFields, RockContext rockContext )
         {
-            return ReadProfileDetails( viewer, personAliasGuid, configuration, mergeFields, rockContext, includeWebContent: true );
+            return ReadProfileDetailsAsync( viewer, personAliasGuid, configuration, mergeFields, rockContext, includeWebContent: true );
         }
 
         /// <summary>
         /// Reads the same facts for both clients. Only the web card needs a bot's page or HTML.
         /// </summary>
-        private static ChatProfileDetailsBag ReadProfileDetails( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, Func<IDictionary<string, object>> mergeFields, RockContext rockContext, bool includeWebContent )
+        private static async Task<ChatProfileDetailsBag> ReadProfileDetailsAsync( Person viewer, Guid personAliasGuid, ChatPlatformConfiguration configuration, Func<IDictionary<string, object>> mergeFields, RockContext rockContext, bool includeWebContent )
         {
             // The session gates and nothing more: the Direct Message Access data view is not read,
             // since nothing here starts a conversation.
@@ -161,7 +167,12 @@ namespace Rock.Communication.Chat.Platform.Doors
             // so their chat setting cannot hide their record from staff who may open it anyway.
             var personProfileUrl = PersonProfileUrlOf( configuration, viewer, target );
 
-            if ( !IsShowingProfileDetails( target.IsChatProfilePublic, configuration.AreChatProfilesVisible ) )
+            // Asked whatever the setting says, so a card is hidden in the same time and the same words
+            // for somebody the person blocked as for everybody while the setting is off. The rest of the
+            // read stays in the web request, which the church's template may ask about.
+            var isShownToViewer = await IsShownToViewerAsync( viewer, personAliasGuid );
+
+            if ( !isShownToViewer || !IsShowingProfileDetails( target.IsChatProfilePublic, configuration.AreChatProfilesVisible ) )
             {
                 return new ChatProfileDetailsBag { PersonProfileUrl = personProfileUrl };
             }
@@ -180,6 +191,33 @@ namespace Rock.Communication.Chat.Platform.Doors
                 MobilePhoneUri = mobile != null ? ToTelUri( mobile.CountryCode, mobile.Number ) : null,
                 LavaHtml = includeWebContent ? RenderProfileTemplate( configuration, mergeFields, viewer, target ) : null
             };
+        }
+
+        /// <summary>
+        /// Whether the chat platform, asked as the person looking, says this person shows them their
+        /// details. It says no alike for the setting and for somebody the person blocked, so nobody is
+        /// told of a block here either. No answer in time is a no: an email or a phone is never shown
+        /// on a guess.
+        /// </summary>
+        /// <param name="viewer">The person looking, whom the platform is asked as.</param>
+        /// <param name="personAliasGuid">The person on the card.</param>
+        /// <returns>True when the platform says the details show.</returns>
+        private static async Task<bool> IsShownToViewerAsync( Person viewer, Guid personAliasGuid )
+        {
+            using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.AwaitedPushBudget ) )
+            {
+                try
+                {
+                    var question = new JObject { ["p_person_alias_guid"] = personAliasGuid.ToString( "D" ) };
+                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( viewer, "chat_shows_details", question, timeout.Token, false ).ConfigureAwait( false );
+
+                    return answer.IsOk && answer.Value?.Type == JTokenType.Boolean && ( bool ) answer.Value;
+                }
+                catch ( OperationCanceledException )
+                {
+                    return false;
+                }
+            }
         }
 
         /// <summary>

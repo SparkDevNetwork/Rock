@@ -174,10 +174,10 @@ namespace Rock.Rest.v2
         {
             return RunMobileDoorAsync(
                 options?.CallerPersonAliasGuid,
-                ( caller, rockContext ) =>
+                async ( caller, rockContext ) =>
                 {
-                    var answer = ChatDoorHelper.GetProfileDetails( caller, options.PersonAliasGuid, rockContext );
-                    return Task.FromResult( new ChatMobileProfileDetailsBag
+                    var answer = await ChatDoorHelper.GetProfileDetailsAsync( caller, options.PersonAliasGuid, rockContext );
+                    return new ChatMobileProfileDetailsBag
                     {
                         Code = ChatDoorHelper.OkCode,
                         IsShown = answer.IsShown,
@@ -187,7 +187,7 @@ namespace Rock.Rest.v2
                         IsBot = answer.IsBot,
                         BotDescription = answer.BotDescription,
                         PersonProfileUrl = ChatSessionHelper.ToPublicUrl( GlobalAttributesCache.Value( "PublicApplicationRoot" ), answer.PersonProfileUrl )
-                    } );
+                    };
                 },
                 ( code, message ) => new ChatMobileProfileDetailsBag { Code = code, Message = message } );
         }
