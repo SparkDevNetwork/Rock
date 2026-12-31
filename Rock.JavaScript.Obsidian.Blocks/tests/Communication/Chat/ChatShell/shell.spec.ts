@@ -9200,6 +9200,106 @@ describe("the live sidebar", () => {
             expect(h.memberCalls).toHaveLength(asked);
         });
 
+        describe("a room's level chosen on another of the person's devices", () => {
+            /** The list with Room at a level, two mentions waiting in it, and nothing waiting elsewhere. */
+            function listAt(mode: string): ReturnType<typeof snapshot> {
+                const list = snapshot();
+                list.channels = list.channels.map(row => row.channel_id === channelB
+                    ? { ...row, room_kind: "channel", notify_mode: mode, last_message_id: 12, read_cursor: 10, is_unread: true, mention_count: 2 }
+                    : { ...row, is_unread: false, mention_count: 0 });
+                return list;
+            }
+
+            /** The signal the platform sends the person's own topic. */
+            function levelChanged(h: ReturnType<typeof build>, channelId = channelB): void {
+                personal(h, "channel.updated", { channel_id: channelId, id: "5e0000d1-0000-4000-8000-000000000000", own: true });
+            }
+
+            function answerMode(h: ReturnType<typeof build>, mode: string): void {
+                h.prefsAnswer.value = { status: 200, body: { channel: { channel_id: channelB, notify_mode: mode, notify_mode_effective: mode }, me: {} } };
+            }
+
+            /** The live shell with its list read once more at a level, so what follows starts from it. */
+            async function openAt(mode: string): Promise<ReturnType<typeof build>> {
+                const h = await startedLive();
+                h.bootstrap.value = listAt(mode);
+                askReload(h);
+                await settle();
+                jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+                jest.spyOn(Math, "random").mockReturnValue(0.5);
+                return h;
+            }
+
+            test("Off takes the room out of the number here, its mention badge kept, and All messages brings it back", async () => {
+                const h = await openAt("all");
+                expect(h.shell.appBadge()).toBe(2);
+
+                h.bootstrap.value = listAt("silent");
+                levelChanged(h);
+                jest.advanceTimersByTime(5_000);
+                await settle();
+
+                expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ notify_mode: "silent", mention_count: 2, is_unread: true }));
+                expect(h.shell.appBadge()).toBe(0);
+
+                // Named again while at Off: the badge grows and the number does not.
+                personal(h, "channel.mention", { channel_id: channelB, message_id: 13, parent_id: null, in_channel: true, id: "5e0000d2-0000-4000-8000-000000000000" });
+                await settle();
+                expect(h.shell.appBadge()).toBe(0);
+
+                h.bootstrap.value = listAt("all");
+                levelChanged(h);
+                jest.advanceTimersByTime(5_000);
+                await settle();
+
+                expect(h.shell.appBadge()).toBe(2);
+            });
+
+            test("many rooms changed together read the list once, and nothing of the rooms themselves", async () => {
+                const h = await openAt("all");
+                void h.shell.members.open(channelA);
+                await settle();
+                const before = { lists: h.counts.bootstraps, facts: h.channelReads.length, rosters: h.memberCalls.length, mints: h.counts.mints };
+
+                for (let i = 0; i < 40; i++) {
+                    levelChanged(h, [channelA, channelB, dmD][i % 3]);
+                }
+                await settle();
+                expect(h.counts.bootstraps).toBe(before.lists);
+
+                jest.advanceTimersByTime(10_000);
+                await settle();
+
+                expect({ lists: h.counts.bootstraps, facts: h.channelReads.length, rosters: h.memberCalls.length, mints: h.counts.mints })
+                    .toEqual({ ...before, lists: before.lists + 1 });
+            });
+
+            test("the device that chose keeps a newer choice whatever list its own signal reads", async () => {
+                const h = await openAt("all");
+                answerMode(h, "silent");
+                await h.shell.prefs.setNotifyMode(channelB, "silent", false);
+                h.heldBootstraps.value = [];
+                levelChanged(h);
+                jest.advanceTimersByTime(5_000);
+                await settle();
+                expect(h.heldBootstraps.value).toHaveLength(1);
+
+                // Chosen, and saved, while the list its first choice asked for is still on its way.
+                answerMode(h, "mentions");
+                await h.shell.prefs.setNotifyMode(channelB, "mentions", false);
+                const drawn: unknown[] = [];
+                // What a redraw would show, the bell's mode and the number, whenever either differs from the last.
+                const stop = watch(() => `${rowOf(h, channelB)?.notify_mode} ${h.shell.appBadge()}`, now => drawn.push(now));
+                h.heldBootstraps.value[0].resolve(fakeResponse(200, listAt("silent")));
+                await settle();
+                stop();
+
+                expect(rowOf(h, channelB)?.notify_mode).toBe("mentions");
+                expect(h.shell.appBadge()).toBe(2);
+                expect(drawn).toEqual([]);
+            });
+        });
+
         test("the directory asks chat_list_directory with the church's campus limit and the chosen filters", async () => {
             const h = await startedLive({ areSharedChannelsFilteredByCampus: true });
 

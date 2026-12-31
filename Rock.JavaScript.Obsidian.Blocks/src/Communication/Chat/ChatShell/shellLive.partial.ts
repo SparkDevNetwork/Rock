@@ -1105,6 +1105,13 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
             if (event === "channel.read" && !takeRead(payload)) {
                 return;
             }
+            // The person chose how they hear a room, here or on another device: nothing of the room
+            // itself changed, so the list alone is read. Many rooms chosen together share one read,
+            // and a choice made here meanwhile is kept over what that read answers.
+            if (event === "channel.updated" && (payload as { own?: unknown } | null)?.own === true) {
+                sidebarWait.begin(channelChangedWaitMs);
+                return;
+            }
             // A preview's sender's status, written before the row moves so both draw in one pass;
             // the replay over a sidebar read goes to the rows alone, its status already written.
             // the event's own key names
