@@ -113,7 +113,7 @@ class MovieIndex {
             if (box.type === "udta") {
                 this.boxes(box.body, box.end).filter(field => fieldBoxes.includes(field.type)).forEach(field => {
                     // emptied and named free space: a place of zeros would be one in the ocean
-                    this.fields.push({ start: field.start + 4, end: field.body, text: "free" }, { start: field.body, end: field.end, text: "\0" });
+                    this.fields.push({ start: field.start + 4, end: field.start + 8, text: "free" }, { start: field.body, end: field.end, text: "\0" });
                 });
                 this.findFields(box);
             }

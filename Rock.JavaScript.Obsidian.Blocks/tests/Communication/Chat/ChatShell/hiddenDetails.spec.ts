@@ -99,6 +99,15 @@ describe("a video or a recording", () => {
         expect(changed).toBe("OrchardPhonebackcamera" + "+12.3400+056.7800/" + "OrchardPhone" + "\xa9xyz\x12+12.3400+056.7800/" + "locia place on Orchard Road" + "AdaExample");
     });
 
+    test("a field whose size is written in 64 bits is emptied and keeps that size", async () => {
+        const long = (type: string, content: string): Buffer => Buffer.concat([word(1), Buffer.from(type, "latin1"), word(0), word(16 + content.length), Buffer.from(content, "latin1")]);
+        const before = movie(box("udta", long("loci", "a place far away"))).toString("latin1");
+        const after = await sent(Buffer.from(before, "latin1"));
+
+        expect(after).toHaveLength(before.length);
+        expect(after.slice(-32)).toBe(long("free", "\0".repeat(16)).toString("latin1"));
+    });
+
     test("a data track that shares the picture's bytes leaves every picture as it was", async () => {
         const before = Buffer.concat([start, media, box("moov", box("mvhd", Buffer.alloc(100)), track("vide", [8, 8], [first, first + 16]), track("meta", [8, 8], [first, first + 16]))]);
 
