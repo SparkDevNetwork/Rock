@@ -826,3 +826,58 @@ describe("the picker's campus line", () => {
         expect(options()[0].querySelector("b")?.textContent).toBe("Anna Reyes");
     });
 });
+
+// The same picker lists emoji for a ":" query, each by its name with its code under it.
+describe("the emoji a colon suggests", () => {
+    const glyph = (code: string, label: string, emoji: string | null, keywords: string[] = []): Record<string, unknown> => ({ code, label, emoji, image_url: emoji ? null : "https://cdn.example.org/x.png", category: "smileys", keywords });
+    const emojiSource = {
+        favorites: [], recents: [], churchName: "Cedar Hill",
+        catalog: [glyph("smile", "smile", "😄"), glyph("heart_eyes", "smiling with heart eyes", "😍"), glyph("smirk", "smirk", "😏"), glyph("cedar_hill", "cedar hill", null, ["church"])]
+    };
+
+    async function typed(words: string): Promise<{ w: VueWrapper, box: HTMLElement }> {
+        const w = wrapper = mountComposer({ title: "Anna Reyes", emojiSource });
+        const box = w.get("[contenteditable='true']").element as HTMLElement;
+        box.focus();
+        typeOver(box, words);
+        for (let i = 0; i < 6; i++) {
+            await nextTick();
+        }
+        return { w, box };
+    }
+
+    test("lists those whose code it begins, Enter putting the first in the box without sending", async () => {
+        const { w, box } = await typed("Great :smi");
+
+        expect(options().map(nameOf)).toEqual(["😄Smile:smile:", "😏Smirk:smirk:"]);
+        expect(box.getAttribute("aria-expanded")).toBe("true");
+
+        await press(box, "Enter");
+        await nextTick();
+        expect(w.emitted("update:text")?.slice(-1)).toEqual([["Great 😄 "]]);
+        expect(w.emitted("emojiChosen")).toEqual([["smile"]]);
+        expect(w.emitted("send")).toBeUndefined();
+    });
+
+    test("falls back to the words of their names, and puts a church's own emoji in as its code", async () => {
+        const { w, box } = await typed(":chur");
+
+        expect(options()).toHaveLength(1);
+        await press(box, "Enter");
+        await nextTick();
+        expect(w.emitted("update:text")?.slice(-1)).toEqual([[":cedar_hill: "]]);
+    });
+
+    test("opens nothing where no emoji matches, and Escape closes the list with the words kept", async () => {
+        await typed(":zzz");
+        expect(picker()).toBeNull();
+        wrapper?.unmount();
+
+        const { w, box } = await typed(":smi");
+        expect(picker()).not.toBeNull();
+        await press(box, "Escape");
+        await nextTick();
+        expect(box.getAttribute("aria-expanded")).not.toBe("true");
+        expect(w.emitted("update:text")?.slice(-1)).toEqual([[":smi"]]);
+    });
+});
