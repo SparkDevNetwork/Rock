@@ -1892,12 +1892,12 @@
     // phone's width, who is signed in (replaced when a birthdate answer lets a new session in), the
     // church, and the emoji and mention sources.
     /**
-     * New message's Recent, read from the sidebar's rows as they change, so a block or a person
-     * chosen takes them out at once. Null until the rows are known, as nobody yet is not nobody.
+     * New message's Recent, read from the rows the sidebar lists as they change, so a block, a hide
+     * or a person chosen takes them out at once. Null until the rows are known, as nobody yet is not nobody.
      */
     const recentPeopleShown = computed(() => {
         const people = recentPeople(
-            shell.value.channels.rows,
+            shell.value.channels.listed,
             guid => shell.value.blocks.isBlocked(guid),
             shell.value.directMessages.chosen.map(person => person.person_alias_guid));
         return people.length > 0 || shell.value.reveal.state.isSidebarRevealed ? people : null;

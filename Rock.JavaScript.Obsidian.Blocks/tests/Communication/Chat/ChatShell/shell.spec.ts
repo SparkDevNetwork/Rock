@@ -10598,6 +10598,43 @@ describe("settings", () => {
         expect(h.shell.appBadge()).toBe(1);
     });
 
+    test("a list read between a hide and an unhide leaves the room in the list, and the list is read once more", async () => {
+        const row = (id: string): Record<string, unknown> => ({ channel_id: id, is_member: true, room_kind: "channel", title: "Room", notify_mode: "all", last_message_id: 12, read_cursor: 12, is_unread: false, mention_count: 0, all_mention_count: 0 });
+        const h = await startedWith({ channels: [row(channelA), row(channelB)], me: { unread_mentions: [] } });
+        h.shell.channels.setActive(channelB);
+        h.prefsAnswer.value = { status: 200, body: { channel: { channel_id: channelB, is_favorite: false, hidden: true }, me: {} } };
+        await h.shell.prefs.setHidden(channelB, true);
+        h.heldBootstraps.value = [];
+        personal(h, "membership.changed", { channel_id: channelC, id: "5e0000c1-0000-4000-8000-000000000000" });
+        await settle();
+        expect(h.heldBootstraps.value).toHaveLength(1);
+
+        h.prefsAnswer.value = { status: 200, body: { channel: { channel_id: channelB, is_favorite: false, hidden: false }, me: {} } };
+        await h.shell.prefs.setHidden(channelB, false);
+        h.heldBootstraps.value[0].resolve(fakeResponse(200, { channels: [row(channelA)], me: { unread_mentions: [] } }));
+        await settle();
+
+        expect(h.shell.channels.listed.map(one => one.channel_id).sort()).toEqual([channelA, channelB].sort());
+        expect(h.heldBootstraps.value).toHaveLength(2);
+        h.heldBootstraps.value[1].resolve(fakeResponse(200, { channels: [row(channelA), row(channelB)], me: { unread_mentions: [] } }));
+        await settle();
+        expect(h.shell.channels.listed).toHaveLength(2);
+        expect(h.heldBootstraps.value).toHaveLength(2);
+    });
+
+    test("a room hidden from the list is not offered to forward to, though its row is still held", async () => {
+        const h = await startedWith({
+            channels: [channelA, channelB].map(id => ({ channel_id: id, is_member: true, room_kind: "channel", is_public: true, name: "Greeters", title: "Greeters", notify_mode: "all", last_message_id: 12, read_cursor: 12, is_unread: false, mention_count: 0, all_mention_count: 0 })),
+            me: { unread_mentions: [] }
+        });
+        h.shell.channels.applyPrefs(channelB, { hidden: true });
+
+        h.shell.forwards.ask(channelB, page(10).messages[0]);
+        h.shell.forwards.setQuery("Greet");
+
+        expect(h.shell.forwards.roomResults().map(room => room.channel_id)).toEqual([channelA]);
+    });
+
     test("the reaction switch is chat_set_prefs with no room", async () => {
         const h = await startedWith({ channels: [], me: { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, unread_mentions: [] } });
 
@@ -11698,7 +11735,7 @@ describe("blocking", () => {
             return () => h.shell.messageActions.state.quotes["box"];
         }],
         ["a quote taken to a direct message", (h, message) => {
-            h.shell.messageActions.startQuote("box", message, crossingOf("reply", h.shell.channels.rows, channelA, message));
+            h.shell.messageActions.startQuote("box", message, crossingOf("reply", h.shell.channels.rowOf(channelA), channelA, message));
             return () => h.shell.messageActions.state.crossings["box"].quoted;
         }]
     ])("a block made on another device withholds the words %s already holds", async (_where, open) => {

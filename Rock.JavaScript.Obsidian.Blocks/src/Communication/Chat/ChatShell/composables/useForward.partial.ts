@@ -92,8 +92,11 @@ export type ForwardDependencies = {
     /** The same people search New message uses. */
     searchPeople: (query: string) => Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }>;
 
-    /** The sidebar's rows: the channels the reader is in are offered, and the original's room is named from them. */
+    /** The rows the sidebar lists: those the reader is in are offered. */
     rooms: () => readonly SidebarRow[];
+
+    /** A room's row, listed or not, which names the original's room. */
+    rowOf: (channelId: string) => SidebarRow | undefined;
 
     /** The reader's one direct message with a person, found or started. */
     reach: (person: PersonRow) => Promise<Reached>;
@@ -267,14 +270,13 @@ function nameOf(person: ChatPerson): string {
  * reads the same until the next page read names a private room to a reader in it.
  *
  * @param kind How it crosses.
- * @param rows The sidebar's rows, the original's room among them.
+ * @param room The row of the original's room, where the sidebar holds one.
  * @param channelId The original's room.
  * @param message The original, as the reader holds it.
  *
  * @returns The crossing a send carries.
  */
-export function crossingOf(kind: QuoteKind, rows: readonly SidebarRow[], channelId: string, message: TimelineMessage): QuoteCrossing {
-    const room = rows.find(row => row.channel_id === channelId);
+export function crossingOf(kind: QuoteKind, room: SidebarRow | undefined, channelId: string, message: TimelineMessage): QuoteCrossing {
     const roomName = room?.room_kind === "channel" && room.is_public ? room.name ?? room.title : null;
     return { kind, quoted: { ...quotePreview(message), kind, room_name: roomName }, channelId };
 }
@@ -727,7 +729,7 @@ export function createForwards(dependencies: ForwardDependencies): Forwards {
             clearFailure();
             const asked = opening;
             const note = lockedNote.value ?? state.note;
-            const crossing = crossingOf("forward", dependencies.rooms(), sourceChannelId, message);
+            const crossing = crossingOf("forward", dependencies.rowOf(sourceChannelId), sourceChannelId, message);
             const targets: Target[] = [
                 ...state.chosenRooms.map(room => ({ name: destinationName(room), room, channelId: async (): Promise<Reached> => ({ ok: true, channelId: room.channel_id }) })),
                 ...state.chosen.map(person => ({ name: nameOf(person), person, channelId: () => dependencies.reach(person) }))

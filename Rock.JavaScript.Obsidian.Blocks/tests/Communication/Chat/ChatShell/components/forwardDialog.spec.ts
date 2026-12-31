@@ -421,6 +421,7 @@ describe("messages landing while a name is typed", () => {
             revisions: new MessageRevisions(),
             searchPeople: () => new Promise(resolve => asks.push(people => resolve({ ok: true, people }))),
             rooms: () => rows.value,
+            rowOf: channelId => rows.value.find(row => row.channel_id === channelId),
             reach: async () => ({ ok: true, channelId: staff.channel_id }),
             send: async () => ({ ok: true }),
             discard: () => undefined,

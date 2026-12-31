@@ -43,9 +43,12 @@
 // stand-in row is held for the header and the composer to draw from but not listed; its first
 // message ends the stand-in, and the row is listed in that message's place, at the top.
 //
-// The person's own star, hide and notify mode show on the row the moment they are chosen. A room
-// hidden from the conversation on screen stays while it is open, since the person is still in it,
-// and leaves once another opens, as the platform's sidebar leaves it out from then on.
+// The person's own star, hide and notify mode show on the row the moment they are chosen. Hidden is
+// only a mark on the row: the rows listed leave it out, all but the conversation on screen, since
+// the person is still in it, and whatever offers or counts the person's conversations reads those.
+// Only a list drops a row, and never one the person changed since that list was asked for, which
+// it may be older than: the row stays with the choice, so a refusal or another choice still has it,
+// and once the choice is settled the list is read again for what the platform holds of the room.
 //
 // With Unread on top, the person's own choice, the rows unread come first, the sidebar drawing
 // them as a section of their own. The room open stays in its section:
@@ -147,9 +150,11 @@ export type ChannelStore = {
     /**
      * Replaces every row with a fresh sidebar. A previewed room's row is kept after them, unless
      * the fresh sidebar holds the room itself, which ends the preview. The unread mentions the same
-     * answer lists say which messages its counts already hold.
+     * answer lists say which messages its counts already hold. `chosen` is what the person chose in
+     * a room since the read was asked, or is still saving: it stands over the fresh row, and keeps
+     * the row of a room the fresh sidebar leaves out.
      */
-    setSidebar: (rows: SidebarRow[], mentions?: Pick<UnreadMention, "message_id">[]) => void;
+    setSidebar: (rows: SidebarRow[], mentions?: Pick<UnreadMention, "message_id">[], chosen?: ReadonlyMap<string, RowPrefs>) => void;
 
     /**
      * Shows a room the person is previewing as a row after the others, or takes the row away with
@@ -217,6 +222,12 @@ export type ChannelStore = {
 
     /** The person's own star, hide or notify mode on a room, shown at once and sorted as the platform sorts. */
     applyPrefs: (channelId: string, changes: RowPrefs) => void;
+
+    /**
+     * Nothing the person chose in a room is still being saved: where a sidebar left the room out
+     * meanwhile and it is listed all the same, the sidebar is read again, which now answers for it.
+     */
+    prefsSettled: (channelId: string) => void;
 
     /**
      * What a refused send learned about whether the room takes posts, written into the row's own
@@ -368,6 +379,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         isUnreadFirst: false,
         heldUnreadId: null as string | null
     });
+
+    /** The rooms kept over the latest sidebar, which left them out, for what the person chose in them. */
+    let keptOver = new Set<string>();
 
     // Whatever waits for the first sidebar's landing, answered as it lands or fails with our code.
     let landings: Array<(rows: SidebarRow[] | null) => void> = [];
@@ -938,18 +952,26 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
 
         roomKindOf: (channelId: string): RoomKind | null => find(channelId)?.room_kind ?? dependencies.factsKindOf?.(channelId) ?? null,
 
-        setSidebar: (rows: SidebarRow[], mentions: Pick<UnreadMention, "message_id">[] = []): void => {
-            const preview = store.rows.find(row => row.channel_id === store.previewChannelId);
-            // A room hidden from the screen it is open on is still the person's to look at, though
-            // the fresh rows leave it out.
-            const hidden = store.rows.find(row => row.hidden && row.channel_id === store.activeChannelId && row.channel_id !== preview?.channel_id);
-            const kept = [preview, hidden].filter((row): row is SidebarRow => !!row && !rows.some(fresh => fresh.channel_id === row.channel_id));
+        setSidebar: (rows: SidebarRow[], mentions: Pick<UnreadMention, "message_id">[] = [], chosen: ReadonlyMap<string, RowPrefs> = new Map()): void => {
+            const fresh = new Set(rows.map(row => row.channel_id));
+            const previewId = store.previewChannelId;
+            // A room hidden from the screen it is open on is still the person's to look at, and one
+            // they chose something in since this was asked for is not this answer's to drop.
+            const kept = store.rows.filter(({ channel_id: id, hidden }) => !fresh.has(id)
+                && (id === previewId || chosen.has(id) || hidden && id === store.activeChannelId));
             // the fresh rows' own copy of the room, once it has one, ends the preview
-            if (!preview || !kept.includes(preview)) {
+            if (!kept.some(row => row.channel_id === previewId)) {
                 store.previewChannelId = null;
             }
+            keptOver = new Set(kept.map(row => row.channel_id).filter(id => id !== previewId && chosen.has(id)));
             store.rows = [...rows, ...kept];
-            sortUnreadFirst();
+            chosen.forEach((choice, id) => Object.assign(find(id) ?? {}, choice));
+            if (chosen.size > 0) {
+                sortRows();
+            }
+            else {
+                sortUnreadFirst();
+            }
             store.loadState = "loaded";
             store.hasLanded = true;
             answerLandings(store.rows);
@@ -1000,8 +1022,6 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             }
             const opening = channelId ? find(channelId) : undefined;
             store.heldUnreadId = opening && isUnreadPlaced(opening, null, null) ? opening.channel_id : null;
-            // A room hidden while it was open leaves the list drawn as another opens. Its row is
-            // held until the next list read, since its save may still be refused.
             store.activeChannelId = channelId;
             sortUnreadFirst();
         },
@@ -1022,6 +1042,13 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             Object.assign(row, changes);
             if (changes.is_favorite !== undefined) {
                 sortRows();
+            }
+        },
+
+        prefsSettled: (channelId: string): void => {
+            const row = find(channelId);
+            if (keptOver.delete(channelId) && row && !row.hidden) {
+                dependencies.reloadSidebar();
             }
         },
 

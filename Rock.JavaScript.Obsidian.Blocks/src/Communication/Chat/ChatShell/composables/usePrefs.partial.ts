@@ -219,7 +219,7 @@ export type PrefsDependencies = {
     setWelcomed?: () => Promise<boolean>;
 
     /** The sidebar, whose rows show a room's settings. */
-    channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar" | "setUnreadFirst"> & Partial<Pick<ChannelStore, "activeChannelId">>;
+    channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "prefsSettled" | "setSidebar" | "setUnreadFirst"> & Partial<Pick<ChannelStore, "activeChannelId">>;
 
     /** Shows a toast for a change made from the header: what a notify mode means, or why a change failed. */
     notify: (notice: ActionNotice) => void;
@@ -532,6 +532,19 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         });
     }
 
+    /** Tells the sidebar once nothing the person chose in a room is still being saved. */
+    function settleRoom(channelId: string): void {
+        if (!isStopped && !rule.isOut(`${channelId}:notify`) && !rule.isOut(`${channelId}:sidebar`)) {
+            dependencies.channels.prefsSettled(channelId);
+        }
+    }
+
+    /** One of a room's settings through the save rule: its level, or its star and hide, which are one. */
+    async function saveRoom<T>(channelId: string, part: "notify" | "sidebar", change: SaveChange<T>, menuCode: string | null): Promise<void> {
+        await save(`${channelId}:${part}`, change, menuCode);
+        settleRoom(channelId);
+    }
+
     /** A room's patch through chat_set_prefs, as the save rule asks it. */
     async function askRoom(channelId: string, patch: Record<string, boolean | string | null>): Promise<SaveOutcome> {
         const result = await dependencies.setPrefs(channelId, patch);
@@ -646,8 +659,8 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 }
             }
 
-            dependencies.channels.setSidebar(rows, mentions);
-            chosen.forEach((kept, channelId) => dependencies.channels.applyPrefs(channelId, kept));
+            dependencies.channels.setSidebar(rows, mentions, chosen);
+            [...chosen.keys()].forEach(settleRoom);
         },
 
         roomOf: (channelId: string): RoomPrefs => state.rooms[channelId] ?? { notes: {} },
@@ -659,7 +672,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             }
 
             delete room(channelId).notes.notify;
-            await save<string | null | undefined>(`${channelId}:notify`, {
+            await saveRoom<string | null | undefined>(channelId, "notify", {
                 was: row.notify_mode,
                 value: mode,
                 show: shown => dependencies.channels.applyPrefs(channelId, { notify_mode: shown }),
@@ -704,7 +717,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             // that is shown and not yet saved: it lands that whatever an older one still out does.
             const was = { is_favorite: row.is_favorite, hidden: row.hidden ?? false };
             const value = { ...was, ...choice };
-            await save<RowPrefs>(`${channelId}:sidebar`, {
+            await saveRoom<RowPrefs>(channelId, "sidebar", {
                 was,
                 value,
                 show: shown => dependencies.channels.applyPrefs(channelId, shown),
@@ -743,7 +756,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
 
             const was = { is_favorite: row.is_favorite, hidden: row.hidden ?? false };
             const value = { ...was, ...choice };
-            await save<RowPrefs>(`${channelId}:sidebar`, {
+            await saveRoom<RowPrefs>(channelId, "sidebar", {
                 was,
                 value,
                 show: shown => dependencies.channels.applyPrefs(channelId, shown),

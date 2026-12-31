@@ -1784,7 +1784,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
 
     const forwards = createForwards({
         searchPeople,
-        rooms: () => channels.rows,
+        rooms: () => channels.listed,
+        rowOf: channels.rowOf,
         reach: person => directMessages.reach(person),
         // An ordinary send, each at its own room's rate, its failed row waiting there with a Retry;
         // a later try names that row's key, so the same row is sent again, never a second.
@@ -2145,7 +2146,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
 
             // The quote waits in the direct message's box before it opens, so the box opens with it.
-            messageActions.startQuote(quoteKey(reached.channelId), message, crossingOf("reply", channels.rows, channelId, message));
+            messageActions.startQuote(quoteKey(reached.channelId), message, crossingOf("reply", channels.rowOf(channelId), channelId, message));
             rooms.conversationStarted(reached.channelId, [author]);
             void opener.open(reached.channelId);
             return true;

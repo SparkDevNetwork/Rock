@@ -73,19 +73,18 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
      * What waits in a room, as the phone app's icon counts it: a conversation between people is
      * addressed to them, so it counts once however many messages it holds; a channel counts only
      * its mentions by name, as a mention push does. A room heard at Off, the level its row carries,
-     * counts nothing, as one hidden from the list does. One not joined has no reading of theirs to
-     * be behind.
+     * counts nothing. One not joined has no reading of theirs to be behind.
      */
     function waitingIn(row: SidebarRow): number {
-        if (!row.is_member || row.hidden || row.notify_mode === "silent") {
+        if (!row.is_member || row.notify_mode === "silent") {
             return 0;
         }
         return row.room_kind === "channel" ? row.mention_count ?? 0 : row.is_unread ? 1 : 0;
     }
 
-    /** What waits for the person, the room being read left out. */
+    /** What waits for the person in the rooms listed, the room being read left out. */
     function waiting(): number {
-        return channels.rows.reduce((sum, row) => sum + (isReadHere(row.channel_id) ? 0 : waitingIn(row)), 0);
+        return channels.listed.reduce((sum, row) => sum + (isReadHere(row.channel_id) ? 0 : waitingIn(row)), 0);
     }
 
     // The tab's title counts what waits while the page is hidden, "(3) Chat", so a person in

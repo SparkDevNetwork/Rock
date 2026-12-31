@@ -96,6 +96,7 @@ function setup(overrides: Partial<ForwardDependencies> = {}): { forwards: Return
             return { ok: true, people: [peggy, ted] };
         },
         rooms: () => rows,
+        rowOf: channelId => rows.find(row => row.channel_id === channelId),
         reach: async target => {
             calls.push(`reach ${target.nick_name}`);
             return { ok: true, channelId: target.person_alias_guid === ted.person_alias_guid ? deckerDm : peggyDm };

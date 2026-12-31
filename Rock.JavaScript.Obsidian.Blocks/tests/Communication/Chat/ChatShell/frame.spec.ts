@@ -257,11 +257,11 @@ function fakeShell(): Record<string, unknown> {
             holdFace: jest.fn(),
             stop: jest.fn()
         },
-        // every row listed, as the store lists them with no direct message waiting for its first message
+        // every row listed but a hidden one, as the store lists them with no direct message waiting for its first message
         channels: reactive({
             rows: [team, dmAnna],
             get listed(): SidebarRow[] {
-                return this.rows;
+                return this.rows.some(row => row.hidden) ? this.rows.filter(row => !row.hidden) : this.rows;
             },
             // a room's row and kind as the store finds them: the row first, then the room's own facts
             rowOf(channelId: string): SidebarRow | undefined {
@@ -7906,6 +7906,20 @@ describe("New message's Recent", () => {
         expect(w.findAll("[data-testid='nd-option'] b").map(b => b.text())).toEqual(["Anna Kim"]);
 
         ((mockShell!.blocks as { state: { aliases: string[] } }).state.aliases).push("anna-kim");
+        await settle();
+
+        expect(w.find("[data-testid='nd-option']").exists()).toBe(false);
+    });
+});
+
+describe("New message's Recent and a hidden conversation", () => {
+    test("leaves out a person whose conversation is hidden from the list, though its row is still held", async () => {
+        const w = await mountBlock(1200);
+        const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
+        rows.splice(0, rows.length, ...rows.map(row => row.channel_id === dmAnna.channel_id ? { ...row, hidden: true } : row));
+        await w.get("[data-testid='new-message']").trigger("click");
+        await settle();
+        (w.get("[data-testid='nd-to-input']").element as HTMLElement).focus();
         await settle();
 
         expect(w.find("[data-testid='nd-option']").exists()).toBe(false);

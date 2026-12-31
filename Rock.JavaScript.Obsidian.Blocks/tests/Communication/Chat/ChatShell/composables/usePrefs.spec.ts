@@ -158,7 +158,7 @@ function setup(rows: SidebarRow[] = [sidebarRow(team), sidebarRow(prayer, { name
     const reloads = { count: 0 };
     const welcomes = { count: 0 };
     const said: Array<{ text: string, isAssertive: boolean, count: number }> = [];
-    const channels = createChannelStore({ reloadSidebar: () => undefined, retryFirstLoad: () => undefined });
+    const channels = createChannelStore({ reloadSidebar: () => reloads.count++, retryFirstLoad: () => undefined });
     channels.setSidebar(rows);
 
     const prefs = createPrefs({
@@ -660,6 +660,130 @@ describe("star and hide", () => {
         // Nothing is out, so the next load is taken as read.
         s.prefs.setRooms([sidebarRow(team, { is_favorite: true }), sidebarRow(prayer, { name: "Prayer" })]);
         expect(rowOf(s, team)?.is_favorite).toBe(true);
+    });
+});
+
+// Only a list drops a row, and never one the person changed since that list was asked for: it may
+// have been read before the change, so it says nothing of the room as it stands.
+describe("a list and a room's own choice", () => {
+    const listed = (s: Setup): string[] => s.channels.listed.map(row => row.channel_id);
+    const onlyPrayer = (): SidebarRow[] => [sidebarRow(prayer, { name: "Prayer" })];
+
+    /** A room hidden while it is open, its save landed. */
+    async function hidden(): Promise<Setup> {
+        const s = setup();
+        s.channels.setActive(team);
+        void s.prefs.setHidden(team, true);
+        s.prefCalls[0].answer.resolve(written(team, { hidden: true }));
+        await settle();
+        return s;
+    }
+
+    test("a list read between a hide and an unhide does not take the room, and one read after the unhide is asked for", async () => {
+        const s = await hidden();
+        const asked = s.prefs.savedThrough();
+        void s.prefs.setHidden(team, false);
+        s.prefs.setRooms(onlyPrayer(), asked);
+
+        expect(listed(s)).toEqual([team, prayer]);
+        expect(s.reloads.count).toBe(0);
+
+        s.prefCalls[1].answer.resolve(written(team));
+        await settle();
+        expect(listed(s)).toEqual([team, prayer]);
+        expect(s.reloads.count).toBe(1);
+
+        s.prefs.setRooms([sidebarRow(team), ...onlyPrayer()]);
+        expect(listed(s)).toEqual([team, prayer]);
+        expect(s.reloads.count).toBe(1);
+    });
+
+    test("the same where the unhide landed first, the later list asked for at once", async () => {
+        const s = await hidden();
+        const asked = s.prefs.savedThrough();
+        void s.prefs.setHidden(team, false);
+        s.prefCalls[1].answer.resolve(written(team));
+        await settle();
+
+        s.prefs.setRooms(onlyPrayer(), asked);
+
+        expect(listed(s)).toEqual([team, prayer]);
+        expect(s.reloads.count).toBe(1);
+    });
+
+    test("a list read before a hide leaves the room hidden, and asks for nothing", async () => {
+        const s = setup();
+        const asked = s.prefs.savedThrough();
+        void s.prefs.setHidden(team, true);
+        s.prefCalls[0].answer.resolve(written(team, { hidden: true }));
+        await settle();
+
+        s.prefs.setRooms([sidebarRow(team), ...onlyPrayer()], asked);
+
+        expect(listed(s)).toEqual([prayer]);
+        expect(s.reloads.count).toBe(0);
+    });
+
+    test("hidden, unhidden and hidden again quickly ends hidden, whatever a list between them held", async () => {
+        const s = setup();
+        const asked = s.prefs.savedThrough();
+        void s.prefs.setHidden(team, true);
+        void s.prefs.setHidden(team, false);
+        void s.prefs.setHidden(team, true);
+        s.prefs.setRooms(onlyPrayer(), asked);
+        s.prefCalls[0].answer.resolve(written(team, { hidden: true }));
+        await settle();
+        s.prefs.setRooms([sidebarRow(team), ...onlyPrayer()], asked);
+        s.prefCalls[1].answer.resolve(written(team, { hidden: true }));
+        await settle();
+
+        expect(s.prefCalls).toHaveLength(2);
+        expect(listed(s)).toEqual([prayer]);
+        expect(s.reloads.count).toBe(0);
+        s.prefs.setRooms(onlyPrayer());
+        expect(rowOf(s, team)).toBeUndefined();
+    });
+
+    test("a hide refused after another conversation opened and a list without the room came shows it again, and asks for the list", async () => {
+        const s = setup();
+        s.channels.setActive(team);
+        void s.prefs.setHidden(team, true);
+        s.channels.setActive(prayer);
+        s.prefs.setRooms(onlyPrayer());
+        expect(listed(s)).toEqual([prayer]);
+
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+
+        expect(listed(s)).toEqual([team, prayer]);
+        expect(s.reloads.count).toBe(1);
+    });
+
+    test("a room hidden in another tab, or left, goes with the next list, though its choices were saved before that list was asked for", async () => {
+        const s = setup();
+        void s.prefs.setStarred(team, true, false);
+        s.prefCalls[0].answer.resolve(written(team, { is_favorite: true }));
+        await settle();
+
+        s.prefs.setRooms(onlyPrayer());
+
+        expect(rowOf(s, team)).toBeUndefined();
+        expect(s.reloads.count).toBe(0);
+    });
+
+    test("a room left while its level was still being saved goes with the list asked for once that is answered", async () => {
+        const s = setup();
+        void s.prefs.setNotifyMode(team, "silent", false);
+        s.prefs.setRooms(onlyPrayer());
+        expect(listed(s)).toEqual([team, prayer]);
+
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+        expect(s.reloads.count).toBe(1);
+
+        s.prefs.setRooms(onlyPrayer());
+        expect(rowOf(s, team)).toBeUndefined();
+        expect(s.reloads.count).toBe(1);
     });
 });
 
