@@ -857,13 +857,20 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         };
     }
 
-    /** What a dialog asked from a card or a message gives focus back to: what opened the card, else the message. */
+    /**
+     * What a dialog asked from a card or a message gives focus back to: what opened the
+     * card, else the message, else the row beside it when it was deleted meanwhile.
+     */
     function returnTarget(place: ReturnPlace): HTMLElement | null {
         const { anchor, messageId, isInThread } = place;
         if (anchor?.isConnected) {
             return anchor;
         }
-        return messageId === null ? null : messageElement(messageId, isInThread);
+        if (messageId === null) {
+            return null;
+        }
+        return messageElement(messageId, isInThread)
+            ?? rowBeside(isInThread ? panelElement.value : mainElement.value, messageId);
     }
 
     /** What the block confirmation gives focus back to as it closes. */
@@ -879,10 +886,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     // More leaves with the action bar. Return directly to its message, even when the
     // browser left focus in the composer during a pointer click on More.
     function deleteReturnTarget(): HTMLElement | null {
-        const { messageId, isInThread } = deleteReturn;
-        // a delete answered before the question has closed has taken the message with it
-        const target = returnTarget(deleteReturn)
-            ?? (messageId === null ? null : rowBeside(isInThread ? panelElement.value : mainElement.value, messageId));
+        const target = returnTarget(deleteReturn);
         deleteReturn.messageId = null;
         return target;
     }

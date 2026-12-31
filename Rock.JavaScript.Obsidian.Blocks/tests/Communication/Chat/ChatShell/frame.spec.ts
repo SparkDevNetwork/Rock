@@ -6256,6 +6256,24 @@ describe("forwarding and replying in a direct message", () => {
         expect(document.querySelector("[data-testid='forward-dialog'] [role='dialog']")).not.toBeNull();
     });
 
+    test("a forward closed after its message was deleted gives focus to the message that follows", async () => {
+        const w = await mountBlock(1200, true);
+        await openRow(w, team.channel_id);
+        timelineOf(team.channel_id).messages.push(storedMessage(6), storedMessage(7), storedMessage(8));
+        await settle();
+        const target = timelineOf(team.channel_id).messages[1];
+        w.findComponent(MessageFeedComponent).vm.$emit("messageAction", { kind: "forward", message: target });
+        await settle();
+
+        target.deleted_at = new Date().toISOString();
+        await settle();
+        document.querySelector("[data-testid='forward-dialog'] [role='dialog']")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await fadeOut();
+
+        expect(w.find("[data-testid='frame-main'] [data-message-id='7']").exists()).toBe(false);
+        expect(document.activeElement).toBe(w.get("[data-testid='frame-main'] [data-message-id='8']").element);
+    });
+
     test("the forward dialog says what stopped the forward, and it is let go once the connection state shows", async () => {
         const w = await mountBlock(1200);
         await openRow(w, team.channel_id);
