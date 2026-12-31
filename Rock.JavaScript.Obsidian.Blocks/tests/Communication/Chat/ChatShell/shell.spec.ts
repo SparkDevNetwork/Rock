@@ -10534,6 +10534,22 @@ describe("settings", () => {
         expect(h.prefsCalls).toEqual([{ p_channel_id: channelB, p_changes: { notify_mode: "silent" } }]);
     });
 
+    test("the open room at Off counts nothing while a panel covers it, where the same room at All messages counts", async () => {
+        const h = await startedWith({
+            channels: [{ channel_id: channelC, is_member: true, room_kind: "person", notify_mode: "silent", last_message_id: 12, read_cursor: 10, is_unread: true, mention_count: 0, all_mention_count: 0 }],
+            me: { unread_mentions: [] }
+        });
+        h.shell.state.activeChannelId = channelC;
+        h.shell.state.hiddenPanes.conversation = true;
+        expect(h.shell.appBadge()).toBe(0);
+
+        h.shell.channels.applyPrefs(channelC, { notify_mode: "all" });
+        expect(h.shell.appBadge()).toBe(1);
+
+        h.shell.state.hiddenPanes.conversation = false;
+        expect(h.shell.appBadge()).toBe(0);
+    });
+
     test("a room set to Off leaves the app icon's number at once and comes back at once, with its unread mark and mention badge as they were", async () => {
         const waiting = { is_member: true, notify_mode: "all", last_message_id: 12, read_cursor: 10, is_unread: true, all_mention_count: 0 };
         const h = await startedWith({
