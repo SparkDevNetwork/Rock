@@ -11233,6 +11233,21 @@ describe("the welcome guide", () => {
     });
 });
 
+// The desktop app gives the whole window to a page that says so, and hears it with the page's first
+// picture: whichever screen that is, the root has to say it already.
+describe("the desktop window's band", () => {
+    test.each([["still on its way", "starting", ""], ["that failed to load", "failed", ""], ["paused for the church", "refused", "chat_paused"], ["refused to the person", "refused", "banned"]])("is carried from the first draw, and by a chat %s", async (_name, phase, gate) => {
+        const ChatShell = (await import("../../../../src/Communication/Chat/ChatShell/frame.partial.obs")).default;
+        wrapper = mount(ChatShell, { attachTo: document.body });
+        expect(shellRoot(wrapper).getAttribute("data-title-band")).toBe("true");
+
+        Object.assign(mockShell!.state as Record<string, unknown>, { phase, gate });
+        await settle();
+        expect(shellRoot(wrapper).getAttribute("data-phase")).toBe(phase);
+        expect(shellRoot(wrapper).getAttribute("data-title-band")).toBe("true");
+    });
+});
+
 describe("chat closed to everybody", () => {
     test.each([["chat_off", "Chat is turned off"], ["chat_ended", "Chat is turned off"], ["chat_paused", "Chat is paused"]])("at %s, nothing of the chat is left on the page but its one screen", async (gate, title) => {
         await mountBlock(1200);

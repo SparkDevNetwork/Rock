@@ -3,11 +3,13 @@
     <div ref="rootElement"
          class="chat-shell chat-page"
          data-testid="chat-shell"
+         data-title-band="true"
          :data-text-size="computer.textSize.value"
          :data-motion="motion"
          :data-phase="shell.state.phase"
          :data-unsent="isUnsent ? 'true' : 'false'"
          :data-phone="isPhone ? 'true' : 'false'">
+        <!-- data-title-band tells the desktop app, as chat first draws, that this page carries the window's band, so it is given the whole window. -->
         <slot />
         <BirthdatePrompt v-if="isPromptShown"
                          :message="birthdateMessage"
