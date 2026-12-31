@@ -33,8 +33,11 @@
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
 // in the other, and the bound on how many are kept is counted from what the device holds. A write that
 // comes before the other's was heard of takes those words in with its own, so neither tab's are lost.
+// The messages that did not go are the device's too, those refused for good among them: one that fails
+// in a tab shows in every tab, and one sent or deleted in a tab goes from every tab.
 import { reactive, ref, shallowReactive } from "vue";
 import { DisplayPiece, PendingMessage, PersonRow } from "../types.partial";
+import { closedGateOf } from "../errors.partial";
 import { mentionKey, tokenPattern } from "../messageCopy.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
@@ -106,6 +109,9 @@ export type DraftsDependencies = {
 
     /** Another tab's message was refused because others had joined: what this tab holds for that conversation beside its words is for these people. */
     onKeptFor?: (channelId: string, people: PersonRow[]) => void;
+
+    /** Another tab changed what the device holds of a place: the messages there that have not gone, all of them. */
+    onUnsent?: (place: string, sends: SavedSend[]) => void;
 };
 
 /** What a tab last knew the device to hold for a place: its words, and the request out for them. */
@@ -119,10 +125,13 @@ type Known = { text: string, asked?: string };
  */
 type Writer = "here" | "kept" | "returned";
 
-/** Only the person's own words and the fields needed to retry them. */
-type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest"> & {
+/** Only the person's own words, the fields needed to retry them, and what a refusal for good said. */
+export type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest" | "refusal" | "anchorAt"> & {
     at: number;
     hadMedia: boolean;
+
+    /** Its last try failed. Without it the send may still be on its way in another tab. */
+    isFailed?: boolean;
 
     /** It was refused because others had joined, which the person's other tabs hear of before it goes. */
     isPeopleChanged?: boolean;
@@ -140,7 +149,13 @@ function savedSend(row: PendingMessage, at: number): SavedSend {
     const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, isGuest } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
     const people = row.people && savedPeople(row.people);
-    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
+    const saved = { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
+    if (row.status !== "failed") {
+        return saved;
+    }
+    // An ended session or a closed chat refused the page, not the words, which the next page may send.
+    const refusal = row.refusal && row.refusal.severity !== "session" && closedGateOf(row.refusal.code) === null ? row.refusal : undefined;
+    return { ...saved, isFailed: true, refusal, anchorAt: refusal && row.anchorAt };
 }
 
 /** The drafts a shell holds. */
@@ -190,10 +205,10 @@ export type Drafts = {
     /** The people whose waiting words are this page's own, by alias in lower case, each set of them once. */
     peopleWritten: () => string[][];
 
-    /** Move words out of the box, keep a separate direct message, or retire one key. */
+    /** Move words out of the box, keep a separate direct message or how one failed, or retire one key. */
     updateSend: (row: PendingMessage, action: SendAction) => void;
 
-    /** Whether a send is still this tab's to end: false once another tab took it off the device. */
+    /** Whether a send still waits: false once another tab sent or deleted it, which took it off the device. */
     holdsSend: (row: PendingMessage) => boolean;
 
     /** What stands in a conversation's boxes was written for these people, and stays theirs until it is sent or deleted. */
@@ -377,6 +392,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     /** The sends it would not take, by key, until each has gone or been deleted. */
     const unkeptSends = new Set<string>();
+
+    /** The sends this tab saw on the device, by key: one gone from there since was sent or deleted in another tab. */
+    const heldSends = new Set<string>();
 
     /** The sends that ended while a full device would not take their removal, so its older record brings none back here. */
     const ended = new Set<string>();
@@ -625,6 +643,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.quotedMessageId === undefined || Number.isSafeInteger(row.quotedMessageId))
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
                 && (row.people === undefined || isPeople(row.people))
+                && (row.refusal === undefined || typeof row.refusal?.code === "string" && typeof row.refusal.severity === "string")
+                && (row.anchorAt === undefined || Number.isFinite(row.anchorAt))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
             const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string")
                 ? { ...draft.attempt, people: isPeople(draft.attempt.people) ? draft.attempt.people : undefined } : undefined;
@@ -746,6 +766,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             let writer = waiting.get(place);
             const draft = writer ? drafts.get(place) : undefined;
             const isSubmit = change?.action === "submit";
+            const earlier = change && change.action !== "remove" ? stored?.unsent?.find(send => send.localId === change.row.localId) : undefined;
             waiting.delete(place);
             if (draft && writer && !isSubmit && stored?.text.trim() && isSamePlan(draft.plan, stored.plan)) {
                 writer = takeIn(place, draft, stored, writer);
@@ -768,6 +789,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 const { row, action } = change;
                 if (action === "remove") {
                     value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
+                    heldSends.delete(row.localId);
+                }
+                else if (earlier) {
+                    value.unsent = value.unsent?.map(send => send === earlier ? { ...send, ...savedSend(row, send.at) } : send);
                 }
                 else {
                     if (isSubmit) {
@@ -796,6 +821,16 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 kept.set(key, value);
                 if (draft || isSubmit) {
                     noteKnown(place, isSubmit ? null : value);
+                }
+                if (change && change.action !== "remove") {
+                    heldSends.add(change.row.localId);
+                }
+            }
+            else if (earlier) {
+                // The device still holds the message, without how it failed.
+                if (writer) {
+                    noteChange(place, writer);
+                    unkept.add(place);
                 }
             }
             else if (change) {
@@ -899,12 +934,17 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 remove(key);
             }
             else {
-                value.unsent = value.unsent?.filter(row => !ended.has(row.localId) && key === personPrefix + quoteKey(row.channelId, row.parentId));
+                value.unsent = sendsAt(key.slice(personPrefix.length), value);
                 stored.set(key, value);
             }
         }
 
         return stored;
+    }
+
+    /** The messages a place's record holds that have not gone. */
+    function sendsAt(place: string, stored: StoredDraft | null): SavedSend[] | undefined {
+        return stored?.unsent?.filter(row => !ended.has(row.localId) && place === quoteKey(row.channelId, row.parentId));
     }
 
     /** The chips the text still holds, so a chip deleted from the box is not kept. */
@@ -926,13 +966,21 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         // What was written then: a send may have come and gone on the device since.
         const told = newValue !== null ? parse(newValue) : null;
         noteAttempt(told?.attempt);
-        const refused = told?.unsent?.find(row => row.isPeopleChanged && row.people && !peopleChanges.has(row.localId));
+        const refused = told?.unsent?.find(row => row.isPeopleChanged && !row.refusal && row.people && !peopleChanges.has(row.localId));
+        if (key === null) {
+            // Nobody sent or deleted these: they last for the page.
+            heldSends.forEach(localId => unkeptSends.add(localId));
+            heldSends.clear();
+        }
         // A null key is the whole storage cleared, every draft with it.
         const places = key === null ? Array.from(new Set([...drafts.keys(), ...written])) : [key.slice(personPrefix.length)];
         for (const place of places) {
             const draft = drafts.get(place);
             // The words as they are now: this tab may have written, or sent them, since the other did.
             const fresh = storedAt(place);
+            const sends = sendsAt(place, fresh) ?? [];
+            sends.forEach(({ localId }) => heldSends.add(localId));
+            dependencies.onUnsent?.(place, sends);
             if (waiting.has(place)) {
                 // words not written yet here stand in the same box
                 if (draft?.text.trim() && fresh?.people) {
@@ -1083,7 +1131,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const sends = ownsDrafts()
                 ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
                 : [];
-            sends.forEach(({ localId }) => landed(localId));
+            sends.forEach(({ localId }) => {
+                heldSends.add(localId);
+                landed(localId);
+            });
             return sends;
         },
         attempt: attemptOf,
@@ -1130,7 +1181,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         },
         holdsSend: row => {
             // Kept in this page alone, or with no device to ask, no other tab has it.
-            if (!storage || !ownsDrafts() || unkeptSends.has(row.localId)) {
+            if (!storage || !ownsDrafts() || !heldSends.has(row.localId)) {
                 return true;
             }
             try {
@@ -1145,7 +1196,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             keepWords(channelId, people, () => true);
             // Another tab may hold words not written yet, or a file: the refused message tells it as it goes.
             for (const [key, stored] of storedOf(channelId)) {
-                const named = stored.unsent?.filter(row => row.people && !peopleChanges.has(row.localId)) ?? [];
+                const named = stored.unsent?.filter(row => row.people && !row.refusal && !peopleChanges.has(row.localId)) ?? [];
                 if (named.length) {
                     named.forEach(row => {
                         peopleChanges.add(row.localId);
@@ -1158,7 +1209,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         peopleWaiting: (channelId, parentId) => {
             const waits = storedOf(channelId);
             const inBox = waits.find(([key]) => key === personPrefix + quoteKey(channelId, parentId))?.[1].people;
-            return inBox ?? waits.flatMap(([, { unsent }]) => unsent ?? []).find(row => row.people && !ended.has(row.localId))?.people;
+            return inBox ?? waits.flatMap(([, { unsent }]) => unsent ?? []).find(row => row.people && !row.refusal && !ended.has(row.localId))?.people;
         },
         of: draftOf,
         flush: writeWaiting,

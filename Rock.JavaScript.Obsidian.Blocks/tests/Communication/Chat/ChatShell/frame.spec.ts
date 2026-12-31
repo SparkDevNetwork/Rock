@@ -2982,6 +2982,23 @@ describe("the conversation's failed sends", () => {
             expect((mockShell!.sender as { discard: jest.Mock }).discard.mock.calls).toEqual([["r1"]]);
         });
 
+        test("failed in a thread that is closed, the conversation says so and opens the thread, which then says it alone", async () => {
+            const w = await mountBlock(1200);
+            await openThreadWith(w);
+            await w.get("[data-testid='frame-panel'] [data-testid='panel-close']").trigger("click");
+            await settle();
+            (mockShell!.sender as { pending: () => unknown[] }).pending = () => [{ ...reply, isShownInChannel: false }];
+            await settle();
+
+            const note = w.get("[data-testid='frame-main'] [data-testid='replies-not-sent']");
+            expect(note.text()).toContain("Your thread reply wasn't sent");
+            await note.get("[data-testid='replies-not-sent-open']").trigger("click");
+            await settle();
+
+            expect(w.find("[data-testid='replies-not-sent']").exists()).toBe(false);
+            expect(w.find("[data-testid='frame-panel'] [data-testid='composer-failed']").exists()).toBe(true);
+        });
+
         test("failing with its thread open has one strip, the drawer's, and is said once", async () => {
             const w = await mountBlock(1200);
             await openThreadWith(w);

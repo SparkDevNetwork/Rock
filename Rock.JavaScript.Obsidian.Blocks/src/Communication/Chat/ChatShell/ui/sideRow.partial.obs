@@ -28,6 +28,7 @@
             <span class="chat-row-top">
                 <span class="chat-row-name" data-testid="row-name">{{ name }}</span>
                 <slot name="marks"></slot>
+                <slot name="state"></slot>
                 <span class="chat-row-time" data-testid="row-time">{{ time }}</span>
             </span>
             <span class="chat-row-sub">
@@ -36,6 +37,8 @@
             </span>
         </span>
 
+        <!-- What needs the reader stands at the row's right edge, in line down the list, however long the names are. -->
+        <slot v-if="isOneLine" name="state"></slot>
         <span v-if="isOneLine && $slots.end" class="chat-row-end"><slot name="end"></slot></span>
 
         <slot></slot>
@@ -225,6 +228,11 @@
 .chat-row.is-cs .chat-row-end {
     min-width: 0;
     height: 20px;
+}
+
+/* With no badge, the row's edge is what stands before it. */
+.chat-row.is-cs .chat-row-end:empty {
+    display: none;
 }
 
 .chat-row.is-cs[aria-current="true"] .chat-row-name {

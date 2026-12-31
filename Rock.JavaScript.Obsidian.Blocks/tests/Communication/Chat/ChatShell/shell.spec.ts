@@ -6695,10 +6695,13 @@ describe("the live sidebar", () => {
 
             test("nothing of them stays after a sign-out, and another person signed in gets none", async () => {
                 const h = await lostWith(["Bring the key"], "refused", { signInMark: mark, endDesktopSignIns: async () => ({ code: "ok" }) as never });
-                expect(JSON.stringify(h.stored)).not.toContain("Bring the key");
                 await h.shell.signOutApps();
                 await settle();
                 expect(h.shell.wordsBack.sentence).toBeNull();
+                await h.shell.stop();
+                const after = await started({ signInMark: () => null, stored: h.stored });
+                expect(JSON.stringify(after.stored)).not.toContain("Bring the key");
+                await after.shell.stop();
 
                 let owner = person;
                 const other = await lostWith(["Bring the lamp"], "refused", { signInMark: () => ({ owner, kept: true }) });
@@ -11658,7 +11661,7 @@ describe("a send refused in a conversation", () => {
         host.unmount();
         await h.shell.stop();
 
-        // A final refusal lasts until Delete or reload. Only a retryable failure is saved.
+        // Either lasts until it goes or is deleted. Only the one that can go is offered again.
         if (outcome !== "allowed") {
             const fresh = await started({ signInMark, stored: h.stored });
             expect(fresh.sent).toHaveLength(0);
@@ -11666,7 +11669,7 @@ describe("a send refused in a conversation", () => {
                 expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", body: "Hello Ben", localId: h.sent[0].args.p_client_key }]);
             }
             else {
-                expect(fresh.shell.sender.pending(channelA)).toEqual([]);
+                expect(fresh.shell.sender.pending(channelA)).toMatchObject([{ status: "failed", body: "Hello Ben", refusal: { code: "authz.dm_unavailable" }, reason: { alone: "You can't send messages here." } }]);
             }
             await fresh.shell.stop();
         }
@@ -17601,14 +17604,22 @@ describe("a message that was not sent, in the list of conversations", () => {
         await again.shell.stop();
     });
 
-    test("one refused for good marks its room too, until it is deleted", async () => {
+    test("one refused for good marks its room too, after a reload with its words and why, until it is deleted", async () => {
         const h = await started({ signInMark });
-        h.sendRefusals.value = [{ status: 400, body: { code: "PT400", message: "rpc.word_refused", hint: "Not here." } }];
+        h.sendRefusals.value = [{ status: 400, body: { code: "PT400", message: "rpc.bad_body", hint: "Not here." } }];
         await h.shell.send("A listed word");
         expect(h.shell.unsent.isIn(channelA)).toBe(true);
-        h.shell.sender.discard(h.shell.sender.pending(channelA)[0].localId);
-        expect(h.shell.unsent.isIn(channelA)).toBe(false);
-        await h.shell.stop();
+        const [row] = h.shell.sender.pending(channelA);
+
+        const again = await reloaded(h);
+        expect(again.shell.unsent.isIn(channelA)).toBe(true);
+        expect(again.shell.sender.pending(channelA)).toMatchObject([{ body: "A listed word", refusal: row.refusal, reason: row.reason, anchorAt: row.anchorAt }]);
+        again.shell.sender.discard(row.localId);
+        expect(again.shell.unsent.isIn(channelA)).toBe(false);
+
+        const last = await reloaded(again);
+        expect(last.shell.unsent.isIn(channelA)).toBe(false);
+        await last.shell.stop();
     });
 
     test("an ordinary send lists and marks nothing while it is on its way", async () => {

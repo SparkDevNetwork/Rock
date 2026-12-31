@@ -30,7 +30,7 @@ import { ComposerDraft } from "./useDrafts.partial";
 import { quoteKey } from "./useMessageActions.partial";
 import { PanelKind } from "./usePanelsView.partial";
 import { Typing } from "./usePresence.partial";
-import { isOwnedByConversation, lockedReason, retryableSends, sendFailure, SendFailure } from "./useSend.partial";
+import { failedSends, isInConversation, isOwnedByConversation, lockedReason, retryableSends, sendFailure, SendFailure } from "./useSend.partial";
 import { OpenThreadState } from "./useThreads.partial";
 
 /** What the composers read from the block. */
@@ -111,16 +111,26 @@ export function useComposers(dependencies: ComposersDependencies) {
      */
     const isAttachOffered = computed((): boolean => shell.value.state.phase === "starting" || canAttach(shell.value.state.limits));
 
+    /** The root of the thread on screen in the drawer, or null. */
+    const openRootId = computed((): number | null => panelKind.value === "thread" && !isPanelHidden.value ? drawnThread.value?.rootId ?? null : null);
+
     /**
      * The sends whose failure the conversation's strip speaks for: those it draws, and a reply
      * only when also sent there and not while the drawer shows its thread, whose own strip has it.
      */
     const conversationSends = computed((): PendingMessage[] => {
-        const openRootId = panelKind.value === "thread" && !isPanelHidden.value ? drawnThread.value?.rootId ?? null : null;
-        return activeChannelId.value ? shell.value.sender.pending(activeChannelId.value).filter(row => isOwnedByConversation(row, openRootId)) : [];
+        return activeChannelId.value ? shell.value.sender.pending(activeChannelId.value).filter(row => isOwnedByConversation(row, openRootId.value)) : [];
     });
 
     const conversationFailure = computed((): SendFailure | null => sendFailure(conversationSends.value));
+
+    /**
+     * The failed replies of the open conversation that neither it nor the drawer draws, oldest
+     * first. The conversation says so and leads to their thread, since the list marks it Not sent.
+     */
+    const repliesOutOfSight = computed((): PendingMessage[] => activeChannelId.value
+        ? failedSends(shell.value.sender.pending(activeChannelId.value)).filter(row => !isInConversation(row) && row.parentId !== openRootId.value)
+        : []);
 
     // A reply can fail before history supplies the root. Its composer already has the thread id.
     const threadSends = computed((): PendingMessage[] => {
@@ -286,7 +296,7 @@ export function useComposers(dependencies: ComposersDependencies) {
     }
 
     return {
-        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, repliesOutOfSight, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     };

@@ -38,14 +38,14 @@ import { onBeforeUnmount, reactive, Ref, shallowReactive, watch } from "vue";
 import { AttachmentItem, ChatError, DisplayPiece, FailureWords, isFileItem, isGifItem, MessageBlock, PendingMessage, PersonRow, QuotedMessage, QuoteKind, RoomKind, SidebarRow, TimelineMessage } from "../types.partial";
 import { sendingQuietMs, sentHoldMs } from "../feedLayout.partial";
 import { tokenDuration } from "../ui/brand.partial";
-import { closedGateOf, failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageElsewhere, messageForError, readOnlySentence, unavailableCode, unavailableSentence } from "../errors.partial";
+import { failureWords, finalRefusals, finalWords, inRoomKind, isConnectionCause, isRefusedForGood, messageElsewhere, messageForError, readOnlySentence, unavailableCode, unavailableSentence } from "../errors.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask, sendKey } from "../heldMessage.partial";
 import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
 import type { Attachments } from "./useAttachments.partial";
-import { Drafts, joined } from "./useDrafts.partial";
+import { Drafts, joined, SavedSend } from "./useDrafts.partial";
 import { draftWords } from "../messageCopy.partial";
 import { Terms, termsNeededCode } from "./useTerms.partial";
 import { KeptEdit, quoteKey } from "./useMessageActions.partial";
@@ -695,6 +695,12 @@ export type Sender = {
      */
     landed: (message: Pick<TimelineMessage, "id" | "client_key">) => void;
 
+    /**
+     * Another tab changed the messages of a place that have not gone: one that failed there shows
+     * here too, and one sent or deleted there goes from here.
+     */
+    follow: (place: string, sends: SavedSend[]) => void;
+
     /** Takes nothing more to send; what was already taken still goes. */
     close: () => void;
 
@@ -713,14 +719,20 @@ export function createSender(dependencies: SenderDependencies): Sender {
     const rows = reactive<PendingMessage[]>([]) as PendingMessage[];
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
-    for (const saved of dependencies.drafts?.unsent() ?? []) {
+    dependencies.drafts?.unsent().forEach(restore);
+
+    /** Puts up a message the device holds that did not go, from this page's load or another tab. */
+    function restore(saved: SavedSend): void {
         const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest } = saved;
         const row: PendingMessage = {
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people,
             status: "failed", errorCode: null,
             ...(isGuest ? { isGuest } : {})
         };
-        if (saved.hadMedia) {
+        if (saved.refusal) {
+            Object.assign(row, refusedAs(saved.refusal), { startedAt: saved.at, anchorAt: saved.anchorAt });
+        }
+        else if (saved.hadMedia) {
             // A caption must never travel alone in place of the message the person submitted.
             row.errorCode = attachmentMissingCode;
             row.refusal = { code: attachmentMissingCode, severity: "failed" };
@@ -729,6 +741,24 @@ export function createSender(dependencies: SenderDependencies): Sender {
         rows.push(row);
         sentKeys.add(localId);
     }
+
+    /** What a row refused for good says of it. */
+    function refusedAs(refusal: ChatError): Pick<PendingMessage, "errorCode" | "refusal" | "reason"> {
+        return { errorCode: refusal.code, refusal, reason: failureReason(refusal, true) ?? undefined };
+    }
+
+    /** Drops a failed row another tab sent or deleted, true where one did. */
+    function dropIfGone(row: PendingMessage): boolean {
+        if (dependencies.drafts?.holdsSend(row) ?? true) {
+            return false;
+        }
+        const index = rows.indexOf(row);
+        if (index >= 0) {
+            rows.splice(index, 1);
+        }
+        return true;
+    }
+
     const failures = reactive<{ last: SendFailureNews | null }>({ last: null });
 
     const notSentIn = shallowReactive(new Set<string>());
@@ -975,7 +1005,8 @@ export function createSender(dependencies: SenderDependencies): Sender {
 
     /**
      * Tell the strip once the row has its failure words. Unless it was refused for good, the rows
-     * waiting behind it stand as failed with it: sent now, they would land ahead of it.
+     * waiting behind it stand as failed with it: sent now, they would land ahead of it. The device
+     * keeps each as failed, with what a refusal for good said, so every tab and the next page show it.
      */
     function tellFailure(row: PendingMessage): void {
         if (!row.refusal && turns.get(row)?.isOut) {
@@ -983,9 +1014,16 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 if (waiting.channelId === row.channelId && !turn.isOut) {
                     turns.delete(waiting);
                     waiting.status = "failed";
+                    if (!dropIfGone(waiting)) {
+                        dependencies.drafts?.updateSend(waiting, "keep");
+                    }
                 }
             }
         }
+        if (dropIfGone(row)) {
+            return;
+        }
+        dependencies.drafts?.updateSend(row, "keep");
         failures.last = { localId: row.localId, count: (failures.last?.count ?? 0) + 1, reason: row.reason?.alone ?? null, isRefused: isSaidOnRow(row) };
     }
 
@@ -1044,6 +1082,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 dependencies.drafts?.keepFor(row.channelId, row.people);
                 dependencies.media?.keepFor(row.channelId, row.people);
             }
+            // Another tab sent or deleted it meanwhile, so nothing here is left to say or give back.
+            if (dropIfGone(row)) {
+                return false;
+            }
             // The forward dialog owns its note and keeps it on refusal.
             // New message takes words alone, so a file, a quote or a reply for people since joined stays a row.
             const isKept = row.quoteKind === "forward" || result.error.code === peopleChangedCode && (!!row.attachments?.length || row.parentId !== undefined || row.quotedMessageId !== undefined);
@@ -1058,11 +1100,6 @@ export function createSender(dependencies: SenderDependencies): Sender {
             const isFinal = isFinalRefusal(error, row.isFirstMessage === true);
             if (isFinal) {
                 row.refusal = error;
-                // An ended session or a closed chat takes the page and this row with it, and the
-                // words are not what was refused: the device keeps them for the next page.
-                if (error.severity !== "session" && closedGateOf(error.code) === null) {
-                    dependencies.drafts?.updateSend(row, "remove");
-                }
                 // It can never go, so it keeps its place in time from here on; a row that can
                 // still go stays last, so no message landing mid-try or Try again moves it.
                 if (dependencies.newestHeldAt) {
@@ -1329,7 +1366,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
         retryAll: async (localIds: string[]): Promise<boolean> => {
             // read in the rows' own order, which is the order they were written
             const keys = new Set(localIds.map(sendKey));
-            const queue = rows.filter(r => keys.has(r.localId) && r.status === "failed" && !r.refusal);
+            const queue = rows.filter(r => keys.has(r.localId) && r.status === "failed" && !r.refusal).filter(row => !dropIfGone(row));
             if (isClosed || queue.length === 0) {
                 return false;
             }
@@ -1350,6 +1387,29 @@ export function createSender(dependencies: SenderDependencies): Sender {
         },
 
         landed,
+
+        follow: (place, sends): void => {
+            if (isStopped) {
+                return;
+            }
+            rows.filter(row => row.status === "failed" && quoteKey(row.channelId, row.parentId) === place).forEach(dropIfGone);
+            for (const saved of sends) {
+                const row = rows.find(one => one.localId === saved.localId);
+                sentKeys.add(saved.localId);
+                if (row) {
+                    if (row.status === "failed" && saved.refusal && !row.refusal) {
+                        Object.assign(row, refusedAs(saved.refusal), { anchorAt: saved.anchorAt });
+                    }
+                }
+                else if (saved.isFailed && landedKeys.has(saved.localId)) {
+                    // it reached this page though the tab that sent it never heard
+                    dependencies.drafts?.updateSend({ ...saved, status: "failed", errorCode: null }, "remove");
+                }
+                else if (saved.isFailed) {
+                    restore(saved);
+                }
+            }
+        },
 
         close: (): void => {
             isClosed = true;

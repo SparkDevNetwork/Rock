@@ -131,8 +131,8 @@
                         the ones not listed, a row of the list's keys like the rooms. Each row is the
                         shared sidebar row: its face column holds a channel's tile, a person's face or
                         a group's mark; beside its name, a person's status in words, heard before the
-                        time, a private channel's lock, "Not sent" or the pencil of a draft, and the
-                        muted mark; at its end, the mention badge or the dot.
+                        time, a private channel's lock, the pencil of a draft and the muted mark; at
+                        its end, "Not sent", then the mention badge or the dot.
                     -->
                     <TransitionGroup moveClass="chat-move" :css="false">
                         <div v-for="row in section.rows"
@@ -179,9 +179,12 @@
                                 <template #marks>
                                     <span v-if="row.room_kind === 'person' && rowStatus(row)" class="chat-sr-only" data-testid="row-status-words">{{ rowStatus(row)?.label }}</span>
                                     <ChannelLock v-if="lookOf(row) === 'community' && !row.is_public" data-testid="row-lock" />
-                                    <span v-if="unsentOf(row) === 'message'" class="chat-row-not-sent" aria-hidden="true" data-testid="row-not-sent"><span class="chat-row-not-sent-mark"><Icon name="bang" /></span>Not sent</span>
-                                    <Icon v-else-if="unsentOf(row) === 'draft'" name="pencil" class="chat-row-mute" data-testid="row-draft-icon" />
+                                    <Icon v-if="unsentOf(row) === 'draft'" name="pencil" class="chat-row-mute" data-testid="row-draft-icon" />
                                     <Icon v-if="isMuted(row)" :name="mutedIcon" class="chat-row-mute" data-testid="row-muted-icon" />
+                                </template>
+
+                                <template #state>
+                                    <span v-if="unsentOf(row) === 'message'" class="chat-row-not-sent" aria-hidden="true" data-testid="row-not-sent"><span class="chat-row-not-sent-mark"><Icon name="bang" /></span>Not sent</span>
                                 </template>
 
                                 <template #end>
@@ -1241,7 +1244,7 @@
     }
 
     /**
-     * What a row says beside its name that the person has not sent, the one owner of it. A message
+     * What a row says that the person has not sent, the one owner of it. A message
      * that failed comes first, and is said while its conversation is on screen too, where it may be
      * scrolled away or in a closed thread. A draft is said only while its box is out of sight. What
      * the conversation holds unread is said beside either, by the name's weight and the row's end.

@@ -558,6 +558,9 @@ describe("in two tabs, before either has heard what the other wrote", () => {
     const ben = { person_alias_guid: anna, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
     const row = (body: string, extra: object = {}) => ({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body, status: "sending" as const, errorCode: null, ...extra });
 
+    /** Whether the device takes no more. */
+    let full = false;
+
     /** Two tabs on one device, whose storage events wait until the test lets them come. */
     function pair(stored: object | null = null) {
         const storage = memoryStorage();
@@ -575,6 +578,9 @@ describe("in two tabs, before either has heard what the other wrote", () => {
                 key: storage.key,
                 getItem: storage.getItem,
                 setItem: (key, value) => {
+                    if (full) {
+                        throw new Error("QuotaExceededError");
+                    }
                     storage.setItem(key, value);
                     late.push(() => listeners[1 - index]({ key, newValue: value }));
                 },
@@ -727,6 +733,29 @@ describe("in two tabs, before either has heard what the other wrote", () => {
 
         there.updateSend(row("Only for you", { people: [ben] }), "remove");
         expect(here.peopleWaiting(team)).toBeUndefined();
+    });
+
+    test("a message refused for good names nobody for the words after it", () => {
+        const { here, there, hear } = pair();
+        const refused = { people: [ben], status: "failed", refusal: { code: "rpc.bad_body", severity: "failed" } };
+        there.updateSend(row("Only for you", refused), "keep");
+        there.keepFor(team, [ben]);
+        expect(here.peopleWaiting(team)).toBeUndefined();
+
+        here.write(team, "for everyone");
+        hear();
+        here.flush();
+        expect(here.of(team).people).toBeUndefined();
+    });
+
+    test("a full device that cannot note a failure still holds the message", () => {
+        const { here, there } = pair();
+        here.updateSend(row("Keep me"), "submit");
+        full = true;
+        here.updateSend(row("Keep me", { status: "failed" }), "keep");
+        full = false;
+        expect(there.unsent()).toMatchObject([{ body: "Keep me" }]);
+        expect(here.isKept).toBe(true);
     });
 
     test("a message refused because others had joined keeps what the other tab holds for its people, once", () => {

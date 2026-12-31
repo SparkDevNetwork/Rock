@@ -1362,7 +1362,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
         personAliasGuid,
         signInMark: options.signInMark ?? null,
         window: options.pageTargets.window,
-        onKeptFor: (channelId, people) => attachments.keepFor(channelId, people)
+        onKeptFor: (channelId, people) => attachments.keepFor(channelId, people),
+        onUnsent: (place, sends) => sender.follow(place, sends)
     });
 
     /** A send's answer as the sender takes it, its post noted where the room's feed shows it. */

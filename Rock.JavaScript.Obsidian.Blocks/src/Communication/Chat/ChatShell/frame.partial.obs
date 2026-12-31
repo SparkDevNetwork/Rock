@@ -273,6 +273,14 @@
                               @emojiChosen="onEmojiChosen"
                               @overLimit="onOverLimit"
                               @animationend="onComposerAnimationEnd">
+                        <template v-if="repliesOutOfSight.length" #strip>
+                            <InlineNotice class="chat-composer-note" data-testid="replies-not-sent"
+                                          :note="{ kind: 'error', text: repliesNotSent }">
+                                <template #end>
+                                    <Button kind="ghost" size="sm" data-testid="replies-not-sent-open" @click="onOpenThread({ rootId: repliesOutOfSight[0].parentId!, messageId: null })">Open thread</Button>
+                                </template>
+                            </InlineNotice>
+                        </template>
                         <template v-if="line" #scheduleNotice>
                             <InlineNotice class="chat-composer-note" data-testid="scheduled-line"
                                           :note="{ kind: line.kind, text: line.lead + line.when + line.tail, icon: line.kind === 'info' ? 'clock' : 'alert' }">
@@ -1891,7 +1899,7 @@
     };
 
     const {
-        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, repliesOutOfSight, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, isBoxTaken: () => aiPlace.value === "conversation", refuseFiles: refuseAiFiles, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
@@ -1938,6 +1946,11 @@
             unavailable: scheduleBlock(!!tray?.files.length, !!tray?.gif, !!conversationQuote.value)
         };
     });
+    const repliesNotSent = computed((): string => {
+        const count = repliesOutOfSight.value.length;
+        return count > 1 ? `${count} thread replies weren't sent` : "Your thread reply wasn't sent";
+    });
+
     const line = computed(() => {
         const state = shell.value.scheduled.state;
         return scheduledLine(state.rows, activeChannelId.value ?? "", scheduleNow(), scheduleChoice.value.at);
