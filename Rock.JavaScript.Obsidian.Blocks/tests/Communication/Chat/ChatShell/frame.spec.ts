@@ -1736,10 +1736,12 @@ describe("drafts", () => {
         await settle();
         expect(boxText(w, "frame-panel")).toBe("reply");
         drafts.flush();
+        mockStorage.set(key, newValue);
         window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
         await settle();
         expect(boxText(w, "frame-panel")).toBe("another tab");
         input.blur();
+        mockStorage.delete(key);
         window.dispatchEvent(new StorageEvent("storage", { key }));
         await settle();
         expect(boxText(w, "frame-panel")).toBe("");
@@ -10465,6 +10467,7 @@ describe("a shell rebuilt by a birthdate save", () => {
         await settle();
         const key = Array.from(mockStorage.keys()).find(k => k.endsWith(team.channel_id))!;
         const newValue = JSON.stringify({ text: "updated", mentions: [], at: Date.now() });
+        mockStorage.set(key, newValue);
         window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
         await settle();
         expect(w.findComponent(ComposerComponent).props("text")).toBe("updated");

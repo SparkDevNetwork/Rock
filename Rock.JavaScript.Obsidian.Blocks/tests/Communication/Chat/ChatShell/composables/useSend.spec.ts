@@ -2520,6 +2520,33 @@ describe("a row written after one that names its people", () => {
         expect(asked).toEqual([["One", [ben]], ["Two", [ben]], ["Three", undefined]]);
     });
 
+    // The row is on the device, so a send from another tab of the same person asks there.
+    test.each(["in its conversation", "in a thread of it"])("names them too when it is sent from another tab, %s", async where => {
+        const held = new Map<string, string>();
+        const storage: DraftStorage = {
+            get length() { return held.size; },
+            key: index => Array.from(held.keys())[index] ?? null,
+            getItem: key => held.get(key) ?? null,
+            setItem: (key, value) => void held.set(key, value),
+            removeItem: key => void held.delete(key)
+        };
+        const page = (): Drafts => createDrafts({ storage, tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true }) });
+        const asked: unknown[] = [];
+        const other = await setup([], { drafts: page(), newLocalId, send: async (...args) => {
+            asked.push(args[7]);
+            return stored(2);
+        } });
+        expect(other.sender.peopleFor(channel)).toBeUndefined();
+        const { sender } = await setup([lost], { drafts: page() });
+        await sender.send(channel, "One", { localId: "b0000000-0000-4000-8000-000000000001", isLast: true, people: [ben] });
+
+        // what a time is asked for with, which cannot name people
+        expect(other.sender.peopleFor(channel)).toEqual([ben]);
+        await other.sender.send(channel, "Two", undefined, where === "in a thread of it" ? { parentId: 7, isShownInChannel: false } : undefined);
+
+        expect(asked).toEqual([[ben]]);
+    });
+
     test("names nobody in another conversation", async () => {
         const { sender, asked, first } = await named([lost, stored(2)]);
         await first;

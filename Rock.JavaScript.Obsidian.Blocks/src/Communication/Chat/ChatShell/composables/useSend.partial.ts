@@ -821,10 +821,12 @@ export function createSender(dependencies: SenderDependencies): Sender {
     /**
      * The people a send is for and nobody else. What stood in the box as such a send was refused is
      * for its people, and while a row that names its people is unsent, so is what is written after it.
+     * Another tab may hold that row or have had it refused, so the device is asked where nothing here says.
      */
     function peopleFor(channelId: string, parentId?: number, attachments: AttachmentItem[] = [], attempt?: SendTry): PersonRow[] | undefined {
         const own = attempt ? attempt.people : dependencies.drafts?.of(quoteKey(channelId, parentId)).people ?? dependencies.media?.peopleOf(attachments);
-        return own ?? rows.find(row => row.channelId === channelId && row.people && !row.refusal)?.people;
+        return own ?? rows.find(row => row.channelId === channelId && row.people && !row.refusal)?.people
+            ?? dependencies.drafts?.peopleWaiting(channelId, parentId);
     }
 
     /** The person was in the room since: nothing written there before joins them again. */

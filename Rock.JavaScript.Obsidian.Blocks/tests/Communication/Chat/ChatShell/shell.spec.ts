@@ -4588,6 +4588,34 @@ describe("a direct message's first message", () => {
         await h.shell.stop();
     });
 
+    test("a GIF waiting in another tab as the first line is refused is for the same people when sent from there", async () => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const tabs: Array<ReturnType<typeof build>> = [];
+        // the one device, which tells the other tab of each write as it is made
+        const stored = new Proxy<Record<string, string>>({}, {
+            set: (items, key: string, value: string) => {
+                items[key] = value;
+                tabs[1]?.fireStorage(key);
+                return true;
+            }
+        });
+        const h = await started({ signInMark, stored });
+        const beside = await started({ signInMark, stored });
+        const opening = beside.shell.selectChannel(channelB);
+        await settle();
+        answerHistory(beside, channelB, 20);
+        await opening;
+        tabs.push(h, beside);
+
+        await refusedWhileTyping(h, () => beside.shell.trayOf(channelB).stageGif(picked("wave")));
+        await beside.shell.send("");
+
+        expect(beside.sent[0].args).toMatchObject({ p_gif: "wave", p_people: [other.person_alias_guid] });
+        tabs.length = 0;
+        await h.shell.stop();
+        await beside.shell.stop();
+    });
+
     test("a photo alone in the box as the first line is refused is for the same people when sent", async () => {
         const h = await started({ signInMark: () => ({ owner: person, kept: true }) });
         await refusedWhileTyping(h, () => h.shell.trayOf(channelB).add([new File(["x"], "a.pdf", { type: "application/pdf" })]));
