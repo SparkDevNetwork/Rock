@@ -37,7 +37,7 @@ import { InjectionKey, reactive, toRaw } from "vue";
 import { failedWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
-import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
+import { ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { layNewer, layOnQuote } from "../revisions.partial";
@@ -83,8 +83,8 @@ export type ActionNotice = {
  * What a message's bar, menu, sheet, editor, reactions or block button asks for, with the message
  * it was asked on. A block's button passes onSettled, so it stays busy until its action has
  * answered; a request for the picker passes the control asking, which it opens under; a request for
- * a person's card, made from the author's name or face or a chip, names no message and says where the
- * card stands: under the row for the author, at the chip for a chip.
+ * a person's card, made from the author's name or face or a chip, names no message, only
+ * what was pressed, where the card opens.
  */
 export type MessageActionRequest =
     | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview" | "link" | "forward" | "replyInDm", message: TimelineMessage }
@@ -93,7 +93,7 @@ export type MessageActionRequest =
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
     | { kind: "react", message: TimelineMessage, code: string }
     | { kind: "openPicker", message: TimelineMessage, opener: HTMLElement }
-    | { kind: "person", personAliasGuid: string, anchor: HTMLElement, place: CardPlace };
+    | { kind: "person", personAliasGuid: string, anchor: HTMLElement };
 
 /** What the actions reach outside themselves. */
 export type MessageActionsDependencies = {

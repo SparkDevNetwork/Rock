@@ -39,7 +39,7 @@ export type PopoverOptions = {
      */
     boundary?: () => Element | null | undefined;
 
-    /** A box to place beside instead of the anchor, as a card under the whole row a face opened. */
+    /** A box to place beside instead of the anchor, as a card level with a face in the panel it stands beside. */
     virtualAnchor?: () => DOMRect | null;
 
     /** Drawn as a phone's sheet now: not placed, and a press outside is the scrim's to answer. */

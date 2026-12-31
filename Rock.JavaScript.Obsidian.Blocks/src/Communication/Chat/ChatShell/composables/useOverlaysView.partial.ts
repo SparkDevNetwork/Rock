@@ -102,7 +102,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     const cardAnchor = shallowRef<HTMLElement | null>(null);
     const cardOpenCount = ref(0);
 
-    /** Where the card stands, as its opener said: under a message row, beside the panel, or at the opener. */
+    /** Where the card stands, at the opener, or beside the panel its opener is in. */
     const cardPlace = ref<CardPlace>("opener");
 
     /** The face of a Members row the card was opened from, which the card's own face lines up with; null from anywhere else. */
@@ -502,7 +502,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
         // Safari leaves a pressed button unfocused, and the card hands focus back to what held it.
         who.focus({ preventScroll: true });
-        openCard(who, personAliasGuid, channelId, "panel", face);
+        openCard(who, personAliasGuid, channelId, face, "panel");
     }
 
     /** The details' member count gives way to the members panel, which takes focus. */
@@ -664,7 +664,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
             // the person is read for the room the author or chip was pressed in
             case "person":
-                openCard(request.anchor, request.personAliasGuid, channelId, request.place);
+                openCard(request.anchor, request.personAliasGuid, channelId);
                 break;
         }
     }
@@ -704,8 +704,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     // #region Functions
 
-    /** Opens a person's card for a room, or for none, where what asked says it stands, drawn afresh each time. */
-    function openCard(anchor: HTMLElement, personAliasGuid: string, channelId: string | null, place: CardPlace, face: HTMLElement | null = null): void {
+    /** Opens a person's card for a room, or for none, at what was pressed unless told otherwise, drawn afresh each time. */
+    function openCard(anchor: HTMLElement, personAliasGuid: string, channelId: string | null, face: HTMLElement | null = null, place: CardPlace = "opener"): void {
         cardAnchor.value = anchor;
         cardPlace.value = place;
         cardFace.value = face;
