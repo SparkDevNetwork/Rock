@@ -80,11 +80,11 @@
     });
 
     /**
-     * The person's badges in the church's order, only when they show their details; a key the
+     * The person's badges in the church's order, whether or not they show their details; a key the
      * church's list does not know is dropped, as one retired since the person's list was synced.
      */
     const shownBadges = computed((): Array<{ key: string, name: string, iconCss: string, isToned: boolean, colors: Record<string, string> }> => {
-        return badgesOf(props.badges, props.person.is_bot ? undefined : props.person.details?.badge_keys)
+        return badgesOf(props.badges, props.person.is_bot ? undefined : props.person.badge_keys ?? props.person.details?.badge_keys)
             .map(badge => {
                 const tones = badgeTones(badge.bg_color, badge.fg_color);
                 const colors: Record<string, string> = {};

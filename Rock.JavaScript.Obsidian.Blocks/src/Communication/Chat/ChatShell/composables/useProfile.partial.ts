@@ -115,6 +115,11 @@ function mayChangePoints(event: string, payload: unknown, personAliasGuid: strin
         || (event === "thread.updated" && !!(payload as Partial<ThreadUpdatedEvent> | null)?.helped_reply);
 }
 
+/** A person with what a change may have taken back left out, their badges and their details, until read again. */
+function withoutDetails(person: PersonProfile): PersonProfile {
+    return { ...person, badge_keys: [], details: null };
+}
+
 /**
  * Creates the profile.
  *
@@ -260,7 +265,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
                 }
 
                 cancelCardWait();
-                state.card = { ...current, person: current.detailsCheck ? { ...person, details: null } : person };
+                state.card = { ...current, person: current.detailsCheck ? withoutDetails(person) : person };
                 read = undefined;
                 if (isChangedWhileOpening) {
                     rereadCard();
@@ -342,7 +347,7 @@ export function createProfile(dependencies: ProfileDependencies): Profile {
             if (card) {
                 card.detailsCheck = "checking";
                 if (card.person) {
-                    card.person = { ...card.person, details: null };
+                    card.person = withoutDetails(card.person);
                 }
                 refreshOpenCard();
             }

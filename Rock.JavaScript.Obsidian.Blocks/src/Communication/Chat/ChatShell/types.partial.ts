@@ -246,7 +246,7 @@ export type ChannelLeader = ChatPerson;
 
 /** One of the other people in a direct message, as chat_get_channel lists up to eight of them. */
 export type ChannelPerson = ChannelLeader & {
-    /** Their badges, only when they show their details; null otherwise. */
+    /** Their badges, whatever their profile details setting; null for someone kept in a conversation of two though not listed. */
     details: PersonDetails | null;
 
     /** Their online status for the reader, sent for every person where status is on. */
@@ -911,7 +911,13 @@ export type PersonProfile = PersonRow & {
     /** Leads that room; false in a direct message and wherever the room hides its roster. */
     is_leader: boolean;
 
-    /** Their badges, only when they show their details; null otherwise. */
+    /**
+     * Their badges, whatever their profile details setting; absent from a platform that sent them
+     * only within the details.
+     */
+    badge_keys?: string[];
+
+    /** Set when they show the caller their details; null when they do not, for whatever reason. */
     details: PersonDetails | null;
 
     /** Whether the caller may message them: never themselves, nor someone they blocked. */
@@ -955,7 +961,7 @@ export type FindDmAnswer = {
 };
 
 /**
- * What chat itself holds of a person's public profile details, sent only when they show them.
+ * What chat itself holds of a person beside their name and campus.
  * Their email, mobile phone and the church's template are Rock's, read as their card opens.
  */
 export type PersonDetails = {
@@ -973,7 +979,7 @@ export type RosterMember = {
     /** Whether they lead this room. */
     is_leader: boolean;
 
-    /** Their badges, only when they show their profile details; else null. */
+    /** Their badges, whatever their profile details setting. */
     details: PersonDetails | null;
 
     /** Whether the reader may message them from here. */

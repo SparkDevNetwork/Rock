@@ -281,12 +281,13 @@ describe("the profile card's details from Rock", () => {
     test("a change while waiting for Rock discards the old badges and checks the person again", async () => {
         const s = setup();
         s.profile.openCard(anna, team);
-        s.personCalls[0].answer.resolve({ ok: true, person: profile(anna, "Anna", { details: { badge_keys: ["member"] } }) });
+        s.personCalls[0].answer.resolve({ ok: true, person: profile(anna, "Anna", { badge_keys: ["member"], details: { badge_keys: ["member"] } }) });
         await settle();
         s.profile.invalidateDetails();
         s.detailsCalls[0].answer.resolve(null);
         await settle();
         expect(s.profile.state.card?.person?.details).toBeNull();
+        expect(s.profile.state.card?.person?.badge_keys).toEqual([]);
         expect(s.profile.state.card?.detailsCheck).toBe("checking");
         expect(s.personCalls).toHaveLength(2);
     });

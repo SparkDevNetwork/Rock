@@ -59,7 +59,7 @@
                 <div class="margin-b-md">
                     <Switch v-model="form.areChatProfilesVisible"
                             text="Show Public Profile Details"
-                            help="Email, mobile phone unless it is unlisted, and badges, on a person's card. Each person can change this for themselves."
+                            help="Email, and mobile phone unless it is unlisted, on a person's card. Each person can change this for themselves."
                             :disabled="isLocked" />
                 </div>
                 <DataViewPicker v-model="form.chatBadgeDataViews"

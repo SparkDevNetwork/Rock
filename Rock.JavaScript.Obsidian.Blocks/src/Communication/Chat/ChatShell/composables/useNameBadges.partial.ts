@@ -76,12 +76,9 @@ export type NameBadges = Reader & {
  * Keeps each person's badges as the newest message or read stated them. Only somebody on screen of
  * whom nothing is known is asked for, in batches after the render: after a change, or with a
  * platform that does not carry badges on a message yet.
- *
- * @param isHiddenHere Whether this person is the reader, who has turned their own profile details
- * off. Their own page does not wait for a read to show what they chose.
  */
 export function createNameBadges(tenant: string, channel: () => string | null, catalog: () => ChatBadge[],
-    call: ShellCall["call"], invalidateProfile: () => void, isHiddenHere: (alias: string) => boolean): NameBadges {
+    call: ShellCall["call"], invalidateProfile: () => void): NameBadges {
     const authors = reactive(new Map<string, number>());
     const answers = shallowReactive(new Map<string, string[]>());
     const joined = ref(false);
@@ -170,7 +167,7 @@ export function createNameBadges(tenant: string, channel: () => string | null, c
                 }
             }
         },
-        of: alias => isHiddenHere(alias) ? [] : badgesOf(catalog(), answers.get(alias)),
+        of: alias => badgesOf(catalog(), answers.get(alias)),
         start(client, rejoin, onClosed) {
             const topic = client.channel(`t:${tenant.toLowerCase()}:badges`, { config: { private: true } });
             topic.rejoinTimer.timerCalc = rejoin;

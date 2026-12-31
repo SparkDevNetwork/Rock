@@ -539,10 +539,12 @@ describe("badges", () => {
         expect(w.find("[data-testid='profile-badges']").exists()).toBe(false);
     });
 
-    test("draws none for someone who keeps their details private", () => {
-        const w = mountCard(profile({ details: null }), { badges: [member, baptized] });
+    test("draws them for someone who keeps their details private, and still says so", () => {
+        const w = mountCard(profile({ badge_keys: ["member"], details: null }), { badges: [member, baptized] });
 
-        expect(w.find("[data-testid='profile-badges']").exists()).toBe(false);
+        expect(w.findAll("[data-testid='profile-badge']").map(pill => pill.text())).toEqual([member.name]);
+        expect(w.get("[data-testid='profile-note']").text()).toBe("Anna keeps profile details private.");
+        expect(w.find("[data-testid='profile-details']").exists()).toBe(false);
     });
 
     test("tints each pill by its badge's colors, and leaves a badge with none plain", () => {

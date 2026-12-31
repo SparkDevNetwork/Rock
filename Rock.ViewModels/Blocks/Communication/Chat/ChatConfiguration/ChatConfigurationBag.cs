@@ -28,7 +28,7 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
     public class ChatConfigurationBag
     {
         /// <summary>
-        /// Gets or sets whether public profile details, email, mobile phone, badges and the
+        /// Gets or sets whether public profile details, email, mobile phone and the
         /// profile card template, are visible by default.
         /// </summary>
         public bool AreChatProfilesVisible { get; set; }

@@ -223,7 +223,7 @@ describe("the dialog", () => {
         // the Status group's line is her status as it stands, not help, so it is not counted
         const help = (): string[] => w.findAll(".chat-sg-sub").filter(line => !line.element.closest("[data-testid='status-row']")).map(line => plain(line.text()));
         expect(help()).toEqual([
-            "Your email, mobile phone and badges on your card",
+            "Your email and mobile phone on your card",
             "When off, only people in a private channel with you"
         ]);
 
@@ -877,7 +877,7 @@ describe("what others see, and who can reach her", () => {
         expect(labelOf("settings-reach")).toBe("Who can reach you");
         expect(switchOf(w, "profile_details").attributes("aria-checked")).toBe("true");
         expect(switchOf(w, "open_dm").attributes("aria-checked")).toBe("false");
-        expect(plain(w.get("[data-testid='settings-profile'] [data-testid='switch-profile_details']").text())).toBe("Show public profile details Your email, mobile phone and badges on your card");
+        expect(plain(w.get("[data-testid='settings-profile'] [data-testid='switch-profile_details']").text())).toBe("Show public profile details Your email and mobile phone on your card");
         expect(plain(w.get("[data-testid='settings-reach'] [data-testid='switch-open_dm']").text())).toBe("Anyone can message me When off, only people in a private channel with you");
     });
 
@@ -889,7 +889,7 @@ describe("what others see, and who can reach her", () => {
         expect(document.getElementById(openDm.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe("When off, only people in a private channel with you");
         const details = switchOf(w, "profile_details");
         expect(document.getElementById(details.attributes("aria-labelledby") ?? "")?.textContent).toBe("Show public profile details");
-        expect(document.getElementById(details.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe("Your email, mobile phone and badges on your card");
+        expect(document.getElementById(details.attributes("aria-describedby") ?? "")?.textContent?.trim()).toBe("Your email and mobile phone on your card");
     });
 
     test("a press on a row's words toggles its switch, as a label does", async () => {

@@ -96,7 +96,7 @@
                     <SettingGroup label="What others see" data-testid="settings-profile">
                         <SettingSwitch name="profile_details"
                                        :title="meTitles.profile_details"
-                                       description="Your email, mobile phone and badges on your card"
+                                       description="Your email and mobile phone on your card"
                                        :isOn="switches.show_profile_details"
                                        :note="notes.profile_details ?? null"
                                        @toggle="onToggle('profile_details', $event)" />
