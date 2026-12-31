@@ -27,7 +27,7 @@ import { providedSession } from "../sessionShapes";
 
 const css = readFileSync(`${__dirname}/../../../../../src/Communication/Chat/ChatShell/ui/iconButton.partial.obs`, "utf8");
 
-function draw(props: { canRetry?: boolean, reason?: string | null } = {}, isPhone = false): VueWrapper {
+function draw(props: { canRetry?: boolean, canCopy?: boolean, reason?: string | null } = {}, isPhone = false): VueWrapper {
     return mount(FailedMarker, { props, attachTo: document.body, global: { provide: providedSession({ isPhone }) } });
 }
 
@@ -50,9 +50,26 @@ describe("the Not sent marker", () => {
         expect(button(wrapper).textContent).toContain("Not sent");
         expect(button(wrapper).getAttribute("aria-label")).toBe("Not sent. Try again or delete");
         expect(button(draw({ canRetry: false })).getAttribute("aria-label")).toBe("Not sent. Delete");
+        expect(button(draw({ canRetry: false, canCopy: true })).getAttribute("aria-label")).toBe("Not sent. Copy text or delete");
     });
 
-    test("offers Try again and Delete, or Delete alone for a message refused for good", async () => {
+    // The same words can only be refused again where they are, so the person is given them to take
+    // elsewhere or mend, rather than Delete alone.
+    test.each([["beside its button", false], ["as a sheet on a phone", true]] as const)("offers Copy text and Delete for words refused for good, %s", async (_kind, isPhone) => {
+        const wrapper = draw({ canRetry: false, canCopy: true }, isPhone);
+        await open(wrapper);
+        const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>("[role='menuitem']")];
+        expect(items().map(item => item.textContent?.trim())).toEqual(["Copy text", "Delete"]);
+
+        items()[0].click();
+        await nextTick();
+
+        expect(wrapper.emitted("copy")).toHaveLength(1);
+        expect(wrapper.emitted("discard")).toBeUndefined();
+        expect(wrapper.emitted("retry")).toBeUndefined();
+    });
+
+    test("offers Try again and Delete, or Delete alone for one refused for good with no words", async () => {
         const both = draw();
         await open(both);
         expect(both.findAll("[role='menuitem']").map(i => i.text())).toEqual(["Try again", "Delete"]);

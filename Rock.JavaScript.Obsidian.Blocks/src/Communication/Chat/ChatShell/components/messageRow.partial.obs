@@ -739,6 +739,12 @@ img.chat-sheet-glyph {
         }
     }
 
+    function onCopyFailed(): void {
+        if (props.pending) {
+            emit("messageAction", { kind: "copy", message: { body: props.pending.body, pieces: pieces.value } });
+        }
+    }
+
     function onDiscardFailed(): void {
         if (props.pending) {
             emit("discard", props.pending.localId);
@@ -993,6 +999,7 @@ img.chat-sheet-glyph {
         person: onPerson,
         openThread: onOpenOwnThread,
         retry: onRetryFailed,
+        copyFailed: onCopyFailed,
         discard: onDiscardFailed,
         jump: quotedMessageId => emit("jump", quotedMessageId),
         editor: editorHandlers,
