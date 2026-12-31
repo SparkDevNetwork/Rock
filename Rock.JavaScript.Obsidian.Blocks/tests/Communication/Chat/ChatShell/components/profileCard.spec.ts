@@ -218,6 +218,22 @@ describe("the card", () => {
         expect(opener.hasAttribute("aria-expanded")).toBe(false);
     });
 
+    // As the face a message gives up to the one sent after it.
+    test("once what opened it has left the page, Escape gives focus to the place named for that", async () => {
+        const opener = document.createElement("button");
+        const message = document.createElement("button");
+        document.body.append(opener, message);
+        const w = mountCard(profile(), { anchor: opener, returnTo: () => message });
+        await settle();
+        opener.remove();
+
+        card(w).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await settle();
+
+        expect(document.activeElement).toBe(message);
+        message.remove();
+    });
+
     test("closes on a press outside it", async () => {
         const outside = document.createElement("div");
         document.body.appendChild(outside);
@@ -416,6 +432,26 @@ describe("where it is placed", () => {
 
         expect(placed.style.left).toBe("364px");
         expect(placed.style.top).toBe(`${640 + 4 - 8 - 180}px`);
+    });
+
+    // The person is read before the card is drawn, and what was pressed can go meanwhile.
+    test("under where its opener was, in the chat's root, where that left the page before the card was drawn", async () => {
+        Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1000 });
+        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
+        const host = document.createElement("div");
+        document.body.append(host);
+        const pressed = { x: 316, y: 204, left: 316, top: 204, right: 350, bottom: 238, width: 34, height: 34, toJSON: () => ({}) } as DOMRect;
+
+        const w = mountCard(profile(), { anchor: document.createElement("button"), pressed, host });
+        await settle();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await settle();
+
+        const placed = host.querySelector<HTMLElement>(":scope > [data-testid='profile-card']");
+        expect(placed?.style.left).toBe("316px");
+        expect(placed?.style.top).toBe("246px");
+        w.unmount();
+        host.remove();
     });
 
     test("near the window's right edge it is kept 8 px inside", async () => {

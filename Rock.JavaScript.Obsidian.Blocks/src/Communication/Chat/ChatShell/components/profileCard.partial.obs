@@ -312,6 +312,24 @@
             default: null
         },
 
+        /** Where the opener was as it was pressed: the person is read before the card is drawn, and it can go meanwhile. */
+        pressed: {
+            type: Object as PropType<DOMRect | null>,
+            default: null
+        },
+
+        /** The chat's root, which the card is drawn in; the one its opener is in where not given. */
+        host: {
+            type: Object as PropType<HTMLElement | null>,
+            default: null
+        },
+
+        /** Finds what focus goes back to once the opener has left the page. */
+        returnTo: {
+            type: Function as PropType<() => HTMLElement | null>,
+            default: null
+        },
+
         /** Where the card stands, at the opener, or beside the panel its opener is in. */
         place: {
             type: String as PropType<CardPlace>,
@@ -380,7 +398,7 @@
     const isMoreOpen = ref(false);
 
     /** The chat's root, which the card is drawn in; null where the card is drawn alone. */
-    const overlayHost = ref<HTMLElement | null>(overlayHostOf(props.anchor));
+    const overlayHost = ref<HTMLElement | null>(props.host ?? overlayHostOf(props.anchor));
 
     /** The way out's length where the sheet is not on the page, and how long past it a close still waits. */
     const fallbackOutMs = 120;
@@ -403,7 +421,8 @@
         placement: isBeside ? "left-start" : "bottom-start",
         offset: isBeside ? besideGap : 8,
         // A pointer press in Safari leaves focus on the composer even when a button opened the card.
-        returnTo: () => anchorElement.value ?? null,
+        returnTo: () => props.anchor?.isConnected ? props.anchor : props.returnTo?.() ?? null,
+        pressed: props.pressed,
         virtualAnchor: isBeside ? besideBox : undefined
     });
 

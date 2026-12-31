@@ -72,6 +72,8 @@ export type OverlaysViewDependencies = {
 /** Where a dialog asked from a card or a message was asked: the card's opener, the message, and whether it is in the thread drawer. */
 type ReturnPlace = { anchor: HTMLElement | null, messageId: number | null, isInThread: boolean };
 
+const nowhere: ReturnPlace = { anchor: null, messageId: null, isInThread: false };
+
 /** What the overlays draw and the handlers their parts call. */
 export type OverlaysView = ReturnType<typeof useOverlaysView>;
 
@@ -104,6 +106,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** Where the card stands, at the opener, or beside the panel its opener is in. */
     const cardPlace = ref<CardPlace>("opener");
+
+    /** Where what opened the card was as it was pressed, and what focus goes back to once that has gone. */
+    const cardPressed = shallowRef<DOMRect | null>(null);
+    let cardReturn: ReturnPlace = nowhere;
 
     /** The face of a Members row the card was opened from, which the card's own face lines up with; null from anywhere else. */
     const cardFace = shallowRef<HTMLElement | null>(null);
@@ -309,12 +315,12 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** The profile panel's Block asks as the card's does, the panel staying open under the confirmation. */
     function onPanelBlock(person: PersonProfile): void {
-        askBlock(person, null, null);
+        askBlock(person);
     }
 
     /** The profile panel's Report asks as the card's does, the panel staying open under the question. */
     function onPanelReport(person: PersonProfile): void {
-        askReport(personSubject(person), null, null);
+        askReport(personSubject(person));
     }
 
     /** Needs no confirmation, since everything comes back as it was; the panel stays on the person. */
@@ -336,17 +342,15 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** The card goes first, so the confirmation never stands under it, and focus comes back to what opened the card. */
     function onCardBlock(person: PersonProfile): void {
-        const anchor = cardAnchor.value;
         shell.value.profile.closeCard();
-        askBlock(person, anchor, null);
+        askBlock(person, cardReturn);
     }
 
     /** The card goes first, so the question never stands under it, and focus comes back to what opened the card. */
     function onCardReport(person: PersonProfile): void {
-        const anchor = cardAnchor.value;
         const subject = personSubject(person);
         shell.value.profile.closeCard();
-        askReport(subject, anchor, null);
+        askReport(subject, cardReturn);
     }
 
     /** Needs no confirmation, since everything comes back as it was. */
@@ -612,7 +616,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                     nick_name: request.message.sender_nick_name ?? null,
                     last_name: request.message.sender_last_name ?? null,
                     avatar_url: request.message.sender_avatar_url ?? null
-                }, null, request.message.id, rootId !== null);
+                }, { anchor: null, messageId: request.message.id, isInThread: rootId !== null });
                 break;
 
             // the question names the sender as the message does, or no one where it is withheld
@@ -627,7 +631,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
                         last_name: request.message.sender_last_name ?? null,
                         avatar_url: request.message.sender_avatar_url ?? null
                     }
-                }, null, request.message.id, rootId !== null);
+                }, { anchor: null, messageId: request.message.id, isInThread: rootId !== null });
                 break;
 
             case "remove":
@@ -707,6 +711,8 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     /** Opens a person's card for a room, or for none, at what was pressed unless told otherwise, drawn afresh each time. */
     function openCard(anchor: HTMLElement, personAliasGuid: string, channelId: string | null, face: HTMLElement | null = null, place: CardPlace = "opener"): void {
         cardAnchor.value = anchor;
+        cardPressed.value = anchor.getBoundingClientRect();
+        cardReturn = askedFrom(anchor);
         cardPlace.value = place;
         cardFace.value = face;
         cardOpenCount.value++;
@@ -825,12 +831,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
      * Opens the block confirmation for a person, from their card or one of their messages, with
      * what focus goes back to: what opened the card, else the message.
      */
-    function askBlock(person: ChatPerson, anchor: HTMLElement | null, messageId: number | null, isInThread = !!anchor && !!panelElement.value?.contains(anchor)): void {
+    function askBlock(person: ChatPerson, from: ReturnPlace = nowhere): void {
         stopBlockRefocus?.();
         stopBlockRefocus = null;
-        const row = anchor?.closest<HTMLElement>("[data-message-id], [data-reply-id]");
-        const anchorMessage = row ? Number(row.dataset.messageId ?? row.dataset.replyId) : null;
-        blockReturn = { anchor, messageId: messageId ?? anchorMessage, isInThread };
+        blockReturn = from;
         shell.value.blocks.ask(person);
     }
 
@@ -838,12 +842,10 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
      * Opens the report's question for a message or a person, with what focus goes back to, as the
      * block confirmation does.
      */
-    function askReport(subject: ReportSubject, anchor: HTMLElement | null, messageId: number | null, isInThread = !!anchor && !!panelElement.value?.contains(anchor)): void {
+    function askReport(subject: ReportSubject, from: ReturnPlace = nowhere): void {
         stopBlockRefocus?.();
         stopBlockRefocus = null;
-        const row = anchor?.closest<HTMLElement>("[data-message-id], [data-reply-id]");
-        const anchorMessage = row ? Number(row.dataset.messageId ?? row.dataset.replyId) : null;
-        reportReturn = { anchor, messageId: messageId ?? anchorMessage, isInThread };
+        reportReturn = from;
         shell.value.reports.ask(subject);
     }
 
@@ -854,6 +856,21 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             channelId: shell.value.profile.state.card?.channelId ?? activeChannelId.value ?? "",
             person: { person_alias_guid: person.person_alias_guid, nick_name: person.nick_name, last_name: person.last_name, avatar_url: person.avatar_url }
         };
+    }
+
+    /** Where something pressed is, read as it is pressed: it can have left its message by the time focus is given back. */
+    function askedFrom(anchor: HTMLElement): ReturnPlace {
+        const row = anchor.closest<HTMLElement>("[data-message-id], [data-reply-id]");
+        return {
+            anchor,
+            messageId: row ? Number(row.dataset.messageId ?? row.dataset.replyId) : null,
+            isInThread: !!panelElement.value?.contains(anchor)
+        };
+    }
+
+    /** What the card gives focus back to once what opened it has gone: its message, else the column it was in. */
+    function cardReturnTarget(): HTMLElement | null {
+        return returnTarget(cardReturn) ?? focusStop([cardReturn.isInThread ? "panel-start" : "composer", "header"]);
     }
 
     /** What a dialog asked from a card or a message gives focus back to: what opened the card, else the message. */
@@ -950,7 +967,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
     });
 
     return {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPressed, cardReturnTarget, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers, personMenuItems, onPersonAsked, onPersonMenu,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
