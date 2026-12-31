@@ -67,6 +67,7 @@
                     <ChannelIntro v-if="isIntroShown"
                                   :facts="isChannel ? facts : null"
                                   :title="sidebarRow?.title"
+                                  :isDirectMessage="isDirectMessage"
                                   :people="introPeople"
                                   :otherCount="sidebarRow?.dm_other_count"
                                   :campuses="campuses"

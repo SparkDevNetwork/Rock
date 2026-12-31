@@ -3810,7 +3810,7 @@ describe("the channel intro", () => {
         });
 
         const intro = wrapper.getComponent(ChannelIntro);
-        expect(intro.props()).toMatchObject({ facts: null, title: "Anna Reyes", people, otherCount: others });
+        expect(intro.props()).toMatchObject({ facts: null, title: "Anna Reyes", isDirectMessage: kind === "person", people, otherCount: others });
         expect(isBefore(intro.element, wrapper.get("[data-testid='day-section']").element)).toBe(true);
     });
 

@@ -7,7 +7,7 @@
 
         <h2 :id="titleId" data-testid="intro-title">{{ name }}<span v-if="onlyStatus" class="chat-sr-only">{{ onlyStatus.label }}</span></h2>
 
-        <!-- Who can see a direct message, counting no one twice: "you and" one person, or the people here. -->
+        <!-- Who can see it: "you and" one person in a direct message of two, or the people here. -->
         <p v-if="!facts" class="chat-intro-line" data-testid="intro-audience">
             {{ onlyPerson ? `Only you and ${onlyPerson.nick_name} can see it.` : "Only the people here can see it." }}
         </p>
@@ -151,13 +151,19 @@
             default: ""
         },
 
+        /** Whether it is a direct message of two, which a group is not however few of its people are listed. */
+        isDirectMessage: {
+            type: Boolean,
+            default: false
+        },
+
         /** The direct message's or the group's other people, in its title's order. */
         people: {
             type: Array as PropType<ChatPerson[]>,
             default: () => []
         },
 
-        /** How many others a direct message or a group has, which may be more than the people known; null for as many as those. */
+        /** How many others a group has, which may be more than the people known; null for as many as those. */
         otherCount: {
             type: Number as PropType<number | null>,
             default: null
@@ -216,10 +222,11 @@
     const faces = computed((): AvatarPerson[] => props.people.map(personFace));
 
     /**
-     * The one other person of a conversation of two, whose alias keys their face: another person in
-     * their place is another face, so the new person's badge and photo are drawn as state.
+     * The one other person of a conversation of two, by its kind and never by a count: a group may
+     * hold somebody its list leaves out. Their alias keys their face: another person in their place
+     * is another face, so the new person's badge and photo are drawn as state.
      */
-    const onlyPerson = computed((): ChatPerson | null => props.people.length === 1 && (props.otherCount ?? 1) === 1 ? props.people[0] : null);
+    const onlyPerson = computed((): ChatPerson | null => props.isDirectMessage ? props.people[0] ?? null : null);
 
     /** That person, by primary alias, where they have a status to draw: one no longer active has none. */
     const statusAlias = computed((): string | null => onlyPerson.value && !onlyPerson.value.is_inactive ? onlyPerson.value.person_alias_guid.toLowerCase() : null);

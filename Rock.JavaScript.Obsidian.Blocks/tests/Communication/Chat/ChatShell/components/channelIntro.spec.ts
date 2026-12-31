@@ -279,7 +279,7 @@ describe("a direct message or a group", () => {
     const hannah = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Hannah", last_name: "Lee", avatar_url: null };
 
     test("one other person: their face, their name, and that only the two can see it", () => {
-        const w = mountIntro({ facts: null, title: "Caleb Brooks", people: [caleb] });
+        const w = mountIntro({ facts: null, title: "Caleb Brooks", isDirectMessage: true, people: [caleb] });
 
         expect(w.getComponent(Avatar).props("people")).toEqual([{ name: "Caleb Brooks", photoUrl: null }]);
         expect(w.get("[data-testid='intro-title']").text()).toBe("Caleb Brooks");
@@ -303,8 +303,17 @@ describe("a direct message or a group", () => {
         expect(w.get("[data-testid='intro-audience']").text()).toBe("Only the people here can see it.");
     });
 
+    // Somebody banned is in the group and not among its listed people, and reads it all once let back
+    // in, so the kind decides who can see it and never the count.
+    test.each([[1], [null]])("a group whose one listed other person is all that can be counted (%s) never says only the two can see it", otherCount => {
+        const w = mountIntro({ facts: null, title: "Caleb", isDirectMessage: false, people: [caleb], otherCount });
+
+        expect(w.find("[data-testid='group-face']").exists()).toBe(true);
+        expect(w.get("[data-testid='intro-audience']").text()).toBe("Only the people here can see it.");
+    });
+
     test("says nothing a channel's does: no kind, count, description or empty room's word", () => {
-        const w = mountIntro({ facts: null, title: "Caleb Brooks", people: [caleb], isEmpty: true });
+        const w = mountIntro({ facts: null, title: "Caleb Brooks", isDirectMessage: true, people: [caleb], isEmpty: true });
 
         for (const part of ["intro-mark", "intro-meta", "intro-description", "intro-note", "intro-foot"]) {
             expect(w.find(`[data-testid='${part}']`).exists()).toBe(false);
