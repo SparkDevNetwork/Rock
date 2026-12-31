@@ -277,6 +277,7 @@
                            :people="mentionSource.canMention ? mentionSource.people : []"
                            :isAllOffered="mentionSource.isAllOffered"
                            :isAllRefused="mentionSource.isAllRefused"
+                           :isSearchFailed="mentionSource.isSearchFailed"
                            :isAwaitingAnswer="mentionSource.canMention && mentionSource.isAwaitingAnswer === true"
                            :isAwaitingFirstAnswer="mentionSource.canMention && mentionSource.isAwaitingFirstAnswer === true"
                            :isConversation="!isChannel"

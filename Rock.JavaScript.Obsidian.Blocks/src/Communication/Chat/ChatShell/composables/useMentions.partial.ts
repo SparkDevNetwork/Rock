@@ -70,6 +70,9 @@ export type MentionPickerState = {
     /** Whether the person typed @all, or @everyone, where they may not mention everyone. */
     isAllRefused: boolean;
 
+    /** Whether the newest search failed, which says nothing of who matches. */
+    isSearchFailed: boolean;
+
     /**
      * Whether the answer for the newest query is still on its way; the people are then those
      * already held, narrowed to the query, so every row drawn matches what was typed.
@@ -275,7 +278,7 @@ function readMentionEvent(payload: unknown): ChannelMentionEvent | null {
  */
 export function createMentions(dependencies: MentionsDependencies): Mentions {
     const state = reactive<MentionsState>({
-        picker: { query: null, people: [], isAllOffered: false, isAllRefused: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false },
+        picker: { query: null, people: [], isAllOffered: false, isAllRefused: false, isSearchFailed: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false },
         inbox: { rows: [], hasMore: false, isLoading: false, isRefreshing: false, isLoadingOlder: false, error: null, olderError: null, newIds: [], currentId: null },
         hasDot: false
     }) as MentionsState;
@@ -500,6 +503,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             if (!isSamePeople(state.picker.people, people)) {
                 state.picker.people = people;
             }
+            state.picker.isSearchFailed = !result.ok;
             state.picker.isAwaitingAnswer = false;
             state.picker.isAwaitingFirstAnswer = false;
         }
@@ -610,6 +614,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             const isOpening = state.picker.query === null;
             state.picker.query = query;
             state.picker.isAllOffered = channel.can_mention_all && isAllQuery(query);
+            state.picker.isSearchFailed = false;
             state.picker.isAllRefused = !channel.can_mention_all && isAllQuery(query, true);
 
             // Where the roster is hidden from the person the platform would only refuse, so it is
@@ -667,6 +672,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             state.picker.people = [];
             state.picker.isAllOffered = false;
             state.picker.isAllRefused = false;
+            state.picker.isSearchFailed = false;
             state.picker.isAwaitingAnswer = false;
             state.picker.isAwaitingFirstAnswer = false;
         },

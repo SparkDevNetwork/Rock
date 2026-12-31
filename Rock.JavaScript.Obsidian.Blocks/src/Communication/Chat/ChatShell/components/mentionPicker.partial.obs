@@ -43,8 +43,8 @@
                     </div>
                 </template>
 
-                <div v-else-if="!isAwaitingAnswer" :id="listId" role="listbox" aria-label="People to mention" class="chat-mention-empty">{{ isAllRefused ? allRefusal : `No one in this ${place} matches.` }}</div>
-                <div v-if="isAllRefused && drawnRows.length > 0" class="chat-mention-empty">{{ allRefusal }}</div>
+                <div v-else-if="!isAwaitingAnswer" :id="listId" role="listbox" aria-label="People to mention" class="chat-mention-empty">{{ notice ?? `No one in this ${place} matches.` }}</div>
+                <div v-if="notice && drawnRows.length > 0" class="chat-mention-empty">{{ notice }}</div>
             </div>
         </Transition>
     </Teleport>
@@ -135,6 +135,7 @@
 <script setup lang="ts">
     import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, PropType, ref, watch } from "vue";
     import { MentionPerson } from "../types.partial";
+    import { peopleSearchFailed } from "../errors.partial";
     import { personName } from "../ui/face.partial";
     import Avatar from "../ui/avatar.partial.obs";
     import Icon from "../ui/icon.partial.obs";
@@ -152,6 +153,9 @@
 
         /** Everyone was asked for by a person who may not mention everyone; absent, no. */
         isAllRefused?: boolean;
+
+        /** The search for what was typed failed, so nobody knows who matches; absent, no. */
+        isSearchFailed?: boolean;
 
         /** The answer for what was typed is on its way; absent, the people are its answer. */
         isAwaitingAnswer?: boolean;
@@ -215,6 +219,12 @@
 
         /** Whether @all was typed where the person may not use it, which the picker says. */
         isAllRefused: {
+            type: Boolean,
+            default: false
+        },
+
+        /** Whether the search failed, which the picker says rather than that nobody matches. */
+        isSearchFailed: {
             type: Boolean,
             default: false
         },
@@ -301,8 +311,12 @@
     /** What the room is called in the picker's words, by its kind. */
     const place = computed((): string => props.isConversation ? "conversation" : "channel");
 
-    /** Said in place of nobody matching, or the words would seem to tell everyone. */
-    const allRefusal = computed((): string => `You can't mention everyone in this ${place.value}.`);
+    /**
+     * What the person has to know before they send, said in place of nobody matching: that @all
+     * would tell nobody, or that the search failed.
+     */
+    const notice = computed((): string | null => props.isAllRefused ? `You can't mention everyone in this ${place.value}.`
+        : props.isSearchFailed ? peopleSearchFailed.alone : null);
 
     /** @all first where it is offered, then the people found. */
     /** The church's campus names, which name each person's campus under their name. */
@@ -453,6 +467,7 @@
     }, { flush: "sync" });
 
     // The answer a key waited for has come: its first row is chosen, or an Enter is the box's.
+    // A failed search answered nothing, so the key is dropped and the picker says why.
     watch([rows, () => props.isAwaitingAnswer, () => props.isAwaitingFirstAnswer], () => {
         if (!pending || props.isAwaitingAnswer || props.isAwaitingFirstAnswer) {
             return;
@@ -460,6 +475,10 @@
 
         const key = pending;
         pending = null;
+        if (props.isSearchFailed) {
+            return;
+        }
+
         const row = rows.value[0];
         if (row) {
             choose(row);

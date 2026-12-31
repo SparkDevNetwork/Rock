@@ -420,6 +420,22 @@ describe("the picker's search", () => {
         expect(h.mentions.state.picker.people).toEqual([]);
     });
 
+    test.each([["never reached the platform", offline], ["was refused", noRosterRight]])("tells a search that %s from one that found nobody, until the next", async (_how, failure) => {
+        const h = setup();
+        h.answers.chat_search_mentionable = [failure, peopleAnswer([])];
+
+        h.mentions.search(room, "ben");
+        jest.advanceTimersByTime(mentionSearchPause);
+        await settle();
+        expect(h.mentions.state.picker).toMatchObject({ people: [], isAwaitingAnswer: false, isSearchFailed: true });
+
+        h.mentions.search(room, "benn");
+        expect(h.mentions.state.picker.isSearchFailed).toBe(false);
+        jest.advanceTimersByTime(mentionSearchPause);
+        await settle();
+        expect(h.mentions.state.picker).toMatchObject({ people: [], isAwaitingAnswer: false, isSearchFailed: false });
+    });
+
     test("never asks where the person may not see who is in the room", async () => {
         const h = setup();
 

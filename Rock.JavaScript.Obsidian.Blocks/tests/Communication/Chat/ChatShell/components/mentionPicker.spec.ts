@@ -44,6 +44,7 @@ import { providedSession } from "../sessionShapes";
 import MentionPicker from "../../../../../src/Communication/Chat/ChatShell/components/mentionPicker.partial.obs";
 import Composer from "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
+import { peopleSearchFailed } from "../../../../../src/Communication/Chat/ChatShell/errors.partial";
 import { caretToEnd, typeOver } from "../../messageBox";
 
 // #region Fixtures
@@ -514,6 +515,39 @@ describe("Enter where nobody matches", () => {
         await w.setProps({ mentionSource: nobody });
         await nextTick();
         expect(w.emitted("send")).toBeUndefined();
+    });
+});
+
+describe("a search that failed", () => {
+    const failed = { canMention: true, people: [], isAllOffered: false, isSearchFailed: true };
+
+    test.each([
+        ["alone", false, 0],
+        ["under @all", true, 1]
+    ])("is said, never that nobody matches: %s", async (_where, isAllOffered, rows) => {
+        const w = drawComposer({ ...failed, isAllOffered });
+        await typeWords(w, "see you @a");
+
+        expect(options()).toHaveLength(rows);
+        expect(picker()?.textContent).toContain(peopleSearchFailed.alone);
+        expect(picker()?.textContent).not.toContain("matches.");
+    });
+
+    test.each([false, true])("drops an Enter that waited for it, and the next sends as typed (@all offered: %s)", async isAllOffered => {
+        const w = drawComposer({ canMention: true, people: [], isAllOffered, isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+        await typeWords(w, "see you @ben");
+        await press(editorOf(w), "Enter");
+
+        await w.setProps({ mentionSource: { ...failed, isAllOffered } });
+        await nextTick();
+        expect(w.emitted("send")).toBeUndefined();
+        expect(boxText(w)).toBe("see you @ben");
+        expect(picker()?.textContent).toContain(peopleSearchFailed.alone);
+
+        if (!isAllOffered) {
+            await press(editorOf(w), "Enter");
+            expect(w.emitted("send")).toEqual([["see you @ben"]]);
+        }
     });
 });
 
