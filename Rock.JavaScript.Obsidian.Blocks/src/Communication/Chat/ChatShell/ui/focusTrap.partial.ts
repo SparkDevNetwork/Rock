@@ -19,6 +19,7 @@
 // how focus is moved without showing a tip.
 
 import { nextTick, onMounted, onScopeDispose, Ref, watch } from "vue";
+import { isHoverless } from "./viewport.partial";
 
 /** A surface's element while it is drawn, or while it is open where its way out outlasts its close. */
 export type SurfaceElement = Ref<HTMLElement | undefined> | (() => HTMLElement | null | undefined);
@@ -55,14 +56,17 @@ let isQuietFocus = false;
 /**
  * Focuses an element without showing its tooltip: a panel opening puts focus on its back chevron
  * or X only so the keyboard starts inside it, which is not the person reaching for that button.
+ * Under a finger it draws no ring either: a browser rings whatever is given focus after typing,
+ * which on a touch screen marks a place no key will be pressed at.
  *
  * @param element The element to focus.
  * @param options How to focus it, such as without scrolling a panel that is still opening.
  */
 export function focusQuietly(element: HTMLElement, options?: FocusOptions): void {
+    const quiet: FocusOptions & { focusVisible?: boolean } = isHoverless() ? { ...options, focusVisible: false } : { ...options };
     isQuietFocus = true;
     try {
-        element.focus(options);
+        element.focus(quiet);
     }
     finally {
         isQuietFocus = false;

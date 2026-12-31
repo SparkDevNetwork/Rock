@@ -83,6 +83,24 @@ describe("the focus trap", () => {
         expect(wasQuiet).toBe(true);
     });
 
+    // A browser rings whatever is given focus after typing, so the ring is let be for a keyboard and
+    // asked away where a finger is the pointer.
+    it.each([[true, false], [false, undefined]])("draws its ring for a keyboard alone: hoverless %s", async (isTouch, focusVisible) => {
+        const matchMedia = window.matchMedia;
+        window.matchMedia = ((query: string) => ({ media: query, matches: isTouch && query === "(hover: none)" })) as unknown as typeof window.matchMedia;
+        const focus = jest.spyOn(HTMLElement.prototype, "focus");
+        try {
+            trap(twoButtons);
+            await settle();
+            expect(document.activeElement).toBe(find("first"));
+            expect(focus.mock.calls.map(([options]) => (options as { focusVisible?: boolean } | undefined)?.focusVisible)).toEqual([focusVisible]);
+        }
+        finally {
+            focus.mockRestore();
+            window.matchMedia = matchMedia;
+        }
+    });
+
     it("starts on the control marked to start on, where there is one", async () => {
         trap(() => [h("button", "1"), h("button", { "data-testid": "marked", "data-autofocus": "" }, "2")]);
         await settle();
