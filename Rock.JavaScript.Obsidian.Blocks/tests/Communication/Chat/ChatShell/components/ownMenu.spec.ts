@@ -35,12 +35,12 @@ const busy: FaceStatus = { state: "busy", label: ", busy", tip: "Busy, notificat
 
 let wrapper: VueWrapper | null = null;
 
-function mountOwn(status: FaceStatus | null = online, { isPhone = false, menuLinks, ...props }: Record<string, unknown> = {}): VueWrapper {
+function mountOwn(status: FaceStatus | null = online, { isPhone = false, menuLinks, points = false, ...props }: Record<string, unknown> = {}): VueWrapper {
     wrapper = mount(OwnMenu, {
         props: { campusName: "Downtown Campus", isStatusShown: true, ...props },
         global: {
             provide: {
-                ...providedSession({ isPhone: isPhone === true, menuLinks: menuLinks as ChatMenuLinkBag[] | undefined, me: { personAliasGuid: self, name: "Jordan Lee" } }),
+                ...providedSession({ isPhone: isPhone === true, points: points === true, menuLinks: menuLinks as ChatMenuLinkBag[] | undefined, me: { personAliasGuid: self, name: "Jordan Lee" } }),
                 [presenceStatusKey as symbol]: { statusOf: (guid: string) => guid === self ? status : null, register: () => () => undefined, now: () => Date.now() }
             }
         },
@@ -284,6 +284,13 @@ describe("the church's own links", () => {
         expect(menus()).toEqual([]);
         expect(w.emitted("settings")).toBeUndefined();
         expect(w.emitted("status")).toBeUndefined();
+    });
+
+    test.each([[false, ["status", "link-1", "settings"]], [true, ["status", "link-0", "link-1", "settings"]]])("one for points shows only while Chat Points is on (on: %s)", async (points, expected) => {
+        mountOwn(online, { points, menuLinks: [{ ...menuLinks[0], isForPoints: true }, { ...menuLinks[1], isForPoints: false }] });
+        await press(button());
+
+        expect(Array.from(document.querySelectorAll("[role='menu'] [data-key]")).map(one => one.getAttribute("data-key"))).toEqual(expected);
     });
 
     test("without any, the menu is Status and Settings as before", async () => {

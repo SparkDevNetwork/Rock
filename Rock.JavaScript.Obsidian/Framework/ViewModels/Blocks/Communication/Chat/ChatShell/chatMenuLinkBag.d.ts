@@ -34,4 +34,10 @@ export type ChatMenuLinkBag = {
      * alone, or null for the plain link icon.
      */
     iconCssClass?: string | null;
+
+    /**
+     * Gets or sets whether the link leads to chat's own leaderboard, and so is shown only while
+     * Chat Points is on, which the chat platform says. Null in the settings, which show every link.
+     */
+    isForPoints?: boolean | null;
 };

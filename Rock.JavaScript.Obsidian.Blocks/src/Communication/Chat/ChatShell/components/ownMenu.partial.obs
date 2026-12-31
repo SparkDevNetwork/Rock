@@ -162,7 +162,7 @@
 
     // #region Values
 
-    const { me, menuLinks, isPhone } = useChatSession();
+    const { me, menuLinks, pointsEnabled, isPhone } = useChatSession();
 
     const menu = ref<InstanceType<typeof Menu>>();
     const statusMenu = ref<InstanceType<typeof StatusMenu>>();
@@ -198,7 +198,7 @@
 
     const items = computed((): MenuItem[] => [
         ...(props.isStatusShown ? [{ key: "status", label: "Status", value: statusWords.value, hasMark: true, hasMore: true, isOpen: isStatusOpen.value }] : []),
-        ...(menuLinks?.value ?? []).map((link, index) => ({ key: `link-${index}`, label: link.title ?? "", icon: "link", iconCssClass: link.iconCssClass ?? undefined, href: link.url ?? undefined })),
+        ...(menuLinks?.value ?? []).flatMap((link, index) => link.isForPoints && !pointsEnabled?.value ? [] : [{ key: `link-${index}`, label: link.title ?? "", icon: "link", iconCssClass: link.iconCssClass ?? undefined, href: link.url ?? undefined }]),
         { key: "settings", label: "Settings", icon: "settings" }
     ]);
 

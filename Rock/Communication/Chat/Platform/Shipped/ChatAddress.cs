@@ -44,6 +44,8 @@ namespace Rock.Communication.Chat.Platform.Shipped
         internal const string LoginPageGuid = "53916EE6-9C7D-42A6-B8E7-C546E580055D";
         internal const string ChatRouteGuid = "F2268A12-159F-464D-BDEA-FE428101C887";
         internal const string LoginRouteGuid = "2470CB0E-3D72-44B4-BEFE-A995B84AD175";
+        internal const string LeaderboardPageGuid = "D3A0B2A6-5C0E-4B57-9A53-6F0C2E7B1D94";
+        internal const string LeaderboardRouteGuid = "8B64F0D1-27CE-4A3B-B1E8-93D5C07A62EF";
 
         /// <summary>
         /// The public address Rock ships as its setting's default, which is no organization's own.
@@ -58,6 +60,12 @@ namespace Rock.Communication.Chat.Platform.Shipped
             new ChatAddressPair( "chat", "chat/login" ),
             new ChatAddressPair( "rock-chat", "rock-chat/login" )
         };
+
+        /// <summary>
+        /// The addresses the leaderboard's page asks for, best first. None is a bare word, which an
+        /// organization may want for a leaderboard of its own.
+        /// </summary>
+        private static readonly string[] _leaderboardChoices = _choices.Select( c => c.Chat + "/leaderboard" ).ToArray();
 
         private static readonly Guid[] _shippedPages = { ChatPageGuid.AsGuid(), LoginPageGuid.AsGuid() };
 
@@ -105,24 +113,62 @@ namespace Rock.Communication.Chat.Platform.Shipped
         }
 
         /// <summary>
+        /// Gives the leaderboard's page the first of its addresses that nobody holds. Where the page has
+        /// an address already, whoever gave it, nothing is changed. It does not move when chat's own
+        /// address changes, so a link to it that staff saved goes on working.
+        /// </summary>
+        /// <param name="context">The context to save in.</param>
+        /// <returns>The address the page has, or null where every one is taken or the page is missing. It is then reached by its page number.</returns>
+        internal static string ReserveLeaderboard( RockContext context )
+        {
+            var ownPages = new[] { LeaderboardPageGuid.AsGuid() };
+            var page = new PageService( context ).Get( ownPages[0] );
+            if ( page == null )
+            {
+                return null;
+            }
+
+            var service = new PageRouteService( context );
+            var own = service.Queryable().Where( r => r.PageId == page.Id ).OrderBy( r => r.Id ).Select( r => r.Route ).FirstOrDefault();
+            if ( own != null )
+            {
+                return own;
+            }
+
+            var variableRoutes = VariableRoutes( context, ownPages );
+            var free = _leaderboardChoices.FirstOrDefault( route => HolderOf( route, context, variableRoutes, ownPages ) == null );
+            if ( free == null )
+            {
+                return null;
+            }
+
+            AddRoute( service, page.Id, free, LeaderboardRouteGuid.AsGuid() );
+            context.ExecuteAfterCommit( PageRouteService.RefreshRouteTable );
+            context.SaveChanges();
+
+            return free;
+        }
+
+        /// <summary>
+        /// Adds a route under the Guid chat ships it with, or a new one where that is taken.
+        /// </summary>
+        private static PageRoute AddRoute( PageRouteService service, int pageId, string route, Guid guid )
+        {
+            // Not global, it would answer only on a domain of chat's own site, which has none.
+            var added = new PageRoute { PageId = pageId, Route = route, IsGlobal = true, IsSystem = true, Guid = service.Queryable().Any( r => r.Guid == guid ) ? Guid.NewGuid() : guid };
+            service.Add( added );
+
+            return added;
+        }
+
+        /// <summary>
         /// Gives a page of chat that has no address its first, and its sign-in page one with it.
         /// </summary>
         private static void Give( RockContext context, int chatPageId, string chat, int? loginPageId, string login )
         {
             var service = new PageRouteService( context );
-            var taken = new[] { ChatRouteGuid.AsGuid(), LoginRouteGuid.AsGuid() };
-            var held = service.Queryable().Where( r => taken.Contains( r.Guid ) ).Select( r => r.Guid ).ToList();
-
-            // Not global, chat would answer only on a domain of its own site, which has none.
-            PageRoute Add( int pageId, string route, Guid guid )
-            {
-                var added = new PageRoute { PageId = pageId, Route = route, IsGlobal = true, IsSystem = true, Guid = held.Contains( guid ) ? Guid.NewGuid() : guid };
-                service.Add( added );
-                return added;
-            }
-
-            var chatRoute = Add( chatPageId, chat, taken[0] );
-            var loginRoute = loginPageId.HasValue ? Add( loginPageId.Value, login, taken[1] ) : null;
+            var chatRoute = AddRoute( service, chatPageId, chat, ChatRouteGuid.AsGuid() );
+            var loginRoute = loginPageId.HasValue ? AddRoute( service, loginPageId.Value, login, LoginRouteGuid.AsGuid() ) : null;
 
             // Every server answers to the new addresses without a restart.
             context.ExecuteAfterCommit( PageRouteService.RefreshRouteTable );
@@ -470,6 +516,16 @@ namespace Rock.Communication.Chat.Platform.Shipped
             var firstPageId = SiteCache.Get( SiteGuid.AsGuid(), context )?.DefaultPageId;
 
             return firstPageId.HasValue ? PageCache.Get( firstPageId.Value, context ) : null;
+        }
+
+        /// <summary>
+        /// The page with the leaderboard chat ships.
+        /// </summary>
+        /// <param name="context">The context to read with, or null for one of its own.</param>
+        /// <returns>The page, or null where it is gone.</returns>
+        internal static PageCache LeaderboardPage( RockContext context )
+        {
+            return PageCache.Get( LeaderboardPageGuid.AsGuid(), context );
         }
 
         /// <summary>

@@ -122,7 +122,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public string ViewProfileAddress { get; set; }
 
         /// <summary>
-        /// The links the church adds to the menu a person opens on their own name.
+        /// The links the church adds to the menu a person opens on their own name. Null where it never
+        /// saved any, and then the menu has the link chat ships; empty where it took them all out.
         /// </summary>
         public List<ChatMenuLink> MenuLinks { get; set; }
 

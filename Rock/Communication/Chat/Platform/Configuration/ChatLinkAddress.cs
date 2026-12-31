@@ -104,7 +104,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <returns>A whole web address, or a path of this Rock as it was typed.</returns>
         internal static string Read( string address, Person viewer, IDictionary<string, string> values = null )
         {
-            return ReadAll( new[] { (address, values) }, viewer ).Single();
+            return ReadAll( new[] { (address, values) }, viewer ).Single().Url;
         }
 
         /// <summary>
@@ -113,8 +113,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         /// <param name="addresses">The addresses as stored, each with what its names in braces stand for, or null where it may hold none.</param>
         /// <param name="viewer">The person they are given to, or null for nobody signed in.</param>
-        /// <returns>For each address in order what <see cref="Read"/> says.</returns>
-        internal static List<string> ReadAll( IEnumerable<(string Address, IDictionary<string, string> Values)> addresses, Person viewer )
+        /// <returns>For each address in order what <see cref="Read"/> says, and the pages of this Rock it may open.</returns>
+        internal static List<(string Url, List<int> PageIds)> ReadAll( IEnumerable<(string Address, IDictionary<string, string> Values)> addresses, Person viewer )
         {
             var read = addresses.Select( link =>
             {
@@ -129,9 +129,15 @@ namespace Rock.Communication.Chat.Platform.Configuration
 
             // Written out as an address must be, so a letter such as ü does not make it look like a path.
             return read
-                .Select( link => link.Uri == null || !MayOpen( link.Uri, link.Path, viewer, shortLinks ) ? null
-                    : link.Uri.IsAbsoluteUri ? link.Uri.AbsoluteUri
-                    : link.Text )
+                .Select( link =>
+                {
+                    var pageIds = new List<int>();
+                    var url = link.Uri == null || !MayOpen( link.Uri, link.Path, viewer, shortLinks, pageIds ) ? null
+                        : link.Uri.IsAbsoluteUri ? link.Uri.AbsoluteUri
+                        : link.Text;
+
+                    return (url, pageIds);
+                } )
                 .ToList();
         }
 
@@ -197,9 +203,10 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <param name="path">Its path in this Rock, or null where it is outside.</param>
         /// <param name="viewer">The person, or null for nobody signed in.</param>
         /// <param name="shortLinks">The short links of this Rock.</param>
+        /// <param name="opens">Is given the pages it leads to that were judged.</param>
         /// <param name="shortLinksLeft">How many more short links it may lead through, so that two never lead to each other for good.</param>
         /// <returns>True when it may be given.</returns>
-        private static bool MayOpen( Uri uri, string path, Person viewer, ShortLinks shortLinks, int shortLinksLeft = 3 )
+        private static bool MayOpen( Uri uri, string path, Person viewer, ShortLinks shortLinks, List<int> opens, int shortLinksLeft = 3 )
         {
             if ( path == null )
             {
@@ -216,13 +223,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
             // does whether a page of the same path does, so all of them must allow it.
             var isKept = shortLinks.At( path ).Any( shortLink => shortLinksLeft == 0
                 || !TryParse( shortLink.GetCurrentUrl(), out var leadsTo )
-                || !MayOpen( leadsTo, PathInRock( leadsTo ), viewer, shortLinks, shortLinksLeft - 1 ) );
+                || !MayOpen( leadsTo, PathInRock( leadsTo ), viewer, shortLinks, opens, shortLinksLeft - 1 ) );
             if ( isKept )
             {
                 return false;
             }
 
             var pageIds = PageIdsAt( path, uri );
+            opens.AddRange( pageIds ?? new List<int>() );
 
             // Where sites share a route, which page opens depends on the site, so all of them must
             // allow it.

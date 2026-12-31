@@ -209,7 +209,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 {
                     [ChatLinkAddress.PersonGuidName] = target.Guid.ToString(),
                     [ChatLinkAddress.PersonIdName] = target.Id.ToString()
-                }) ), viewer );
+                }) ), viewer ).Select( link => link.Url ).ToList();
             }
 
             var page = PageCache.Get( Rock.SystemGuid.Page.PERSON_PROFILE_PERSON_PAGES.AsGuid() );
