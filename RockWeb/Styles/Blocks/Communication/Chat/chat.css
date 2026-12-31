@@ -1684,7 +1684,7 @@ button.chat-mn.is-reached:hover {
 }
 
 .chat-shell .chat-composer.is-thread {
-    padding: 6px 14px 12px;
+    padding: 6px 14px;
 }
 
 /* A phone writes at the 16px title size, so its editor line is its own: a whole 23px line in the editor's 7px padding. */
@@ -1726,6 +1726,18 @@ button.chat-mn.is-reached:hover {
 .chat-shell .chat-composer.is-phone .chat-composer-foot {
     min-height: 16px;
     line-height: 16px;
+}
+
+/* Rock's theme draws a kbd as a dark key cap; in a hint it is only the key's name in a heavier weight. */
+.chat-shell .chat-key-hint kbd {
+    padding: 0;
+    font: inherit;
+    font-weight: 600;
+    color: var(--chat-text-2);
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 /* A hairline of air between one row's fill and the next. */

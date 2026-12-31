@@ -336,7 +336,8 @@ describe("the composer's key hint", () => {
 
         const foot = wrapper.get(".chat-composer-foot");
         expect(foot.get("[data-testid='composer-hint']").text()).toBe("Enter sends to your conversation with Anna Reyes");
-        expect(styleRules(join(shellFolder, "components/composer.partial.obs"), /^\.chat-composer-hint :slotted\(kbd\)$/).join(";")).toMatch(/font-weight: 600;/);
+        expect(foot.get("[data-testid='composer-hint']").classes()).toContain("chat-key-hint");
+        expect(styleRules(chatSheet, /^\.chat-key-hint kbd$/).join(";")).toMatch(/font-weight: 600;/);
     });
 
     test("leaves a view's words out on a phone too", () => {
@@ -371,7 +372,7 @@ describe("the composer and someone else typing", () => {
     test("keeps its own padding in each kind of composer, with no inset shared with a band", () => {
         const sheetRule = (selector: RegExp): string => styleRules(chatSheet, selector).join(";");
         expect(sheetRule(/^\.chat-composer$/)).toMatch(/padding: 6px 20px 14px;/);
-        expect(sheetRule(/^\.chat-composer\.is-thread$/)).toMatch(/padding: 6px 14px 12px;/);
+        expect(sheetRule(/^\.chat-composer\.is-thread$/)).toMatch(/padding: 6px 14px;/);
         expect(sheetRule(/^\.chat-composer\.is-phone$/)).toMatch(/padding: 6px 10px 10px;/);
         expect(style).not.toMatch(/--chat-composer-inset/);
         expect(readFileSync(chatSheet, "utf8")).not.toMatch(/--chat-composer-inset/);
