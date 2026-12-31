@@ -171,6 +171,20 @@ export function messageDisplay(message: TimelineMessage): MessageDisplay {
     return { kind: message.message_type === "system" ? "system" : "message", text: message.body };
 }
 
+/**
+ * Whether a message is gone: deleted by its author, with no reply left hanging from it. A gone
+ * message is drawn nowhere and leaves no line; one with replies keeps its line, since the thread
+ * needs its first message, until the last of them goes too. What a moderator hid or removed is not
+ * gone. The holders keep a gone message, so paging, catching up and the quotes of it still know it.
+ *
+ * @param message The message.
+ *
+ * @returns True when no list draws it.
+ */
+export function isGone(message: Pick<TimelineMessage, "deleted_at" | "parent_id" | "reply_count">): boolean {
+    return !!message.deleted_at && !((message.parent_id ?? null) === null && (message.reply_count ?? 0) > 0);
+}
+
 /** The message as a sentence: its text, or the sentence shown in its place, ending in a stop. */
 export function spokenText(display: MessageDisplay, pieces: DisplayPiece[] | null | undefined, pointsEnabled = false): string {
     let text = display.text ?? "";

@@ -38,7 +38,8 @@ function pageOf({ limit, beforeId, afterId }: Fetch): HistoryPage {
 }
 
 /** The landings on a room read to its newest page, whose next pages are held while `isHeld` says so. */
-async function reading(): Promise<{ landings: Landings, held: Array<() => void>, holds: { isHeld: boolean }, drawn: () => number[], stop: () => void }> {
+async function reading(deleted: Record<number, number> = {}, thread: unknown = null): Promise<{ landings: Landings, held: Array<() => void>, holds: { isHeld: boolean }, drawn: () => number[], notices: string[], stop: () => void }> {
+    const notices: string[] = [];
     const held: Array<() => void> = [];
     const holds = { isHeld: false };
     const timelines = createTimelines({
@@ -49,23 +50,25 @@ async function reading(): Promise<{ landings: Landings, held: Array<() => void>,
             if (holds.isHeld) {
                 await new Promise<void>(resolve => held.push(resolve));
             }
-            return pageOf(asked);
+            const page = pageOf(asked);
+            page.messages.filter(message => message.id in deleted).forEach(message => Object.assign(message, { body: null, deleted_at: "2026-09-23T10:05:00Z", reply_count: deleted[message.id] }));
+            return page;
         }
     });
     await timelines.loadNewest(channel);
 
     const scope = effectScope();
     const landings = scope.run(() => useLandings({
-        shell: ref({ timelines, threads: { state: { thread: null } }, selectChannel: async () => undefined }) as unknown as Readonly<{ value: ChatShell }> as never,
+        shell: ref({ timelines, threads: { state: { thread } }, selectChannel: async () => undefined }) as unknown as Readonly<{ value: ChatShell }> as never,
         activeChannelId: ref(channel),
         isPhone: ref(false),
         openThreadDrawer: async () => undefined,
         closeThreadDrawer: () => undefined,
         uncoverConversation: () => undefined,
         threadOpenCount: () => 0,
-        showNotice: () => undefined
-    })) as Landings;
-    return { landings, held, holds, drawn: () => (timelines.windowOf(channel) ?? timelines.state(channel)).messages.map(m => m.id), stop: () => scope.stop() };
+        showNotice: (notice: unknown) => notices.push(typeof notice === "string" ? notice : (notice as { text: string }).text)
+    } as never)) as Landings;
+    return { landings, held, holds, notices, drawn: () => (timelines.windowOf(channel) ?? timelines.state(channel)).messages.map(m => m.id), stop: () => scope.stop() };
 }
 
 async function settle(): Promise<void> {
@@ -120,6 +123,56 @@ describe("a landing asked while an older one's pages are on their way", () => {
         await settle();
 
         expect(drawn()).toEqual(before);
+        stop();
+    });
+});
+
+// A link, a pin, an alert, a search result or a quote can still name a message its author has
+// deleted since: the person is brought to where it stood and told it is gone.
+describe("a landing on a deleted message", () => {
+    const gone = "That message isn't available.";
+
+    test.each([
+        ["held in the newest page", 990],
+        ["far back, in a window of its own", 500]
+    ])("%s, stands at its place and says it is gone", async (_where, id) => {
+        const { landings, notices, stop } = await reading({ [id]: 0, [id + 1]: 0 });
+        await landings.landInConversation(channel, id);
+
+        expect(landings.landingMessageId.value).toBe(id + 2);
+        expect(landings.isLandingBeside.value).toBe(true);
+        expect(notices).toEqual([gone]);
+
+        await landings.landInConversation(channel, id + 3);
+        expect(landings.landingMessageId.value).toBe(id + 3);
+        expect(landings.isLandingBeside.value).toBe(false);
+        expect(notices).toEqual([gone]);
+        stop();
+    });
+
+    test("the newest of all, stands at the one before it", async () => {
+        const { landings, stop } = await reading({ [newest]: 0 });
+        await landings.landInConversation(channel, newest);
+        expect(landings.landingMessageId.value).toBe(newest - 1);
+        stop();
+    });
+
+    test("whose replies keep its line lands on the line", async () => {
+        const { landings, notices, stop } = await reading({ 990: 2 });
+        await landings.landInConversation(channel, 990);
+        expect(landings.landingMessageId.value).toBe(990);
+        expect(landings.isLandingBeside.value).toBe(false);
+        expect(notices).toEqual([]);
+        stop();
+    });
+
+    test("in the open thread, stands at the reply beside it and says so", async () => {
+        const replies = [11, 12, 13].map(id => ({ id, parent_id: 10, deleted_at: id === 12 ? "2026-09-23T10:05:00Z" : null }));
+        const { landings, notices, stop } = await reading({}, { channelId: channel, rootId: 10, replies });
+        await landings.onJump(12, true);
+        expect(landings.landingReplyId.value).toBe(13);
+        expect(landings.isLandingBeside.value).toBe(true);
+        expect(notices).toEqual([gone]);
         stop();
     });
 });

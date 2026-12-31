@@ -21,7 +21,7 @@
 // results, under the field the column draws.
 import { readFileSync } from "fs";
 import { join } from "path";
-import { nextTick } from "vue";
+import { nextTick, reactive } from "vue";
 import { mount, VueWrapper } from "@vue/test-utils";
 import SearchPanel from "../../../../../src/Communication/Chat/ChatShell/components/searchPanel.partial.obs";
 import Icon from "../../../../../src/Communication/Chat/ChatShell/ui/icon.partial.obs";
@@ -329,6 +329,31 @@ describe("the panel's states", () => {
 });
 
 describe("the results", () => {
+    test("a message deleted since it was found is not drawn, and with no other the panel says there are none", async () => {
+        const gone = { body: null, pieces: null, deleted_at: today.toISOString() };
+        const found = reactive(state({ rows: [result(1, today), result(2, today)] })) as SearchState;
+        const w = draw(found);
+        expect(w.findAll("[data-testid='search-row']")).toHaveLength(2);
+
+        Object.assign(found.rows[1].message, gone);
+        await nextTick();
+        expect(w.findAll("[data-testid='search-row']")).toHaveLength(1);
+        expect(w.text()).not.toContain("This message was deleted.");
+
+        Object.assign(found.rows[0].message, gone);
+        await nextTick();
+        expect(w.text()).toContain("No results for “hike”");
+    });
+
+    test("every result read so far deleted, with more waiting, offers those and never says there are none", async () => {
+        const gone = result(1, today);
+        Object.assign(gone.message, { body: null, pieces: null, deleted_at: today.toISOString() });
+        const w = draw(state({ rows: [gone], hasMore: true, cursor: "k1.1" }));
+
+        expect(w.find("[data-testid='search-empty']").exists()).toBe(false);
+        expect(w.get("[data-testid='search-more']").text()).toContain("Load more results");
+    });
+
     test("are drawn in the answer's order with no day headings, the date in each row's time", () => {
         const w = draw(state({ rows: [result(3, today), result(9, lastYear), result(5, oct3)] }));
 

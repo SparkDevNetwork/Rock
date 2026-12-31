@@ -132,7 +132,7 @@ type Call = { name: string, args: Record<string, unknown> };
  * The actions over real timelines holding the given messages in the open channel, a call path
  * answering each call with the next answer, a deferred one when the test resolves it by hand.
  */
-async function setup(messages: TimelineMessage[], answers: Array<CallResult | Deferred<CallResult>> = [], options: { writeText?: (text: string) => Promise<void>, pageHref?: () => string, threads?: unknown, roomKind?: (channelId: string) => "channel" | "person" | "group" | null } = {}): Promise<{
+async function setup(messages: TimelineMessage[], answers: Array<CallResult | Deferred<CallResult>> = [], options: { writeText?: (copy: unknown) => Promise<void>, pageHref?: () => string, threads?: unknown, roomKind?: (channelId: string) => "channel" | "person" | "group" | null } = {}): Promise<{
     actions: ReturnType<typeof createMessageActions>,
     timelines: ReturnType<typeof createTimelines>,
     calls: Call[],
@@ -705,6 +705,17 @@ describe("copying a message's text", () => {
 
         expect(writeText).toHaveBeenCalledTimes(1);
         expect(noticeTexts(notices)).toEqual(["Text copied"]);
+    });
+
+    test("hands the clipboard the message's links and formatting, and a link's own address as it is", async () => {
+        const written: unknown[] = [];
+        const { actions } = await setup([], [], { writeText: async copy => void written.push(copy) });
+        const linked = message(42, { body: "[site](https://example.org)", pieces: [{ type: "link", text: "site", url: "https://example.org" }] });
+
+        await actions.copy(linked);
+        await actions.copy(linked, "https://example.org");
+
+        expect(written).toEqual([{ text: "site (https://example.org)", html: expect.stringContaining("<a href=") }, "https://example.org"]);
     });
 
     test("where there is no clipboard, says copy isn't available", async () => {

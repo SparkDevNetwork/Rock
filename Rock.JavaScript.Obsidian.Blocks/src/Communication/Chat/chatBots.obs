@@ -74,7 +74,8 @@
                              @editQueued="onEditQueued"
                              @saveQueued="queue.saveEdit"
                              @closeQueued="queue.closeEdit"
-                             @cancelQueued="queue.askCancel" />
+                             @cancelQueued="queue.askCancel"
+                             @focusLost="focusAbout" />
                     <BotBox v-model:channel="channel"
                             v-model:text="text"
                             v-model:at="postAt"
@@ -923,7 +924,11 @@
             isAboutAsked.value = false;
         }
 
-        focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>("[data-focus-stop='about-button']"));
+        focusAbout();
+    }
+
+    function focusAbout(): void {
+        void focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>("[data-focus-stop='about-button']"));
     }
 
     /** Puts focus on a control once the change that draws it is drawn, so focus never falls to the page. */
@@ -1077,7 +1082,7 @@
         await (answer.value && detail.value?.posts.includes(post) ? keepPost(idKey, answer.value) : showUnread(idKey, asked, changedUnreadMessage));
     }
 
-    /** Deletes the post asked about; its bot's feed then shows chat's deleted mask in its place, a refusal the page's red notice. */
+    /** Deletes the post asked about; it then leaves its bot's feed, a refusal the page's red notice. */
     async function onConfirmDelete(): Promise<void> {
         const idKey = detail.value?.bot.idKey;
         const post = deleting.value;
@@ -1086,7 +1091,8 @@
             return;
         }
 
-        // The Delete button that opened the question goes with the post's tools, so focus rests on its row.
+        // The Delete button that opened the question goes with the post's tools, so focus rests on its
+        // row, and once that has gone on the one beside it, else on About.
         void focusOnceDrawn(() => rootElement?.querySelector<HTMLElement>(`[data-bot-post-id='${post.message.id}'] [data-message-id]`));
         const answer = await changePost(idKey, post.message.id, data.removePost(idKey, post.message.id));
         say(idKey, `delete ${post.message.id}`, answer.isOk ? null : answer.reason);

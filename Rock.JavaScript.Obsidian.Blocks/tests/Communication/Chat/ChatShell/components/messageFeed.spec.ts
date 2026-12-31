@@ -4112,7 +4112,7 @@ describe("the action bar", () => {
     // Whether a message offers a bar is one rule, the row's: a message that offers none is not a
     // place the bar can be, so resting on it shows nothing and counts for nothing.
     test.each([
-        ["a deleted message", { deleted_at: at(14, 50), body: null }, {}],
+        ["a deleted message its replies keep", { deleted_at: at(14, 50), body: null, reply_count: 1 }, {}],
         ["a hidden message", { visibility: "hidden", visibility_notice: "Hidden by a moderator.", body: null }, {}],
         ["a removed message", { visibility: "removed", visibility_notice: "Removed by Cedar Hill staff.", body: null }, {}],
         ["a message open in the editor", {}, { editingId: 2 }]

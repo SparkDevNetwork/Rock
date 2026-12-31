@@ -27,9 +27,11 @@
 
 import { nextTick, ref, Ref, watch } from "vue";
 import type { ToastNotice } from "../components/errorToast.partial.obs";
+import { isGone } from "../heldMessage.partial";
 import { ChatShell } from "../shell.partial";
 import type { WindowCheck } from "./useHistory.partial";
 import type { ThreadOrigin } from "./usePanelsView.partial";
+import { TimelineMessage } from "../types.partial";
 import { ThreadPlace } from "./useThreads.partial";
 
 // #region Types
@@ -114,6 +116,12 @@ export type Landings = {
     isLandingUnread: Readonly<Ref<boolean>>;
 
     /**
+     * Whether the newest landing asked for a message that was deleted, so the one named stands
+     * beside where it was: the person is brought to its place and told, and nothing is ringed as found.
+     */
+    isLandingBeside: Readonly<Ref<boolean>>;
+
+    /**
      * Leaves the conversation's window for its newest messages: Jump to latest, a send, and Up's
      * edit. The landing goes with it, so the feed drawn for the live timeline never waits for a
      * message it will not hold. Left from the keyboard, the focus goes to the newest row.
@@ -155,6 +163,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     const landingReplyId = ref<number | null>(null);
     const landingMessageId = ref<number | null>(null);
     const isLandingUnread = ref(false);
+    const isLandingBeside = ref(false);
     const isNewestFocused = ref(false);
 
     /** The conversation the newest landing was asked in, which it belongs to. */
@@ -189,6 +198,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         landingChannelId = channelId;
         landingMessageId.value = null;
         isLandingUnread.value = false;
+        isLandingBeside.value = false;
         isNewestFocused.value = false;
         return ++landingCount;
     }
@@ -201,12 +211,13 @@ export function useLandings(dependencies: LandingDependencies): Landings {
     async function onJump(messageId: number, isFromThread: boolean): Promise<void> {
         const thisLanding = beginLanding(activeChannelId.value);
         const thread = shell.value.threads.state.thread;
-        if (isFromThread && thread?.replies.some(reply => reply.id === messageId)) {
+        const quoted = isFromThread ? thread?.replies.find(reply => reply.id === messageId) : undefined;
+        if (thread && quoted) {
             // Let go first, so a second jump to the reply the drawer last landed on lands again.
             landingReplyId.value = null;
             await nextTick();
             if (thisLanding === landingCount) {
-                landingReplyId.value = messageId;
+                landingReplyId.value = placeOf(thread.replies, quoted);
             }
             return;
         }
@@ -249,8 +260,9 @@ export function useLandings(dependencies: LandingDependencies): Landings {
                 return "stop";
             }
 
-            if (thread.replies.some(reply => reply.id === landing.messageId)) {
-                landingReplyId.value = landing.messageId;
+            const reply = thread.replies.find(held => held.id === landing.messageId);
+            if (reply) {
+                landingReplyId.value = placeOf(thread.replies, reply);
                 return "held";
             }
 
@@ -260,6 +272,24 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         if (check === "more") {
             showNotice(tooFarBackNotice);
         }
+    }
+
+    /**
+     * The message a landing names for the one it found: itself, or for one that was deleted, which
+     * is drawn nowhere, the one that stands at its place, the first after it, else the last before.
+     * The person is told theirs is gone, unless they asked for a place rather than for a message.
+     */
+    function placeOf(held: readonly TimelineMessage[], found: TimelineMessage, isPlaceAsked: boolean = false): number | null {
+        if (!isGone(found)) {
+            return found.id;
+        }
+
+        if (!isPlaceAsked) {
+            showNotice(messageMissingNotice);
+        }
+        isLandingBeside.value = true;
+        const drawn = held.filter(message => !isGone(message));
+        return (drawn.find(message => message.id > found.id) ?? drawn[drawn.length - 1])?.id ?? null;
     }
 
     /**
@@ -313,7 +343,8 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         // The message itself once held; a stand-in's window starts its rows from the id up at the
         // row that followed it, so the first row held from the id is the one the window opened at.
         const held = timelines.windowOf(channelId)?.messages ?? timelines.state(channelId).messages;
-        landingMessageId.value = held.find(message => message.id >= messageId)?.id ?? messageId;
+        const found = held.find(message => message.id >= messageId);
+        landingMessageId.value = found ? placeOf(held, found, isNextTaken) : messageId;
         return "held";
     }
 
@@ -384,7 +415,7 @@ export function useLandings(dependencies: LandingDependencies): Landings {
         shell.value.timelines.closeWindow(channelId);
     }
 
-    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused };
+    return { landingReplyId, landingMessageId, landOnReply, onJump, landInConversation, landOnUnread, isLandingUnread, isLandingBeside, leaveWindow, isNewestFocused };
 }
 
 /**

@@ -28,11 +28,14 @@ body {
     color-scheme: dark;
 }
 
-/* The columns paint down to the home indicator and pad their own content. */
+/*
+    The columns paint down to the home indicator and pad their own content. The top also keeps clear
+    of the desktop app's window buttons, which chat's sheet names and measures.
+*/
 .chat-shell.chat-page {
     --chat-page-height: 100dvh;
     --chat-page-foot: max(env(safe-area-inset-bottom, 0px) - 14px, 0px);
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: calc(var(--chat-page-head) + env(safe-area-inset-top, 0px));
     padding-right: env(safe-area-inset-right, 0px);
     padding-left: env(safe-area-inset-left, 0px);
 }

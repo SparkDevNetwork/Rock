@@ -127,8 +127,8 @@ describe("the bot's feed", () => {
 });
 
 // Someone who may post as the bot edits or deletes its posts from the post itself: two tools that
-// show on hover or focus, on a post that is still live. A post a moderator removed, or one already
-// deleted, shows chat's mask and offers neither; someone who may only view the bot gets no tools.
+// show on hover or focus, on a post that is still live. A post a moderator removed shows chat's mask
+// and offers neither, and a deleted one is gone; someone who may only view the bot gets no tools.
 describe("a post's Edit and Delete", () => {
     const toolsOf = (wrapper: VueWrapper): string[][] => wrapper.findAll("[data-testid='bot-post']").map(one =>
         one.findAll("[data-testid='bot-post-tools'] button").map(button => button.attributes("aria-label") ?? ""));
@@ -148,16 +148,27 @@ describe("a post's Edit and Delete", () => {
         expect(toolsOf(draw({ canPost: false }))).toEqual([[], [], []]);
     });
 
-    test("offers neither on a post a moderator removed or one that was deleted, which shows chat's mask", () => {
+    test("offers neither on a post a moderator removed or one its replies keep, which show chat's mask, and draws no other deleted post", () => {
         const masked = [
             { ...posts[0], message: { ...posts[0].message, visibility: "removed" as const, visibility_notice: "This message was removed by a moderator." } },
-            { ...posts[1], message: { ...posts[1].message, deleted_at: todayAt(9) } },
+            { ...posts[1], message: { ...posts[1].message, deleted_at: todayAt(9), reply_count: 1 } },
             posts[2]
         ];
         const wrapper = draw({ posts: masked });
 
         expect(toolsOf(wrapper)).toEqual([[], [], ["Edit post", "Delete post"]]);
         expect(wrapper.findAll("[data-testid='message-row']").map(row => row.attributes("data-state"))).toEqual(["removed", "deleted", "message"]);
+
+        const gone = draw({ posts: [posts[0], { ...posts[1], message: { ...posts[1].message, deleted_at: todayAt(9) } }, posts[2]] });
+        expect(gone.findAll("[data-testid='message-row']").map(row => row.attributes("data-state"))).toEqual(["message", "message"]);
+        expect(gone.text()).not.toContain("This message was deleted.");
+    });
+
+    test("with every post read deleted and older ones left, does not say nothing was posted", () => {
+        const wrapper = draw({ posts: posts.map(post => ({ ...post, message: { ...post.message, deleted_at: todayAt(9) } })), hasOlder: true, loadOlder: async () => undefined });
+
+        expect(wrapper.find("[data-testid='bot-feed-empty']").exists()).toBe(false);
+        expect(wrapper.findAll("[data-testid='day-pill']")).toHaveLength(0);
     });
 
     test("asks to edit or to delete the post pressed", async () => {
