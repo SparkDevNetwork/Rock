@@ -759,7 +759,7 @@ describe("the body", () => {
     test("while the lookup is out, says nothing until it is slow, then that it is looking", async () => {
         const w = mountView({ chosen: [anna], lookup: waiting });
         expect(w.find("[data-testid='nd-looking']").exists()).toBe(false);
-        expect(w.find("[data-testid='nd-start']").exists()).toBe(false);
+        expect(w.find("[data-testid='channel-intro']").exists()).toBe(false);
 
         await w.setProps({ lookup: { ...waiting, isSlow: true } });
         expect(plain(w.get("[data-testid='nd-looking']").text())).toBe("Looking for your conversation…");
@@ -814,9 +814,9 @@ describe("the body", () => {
     test("for one new person, starts their conversation by full name and says only the two can see it", () => {
         const w = mountView({ chosen: [caleb], lookup: fresh, draft: draftFor([caleb]) });
 
-        const start = w.get("[data-testid='nd-start']");
+        const start = w.get("[data-testid='channel-intro']");
         expect(start.findComponent(Avatar).props("people")).toEqual([{ name: "Caleb Brooks", photoUrl: null }]);
-        expect(w.get("[data-testid='nd-start-title']").text()).toBe("Caleb Brooks");
+        expect(w.get("[data-testid='intro-title']").text()).toBe("Caleb Brooks");
         expect(plain(start.get("p").text())).toBe("Only you and Caleb can see it.");
         expect(w.get("[data-testid='nd-hint']").text()).toBe("Your first message starts the conversation.");
     });
@@ -824,11 +824,11 @@ describe("the body", () => {
     test("for a new group, draws the group's mark, the title by the sidebar's rule, and how many can see it", () => {
         const w = mountView({ chosen: [caleb, hannah], lookup: fresh, draft: draftFor([caleb, hannah]) });
 
-        const start = w.get("[data-testid='nd-start']");
+        const start = w.get("[data-testid='channel-intro']");
         const mark = start.get("[data-testid='group-face']");
         expect(mark.attributes("data-shape")).toBe("pair");
         expect((mark.element as HTMLElement).style.getPropertyValue("--chat-gf-s")).toBe("56px");
-        expect(w.get("[data-testid='nd-start-title']").text()).toBe("Caleb and Hannah");
+        expect(w.get("[data-testid='intro-title']").text()).toBe("Caleb and Hannah");
         expect(plain(start.get("p").text())).toBe("Only the people here can see it.");
     });
 
@@ -1262,10 +1262,10 @@ describe("online status", () => {
 
     test("one person chosen: the start draws their badge and its words after their name in the sentence", () => {
         const w = mountView({ chosen: [byAlias(statusAnna)], lookup: fresh });
-        const start = w.get("[data-testid='nd-start']");
+        const start = w.get("[data-testid='channel-intro']");
 
         expect(badgesIn(start.element)).toEqual([{ state: "online", isMoving: false }]);
-        expect(start.get("[data-testid='nd-start-title']").text()).toBe("Anna Reyes, online");
+        expect(start.get("[data-testid='intro-title']").text()).toBe("Anna Reyes, online");
         expect(start.get("p").text()).toBe("Only you and Anna can see it.");
     });
 
@@ -1297,7 +1297,7 @@ describe("online status", () => {
     test("a group chosen draws its mark with no badge", () => {
         const w = mountView({ chosen: [byAlias(statusAnna), { ...andre, person_alias_guid: statusBen }], lookup: fresh });
 
-        expect(w.get("[data-testid='nd-start']").findAll(".chat-av").length).toBeGreaterThan(0);
+        expect(w.get("[data-testid='channel-intro']").findAll(".chat-av").length).toBeGreaterThan(0);
         expect(badgesIn(w.element)).toEqual([]);
     });
 
@@ -1362,21 +1362,18 @@ describe("online status", () => {
         });
     });
 
-    test.each([
-        ["the found strip", /^\.chat-nd-found(\[|:|$)/],
-        ["the start", /^\.chat-nd-start(\[|:|$)/]
-    ])("rings its badge in %s's fill", (_place, selector) => {
-        expect(setsBothRings(join(shellFolder, "components/newMessage.partial.obs"), selector)).toBe(true);
+    test("rings its badge in the found strip's fill", () => {
+        expect(setsBothRings(join(shellFolder, "components/newMessage.partial.obs"), /^\.chat-nd-found(\[|:|$)/)).toBe(true);
     });
 
     test.each(swaps)("the start swapped in place to another person, %s, draws the new person's face as state", async (_case, from, to) => {
         const w = mountView({ chosen: [byAlias(from)], lookup: fresh });
-        const face = w.get("[data-testid='nd-start'] .chat-av").element;
+        const face = w.get("[data-testid='channel-intro'] .chat-av").element;
 
         await w.setProps({ chosen: [byAlias(to)] });
         await nextTick();
 
-        expect(w.get("[data-testid='nd-start'] .chat-av").element).not.toBe(face);
+        expect(w.get("[data-testid='channel-intro'] .chat-av").element).not.toBe(face);
         expect(badgesIn(w.element).filter(badge => badge.isMoving)).toEqual([]);
         expect(badgesIn(w.element)).toHaveLength(to === statusCarl ? 0 : 1);
     });

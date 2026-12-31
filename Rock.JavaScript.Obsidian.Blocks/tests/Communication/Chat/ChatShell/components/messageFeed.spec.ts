@@ -3762,8 +3762,38 @@ describe("the channel intro", () => {
         expect(wrapper.findComponent(ChannelIntro).exists()).toBe(false);
     });
 
-    test("is never drawn in a direct message", () => {
-        const wrapper = drawWithFacts(timeline([message(1, anna, at(14, 50))]), { isChannel: false, isDirectMessage: true, facts: { ...volunteers, channel_type: "dm" } });
+    test.each([
+        ["a direct message", "person", [anna], 1],
+        ["a group", "group", [anna, ben], 5]
+    ])("is drawn at the top of %s from its row", (_kind, kind, aliases, others) => {
+        const people = aliases.map(alias => ({ person_alias_guid: alias, nick_name: "Anna", last_name: "Reyes", avatar_url: null }));
+        const wrapper = drawWithFacts(timeline([message(1, anna, at(14, 50))]), {
+            isChannel: false,
+            isDirectMessage: kind === "person",
+            facts: null,
+            sidebarRow: { channel_id: "c1", room_kind: kind, title: "Anna Reyes", dm_people: people, dm_other_count: others }
+        });
+
+        const intro = wrapper.getComponent(ChannelIntro);
+        expect(intro.props()).toMatchObject({ facts: null, title: "Anna Reyes", people, otherCount: others });
+        expect(isBefore(intro.element, wrapper.get("[data-testid='day-section']").element)).toBe(true);
+    });
+
+    // A named group's row sends its name alone; its people come with its facts.
+    test("draws a named group's people from its facts, and nothing else of them", () => {
+        const people = [{ person_alias_guid: ben, nick_name: "Ben", last_name: "Hale", avatar_url: null }];
+        const wrapper = drawWithFacts(timeline([message(1, anna, at(14, 50))]), {
+            isChannel: false,
+            facts: { ...volunteers, channel_type: "dm", people },
+            sidebarRow: { channel_id: "c1", room_kind: "group", title: "Setup crew", dm_people: null, dm_other_count: 3 }
+        });
+
+        expect(wrapper.getComponent(ChannelIntro).props()).toMatchObject({ facts: null, title: "Setup crew", people, otherCount: 3 });
+    });
+
+    // New message's strip over that look already says whose conversation it is.
+    test("is not drawn in the look at a found conversation, which is given no row", () => {
+        const wrapper = drawWithFacts(timeline([message(1, anna, at(14, 50))]), { isChannel: false, isDirectMessage: true, facts: null });
 
         expect(wrapper.findComponent(ChannelIntro).exists()).toBe(false);
     });

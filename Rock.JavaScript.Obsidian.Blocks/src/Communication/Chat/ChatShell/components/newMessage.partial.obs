@@ -98,14 +98,8 @@
                 <div v-else class="chat-nd-scroll">
                     <p v-if="isFound && recent && recent.length === 0" class="chat-nd-none" data-testid="nd-history-empty">No messages yet.</p>
 
-                    <div v-if="!isFound" class="chat-nd-start" data-testid="nd-start">
-                        <Avatar v-if="chosen.length === 1" :key="onlyAlias ?? undefined" :people="faces.slice(0, 1)" :size="56" :status="onlyStatus" />
-                        <GroupFace v-else :people="faces" :size="56" />
-                        <b data-testid="nd-start-title">{{ startTitle }}<span v-if="onlyStatus" class="chat-sr-only">{{ onlyStatus.label }}</span></b>
-                        <!-- Who can see it, counting no one twice: "you and" one person, or the people here. -->
-                        <p v-if="chosen.length === 1">Only you and {{ chosen[0].nick_name }} can see it.</p>
-                        <p v-else>Only the people here can see it.</p>
-                    </div>
+                    <!-- The start of the conversation, which it keeps at its top once the message is sent. -->
+                    <ChannelIntro v-if="!isFound" class="chat-nd-start" :title="startTitle" :people="chosen" />
 
                     <!-- The first message on its way, in the Conversational look its conversation will have. -->
                     <div v-if="pendingPhase" class="chat-nd-pend" data-testid="nd-pending">
@@ -284,34 +278,8 @@
     text-align: center;
 }
 
-/* The start's face, its badge ringed in the view's fill. */
 .chat-nd-start {
-    --chat-av-ring: var(--chat-surface);
-    --chat-av-ring-over: transparent;
-
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    align-items: center;
-    padding: 36px 24px 12px;
-    text-align: center;
     animation: chat-enter var(--chat-t-msg) var(--chat-ease-in);
-}
-
-.chat-nd-start b {
-    margin-top: 6px;
-    font-size: var(--chat-fs-title);
-    font-weight: 700;
-    letter-spacing: -.01em;
-    text-wrap: balance;
-}
-
-.chat-nd-start p {
-    max-width: 46ch;
-    margin: 0;
-    font-size: var(--chat-fs-ui);
-    line-height: 1.5;
-    color: var(--chat-muted);
 }
 
 .chat-nd-look {
@@ -452,6 +420,7 @@
     import { newGuid } from "@Obsidian/Utility/guid";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import InlineNotice from "../ui/inlineNotice.partial.obs";
+    import ChannelIntro from "./channelIntro.partial.obs";
     import Composer from "./composer.partial.obs";
     import { PickerSource } from "./emojiPicker.partial.obs";
     import { DirectMessageDraft, DirectMessageLookup, DraftPhase, isTextKeptOnSend, PersonRow } from "../composables/useDirectMessage.partial";
@@ -683,7 +652,7 @@
     /** The title the sidebar will give the new conversation, so the name never changes as it starts. */
     const startTitle = computed((): string => startedTitle(props.chosen));
 
-    /** The people chosen, the one face or the group's mark the found strip and the start draw. */
+    /** The people chosen, the one face or the group's mark the found strip draws. */
     const faces = computed((): AvatarPerson[] => props.chosen.map(faceOf));
 
     /**

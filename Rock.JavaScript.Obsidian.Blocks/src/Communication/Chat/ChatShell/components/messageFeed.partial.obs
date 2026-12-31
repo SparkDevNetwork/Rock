@@ -63,9 +63,12 @@
                                  :load="loadOlderPage"
                                  :isFailed="isOlderFailed" />
 
-                    <!-- What the channel is, at its very start: drawn once nothing older is left to load. -->
-                    <ChannelIntro v-if="isIntroShown && facts"
-                                  :facts="facts"
+                    <!-- What the conversation is, at its very start: drawn once nothing older is left to load. -->
+                    <ChannelIntro v-if="isIntroShown"
+                                  :facts="isChannel ? facts : null"
+                                  :title="sidebarRow?.title"
+                                  :people="introPeople"
+                                  :otherCount="sidebarRow?.dm_other_count"
                                   :campuses="campuses"
                                   :notifyMode="notifyMode"
                                   :isEmpty="drawnMessages.length === 0 && pending.length === 0"
@@ -680,7 +683,8 @@
     import { isInConversation, useSentHold, useSlowSend } from "../composables/useSend.partial";
     import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, newsPast, timeLabel, unreadStripText, useLayoutAgain } from "../feedLayout.partial";
     import { isReadByOwnLast } from "../stores/channelStore.partial";
-    import { ChannelFacts, ChatError, PendingMessage, SidebarRow, TimelineMessage } from "../types.partial";
+    import { rowPeople } from "../ui/face.partial";
+    import { ChannelFacts, ChatError, ChatPerson, PendingMessage, SidebarRow, TimelineMessage } from "../types.partial";
 
     const props = defineProps({
         timeline: {
@@ -783,7 +787,7 @@
             default: false
         },
 
-        /** What chat_get_channel answered about a channel, for its intro; null before it is read or in a direct message. */
+        /** What chat_get_channel answered about the conversation, for its intro: a channel's whole, a named group's people; null before it is read. */
         facts: {
             type: Object as PropType<ChannelFacts | null>,
             default: null
@@ -1262,8 +1266,19 @@
         return names;
     });
 
-    /** A channel's intro stands at its true start only, so not while older pages remain; a direct message has none. */
-    const isIntroShown = computed((): boolean => props.isChannel && isDrawn.value && !(props.feedWindow?.hasMore ?? props.timeline.hasMore));
+    /**
+     * The intro stands at the conversation's true start only, so not while older pages remain, and
+     * once it is known what the conversation is: a channel by its facts, any other by its row,
+     * which the look at a found conversation is given none of, since that says whose it is above.
+     */
+    const isIntroShown = computed((): boolean => !!(props.isChannel ? props.facts : props.sidebarRow)
+        && isDrawn.value && !(props.feedWindow?.hasMore ?? props.timeline.hasMore));
+
+    /** Its other people by its row, or for a named group, whose row carries none, by its facts, as the header draws them. */
+    const introPeople = computed((): ChatPerson[] => {
+        const people = props.sidebarRow ? rowPeople(props.sidebarRow) : [];
+        return people.length > 0 ? people : props.facts?.people ?? [];
+    });
 
     /** The landing's message once the rows are drawn and hold it, which the feed scrolls to and flashes. */
     const heldLandingId = computed((): number | null => {

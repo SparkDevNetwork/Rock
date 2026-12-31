@@ -14,15 +14,18 @@
 // limitations under the License.
 // </copyright>
 //
-// The channel intro, mounted: what a channel is, read from its facts, centered at the top of its
+// The intro of a conversation of any kind, mounted: whose a direct message or a group is and who can
+// see it, drawn the same by its feed and by New message; or what a channel is, read from its facts, centered at the top of its
 // history. The mark matches the sidebar, the name stands alone, one quiet
 // line gives its visibility, size and campus, and the description follows when the room has one.
 // Nothing the header already offers is repeated: no buttons, no leaders. A room the person cannot
 // post in says why and how they hear of it, and an empty room says whether it waits for them or
 // for someone else.
+import { join } from "path";
 import { mount, VueWrapper } from "@vue/test-utils";
 import ChannelIntro from "../../../../../src/Communication/Chat/ChatShell/components/channelIntro.partial.obs";
 import { providedSession } from "../sessionShapes";
+import { setsBothRings } from "../statusStore";
 import { ChannelFacts } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.partial.obs";
 
@@ -266,6 +269,50 @@ describe("an empty room's foot", () => {
         const w = mountIntro({ isEmpty: true, facts: facts({ can_post: false, can_post_code: "authz.leaders_only", can_post_reason: "Only leaders can post." }) });
 
         expect(w.get("[data-testid='intro-foot']").text()).toBe("Nothing has been posted yet.");
+    });
+});
+
+// Drawn from the people alone, so New message shows it before there is a conversation and the feed
+// shows the very same once there is one.
+describe("a direct message or a group", () => {
+    const caleb = { person_alias_guid: "a0000001-0000-4000-8000-000000000000", nick_name: "Caleb", last_name: "Brooks", avatar_url: null };
+    const hannah = { person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Hannah", last_name: "Lee", avatar_url: null };
+
+    test("one other person: their face, their name, and that only the two can see it", () => {
+        const w = mountIntro({ facts: null, title: "Caleb Brooks", people: [caleb] });
+
+        expect(w.getComponent(Avatar).props("people")).toEqual([{ name: "Caleb Brooks", photoUrl: null }]);
+        expect(w.get("[data-testid='intro-title']").text()).toBe("Caleb Brooks");
+        expect(w.get("[data-testid='intro-audience']").text()).toBe("Only you and Caleb can see it.");
+    });
+
+    test("a group: its mark, its title, and that only the people here can see it", () => {
+        const w = mountIntro({ facts: null, title: "Caleb and Hannah", people: [caleb, hannah] });
+
+        const mark = w.get("[data-testid='group-face']");
+        expect(mark.attributes("data-shape")).toBe("pair");
+        expect((mark.element as HTMLElement).style.getPropertyValue("--chat-gf-s")).toBe("56px");
+        expect(w.get("[data-testid='intro-title']").text()).toBe("Caleb and Hannah");
+        expect(w.get("[data-testid='intro-audience']").text()).toBe("Only the people here can see it.");
+    });
+
+    test("a group of which one person can be shown is a group still", () => {
+        const w = mountIntro({ facts: null, title: "Setup crew", people: [caleb], otherCount: 3 });
+
+        expect(w.find("[data-testid='group-face']").exists()).toBe(true);
+        expect(w.get("[data-testid='intro-audience']").text()).toBe("Only the people here can see it.");
+    });
+
+    test("says nothing a channel's does: no kind, count, description or empty room's word", () => {
+        const w = mountIntro({ facts: null, title: "Caleb Brooks", people: [caleb], isEmpty: true });
+
+        for (const part of ["intro-mark", "intro-meta", "intro-description", "intro-note", "intro-foot"]) {
+            expect(w.find(`[data-testid='${part}']`).exists()).toBe(false);
+        }
+    });
+
+    test("rings its badge in the surface it stands on", () => {
+        expect(setsBothRings(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/channelIntro.partial.obs"), /^\.chat-intro(\[|:|$)/)).toBe(true);
     });
 });
 

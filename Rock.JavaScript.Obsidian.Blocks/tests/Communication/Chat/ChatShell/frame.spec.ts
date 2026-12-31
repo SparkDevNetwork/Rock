@@ -8129,12 +8129,11 @@ describe("the channel intro", () => {
         expect(w.find("[data-testid='frame-main'] [data-testid='header-members']").exists()).toBe(true);
     });
 
-    test("is never drawn in a direct message", async () => {
+    test("is drawn at the top of a direct message from its row", async () => {
         const w = await mountBlock(1200);
-        roomsOf().state.facts[dmAnna.channel_id] = roomFacts({ channel_id: dmAnna.channel_id, channel_type: "dm", member_count: 2 });
         await openRow(w, dmAnna.channel_id);
 
-        expect(w.find("[data-testid='channel-intro']").exists()).toBe(false);
+        expect(w.get("[data-testid='frame-main'] [data-testid='intro-title']").text()).toBe(dmAnna.title);
     });
 });
 
