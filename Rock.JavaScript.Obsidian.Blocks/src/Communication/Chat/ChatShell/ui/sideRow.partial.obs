@@ -11,6 +11,7 @@
                 'is-out': isOut,
                 'is-browse': isBrowse,
                 'is-dimmed': isDimmed,
+                'is-marked': isMarked,
                 'is-compact': isCompact,
                 'is-phone': isPhone
             }"
@@ -71,7 +72,8 @@
     transition: background-color var(--chat-t-fast) var(--chat-ease-state);
 }
 
-.chat-row:hover {
+.chat-row:hover,
+.chat-row.is-marked {
     --chat-row-fill: var(--chat-hover);
 }
 
@@ -284,6 +286,12 @@
 
         /** Drawn as one line, the name and its marks alone: a channel, and every row in Compact. */
         isOneLine: {
+            type: Boolean,
+            default: false
+        },
+
+        /** The row Enter opens from the search over the list, washed as a hovered row is. */
+        isMarked: {
             type: Boolean,
             default: false
         },

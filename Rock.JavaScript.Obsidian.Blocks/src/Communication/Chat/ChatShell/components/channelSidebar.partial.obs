@@ -14,10 +14,13 @@
                    class="chat-side-search"
                    :size="isPhone ? 'lg' : 'md'"
                    leadingIcon="search"
-                   placeholder="Search"
-                   aria-label="Find a conversation"
+                   :placeholder="isPeopleSearched ? 'Find a person or chat' : 'Find a conversation'"
+                   :aria-label="isPeopleSearched ? 'Find a conversation or person' : 'Find a conversation'"
                    autocomplete="off"
-                   data-testid="sidebar-search" />
+                   data-testid="sidebar-search"
+                   @focus="isSearchFocused = true"
+                   @blur="isSearchFocused = false"
+                   @keydown="onSearchKeydown" />
             <span class="chat-side-acts">
                 <!--
                     Everything across conversations: Mentions and the Threads the person follows.
@@ -55,6 +58,7 @@
              aria-label="Conversations"
              :aria-busy="loadState === 'loading' || isVeiled ? 'true' : undefined"
              :inert="isVeiled || undefined"
+             @keydown="onListKeydown"
              @scroll.passive="onListScroll">
             <!--
                 The first load's veil over the list, which the frame supplies. The rows under it are
@@ -82,7 +86,7 @@
                         data-testid="sidebar-error"
                         @action="emit('retry')" />
 
-            <div v-else-if="rows.length === 0" class="chat-side-empty" data-testid="sidebar-empty">
+            <div v-else-if="rows.length === 0 && !needle" class="chat-side-empty" data-testid="sidebar-empty">
                 <EmptyState icon="message" title="No conversations yet" :text="isNewMessageShown ? 'Write to someone, or browse channels to join.' : 'Browse channels to join one.'" />
                 <div class="chat-side-empty-actions">
                     <Button v-if="isNewMessageShown" kind="brand" icon="compose" data-testid="empty-new-message" @click="emit('newMessage')">New message</Button>
@@ -92,7 +96,7 @@
             </div>
 
             <template v-else>
-                <EmptyState v-if="isNoResults" icon="search" title="No conversations match" data-testid="sidebar-no-results" />
+                <EmptyState v-if="isNoResults" icon="search" :title="noResultsWords" data-testid="sidebar-no-results" />
                 <div v-for="section in sections"
                      :key="section.key"
                      data-testid="sidebar-section"
@@ -149,6 +153,7 @@
                                  :isMuted="isMuted(row)"
                                  :isMention="mentionsOf(row) > 0"
                                  :isOut="!row.is_member"
+                                 :isMarked="row.channel_id === markedKey"
                                  :isCompact="isCompact"
                                  :hitRef="listKeys.itemRef(row.channel_id)"
                                  data-testid="channel-row"
@@ -163,7 +168,7 @@
                                  @mouseleave="nameTip.hideTip"
                                  @focus="onRowFocus($event, row.title)"
                                  @blur="nameTip.onBlur"
-                                 @click="emit('select', row.channel_id)">
+                                 @click="openRoom(row.channel_id)">
                             <template #face>
                                 <ChannelMark v-if="lookOf(row) === 'community'" class="chat-ch-tile" :isPublic="row.is_public" :imageUrl="row.icon_url" :tileName="row.title" />
                                 <Avatar v-else-if="row.room_kind === 'person'" :people="[personFaceOf(row)]" :size="faceSize" :status="rowStatus(row)" />
@@ -201,6 +206,41 @@
                             </template>
                         </SideRow>
                     </TransitionGroup>
+                </div>
+
+                <!--
+                    Whom the same words find, under the conversations: people the reader may write
+                    to with no conversation listed here, by the search New message asks, each drawn
+                    as a conversation of two is. A press asks to write to them.
+                -->
+                <div v-if="isPeopleShown" data-testid="sidebar-section" data-section="people">
+                    <div class="chat-sec">
+                        <h3 class="chat-section-label chat-list-heading" data-testid="section-heading">People</h3>
+                    </div>
+                    <p v-if="isPeopleHeld" class="chat-side-people-note" data-testid="sidebar-people-waiting">{{ waitingSentence }}</p>
+                    <div v-else-if="peopleSearch.error" class="chat-side-people-note" data-testid="sidebar-people-error">
+                        {{ peopleSearchFailed.besideRetry }}
+                        <Button size="sm" @click="searchPeople({ isAtOnce: true })">Try again</Button>
+                    </div>
+                    <p v-else-if="people.length === 0" class="chat-side-people-note" data-testid="sidebar-people-busy">Searching people…</p>
+                    <SideRow v-for="person in people"
+                             :key="person.person_alias_guid"
+                             :name="personName(person)"
+                             :preview="campusOf(person)"
+                             :isOneLine="isCompact || !isCampusShown"
+                             :isMarked="personKey(person) === markedKey"
+                             :isCompact="isCompact"
+                             :hitRef="listKeys.itemRef(personKey(person))"
+                             data-testid="person-row"
+                             v-bind="listKeys.itemAttrs(personKey(person))"
+                             @click="openPerson(person)">
+                        <template #face>
+                            <Avatar :people="[personFace(person)]" :size="faceSize" :status="statusOf(person.person_alias_guid)" />
+                        </template>
+                        <template #marks>
+                            <span v-if="statusOf(person.person_alias_guid)" class="chat-sr-only" data-testid="row-status-words">{{ statusOf(person.person_alias_guid)?.label }}</span>
+                        </template>
+                    </SideRow>
                 </div>
             </template>
         </nav>
@@ -348,6 +388,19 @@
     line-height: 16px;
 }
 
+/* What the people search says while it has nobody to draw, on the rows' own edge. */
+.chat-side-people-note {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 10px 8px;
+    margin: 0;
+    font-size: var(--chat-fs-ui);
+    line-height: 18px;
+    color: var(--chat-muted);
+}
+
 /* A heading's plus, smaller than the head's buttons. */
 .chat-sec {
     --chat-icon-btn-s: 26px;
@@ -488,7 +541,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, onMounted, PropType, ref, watch } from "vue";
+    import { computed, nextTick, onMounted, PropType, ref, watch } from "vue";
     import Avatar, { AvatarPerson } from "../ui/avatar.partial.obs";
     import OwnMenu from "./ownMenu.partial.obs";
     import Badge from "../ui/badge.partial.obs";
@@ -500,18 +553,22 @@
     import EmptyState from "../ui/emptyState.partial.obs";
     import Field from "../ui/field.partial.obs";
     import GroupFace from "../ui/groupFace.partial.obs";
-    import { personFace, rowPeople } from "../ui/face.partial";
+    import { peopleCountWords, personFace, personName, rowPeople } from "../ui/face.partial";
     import Icon from "../ui/icon.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import SideRow from "../ui/sideRow.partial.obs";
     import { dayLabel, FeedLayout, timeLabel } from "../feedLayout.partial";
+    import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { peopleSearchFailed } from "../errors.partial";
+    import { useLatestSearch } from "../composables/useLatestSearch.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { notifyIconFor, StatusChoice } from "../composables/usePrefs.partial";
     import { markAllSentence } from "../composables/useMarkRead.partial";
     import { useFaceStatus } from "../composables/usePresenceStatus.partial";
     import { isShownUnread, isUnreadPlaced, mentionsShown, RowView, SidebarLoadState } from "../stores/channelStore.partial";
-    import { FaceStatus, SidebarRow } from "../types.partial";
+    import { ChatError, FaceStatus, PersonRow, SidebarRow } from "../types.partial";
+    import { useAnnouncer } from "../ui/announcer.partial";
     import Tip from "../ui/tip.partial.obs";
     import { overlayHostOf, useNameTip } from "../ui/tooltip.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -569,6 +626,12 @@
         isNewMessageInert: {
             type: Boolean,
             default: false
+        },
+
+        /** The people search New message asks, which the search asks too while New message is in reach; absent, only conversations are found. */
+        searchPeople: {
+            type: Function as PropType<(query: string) => Promise<PersonRow[]>>,
+            default: undefined
         },
 
         /** The person's campus by its name, drawn in the foot under the session's name and face. */
@@ -689,6 +752,8 @@
 
     const emit = defineEmits<{
         (e: "select", channelId: string): void,
+        /** Someone the search found, to write to. */
+        (e: "person", person: PersonRow): void,
         (e: "newMessage"): void,
         (e: "browse"): void,
         /** Settings in the person's own menu. */
@@ -712,13 +777,24 @@
     // #region Values
 
     // Whether the block is drawn one pane at a time, as on a phone.
-    const { isPhone, connection } = useChatSession();
+    const { isPhone, connection, campusNames } = useChatSession();
+
+    const announcer = useAnnouncer();
 
     /** Whether the whole chat's connection state shows, when Mark all as read waits. */
     const isConnectionDown = computed((): boolean => (connection?.value.cause ?? "ok") !== "ok");
 
-    /** What "Find a conversation" holds. */
+    /** What the search holds. */
     const query = ref("");
+
+    /** Whether the search has focus, while Enter opens the first row found. */
+    const isSearchFocused = ref(false);
+
+    // One ask a pause in typing, the newest answer alone kept. With people out of reach the answer
+    // is nobody, so what the words found is spoken from one place either way.
+    const peopleSearch = useLatestSearch<PersonRow[]>(
+        text => isPeopleOffered.value && props.searchPeople ? props.searchPeople(text) : Promise.resolve([]),
+        { isSearchable: text => text !== "", onAnswer: () => void nextTick(sayFound) });
 
     /** The name line's width in each loading row, varied so the rows read as a list. */
     const channelSkeletonWidths = [52, 38, 60, 44];
@@ -745,30 +821,83 @@
     const browseKey = "browse";
 
     // Every two-person row's other person, after the open conversation and any card, and before a panel's or a search's people, since these stay on screen.
-    const statusOf = useFaceStatus(() => props.rows.filter(row => row.room_kind === "person").map(otherAliasOf).filter(alias => alias !== ""), 2);
+    const statusOf = useFaceStatus(() => [
+        ...props.rows.filter(row => row.room_kind === "person").map(otherAliasOf).filter(alias => alias !== ""),
+        ...people.value.map(person => person.person_alias_guid)
+    ], 2);
 
     // #endregion Values
 
     // #region Computed Values
 
+    /** The words searched for, in the one letter case they are compared in; empty for no search. */
+    const needle = computed((): string => query.value.trim().toLowerCase());
+
+    /** Whether this person's search finds people, which its own words say from the first paint. */
+    const isPeopleSearched = computed((): boolean => !!props.searchPeople && props.isNewMessageShown);
+
+    /** Whether people can be asked for now: chat has signed in. */
+    const isPeopleOffered = computed((): boolean => isPeopleSearched.value && !props.isNewMessageInert);
+
     /**
-     * The rooms by section, filtered by the search over the names they are drawn under. Favorites
+     * Whom the people search holds for the words typed. While a newer answer is on its way, those
+     * of the last one whose names hold the new words stand, so a row neither blinks as a name is
+     * typed on nor is opened by Enter for words it does not match.
+     */
+    const found = computed((): PersonRow[] => {
+        if (!needle.value || !isPeopleOffered.value || peopleSearch.error) {
+            return [];
+        }
+        const answer = peopleSearch.results ?? [];
+        return peopleSearch.busy ? answer.filter(person => personName(person).toLowerCase().includes(needle.value)) : answer;
+    });
+
+    /** The rooms the search finds: by the name a room is drawn under, by anyone in a group, or as the conversation with someone the people search found. */
+    const matched = computed((): SidebarRow[] => {
+        const text = needle.value;
+        if (!text) {
+            return props.rows;
+        }
+        const aliases = new Set(found.value.map(person => person.person_alias_guid.toLowerCase()));
+        return props.rows.filter(row => row.title.toLowerCase().includes(text)
+            || (row.room_kind === "group" && rowPeople(row).some(person => personName(person).toLowerCase().includes(text)))
+            || (row.room_kind === "person" && aliases.has(otherAliasOf(row).toLowerCase())));
+    });
+
+    /** The people found with no conversation listed: one with theirs is that conversation. */
+    const people = computed((): PersonRow[] => {
+        const listed = new Set(props.rows.filter(row => row.room_kind === "person").map(row => otherAliasOf(row).toLowerCase()));
+        return found.value.filter(person => !listed.has(person.person_alias_guid.toLowerCase()));
+    });
+
+    /** Whether the people search failed for a cause the whole chat's connection state explains while it shows. */
+    const isPeopleHeld = computed((): boolean => isHeldByConnection((peopleSearch.error as { cause?: ChatError } | null)?.cause, connection?.value));
+
+    /** Whether People is drawn: it holds someone, could not be read, or is all there is to wait for. */
+    const isPeopleShown = computed((): boolean => !!needle.value && isPeopleOffered.value
+        && (people.value.length > 0 || !!peopleSearch.error || (peopleSearch.busy && matched.value.length === 0)));
+
+    /** Whether the people found are told apart by their campus, so their rows are all of one height. */
+    const isCampusShown = computed((): boolean => people.value.some(person => campusOf(person) !== ""));
+
+    const noResultsWords = computed((): string => isPeopleOffered.value ? "No conversations or people match" : "No conversations match");
+
+    /**
+     * The rooms by section, filtered by the search. Favorites
      * shows only while it holds a room; a channel the person has not joined follows the ones they
      * have, as the design lists a pinned room after the person's own.
      */
     const sections = computed((): SidebarSection[] => {
-        const needle = query.value.trim().toLowerCase();
-        const matched = needle ? props.rows.filter(row => row.title.toLowerCase().includes(needle)) : props.rows;
         const list: SidebarSection[] = [];
 
         // With Unread on top, the rows the store places among the unread come first, out of their
         // own sections, the room open only if it was unread as it opened; the section is drawn
         // only while it holds one.
-        const unread = props.isUnreadFirst ? matched.filter(row => isUnreadPlaced(row, props.activeChannelId, props.heldUnreadId)) : [];
+        const unread = props.isUnreadFirst ? matched.value.filter(row => isUnreadPlaced(row, props.activeChannelId, props.heldUnreadId)) : [];
         if (unread.length > 0) {
             list.push({ key: "unread", title: "Unread", rows: unread });
         }
-        const shown = unread.length > 0 ? matched.filter(row => !unread.includes(row)) : matched;
+        const shown = unread.length > 0 ? matched.value.filter(row => !unread.includes(row)) : matched.value;
         const channels = shown.filter(row => !row.is_favorite && row.room_kind === "channel");
         const favorites = shown.filter(row => row.is_favorite);
         if (favorites.length > 0) {
@@ -779,7 +908,7 @@
         // Direct messages goes when the search leaves it nothing.
         list.push({ key: "channels", title: "Channels", rows: [...channels.filter(row => row.is_member), ...channels.filter(row => !row.is_member)] });
         const dms = shown.filter(row => !row.is_favorite && row.room_kind !== "channel");
-        if (!needle || dms.length > 0) {
+        if (!needle.value || dms.length > 0) {
             list.push({ key: "dms", title: "Direct messages", rows: dms });
         }
 
@@ -801,14 +930,26 @@
     /** Mark all as read's tip: its key, or why it is out of reach. */
 
     /** A search that matches nothing, which says so rather than leaving bare headings. */
-    const isNoResults = computed((): boolean => query.value.trim() !== "" && sections.value.every(section => section.rows.length === 0));
+    const isNoResults = computed((): boolean => needle.value !== "" && matched.value.length === 0 && !isPeopleShown.value);
 
-    /** Every row in the order the list draws them, across the sections, Browse channels after the channels. */
+    /** Every row in the order the list draws them, across the sections, Browse channels after the channels, then the people found. */
     const rowKeys = computed((): string[] => [
         ...sections.value.flatMap(section => section.key === "channels"
             ? [...section.rows.map(row => row.channel_id), browseKey]
-            : section.rows.map(row => row.channel_id))
+            : section.rows.map(row => row.channel_id)),
+        ...people.value.map(personKey)
     ]);
+
+    /** The first row a search found, which Enter opens: never Browse channels, which is found by no words. */
+    const firstFound = computed((): SidebarRow | PersonRow | null => needle.value
+        ? sections.value.flatMap(section => section.rows)[0] ?? people.value[0] ?? null
+        : null);
+
+    /** Its key, while the search has focus and Enter would open it. */
+    const markedKey = computed((): string | null => {
+        const first = firstFound.value;
+        return !isSearchFocused.value || !first ? null : "channel_id" in first ? first.channel_id : personKey(first);
+    });
 
     // #endregion Computed Values
 
@@ -821,6 +962,71 @@
 
     function onListScroll(): void {
         isScrolled.value = (listElement.value?.scrollTop ?? 0) > 0;
+    }
+
+    /**
+     * The search's keys while it holds words: Enter opens the marked row, Down goes on from it to
+     * the next, and Escape clears the words. With none, and while an input method is composing,
+     * every key is left alone.
+     */
+    function onSearchKeydown(event: KeyboardEvent): void {
+        if (!needle.value || event.isComposing) {
+            return;
+        }
+
+        const first = firstFound.value;
+        if (event.key === "Enter" && first) {
+            event.preventDefault();
+            if ("channel_id" in first) {
+                openRoom(first.channel_id);
+            }
+            else {
+                openPerson(first);
+            }
+        }
+        else if (event.key === "ArrowDown") {
+            event.preventDefault();
+            const rows = rowElements();
+            const marked = rows.findIndex(row => row.classList.contains("is-marked"));
+            (rows[marked + 1] ?? rows[marked])?.focus();
+        }
+        else if (event.key === "Escape") {
+            onSearchEscape(event);
+        }
+    }
+
+    /** From the rows a search found, Up from the first goes back to the search, and Escape clears it. */
+    function onListKeydown(event: KeyboardEvent): void {
+        if (!needle.value) {
+            return;
+        }
+
+        if (event.key === "Escape") {
+            onSearchEscape(event);
+        }
+        else if (event.key === "ArrowUp" && event.target === rowElements()[0]) {
+            focusSearch();
+        }
+    }
+
+    /** Escape under a search clears the words, and goes no further, so nothing around the list closes with them. */
+    function onSearchEscape(event: KeyboardEvent): void {
+        event.preventDefault();
+        event.stopPropagation();
+        query.value = "";
+        focusSearch();
+    }
+
+    /** Opens a room, which ends the search it was found by. */
+    function openRoom(channelId: string): void {
+        query.value = "";
+        emit("select", channelId);
+    }
+
+    /** Asks to write to someone found, which ends the search. */
+    function openPerson(person: PersonRow): void {
+        query.value = "";
+        emit("person", person);
     }
 
     // #endregion Event Handlers
@@ -839,6 +1045,45 @@
         }
 
         return listElement.value?.querySelector<HTMLElement>(".chat-row") ?? null;
+    }
+
+    /** The list's rows as drawn, in order. */
+    function rowElements(): HTMLElement[] {
+        return Array.from(listElement.value?.querySelectorAll<HTMLElement>(".chat-row") ?? []);
+    }
+
+    function focusSearch(): void {
+        rootElement.value?.querySelector<HTMLElement>(".chat-side-search input")?.focus();
+    }
+
+    /** Asks for the people the words typed find, after the pause or at once. */
+    function searchPeople(options?: { isAtOnce?: boolean }): void {
+        peopleSearch.set(query.value.trim(), options);
+    }
+
+    /** Says what the words found once every answer is in, with what Enter opens. */
+    function sayFound(): void {
+        const first = firstFound.value;
+        if (!first) {
+            announcer.announce(noResultsWords.value);
+            return;
+        }
+        const rooms = matched.value.length;
+        const counts = [
+            rooms > 0 ? `${rooms} ${rooms === 1 ? "conversation" : "conversations"}` : "",
+            people.value.length > 0 ? peopleCountWords(people.value.length) : ""
+        ].filter(part => part !== "");
+        announcer.announce(`${counts.join(", ")}. Enter opens ${"channel_id" in first ? first.title : personName(first)}.`);
+    }
+
+    /** A person's place in the list's keys, which no room's id can be. */
+    function personKey(person: PersonRow): string {
+        return `person-${person.person_alias_guid}`;
+    }
+
+    /** A person's campus by its name, empty for none. */
+    function campusOf(person: PersonRow): string {
+        return person.campus_id ? campusNames?.value[person.campus_id.toLowerCase()] ?? "" : "";
     }
 
     /** A channel's row is Community's one dense line; a direct message's is Conversational's two lines. */
@@ -921,6 +1166,21 @@
     // #endregion Functions
 
     // #region Watchers
+
+    // Typing asks after the pause; people coming in reach ask for the words already there.
+    watch([() => query.value.trim(), isPeopleOffered], () => searchPeople());
+
+    // A search the connection lost is asked again once chat is back, and one that failed is said.
+    watch(isPeopleHeld, (isHeld, was) => {
+        if (was && !isHeld && peopleSearch.error) {
+            searchPeople({ isAtOnce: true });
+        }
+    });
+    watch(() => peopleSearch.error, error => {
+        if (error && !isPeopleHeld.value) {
+            announcer.announce(peopleSearchFailed.alone);
+        }
+    });
 
     // The stop is where the person is: the open conversation's row, so Tab from the search lands on
     // it, and a conversation opened any other way takes the stop there too. Between openings it

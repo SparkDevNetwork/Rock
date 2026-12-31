@@ -31,7 +31,8 @@ import Avatar from "../../../../../src/Communication/Chat/ChatShell/ui/avatar.pa
 import IconButton from "../../../../../src/Communication/Chat/ChatShell/ui/iconButton.partial.obs";
 import { avatarHue } from "../../../../../src/Communication/Chat/ChatShell/ui/brand.partial";
 import { unveiledAttribute } from "../../../../../src/Communication/Chat/ChatShell/ui/imageReveal.partial";
-import { FaceStatus, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
+import { searchPause } from "../../../../../src/Communication/Chat/ChatShell/composables/useLatestSearch.partial";
+import { FaceStatus, PersonRow, SidebarRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { presenceStatusKey } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresenceStatus.partial";
 import { anna, badgesIn, ben, createStatusStore, provideStatus, setsBothRings, shellFolder, StatusStore, styleRules, viewer } from "../statusStore";
 import { providedSession } from "../sessionShapes";
@@ -140,7 +141,7 @@ let wrapper: VueWrapper | null = null;
 
 function mountSidebar(given: Record<string, unknown> = {}): VueWrapper {
     // the reader and the phone flag are the session's, which the sidebar reads for itself
-    const { personAliasGuid = "", personName = "", personPhotoUrl = null, isPhone = false, connection = "ok", ...props } = given;
+    const { personAliasGuid = "", personName = "", personPhotoUrl = null, isPhone = false, connection = "ok", campusNames, ...props } = given;
     wrapper = mount(ChannelSidebar, {
         props: {
             rows: allRows,
@@ -148,7 +149,7 @@ function mountSidebar(given: Record<string, unknown> = {}): VueWrapper {
             isNewMessageShown: true,
             ...props
         },
-        global: { provide: providedSession({ isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string, name: personName as string, photoUrl: personPhotoUrl as string | null }, connection: connection as "ok" | "offline" | "ourSide" }) },
+        global: { provide: providedSession({ campusNames: campusNames as Record<string, string> | undefined, isPhone: isPhone as boolean, me: { personAliasGuid: personAliasGuid as string, name: personName as string, photoUrl: personPhotoUrl as string | null }, connection: connection as "ok" | "offline" | "ourSide" }) },
         attachTo: document.body
     });
     return wrapper;
@@ -441,7 +442,7 @@ describe("Find a conversation", () => {
         const w = mountSidebar();
         const search = w.get("[data-testid='sidebar-search']");
 
-        expect(search.attributes("placeholder")).toBe("Search");
+        expect(search.attributes("placeholder")).toBe("Find a conversation");
         expect(search.attributes("aria-label")).toBe("Find a conversation");
 
         await search.setValue("wor");
@@ -453,6 +454,238 @@ describe("Find a conversation", () => {
 
         await search.setValue("");
         expect(visibleRowIds(w)).toHaveLength(allRows.length);
+    });
+});
+
+// The one box that finds a conversation finds a person too, by the people search New message uses,
+// so a person with no conversation yet is no dead end.
+describe("people under the conversations found", () => {
+    const alisha: PersonRow = { person_alias_guid: "A0000009-0000-4000-8000-000000000000", nick_name: "Alisha", last_name: "Marble", avatar_url: null, campus_id: "D0000001-0000-4000-8000-000000000000" };
+    const annaKim: PersonRow = { person_alias_guid: "ANNA-KIM", nick_name: "Anna", last_name: "Kim", avatar_url: null };
+    const annika: PersonRow = { person_alias_guid: "a0000010-0000-4000-8000-000000000000", nick_name: "Annika", last_name: "Holt", avatar_url: null };
+
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    async function type(w: VueWrapper, text: string): Promise<void> {
+        await w.get("[data-testid='sidebar-search']").setValue(text);
+    }
+
+    /** The pause passes and the search answers. */
+    async function answered(): Promise<void> {
+        await jest.advanceTimersByTimeAsync(searchPause);
+        await nextTick();
+        await nextTick();
+    }
+
+    function peopleIn(w: VueWrapper): string[] {
+        return w.findAll("[data-testid='person-row']").map(found => found.get("[data-testid='row-name']").text());
+    }
+
+    test("stand in a section of their own under the conversations, each with their campus, and a press asks to write to them and clears the box", async () => {
+        const search = jest.fn(async () => [annika, alisha]);
+        const w = mountSidebar({ searchPeople: search, campusNames: { "d0000001-0000-4000-8000-000000000000": "Downtown Campus" } });
+        expect(w.get("[data-testid='sidebar-search']").attributes("aria-label")).toBe("Find a conversation or person");
+
+        await type(w, "ann");
+        await answered();
+
+        expect(w.findAll("[data-testid='sidebar-section']").map(section => section.attributes("data-section"))).toEqual(["channels", "dms", "people"]);
+        expect(peopleIn(w)).toEqual(["Annika Holt", "Alisha Marble"]);
+        expect(w.findAll("[data-testid='person-row']")[1].get("[data-testid='row-preview']").text()).toBe("Downtown Campus");
+
+        await w.findAll("[data-testid='person-row']")[1].trigger("click");
+        expect(w.emitted("person")).toEqual([[alisha]]);
+        expect(w.emitted("select")).toBeUndefined();
+        expect((w.get("[data-testid='sidebar-search']").element as HTMLInputElement).value).toBe("");
+        expect(peopleIn(w)).toEqual([]);
+    });
+
+    test("typing asks once, after the pause, and an emptied box asks nothing", async () => {
+        const search = jest.fn(async () => [alisha]);
+        const w = mountSidebar({ searchPeople: search });
+
+        for (const text of ["a", "al", "ali", "alis"]) {
+            await type(w, text);
+            await jest.advanceTimersByTimeAsync(searchPause - 50);
+        }
+        expect(search).not.toHaveBeenCalled();
+        await answered();
+        expect(search.mock.calls).toEqual([["alis"]]);
+
+        await type(w, " ");
+        await answered();
+        expect(search).toHaveBeenCalledTimes(1);
+        expect(peopleIn(w)).toEqual([]);
+    });
+
+    test("a person whose conversation is listed is that conversation, found by any name the people search knows them by", async () => {
+        const w = mountSidebar({ rows: [team, dmAnna], searchPeople: async () => [annaKim, annika] });
+
+        // Not a word of the row's title.
+        await type(w, "annabel");
+        await answered();
+
+        expect(visibleRowIds(w)).toEqual([dmAnna.channel_id]);
+        expect(peopleIn(w)).toEqual(["Annika Holt"]);
+    });
+
+    test("people found for the words before stay only while their names hold the new words", async () => {
+        const w = mountSidebar({ rows: [team], searchPeople: async () => [alisha, annika] });
+        await type(w, "a");
+        await answered();
+        expect(peopleIn(w)).toEqual(["Alisha Marble", "Annika Holt"]);
+
+        await type(w, "ali");
+        expect(peopleIn(w)).toEqual(["Alisha Marble"]);
+    });
+
+    test("says it is searching rather than that nothing matches, then that neither does", async () => {
+        const w = mountSidebar({ searchPeople: async () => [] });
+
+        await type(w, "zzzz");
+        expect(w.find("[data-testid='sidebar-no-results']").exists()).toBe(false);
+        expect(w.get("[data-testid='sidebar-people-busy']").text()).toBe("Searching people\u2026");
+
+        await answered();
+        expect(w.find("[data-testid='sidebar-people-busy']").exists()).toBe(false);
+        expect(w.get("[data-testid='sidebar-no-results']").text()).toBe("No conversations or people match");
+    });
+
+    test("a search that failed says so under the conversations found, and Try again asks at once", async () => {
+        const search = jest.fn<Promise<PersonRow[]>, [string]>().mockRejectedValueOnce(new Error("Couldn't search people.")).mockResolvedValue([alisha]);
+        const w = mountSidebar({ searchPeople: search });
+        await type(w, "wor");
+        await answered();
+
+        expect(visibleRowIds(w)).toEqual([team.channel_id]);
+        const failure = w.get("[data-testid='sidebar-people-error']");
+        expect(failure.text()).toContain("Couldn't search people.");
+
+        await failure.get("button").trigger("click");
+        await nextTick();
+        await nextTick();
+        expect(search.mock.calls).toEqual([["wor"], ["wor"]]);
+        expect(peopleIn(w)).toEqual(["Alisha Marble"]);
+    });
+
+    test("are found by someone with no conversation yet", async () => {
+        const w = mountSidebar({ rows: [], searchPeople: async () => [alisha] });
+        expect(w.find("[data-testid='sidebar-empty']").exists()).toBe(true);
+
+        await type(w, "ali");
+        await answered();
+
+        expect(w.find("[data-testid='sidebar-empty']").exists()).toBe(false);
+        expect(peopleIn(w)).toEqual(["Alisha Marble"]);
+    });
+
+    test("are never asked for without DM Access or before chat has signed in, and are once it has", async () => {
+        const search = jest.fn(async () => [alisha]);
+        const w = mountSidebar({ searchPeople: search, isNewMessageShown: false });
+        await type(w, "zzz");
+        expect(w.get("[data-testid='sidebar-no-results']").text()).toBe("No conversations match");
+        await answered();
+        expect(search).not.toHaveBeenCalled();
+
+        await w.setProps({ isNewMessageShown: true, isNewMessageInert: true });
+        await answered();
+        expect(search).not.toHaveBeenCalled();
+
+        await w.setProps({ isNewMessageInert: false });
+        await answered();
+        expect(search.mock.calls).toEqual([["zzz"]]);
+    });
+
+    test("what was found is spoken once the answer is in, with what Enter opens", async () => {
+        const w = mountSidebar({ searchPeople: async () => [alisha] });
+        await type(w, "wor");
+        await answered();
+        await jest.advanceTimersByTimeAsync(1000);
+
+        expect(document.querySelector("[data-testid='announcer-polite']")?.textContent).toBe("1 conversation, 1 person. Enter opens Worship Team.");
+    });
+});
+
+describe("the search's keys", () => {
+    async function searching(words: string, given: Record<string, unknown> = {}): Promise<VueWrapper> {
+        const w = mountSidebar(given);
+        (w.get("[data-testid='sidebar-search']").element as HTMLElement).focus();
+        await w.get("[data-testid='sidebar-search']").setValue(words);
+        return w;
+    }
+
+    function focusedRoom(): string | null | undefined {
+        return document.activeElement?.getAttribute("data-channel-id");
+    }
+
+    test("mark the first conversation found, which Enter opens, clearing the box", async () => {
+        const w = await searching("anna");
+        const field = w.get("[data-testid='sidebar-search']");
+        expect(w.findAll(".chat-row.is-marked").map(marked => marked.attributes("data-channel-id"))).toEqual([dmAnna.channel_id]);
+
+        await field.trigger("keydown", { key: "Enter", isComposing: true });
+        expect(w.emitted("select")).toBeUndefined();
+
+        await field.trigger("keydown", { key: "Enter" });
+        expect(w.emitted("select")).toEqual([[dmAnna.channel_id]]);
+        expect((field.element as HTMLInputElement).value).toBe("");
+        expect(w.find(".chat-row.is-marked").exists()).toBe(false);
+    });
+
+    test("Enter opens nothing where nothing is found, not even Browse channels", async () => {
+        const w = await searching("zzz");
+
+        await w.get("[data-testid='sidebar-search']").trigger("keydown", { key: "Enter" });
+
+        expect(w.emitted("select")).toBeUndefined();
+        expect(w.emitted("browse")).toBeUndefined();
+        expect((w.get("[data-testid='sidebar-search']").element as HTMLInputElement).value).toBe("zzz");
+    });
+
+    test("Down goes on from the marked row, Up from the first row back to the box", async () => {
+        const w = await searching("anna");
+        await w.get("[data-testid='sidebar-search']").trigger("keydown", { key: "ArrowDown" });
+        expect(focusedRoom()).toBe(dmGroup.channel_id);
+        expect(w.find(".chat-row.is-marked").exists()).toBe(false);
+
+        await rowOf(w, dmGroup.channel_id).trigger("keydown", { key: "ArrowUp" });
+        expect(focusedRoom()).toBe(dmAnna.channel_id);
+    });
+
+    test("Down reaches the one row found", async () => {
+        const w = await searching("priya");
+
+        await w.get("[data-testid='sidebar-search']").trigger("keydown", { key: "ArrowDown" });
+
+        expect(focusedRoom()).toBe(dmRead.channel_id);
+        await rowOf(w, dmRead.channel_id).trigger("keydown", { key: "Escape" });
+        expect(document.activeElement).toBe(w.get("[data-testid='sidebar-search']").element);
+    });
+
+    test("Escape clears the words and is taken; with none it is left to the chat around it", async () => {
+        const heard = jest.fn();
+        document.body.addEventListener("keydown", heard);
+        try {
+            const w = await searching("anna");
+            const field = w.get("[data-testid='sidebar-search']");
+
+            await field.trigger("keydown", { key: "Escape" });
+            expect((field.element as HTMLInputElement).value).toBe("");
+            expect(heard).not.toHaveBeenCalled();
+
+            await field.trigger("keydown", { key: "Escape" });
+            expect(heard).toHaveBeenCalledTimes(1);
+        }
+        finally {
+            document.body.removeEventListener("keydown", heard);
+        }
+    });
+
+    test("a group is found by anyone in it, whether or not its title names them", async () => {
+        const w = await searching("dee", { rows: [team, { ...dmBig, title: "Anna, Ben, Cara and 3 more" }] });
+
+        expect(visibleRowIds(w)).toEqual([dmBig.channel_id]);
     });
 });
 
