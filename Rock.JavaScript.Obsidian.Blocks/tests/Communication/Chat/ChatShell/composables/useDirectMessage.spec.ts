@@ -1909,6 +1909,13 @@ describe("words another tab writes to the people a first message is on its way t
             there.write(place, "");
             there.write(place, "see you");
         }, "see you", [], true],
+        ["followed there by words brought from somebody else", there => {
+            const ted = peoplePlace([person(2)]);
+            there.write(ted, "I can not");
+            there.flush();
+            there.move(ted, place);
+        }, "I can not", ["see you"], true],
+        ["followed there by words that came back unsent", there => there.append(place, "I can not"), "I can not", ["see you"], true],
         ["added to", there => there.write(place, "see you at six,"), "see you at six,", ["see you"], true],
         ["deleted here and the very same begun, not yet heard of there", there => {
             there.write(place, "");
@@ -1927,8 +1934,8 @@ describe("words another tab writes to the people a first message is on its way t
         expect(sends(calls)).toEqual(posted.map(body => `send ${created} ${body}`));
     });
 
-    test("are another tab's from its first write on, typed the very same or put after by this one, until this one types again", () => {
-        const { here, there } = twoTabs();
+    test("are another tab's from its first write on, typed the very same, until this one types again", () => {
+        const { here, there, reload } = twoTabs();
         here.write(place, "see you");
         expect(here.isOwn(place)).toBe(true);
         here.flush();
@@ -1940,9 +1947,12 @@ describe("words another tab writes to the people a first message is on its way t
         there.flush();
         expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, true]);
 
+        // words that come back unsent behind another tab's are taken by neither
         here.append(place, "at six");
-        here.flush();
         expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, true]);
+        here.flush();
+        expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, false]);
+        expect(reload().isOwn(place)).toBe(true);
 
         here.write(place, "see you at seven");
         here.flush();

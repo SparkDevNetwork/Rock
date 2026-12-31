@@ -103,6 +103,14 @@ export type DraftsDependencies = {
     now?: () => number;
 };
 
+/**
+ * Whose words a change leaves at a place, which every change says. The person put them in the box here,
+ * by typing, sending or choosing these people for them: this page's, whatever stood there. Nothing was put
+ * there: still whoever's they were. Words that came back were put after those there: this page's behind
+ * its own or none, and behind another's nobody's, so neither page moves them from under the other.
+ */
+type Writer = "here" | "kept" | "returned";
+
 /** Only the person's own words and the fields needed to retry them. */
 type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest"> & {
     at: number;
@@ -314,9 +322,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const page = `${Math.random().toString(36).slice(2)}:`;
     let writes = 0;
     const found = new Map<string, string>();
-
-    /** The places typed into since their last write, whose words are new however they read. */
-    const typed = new Set<string>();
     let isDeviceCounted = false;
     let confirmed = new Set<string>();
 
@@ -324,7 +329,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const attemptPlaces = new Map<string, string>();
 
     /** The places changed since the last write to the device. */
-    const waiting = new Set<string>();
+    const waiting = new Map<string, Writer>();
 
     /** The places whose words a full device would not take, each tried again at the next write. */
     const unkept = new Set<string>();
@@ -357,7 +362,6 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 noteWords(place, "");
             });
             written.clear();
-            typed.clear();
             found.clear();
             hasWords.value = false;
         }
@@ -444,7 +448,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             return false;
         }
         // words not on the device yet can only be this page's
-        const stamp = storage && !waiting.has(place) ? stampAt(place) : page;
+        const isUnwritten = !storage || waiting.get(place) === "here" || waiting.has(place) && !stampAt(place);
+        return isUnwritten || isOwnStamp(place, stampAt(place));
+    }
+
+    function isOwnStamp(place: string, stamp: string): boolean {
         return stamp.startsWith(page) || !!stamp && stamp === found.get(place);
     }
 
@@ -464,18 +472,18 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 draft.plan = { ...draft.plan, at: null };
             }
             const rest = text === attempt.body ? "" : text.startsWith(`${attempt.body}\n\n`) ? text.slice(attempt.body.length + 2) : text;
-            setWords(place, rest, undefined);
+            setWords(place, rest, undefined, "kept");
         }
     }
 
     function release(place: string, key: string): void {
         if (attemptOf(place)?.key === key) {
-            setWords(place, latest(place).text, undefined);
+            setWords(place, latest(place).text, undefined, "kept");
         }
     }
 
     /** Changes a place's words and the key they wait under together, on the device at once. */
-    function setWords(place: string, text: string, attempt: Attempt | undefined): void {
+    function setWords(place: string, text: string, attempt: Attempt | undefined, writer: Writer): void {
         const draft = draftOf(place);
         draft.text = text;
         draft.attempt = attempt;
@@ -484,7 +492,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
         noteAttempt(attempt);
         noteWords(place, text);
-        waiting.add(place);
+        noteChange(place, writer);
         persist(undefined, place);
     }
 
@@ -586,17 +594,28 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
     }
 
-    /** Words typed here are this page's write. Any other change, one put after them or a send taken out, leaves them to whoever wrote them. */
-    function stampFor(place: string, stored: StoredDraft | undefined): string {
-        return stored?.text.trim() && !typed.has(place) ? stampOf(stored) : `${page}${++writes}`;
+    /** The stamp a place's words are written with, by whoever's they are. */
+    function stampFor(place: string, writer: Writer, stored: StoredDraft | undefined): string {
+        const stamp = stored?.text.trim() ? stampOf(stored) : "";
+        if (stamp && (writer === "kept" || writer === "returned" && isOwnStamp(place, stamp))) {
+            return stamp;
+        }
+        const next = `${page}${++writes}`;
+        return stamp && writer === "returned" ? `nobody:${next}` : next;
     }
 
-    function scheduleWrite(place: string): void {
+    /** Puts a place's change with those the next write takes. What the person put there stays theirs, and words that came back count over a change that brought none. */
+    function noteChange(place: string, writer: Writer): void {
+        const earlier = waiting.get(place);
+        waiting.set(place, earlier === "here" || earlier && writer === "kept" ? earlier : writer);
+    }
+
+    function scheduleWrite(place: string, writer: Writer): void {
         if (!storage) {
             return;
         }
 
-        waiting.add(place);
+        noteChange(place, writer);
         if (writeTimer !== null) {
             clearTimeout(writeTimer);
         }
@@ -626,10 +645,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         let isRoomMade = false;
         // Emptied places go last: words taken from one place to another are at the new one before the old lets go.
         const isEmptied = (place: string): number => drafts.get(place)?.text.trim() ? 0 : 1;
-        for (const place of change ? [change.place] : Array.from(waiting).sort((a, b) => isEmptied(a) - isEmptied(b))) {
+        for (const place of change ? [change.place] : Array.from(waiting.keys()).sort((a, b) => isEmptied(a) - isEmptied(b))) {
             const key = personPrefix + place;
             const stored = kept.get(key);
-            const draft = waiting.has(place) ? drafts.get(place) : undefined;
+            const writer = waiting.get(place);
+            const draft = writer ? drafts.get(place) : undefined;
             waiting.delete(place);
             if (draft && place !== attemptAt && !unkept.has(place)) {
                 // A send another tab began stands for words going where it went, never for the same ones going elsewhere.
@@ -642,7 +662,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 ended.delete(change.row.localId);
             }
             const value: StoredDraft = draft
-                ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, attempt: draft.attempt, people: draft.people, plan: draft.plan, unsent: stored?.unsent, stamp: stampFor(place, stored), at: now() }
+                ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, attempt: draft.attempt, people: draft.people, plan: draft.plan, unsent: stored?.unsent, stamp: stampFor(place, writer ?? "kept", stored), at: now() }
                 : stored ? { ...stored } : { text: "", mentions: [], at: now() };
 
             if (change?.place === place) {
@@ -662,20 +682,18 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             }
             if (!value.text.trim() && !value.unsent?.length) {
                 remove(key);
-                typed.delete(place);
                 isRoomMade = kept.delete(key) || isRoomMade;
                 continue;
             }
 
             if (store(key, value)) {
                 kept.set(key, value);
-                typed.delete(place);
             }
             else if (change) {
-                storeWithout(change, value, key, kept);
+                storeWithout(change, value, key, kept, writer ?? "kept");
             }
             else {
-                waiting.add(place);
+                noteChange(place, writer ?? "kept");
                 unkept.add(place);
                 // A request that only fits in memory must not leave its words ready to send
                 // again on reload, nor a bot's words where they went before. Another tab's words or
@@ -716,7 +734,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
      * A record holding another message that was not sent stays as it is: words offered twice can be
      * deleted, and words gone cannot be had back.
      */
-    function storeWithout({ place, row, action }: { place: string, row: PendingMessage, action: SendAction }, value: StoredDraft, key: string, kept: Map<string, StoredDraft>): void {
+    function storeWithout({ place, row, action }: { place: string, row: PendingMessage, action: SendAction }, value: StoredDraft, key: string, kept: Map<string, StoredDraft>, writer: Writer): void {
         if (action !== "remove") {
             unkeptSends.add(row.localId);
         }
@@ -734,7 +752,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             if (action === "remove") {
                 ended.add(row.localId);
             }
-            waiting.add(place);
+            noteChange(place, writer);
             unkept.add(place);
             return;
         }
@@ -748,7 +766,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             kept.set(key, rest);
             return;
         }
-        waiting.add(place);
+        noteChange(place, writer);
         unkept.add(place);
     }
 
@@ -853,7 +871,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         draft.later = isScheduled || outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
 
         if (isStored) {
-            scheduleWrite(place);
+            scheduleWrite(place, "kept");
             writeWaiting();
         }
     }
@@ -924,10 +942,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         attempts: () => ownsDrafts()
             ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
             : [],
-        startAttempt: (place, attempt) => {
-            typed.add(place);
-            setWords(place, attempt.body, { ...attempt, to: place });
-        },
+        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }, "here"),
         settle,
         release,
         setPlan: (place, change) => {
@@ -943,7 +958,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 draft.attempt = undefined;
             }
             draft.plan = plan;
-            scheduleWrite(place);
+            scheduleWrite(place, "kept");
             writeWaiting();
         },
         landed,
@@ -955,8 +970,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const target = latest(to);
             target.mentions = [...target.mentions, ...mentions];
             // The key goes along, though it counts only with the people it was for.
-            setWords(to, joined(target.text, text), attemptOf(to) ?? attempt);
-            setWords(from, "", undefined);
+            setWords(to, joined(target.text, text), attemptOf(to) ?? attempt, "here");
+            setWords(from, "", undefined, "here");
         },
         updateSend: (row, action) => {
             if (row.isPrepared || row.quoteKind === "forward") {
@@ -983,7 +998,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 const { text, attempt } = latest(place);
                 // the first people stand, whoever a later message was for
                 draftOf(place).people ??= people;
-                setWords(place, text, attempt);
+                setWords(place, text, attempt, "kept");
             }
         },
         of: draftOf,
@@ -996,7 +1011,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
         setLater: (place, later) => {
             draftOf(place).later = later;
-            scheduleWrite(place);
+            scheduleWrite(place, "kept");
             writeWaiting();
         },
 
@@ -1012,15 +1027,14 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const draft = draftOf(place);
             if (!text.trim() && (draft.attempt || draft.people)) {
                 // Deleted, for every tab before its next post.
-                setWords(place, "", undefined);
+                setWords(place, "", undefined, "here");
             }
             else if (draft.text !== text) {
                 draft.text = text;
                 noteWords(place, text);
                 // Send normally cleared storage already. A delayed second clear could erase another tab's next draft.
                 if (text || waiting.has(place) || read(place).text) {
-                    typed.add(place);
-                    scheduleWrite(place);
+                    scheduleWrite(place, "here");
                 }
             }
         },
@@ -1050,7 +1064,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 draft.text = joined(draft.text, text);
                 noteWords(place, draft.text);
             }
-            scheduleWrite(place);
+            scheduleWrite(place, "returned");
         },
 
         stop: (): void => {
