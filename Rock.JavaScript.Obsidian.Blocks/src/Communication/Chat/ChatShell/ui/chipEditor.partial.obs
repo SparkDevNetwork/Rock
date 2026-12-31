@@ -126,7 +126,7 @@
     import { isAndroid, isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
-    import { clean, pastedCopy } from "../messageCopy.partial";
+    import { clean, pastedText, tokenPattern } from "../messageCopy.partial";
     import { MentionChip } from "./mentionChip.partial";
     import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, listPasted, markerPairs, OpenRun, ownMarker, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
 
@@ -217,7 +217,7 @@
             default: false
         },
 
-        /** The people a mention picker found, whose names a pasted token can be drawn with. */
+        /** The people a mention picker found, whose photos a chip can be drawn with. */
         people: {
             type: Array as PropType<MentionPerson[]>,
             default: () => []
@@ -968,16 +968,14 @@
 
     /**
      * Paste is plain text only, so markup from a web page never reaches the wire; a message copied
-     * in chat gives its own typed text, which goes in as any typed text does. A token the editor
-     * can name, as a copied chip writes, is drawn as its chip again; one it cannot name stays the
-     * text it is, as the server would leave it.
+     * in chat gives its own typed text, which goes in as any typed text does. It mentions nobody.
      */
     function onPaste(event: ClipboardEvent): boolean {
         finishComposition();
         if (props.isDisabled) {
             return true;
         }
-        const text = pastedCopy(event.clipboardData) ?? clean(event.clipboardData?.getData("text/plain") ?? "");
+        const text = pastedText(event.clipboardData);
         if (/^https?:\/\//i.test(text)) {
             const edit = settle();
             const pair = linkAt(edit);
@@ -1000,11 +998,11 @@
                 }
             }
         }
-        insertText(text, pasteNames());
+        insertText(text);
         return true;
     }
 
-    /** Copy writes the wire text, so a chip pasted back into chat is the same mention. */
+    /** Copy writes the words as typed, a chip as the name it shows, since a paste mentions nobody. */
     function onCopy(event: ClipboardEvent, isCut: boolean): boolean {
         finishComposition();
         const edit = settle();
@@ -1021,7 +1019,10 @@
                 copied += edit.text.slice(close.from, close.to);
             }
         }
-        event.clipboardData.setData("text/plain", copied);
+        event.clipboardData.setData("text/plain", copied.replace(tokenPattern, (token, id: string) => {
+            const name = drawnNames.get(id.toLowerCase());
+            return name === undefined ? token : `@${name.replace(/^@/, "")}`;
+        }));
         if (isCut && !props.isDisabled) {
             change(edit, { erase: "backward" });
         }
@@ -1247,13 +1248,12 @@
         view?.focus();
     }
 
-    function insertText(text: string, names = drawnNames): void {
+    function insertText(text: string): void {
         const normalized = clean(text).replace(/\r\n?/g, "\n");
         finishComposition();
         if (!view || !normalized || props.isDisabled) {
             return;
         }
-        nameChips(normalized, names);
         change(listPasted(readEdit(), normalized, view.state.field(drawing).doc), { insert: normalized });
     }
 
@@ -1461,20 +1461,6 @@
                     : { type: "mention", text: "@" + name, person_alias_guid: guid, avatar_url: photoOf(guid) });
             }
         }
-    }
-
-    /** The names a pasted token may be drawn with: the message's pieces, this editor's chips, then the picker's people. */
-    function pasteNames(): Map<string, string> {
-        const names = mentionNames();
-        drawnNames.forEach((name, key) => names.set(key, name));
-        for (const person of props.people) {
-            const guid = person.person_alias_guid.toLowerCase();
-            if (!names.has(guid)) {
-                names.set(guid, [person.nick_name, person.last_name].filter(part => !!part).join(" "));
-            }
-        }
-
-        return names;
     }
 
     /** Each admitted mention's name, by its guid in lower case or "all". */

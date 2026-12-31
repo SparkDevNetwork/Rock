@@ -18,7 +18,7 @@
 // as plain text in which a mention is a token, <@guid> or <@all>; the editor draws each token as a
 // chip with the person's name, one unit the person selects, deletes and copies whole, and hands
 // back exactly the text it was given, so an edit never loses or rewrites a mention. Copy writes
-// the token, so a chip pasted elsewhere in chat is the same mention; paste is plain text only.
+// the person's name, and a paste mentions nobody, wherever it came from; paste is plain text only.
 //
 // The component these tests are written to, ui/chipEditor.partial.obs:
 //
@@ -39,6 +39,7 @@ import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import { messageCopy } from "../../../../../src/Communication/Chat/ChatShell/messageCopy.partial";
+import { formatPieces, parseFormat } from "../../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
 import { computerOf, providedSession } from "../sessionShapes";
 import { ruleOf, styleOf } from "./partStyle";
 import { caretOf, caretToEnd, selectedText, selectText, typeText } from "../../messageBox";
@@ -227,7 +228,7 @@ describe("a chip is deleted whole", () => {
 });
 
 describe("copy and paste", () => {
-    test("copying a selection with a chip writes the token, so pasting it sends the same mention", async () => {
+    test("copying a selection with a chip writes the person's name", async () => {
         const w = draw(`Hi <@${lee}> there`, [{ type: "text", text: "Hi " }, mentionLee, { type: "text", text: " there" }]);
         expect(chips(w)).toHaveLength(1);
         selectRange(w, 0, `Hi <@${lee}>`.length);
@@ -236,7 +237,7 @@ describe("copy and paste", () => {
         editor(w).dispatchEvent(event);
 
         expect(event.defaultPrevented).toBe(true);
-        expect(event.store["text/plain"]).toBe(`Hi <@${lee}>`);
+        expect(event.store["text/plain"]).toBe("Hi @Lee Leader");
     });
 
     test("paste puts in the plain text only, never markup", async () => {
@@ -339,36 +340,63 @@ describe("a box locked while it has focus", () => {
     });
 });
 
-describe("pasting a copied chip", () => {
-    test("draws a token the editor has a chip for as that chip again, never as the raw token", async () => {
+// Whoever pastes may be allowed to mention everyone where the writer was not, so a paste, from chat
+// or from any page, only ever brings words.
+describe("a paste mentions nobody", () => {
+    async function pasted(w: VueWrapper, data: Record<string, string>): Promise<string | undefined> {
+        caretAtEnd(w);
+        editor(w).dispatchEvent(clipboardEvent("paste", data));
+        await nextTick();
+        expect(w.emitted("mention") ?? []).toHaveLength(w.props("pieces") ? 1 : 0);
+        return sent(w);
+    }
+
+    test("a copied chip comes back as the person's name", async () => {
         const w = draw(`Hi <@${lee}>`, [{ type: "text", text: "Hi " }, mentionLee]);
         selectRange(w, "Hi ".length, `Hi <@${lee}>`.length);
         const copy = clipboardEvent("copy");
         editor(w).dispatchEvent(copy);
 
-        caretAtEnd(w);
-        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": ` and ${copy.store["text/plain"]}` }));
-        await nextTick();
-
-        expect(chips(w)).toHaveLength(2);
-        expect(chips(w)[1].textContent).toContain("Lee Leader");
-        expect(editor(w).textContent).not.toContain("<@");
-        expect(await sent(w)).toBe(`Hi <@${lee}> and <@${lee}>`);
+        expect(await pasted(w, copy.store)).toBe(`Hi <@${lee}>@Lee Leader`);
+        expect(chips(w)).toHaveLength(1);
     });
 
-    test("names a pasted token from the picker's people, and leaves one it cannot name as text", async () => {
-        const stranger = "a0000099-0000-4000-8000-000000000000";
+    test.each([
+        "<@all> come", "<\u200b@all> come", "<@a\u200bll> come", "<\u200b<@all>all> come", "<<@ALL>> come", `<@${anna}> come`, `<@${anna.replace("-", "\u200b-")}> come`
+    ])("plain words from any page: %j", async words => {
         wrapper = mount(ChipEditor, { props: { text: "", pieces: null, people: [{ person_alias_guid: anna, nick_name: "Anna", last_name: "Reyes" }] }, attachTo: document.body });
-        caretAtEnd(wrapper);
 
-        editor(wrapper).dispatchEvent(clipboardEvent("paste", { "text/plain": `<@${anna}> meet <@${stranger}>` }));
-        await nextTick();
+        const wire = await pasted(wrapper, { "text/plain": words });
 
-        expect(chips(wrapper)).toHaveLength(1);
-        expect(chips(wrapper)[0].textContent).toContain("Anna Reyes");
-        expect(editor(wrapper).textContent).toContain(`<@${stranger}>`);
-        expect(await sent(wrapper)).toBe(`<@${anna}> meet <@${stranger}>`);
+        expect(wire).toContain("come");
+        expect(wire).not.toMatch(/<@(?:all|[0-9a-f-]{36})>/i);
+        expect(chips(wrapper)).toHaveLength(0);
     });
+
+    test.each([
+        "<\u200b@all> come", "*now* <\u200b@all> come", "*now* <@a\u200bll> come", "*now* <`@all`> come", `*now* <\u200b@${lee}> come`
+    ])("a message copied in chat, with its markup or without: %j", async body => {
+        const { text, html } = messageCopy({ body, pieces: formatPieces(body, parseFormat(body), { mentions: new Map() }) });
+
+        for (const data of [{ "text/plain": text, "text/html": html ?? "" }, { "text/plain": text }]) {
+            const w = draw("", null);
+            const wire = await pasted(w, data);
+            expect(wire).toContain("come");
+            expect(wire).not.toMatch(/<@(?:all|[0-9a-f-]{36})>/i);
+            w.unmount();
+        }
+    });
+});
+
+// The box makes a label that is itself an address open that address, so what the label hid would go.
+test("a copied link whose words are another address keeps both", async () => {
+    const body = "see [https://good.example/x](https://other.example/y) ok";
+    const { text, html } = messageCopy({ body, pieces: formatPieces(body, parseFormat(body), { mentions: new Map() }) });
+    const w = draw("", null);
+
+    editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": text, "text/html": html ?? "" }));
+
+    expect(await sent(w)).toBe("see https://good.example/x (https://other.example/y) ok");
 });
 
 describe("the keys", () => {

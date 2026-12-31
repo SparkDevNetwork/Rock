@@ -19,9 +19,11 @@
 // carries the message as it was typed, which chat's own box takes back, so a copy pasted in chat
 // keeps its links and formatting by the same grammar as typing them.
 //
-// A mention is only ever a name in a copy, so pasting one tells nobody.
+// A paste, from chat or from any page, mentions nobody: whoever pastes may be allowed to mention
+// everyone where the writer was not.
 import { drawnAddress, FormatLine, FormatRange, formatPieces, parseFormat } from "./formatGrammar.partial";
 import { DisplayPiece, TimelineMessage } from "./types.partial";
+import { addressLabels } from "./ui/textEdits.partial";
 
 /** A message's copy: its words, and its markup where the words alone would lose something. */
 export type MessageCopy = {
@@ -52,24 +54,52 @@ export function clean(text: string): string {
 }
 
 /**
- * Any token left is one the message drew as text, such as an @all its sender was not allowed. It
- * loses its brackets, so it does not become a mention in the hands of someone who is. Every "<"
- * before it goes, or the one left would make the token again.
+ * Words with no mention token in them, each left as the "@" and what it named. Every "<" before one
+ * goes, or the one left would make the token again.
  */
 function withoutTokens(text: string): string {
     return text.replace(new RegExp(`<+${tokenPattern.source.slice(1)}`, "gi"), "@$1");
 }
 
+/** The words a copy holds and a paste brings. Tokens go last, as cleaning can put one together. */
+function copied(text: string): string {
+    return withoutTokens(clean(text).replace(/\r\n?/g, "\n"));
+}
+
 /** The words of a message's pieces, with the address of each link that is behind other words. */
 function plainWords(pieces: readonly DisplayPiece[]): string {
-    return withoutTokens(pieces.map(piece => piece.type === "link" && typeof piece.url === "string" && piece.url !== piece.text
+    return copied(pieces.map(piece => piece.type === "link" && typeof piece.url === "string" && piece.url !== piece.text
         ? `${piece.text} (${piece.url})`
         : piece.text).join(""));
 }
 
-/** The same words read from a message as typed, its mentions already names. */
-function typedWords(typed: string): string {
-    return plainWords(formatPieces(typed, parseFormat(typed), { mentions: new Map() }) ?? [{ type: "text", text: typed }]);
+/** A message as typed that its shown words can stand for: what follows a fence's marks is never shown, so it goes. */
+function carried(typed: string): string {
+    const text = copied(typed);
+    return parseFormat(text).lines.map(line => line.kind === "fence" ? "```" : text.slice(line.from, line.to)).join("\n");
+}
+
+/**
+ * All that a message as typed says, as plain words: every line and every address, however long it
+ * is. A copy is written with these, and its typed text is taken back only where they are the same.
+ */
+function shownWords(typed: string): string {
+    const { lines, ranges } = parseFormat(typed);
+    const words = lines.map(line => typed.slice(line.from, line.markerTo ?? line.from));
+    let at = 0;
+    for (const { from, to, role, url } of ranges) {
+        while (from > lines[at].to) {
+            at++;
+        }
+        if (role === "address") {
+            // its own words are the label, which a link names just before its address
+            words[at] += typed.slice(0, from).endsWith(`[${url}](`) ? "" : ` (${url})`;
+        }
+        else if (role !== "marker") {
+            words[at] += typed.slice(from, to);
+        }
+    }
+    return withoutTokens(words.filter((_line, index) => lines[index].kind !== "fence").join("\n"));
 }
 
 /**
@@ -82,35 +112,35 @@ function typedWords(typed: string): string {
  */
 export function messageCopy(message: Pick<TimelineMessage, "body" | "pieces">): MessageCopy {
     if (!message.pieces) {
-        return { text: withoutTokens(message.body ?? "") };
+        return { text: copied(message.body ?? "") };
     }
     const text = plainWords(message.pieces);
-    const typed = withoutTokens(draftWords(message.body ?? "", message.pieces));
-    return typedWords(typed) === text ? { text, html: markup(typed) } : { text };
+    const typed = carried(draftWords(message.body ?? "", message.pieces));
+    const pieces = formatPieces(typed, parseFormat(typed), { mentions: new Map() }) ?? [{ type: "text", text: typed }];
+    return plainWords(pieces) === text ? { text: shownWords(typed), html: markup(typed) } : { text };
 }
 
 /**
- * The typed text of a message copied in chat, or null for anything else. Another page can write the
- * attribute too, so it is taken only where it reads as the plain words beside it, and it is cleaned
- * and freed of mentions as the copy was. The box then treats it as typed.
+ * What a paste puts in the box, whatever page it is from: its plain words, or for a message copied
+ * in chat the message as it was typed. Another page can write chat's attribute too, so the typed
+ * text is taken only where the box would show in it exactly the plain words beside it.
  *
  * @param data What is pasted.
  *
- * @returns The typed text, or null.
+ * @returns The words to put in, which mention nobody.
  */
-export function pastedCopy(data: DataTransfer | null): string | null {
+export function pastedText(data: DataTransfer | null): string {
+    const text = copied(data?.getData("text/plain") ?? "");
     const html = data?.getData("text/html") ?? "";
     if (!html.includes(typedAttribute)) {
-        return null;
+        return text;
     }
     // a parsed document that is never drawn, so nothing in it runs or loads
-    const carried = new DOMParser().parseFromString(html, "text/html").querySelector(`[${typedAttribute}]`)?.getAttribute(typedAttribute);
-    if (!carried) {
-        return null;
-    }
-    const pasted = (text: string): string => clean(text).replace(/\r\n?/g, "\n");
-    const typed = withoutTokens(pasted(carried));
-    return typedWords(typed) === pasted(data?.getData("text/plain") ?? "") ? typed : null;
+    const attribute = new DOMParser().parseFromString(html, "text/html").querySelector(`[${typedAttribute}]`)?.getAttribute(typedAttribute);
+    const typed = carried(attribute ?? "");
+    // the box makes a label that is itself an address open that address, so it is read as it will be there
+    const { edit } = addressLabels({ text: "", from: 0, to: 0 }, { text: typed, from: typed.length, to: typed.length }, null);
+    return shownWords(edit.text) === text ? edit.text : text;
 }
 
 /** Writes a copy to the browser's clipboard: its words alone where the browser takes no markup. */

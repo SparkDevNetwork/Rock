@@ -45,7 +45,7 @@ import MentionPicker from "../../../../../src/Communication/Chat/ChatShell/compo
 import Composer from "../../../../../src/Communication/Chat/ChatShell/components/composer.partial.obs";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
 import { peopleSearchFailed } from "../../../../../src/Communication/Chat/ChatShell/errors.partial";
-import { caretToEnd, typeOver } from "../../messageBox";
+import { caretToEnd, typeOver, typeWhole } from "../../messageBox";
 
 // #region Fixtures
 
@@ -583,7 +583,7 @@ describe("the picker in the composer", () => {
         expect(options().map(nameOf)).toEqual(["Anna Reyes", "Ben Okafor"]);
     });
 
-    test("hands its people to the editor, so a pasted token of one of them is drawn as their chip", async () => {
+    test("leaves a pasted token of one of its people as words, so a paste mentions nobody", async () => {
         const w = drawComposer(people);
         const editor = editorOf(w);
         editor.focus();
@@ -594,11 +594,11 @@ describe("the picker in the composer", () => {
         editor.dispatchEvent(paste);
         await nextTick();
 
-        expect(editor.querySelector("[data-testid='editor-chip']")?.textContent).toContain("Ben Okafor");
-        expect(boxText(w)).toBe(`<@${ben}> hi`);
+        expect(editor.querySelector("[data-testid='editor-chip']")).toBeNull();
+        expect(boxText(w)).toBe(`@${ben} hi`);
     });
 
-    test("forgets the chips it drew in one conversation once it is another's, so a pasted token from there stays text", async () => {
+    test("forgets the chips it drew in one conversation once it is another's, so a token from there stays text", async () => {
         wrapper = mountComposer({ mentionSource: people, conversationKey: "room-1" });
         const w = wrapper;
         await typeWords(w, "@be");
@@ -612,9 +612,7 @@ describe("the picker in the composer", () => {
         await typeWords(w, "x");
         const editor = editorOf(w);
         caretToEnd(editor);
-        const paste = new Event("paste", { bubbles: true, cancelable: true });
-        Object.defineProperty(paste, "clipboardData", { value: { getData: (format: string) => format === "text/plain" ? ` <@${ben}>` : "" } });
-        editor.dispatchEvent(paste);
+        typeWhole(editor, ` <@${ben}>`);
         await nextTick();
 
         expect(editor.querySelector("[data-testid='editor-chip']")).toBeNull();

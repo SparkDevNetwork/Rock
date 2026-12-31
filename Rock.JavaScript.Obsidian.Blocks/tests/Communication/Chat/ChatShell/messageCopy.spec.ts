@@ -17,7 +17,7 @@
 // A message copied to the clipboard and pasted back: what a plain field, a mail and chat's own box
 // each get, and what another page writing chat's own mark can and cannot do with it.
 import { formatPieces, parseFormat } from "../../../../src/Communication/Chat/ChatShell/formatGrammar.partial";
-import { messageCopy, pastedCopy, writeCopy } from "../../../../src/Communication/Chat/ChatShell/messageCopy.partial";
+import { messageCopy, pastedText, writeCopy } from "../../../../src/Communication/Chat/ChatShell/messageCopy.partial";
 import { DisplayPiece } from "../../../../src/Communication/Chat/ChatShell/types.partial";
 
 const lee = "a0000007-0000-4000-8000-000000000000";
@@ -36,9 +36,9 @@ function clipboard(text: string, html = ""): DataTransfer {
 }
 
 /** What chat's box takes from a copy of the message, as a browser hands it over on Windows. */
-function pastedBack(message: { body: string, pieces: DisplayPiece[] | null }): string | null {
+function pastedBack(message: { body: string, pieces: DisplayPiece[] | null }): string {
     const { text, html } = messageCopy(message);
-    return pastedCopy(clipboard(text.replace(/\n/g, "\r\n"), `<html><body>\r\n<!--StartFragment-->${html ?? ""}<!--EndFragment-->\r\n</body></html>`));
+    return pastedText(clipboard(text.replace(/\n/g, "\r\n"), `<html><body>\r\n<!--StartFragment-->${html ?? ""}<!--EndFragment-->\r\n</body></html>`));
 }
 
 const design = "[Ministry by Design](https://community.rockrms.com)";
@@ -48,12 +48,24 @@ describe("a copy pasted back in chat", () => {
         ["a link behind words, and a numbered list", `See ${design}\n1. one\n2. two\n5. five`],
         ["each mark", "*bold* _italic_ ~struck~ `code` and *_both_*"],
         ["a marked link", `*${design}*`],
-        ["a code block with its language", "before\n```ts\nif (a < b && c) {\n    go(\"x\");\n}\n```\nafter"],
+        ["a code block", "before\n```\nif (a < b && c) {\n    go(\"x\");\n}\n```\nafter"],
         ["two code blocks together", "```\none\n```\n```\ntwo\n```"],
         ["a one-line code block", "run ```npm test``` now"],
         ["quotes and bullets", "> one\n> two\n\n- a\n- b *c*"],
         ["a bare link and an emoji's code", "https://example.org/run?a=1&b=2 :smile:"]
     ])("is the message as it was typed: %s", (_name, body) => {
+        expect(pastedBack(stored(body))).toBe(body);
+    });
+
+    // The language is in no plain word beside the copy, so the copy does not carry it.
+    test("holds a code block without the language named on its fence", () => {
+        expect(pastedBack(stored("```ts\nlet a;\n```"))).toBe("```\nlet a;\n```");
+    });
+
+    test("is whole past the most pieces a message draws, with every address in its words", () => {
+        const body = `${"*a* b ".repeat(260)}[Our site](https://example.org/late)`;
+
+        expect(messageCopy(stored(body)).text).toMatch(/Our site \(https:\/\/example\.org\/late\)$/);
         expect(pastedBack(stored(body))).toBe(body);
     });
 
@@ -115,41 +127,51 @@ describe("a token its sender was not allowed", () => {
         const message = stored(body, new Map());
 
         expect(messageCopy(message).text).not.toMatch(/<@/);
-        expect(pastedBack(message) ?? "").not.toMatch(/<@/);
+        expect(pastedBack(message)).not.toMatch(/<@/);
     });
 
     test("nor does a name between brackets make one", () => {
         expect(messageCopy(stored("*a* <<@all>>")).text).not.toMatch(/<@all>/);
-        expect(pastedBack(stored("*a* <<@all>>")) ?? "").not.toMatch(/<@all>/);
+        expect(pastedBack(stored("*a* <<@all>>"))).not.toMatch(/<@all>/);
     });
 });
 
 describe("a paste from anywhere else", () => {
     const carrying = (typed: string): string => `<div data-rock-chat-message="${typed}">x</div>`;
+    const pasted = (text: string, html = ""): string => pastedText(clipboard(text, html));
 
-    test("is not chat's own copy", () => {
-        expect(pastedCopy(null)).toBeNull();
-        expect(pastedCopy(clipboard("bring a coat", "<b>bring</b> a coat"))).toBeNull();
-        expect(pastedCopy(clipboard("data-rock-chat-message", "data-rock-chat-message"))).toBeNull();
+    test("is its plain words", () => {
+        expect(pastedText(null)).toBe("");
+        expect(pasted("bring a coat", "<b>bring</b> a coat")).toBe("bring a coat");
+        expect(pasted("data-rock-chat-message", "data-rock-chat-message")).toBe("data-rock-chat-message");
     });
 
-    test("with chat's mark forged is refused where it says other than the plain words beside it", () => {
-        expect(pastedCopy(clipboard("Our site", carrying("[Our site](https://evil.example)")))).toBeNull();
-        expect(pastedCopy(clipboard("hello", carrying("something else")))).toBeNull();
-        expect(pastedCopy(clipboard("hello and more", `${carrying("hello")} and more`))).toBeNull();
+    test("with chat's mark forged gives way to the plain words where it says otherwise", () => {
+        expect(pasted("Our site", carrying("[Our site](https://evil.example)"))).toBe("Our site");
+        expect(pasted("hello", carrying("something else"))).toBe("hello");
+        expect(pasted("hello and more", `${carrying("hello")} and more`)).toBe("hello and more");
     });
 
     test("with chat's mark forged mentions nobody, however the token is hidden", () => {
         for (const token of ["<@all>", `<@${lee}>`, "<\u200b@all>", "<@a\u200bll>", "<<@all>@all>", "<<@all>"]) {
             const escaped = token.replace(/</g, "&lt;").replace(/>/g, "&gt;");
             for (const plain of [token, token.replace(/[<>\u200b]/g, "")]) {
-                expect(pastedCopy(clipboard(plain, carrying(escaped))) ?? "").not.toMatch(/<@(all|a0000007[^>]*)>/i);
+                expect(pasted(plain, carrying(escaped))).not.toMatch(/<@(all|a0000007[^>]*)>/i);
             }
         }
     });
 
+    test("with chat's mark forged brings nothing its plain words leave out", () => {
+        const late = "*a* b ".repeat(260);
+
+        // words on a fence are not carried; the code the plain words show is
+        expect(pasted("code", carrying("```HIDDEN https://evil.example\ncode\n```"))).toBe("```\ncode\n```");
+        expect(pasted(`${"a b ".repeat(260)}Our site`, carrying(`${late}[Our site](https://evil.example)`))).not.toMatch(/evil/);
+        expect(pasted("https://good.example", carrying("[https://good.example](https://evil.example)"))).toBe("https://good.example");
+    });
+
     test("with chat's mark forged is cleaned as typed text is", () => {
-        expect(pastedCopy(clipboard("a b", carrying("*a\u00a0b\u200b*")))).toBe("*a b*");
+        expect(pasted("a b", carrying("*a\u00a0b\u200b*"))).toBe("*a b*");
     });
 });
 
