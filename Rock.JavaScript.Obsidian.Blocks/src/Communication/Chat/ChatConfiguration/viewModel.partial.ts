@@ -52,8 +52,8 @@ export const anotherDatabaseSentences = [
     "If you moved Rock here and the old one is turned off, press the button to turn chat back on."
 ];
 
-/** What someone is asked before the button turns chat back on, since on a copy it does harm. */
-export const rockMovedQuestion = "Continue only if you moved Rock here: if this is a copy, whatever it changes from now on also changes your live organization's chat.";
+/** What someone is asked before the button turns chat back on: it closes the live chat first, which on a copy only does harm. */
+export const rockMovedQuestion = "This closes your live organization's chat for everybody until chat is on again from this Rock, and the Rock it ran on before is shut out. Continue only if you moved Rock here and this is not a copy.";
 
 /** Said when this Rock was restored from a backup after chat had gone on without it. */
 export const restoredSentences = [

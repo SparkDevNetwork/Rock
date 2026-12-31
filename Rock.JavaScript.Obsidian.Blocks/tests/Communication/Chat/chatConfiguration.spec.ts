@@ -152,6 +152,10 @@ describe("a Rock on another database than chat was turned on for", () => {
         wrapper.unmount();
     });
 
+    it("says before it does so that live chat closes for everybody until this Rock is on", () => {
+        expect(rockMovedQuestion).toBe("This closes your live organization's chat for everybody until chat is on again from this Rock, and the Rock it ran on before is shut out. Continue only if you moved Rock here and this is not a copy.");
+    });
+
     it("asks first, and does nothing when the answer is no", async () => {
         const wrapper = drawPaused(true);
         mockInvoke.mockClear();
