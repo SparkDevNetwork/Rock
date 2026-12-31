@@ -378,9 +378,8 @@ describe("a sheet turned into another page", () => {
         expect(sheet?.emitted("dismiss")).toHaveLength(1);
     });
 
-    // Whatever is out of front is out of reach: the page going back lies over the uncovered one
-    // for its whole leave, where it would catch a tap or a Tab meant for the page under.
-    it("keeps the page going back out of reach and unheard while it leaves", async () => {
+    // The page gone back from is gone at once, so nothing of it catches a tap or a Tab meant for the page under.
+    it("takes the page gone back from away at once, the page under in reach", async () => {
         turning({ isMoving: true });
         await settle();
         const opener = await turn();
@@ -388,10 +387,7 @@ describe("a sheet turned into another page", () => {
         (find("page-back") as HTMLElement).click();
         await settle();
 
-        const leaving = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='surface-page']")).find(page => page.contains(find("gif-tile")));
-        expect(leaving?.classList.contains("is-leaving")).toBe(true);
-        expect(leaving?.hasAttribute("inert")).toBe(true);
-        expect(leaving?.getAttribute("aria-hidden")).toBe("true");
+        expect(find("gif-tile")).toBeNull();
         expect(opener.closest("[inert]")).toBeNull();
     });
 
@@ -423,34 +419,18 @@ describe("a sheet turned into another page", () => {
         expect(document.activeElement).toBe(find("page-back"));
     });
 
-    it("slides the page in from the right while the page under moves a quarter left, a fade under reduced motion", () => {
-        const style = styleOf("surfacePage.partial.obs");
-
-        // the whole sheet's slide distance, which the reduced-motion block takes to nothing
-        expect(ruleOf(style, ".chat-surface-page.is-beyond")).toMatch(/transform:\s*translateX\(var\(--chat-rise-sheet\)\)/);
-        expect(ruleOf(style, ".chat-surface-page.is-beyond")).toMatch(/opacity:\s*0/);
-        expect(ruleOf(style, ".chat-surface-page.is-covered")).toMatch(/transform:\s*translateX\(calc\(var\(--chat-rise-sheet\) \/ -4\)\)/);
-        expect(ruleOf(style, ".chat-surface-page")).toMatch(/transition:[^;]*transform var\(--chat-t-panel\)/);
-        expect(style).not.toMatch(/@keyframes/);
-    });
-
-    // Visibility steps with the slide over the panel's own duration only on the way to hidden: a page
-    // set aside is seen as it slides away and hides once it is there. A page coming back takes no
-    // visibility transition at all, since a browser draws such a transition at its hidden start on
-    // the frame it begins, and focus given back to a control on that page in that frame (Escape from
-    // a page holding focus itself) would find it hidden and fall to the body.
-    it("hides a page set aside only once it has slid away, and shows it at once as it comes back, so focus given back lands", () => {
+    // One page gives way to the next at once and only the new one's content fades in, on the surface's
+    // own ground. The page set aside keeps no transition of its own: one on visibility is drawn at
+    // its hidden start, and focus given back to a control in that frame would fall to the body.
+    it("hides a page set aside at once, and fades in the page in front alone", () => {
         const style = styleOf("surfacePage.partial.obs");
         const shown = ruleOf(style, ".chat-surface-page");
         const covered = ruleOf(style, ".chat-surface-page.is-covered");
 
-        expect(shown).toMatch(/transition:[^;]*transform var\(--chat-t-panel\)/);
-        expect(shown).toMatch(/transition:[^;]*opacity var\(--chat-t-panel\)/);
-        expect(shown).not.toMatch(/visibility/);
+        expect(shown).toMatch(/animation:\s*chat-fade-in var\(--chat-d-swap\)/);
         expect(covered).toMatch(/visibility:\s*hidden/);
-        expect(covered).toMatch(/transition:[^;]*transform var\(--chat-t-panel\)/);
-        expect(covered).toMatch(/transition:[^;]*opacity var\(--chat-t-panel\)/);
-        expect(covered).toMatch(/transition:[^;]*visibility var\(--chat-t-panel\)/);
+        expect(covered).toMatch(/animation:\s*none/);
+        expect(style).not.toMatch(/transition:/);
     });
 
     // A turn is one motion: as the pages slide, the same sheet grows or shrinks from the height of

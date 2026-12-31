@@ -374,7 +374,7 @@ describe("the sections", () => {
         expect(document.activeElement).toBe(picked);
     });
 
-    test("Back from a page still slides it away over its section, and focus goes back to its row", async () => {
+    test("Back from a page shows its section at once, and focus goes back to its row", async () => {
         const w = mountSettings({ section: "notifications" }, false, undefined, { transition: false });
         await settle();
         const row = w.get("[data-testid='words-row']").element as HTMLElement;
@@ -384,7 +384,7 @@ describe("the sections", () => {
         await w.get("[data-testid='page-back']").trigger("click");
         await nextTick();
 
-        expect(document.querySelector("[data-testid='surface-page'].is-leaving")).not.toBeNull();
+        expect(document.querySelectorAll("[data-testid='surface-page']")).toHaveLength(1);
         expect(document.activeElement).toBe(row);
     });
 });

@@ -1,50 +1,31 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div v-if="isFirst"
+    <div v-if="isFirst || isOpen"
          ref="pageElement"
          class="chat-surface-page"
          :class="{ 'is-covered': isCovered }"
+         :role="isFirst ? undefined : 'group'"
+         :aria-label="isFirst ? undefined : title"
+         :tabindex="isFirst ? undefined : -1"
          :inert="isCovered || undefined"
          :aria-hidden="isCovered ? 'true' : undefined"
          data-testid="surface-page">
         <slot />
     </div>
-    <Transition v-else
-                name="chat-page"
-                enter-from-class="is-beyond"
-                leave-to-class="is-beyond"
-                leave-active-class="is-leaving"
-                @beforeLeave="onBeforeLeave"
-                @leave="onLeave">
-        <div v-if="isOpen"
-             ref="pageElement"
-             class="chat-surface-page"
-             :class="{ 'is-covered': isCovered }"
-             role="group"
-             :aria-label="title"
-             tabindex="-1"
-             :inert="isCovered || undefined"
-             :aria-hidden="isCovered ? 'true' : undefined"
-             data-testid="surface-page">
-            <slot />
-        </div>
-    </Transition>
 </template>
 
 <style scoped>
 /*
-    A page fills what its surface gives the pages, laid out as the surface's body is. It moves by
-    the whole sheet's slide distance and fades as it goes, so where less motion is asked for, the
-    distance is nothing and a turn is a fade. Coming back it is visible at once: a visibility
-    transition is drawn at its hidden start on the frame it begins, and focus given back to a
-    control on the page in that frame would find it hidden.
+    A page fills what its surface gives the pages, laid out as the surface's body is. Turned to, or
+    come back to, it takes the other's place at once and fades in on the surface's own ground, so
+    two pages are never seen through each other.
 */
 .chat-surface-page {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-height: 0;
-    transition: transform var(--chat-t-panel) var(--chat-ease-in), opacity var(--chat-t-panel) var(--chat-ease-in);
+    animation: chat-fade-in var(--chat-d-swap) var(--chat-ease-state);
 }
 
 /* A page holding focus as it is turned to draws no ring around itself, as a dialog holding focus draws none. */
@@ -53,35 +34,17 @@
 }
 
 /*
-    Under a page turned to over it: a quarter of the way to the left, faded, and out of reach. Its
-    visibility steps with the slide, visible at every step but the hidden end, so it is seen as it
-    slides away and hides once it is there.
+    Set aside under a page turned to over it: out of sight and of reach, and out of the flow, so the
+    page in front sets the surface's height, and clipped to the box of the page in front, so its own
+    length adds nothing to the scroll of a body turned from far down. In a body that scrolls, the
+    page's view moves its top and caps its height, and it scrolls within its box to where it was seen.
 */
 .chat-surface-page.is-covered {
-    visibility: hidden;
-    opacity: 0;
-    transform: translateX(calc(var(--chat-rise-sheet) / -4));
-    transition: transform var(--chat-t-panel) var(--chat-ease-in), opacity var(--chat-t-panel) var(--chat-ease-in), visibility var(--chat-t-panel);
-}
-
-/*
-    Set aside or going back, a page is out of the flow, so the page in front sets the surface's
-    height, and clipped to the box of the page in front, so its own length adds nothing to the
-    scroll of a body turned from far down. In a body that scrolls, the page's view moves its top and
-    caps its height, and it scrolls within its box to where it was seen; its bottom stays at the
-    box's. The page in front is never clipped: its rings show whole.
-*/
-.chat-surface-page.is-covered,
-.chat-surface-page.is-leaving {
     position: absolute;
     inset: 0;
     overflow: hidden;
-}
-
-/* Where a page comes in from as it is turned to, and goes back to: the surface's right edge. */
-.chat-surface-page.is-beyond {
-    opacity: 0;
-    transform: translateX(var(--chat-rise-sheet));
+    visibility: hidden;
+    animation: none;
 }
 </style>
 
@@ -152,25 +115,8 @@
         element.scrollTop = shown?.scrolled ?? 0;
     }
 
-    /**
-     * A page going back is out of front for its whole leave, out of reach and unheard, though it
-     * still lies over the page it uncovers: no tap, Tab or screen reader lands on it as it goes.
-     * Its last drawing is kept as it leaves, so the leave itself marks it.
-     */
-    function onBeforeLeave(element: Element): void {
-        element.setAttribute("inert", "");
-        element.setAttribute("aria-hidden", "true");
-    }
-
-    /** Going back, the page is drawn as the view it was seen in, now that it is out of the flow. */
-    function onLeave(element: Element): void {
-        if (element instanceof HTMLElement) {
-            drawView(element, view.value);
-        }
-    }
-
     // Set aside or back in front, the page is drawn by its view after the patch has moved it out of
-    // the flow or into it. A page going back is no longer patched, so its leave draws it instead.
+    // the flow or into it.
     watch(view, shown => {
         if (pageElement.value) {
             drawView(pageElement.value, shown);
