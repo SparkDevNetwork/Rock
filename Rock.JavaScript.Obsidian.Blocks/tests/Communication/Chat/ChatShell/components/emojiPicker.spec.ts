@@ -587,6 +587,16 @@ describe("the tabs", () => {
         expect(body.scrollTop).toBe(0);
     });
 
+    // Drawn as emoji in grey they read as switched off, and in dark all but vanished.
+    test("each is a line icon from the chat's own set, no emoji", async () => {
+        await open();
+        expect(tabs().length).toBeGreaterThanOrEqual(9);
+        for (const each of tabs()) {
+            expect(each.querySelector("svg.chat-ic")?.children.length).toBeGreaterThan(0);
+            expect(each.textContent?.trim()).toBe("");
+        }
+    });
+
     test("Right, Left, Home and End move between the tabs", async () => {
         await open();
         const all = tabs();
