@@ -138,6 +138,7 @@
     import { ChatReportCaseBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportCaseBag";
     import { ChatReportMessageBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatReportDetail/chatReportMessageBag";
     import { fileOpenerKey } from "./ChatReports/fileOpener.partial";
+    import { provideChatSession, useChatSession } from "./ChatShell/chatSession.partial";
     import { provideAnnouncer } from "./ChatShell/ui/announcer.partial";
     import MessageBody from "./ChatShell/components/messageBody.partial.obs";
     import Attachments from "./ChatShell/components/attachments.partial.obs";
@@ -184,6 +185,9 @@
     const invokeBlockAction = useInvokeBlockAction();
 
     // #region Values
+
+    // A kept message holds a point only where members saw one, so the page draws those it holds.
+    provideChatSession({ ...useChatSession(), pointsEnabled: ref(true) });
 
     const theCase = ref<ChatReportCaseBag | null>(null);
     const loadError = ref("");

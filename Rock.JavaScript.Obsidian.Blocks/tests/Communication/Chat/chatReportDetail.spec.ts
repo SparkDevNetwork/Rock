@@ -548,6 +548,20 @@ describe("a message edited after it was reported", () => {
         expect(w.findAll(".grid-cell-removedText")[0].text()).toBe("Ask @Ted Decker why he left.");
     });
 
+    test("draws the point a kept message gave as members saw it, and none for a case kept without one", async () => {
+        const kept = (piece: Record<string, unknown>): Record<string, unknown> => ({
+            ...editedCase(true),
+            isChannel: true,
+            removedMessage: { ...message(3, "Cindy Decker", "59", "<@a0000001-0000-4000-8000-000000000000>++", true), piecesJson: JSON.stringify([{ type: "mention", text: "@Ted Decker", person_alias_guid: "a0000001-0000-4000-8000-000000000000", ...piece }, { type: "text", text: "++" }]) }
+        });
+
+        const w = await draw(kept({ point: 1 }));
+        expect(w.findAll(".chat-point")).toHaveLength(1);
+        w.unmount();
+
+        expect((await draw(kept({}))).findAll(".chat-point")).toHaveLength(0);
+    });
+
     test("calls the first words removed, not reported, where nobody reported them", async () => {
         const w = await draw({ ...editedCase(true), isFromModerator: true, reports: [] });
 
