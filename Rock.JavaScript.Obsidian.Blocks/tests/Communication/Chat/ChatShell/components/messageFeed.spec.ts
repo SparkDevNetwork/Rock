@@ -4646,7 +4646,9 @@ describe("Mark unread in the open conversation", () => {
             delete (document as { visibilityState?: string }).visibilityState;
         });
 
-        test.each(["tab", "thread", "panel"])("returning from a %s keeps the visit’s line with and without an arrival", async away => {
+        // Only a tab come back to with something new in it starts a new visit: a thread or a panel
+        // is beside the conversation, and a tab where nothing came is as it was left.
+        test.each(["tab", "thread", "panel"])("returning from a %s keeps the visit’s line, but for a tab something came in while it was hidden", async away => {
             const { wrapper, timelines } = await opened(1, 2);
             await wrapper.setProps({ readCursor: 3 });
             FakeIntersectionObserver.report(divider(wrapper).element, false);
@@ -4670,12 +4672,130 @@ describe("Mark unread in the open conversation", () => {
                 document.dispatchEvent(new Event("visibilitychange"));
                 await wrapper.setProps({ isHidden: false, isCovered: false });
                 expect(wrapper.emitted("seen")?.slice(-1)).toEqual([[3 + arrivals]]);
-                expect(isBefore(wrapper.get("[data-message-id='1']").element, divider(wrapper).element)).toBe(true);
-                expect(isBefore(divider(wrapper).element, wrapper.get("[data-message-id='2']").element)).toBe(true);
+                const isNewVisit = away === "tab" && arrivals > 0;
+                const firstNew = isNewVisit ? 4 : 2;
+                expect(isBefore(wrapper.get(`[data-message-id='${firstNew - 1}']`).element, divider(wrapper).element)).toBe(true);
+                expect(isBefore(divider(wrapper).element, wrapper.get(`[data-message-id='${firstNew}']`).element)).toBe(true);
                 expect(isShown(wrapper, "[data-testid='unread-strip']")).toBe(true);
-                expect(wrapper.get(".chat-strip-jump").text()).toContain(`${2 + arrivals} new messages`);
-                expect(wrapper.get(".chat-strip-jump").text()).toContain("since 11:30 AM");
+                expect(wrapper.get(".chat-strip-jump").text()).toContain(isNewVisit ? "1 new message" : `${2 + arrivals} new messages`);
+                expect(wrapper.get(".chat-strip-jump").text()).toContain(isNewVisit ? "since 11:32 AM" : "since 11:30 AM");
             }
+        });
+
+        describe("a tab come back to", () => {
+            function setTab(visibility: "hidden" | "visible"): void {
+                Object.defineProperty(document, "visibilityState", { value: visibility, configurable: true });
+                document.dispatchEvent(new Event("visibilitychange"));
+            }
+
+            function lineBefore(wrapper: VueWrapper): string | undefined {
+                const line = wrapper.find("[data-testid='unread-divider']");
+                return line.exists()
+                    ? wrapper.findAll("[data-message-id]").find(row => isBefore(line.element, row.element))?.attributes("data-message-id")
+                    : undefined;
+            }
+
+            test("draws the line above the first message that came while it was hidden, and none for the next one seen arriving", async () => {
+                const { wrapper, timelines } = await opened(3, null);
+                setTab("hidden");
+                timelines.applyEvent("c1", "message.created", message(4, me, at(11, 32)));
+                timelines.applyEvent("c1", "message.created", message(5, anna, at(11, 33)));
+                timelines.applyEvent("c1", "message.created", message(6, anna, at(11, 34)));
+                await nextTick();
+                setTab("visible");
+                await wrapper.setProps({ readCursor: 6 });
+                expect(lineBefore(wrapper)).toBe("5");
+
+                timelines.applyEvent("c1", "message.created", message(7, anna, at(11, 35)));
+                await nextTick();
+                expect(lineBefore(wrapper)).toBe("5");
+            });
+
+            test("draws it for what the page holds at the return, though its reading of the server's clock runs behind", async () => {
+                const now = jest.spyOn(Date, "now").mockReturnValue(new Date(at(12, 0)).getTime() - 900);
+                try {
+                    const { wrapper, timelines } = await opened(3, null);
+                    setTab("hidden");
+                    timelines.applyEvent("c1", "message.created", message(4, anna, at(12, 0)));
+                    await nextTick();
+                    setTab("visible");
+                    await nextTick();
+                    expect(lineBefore(wrapper)).toBe("4");
+                }
+                finally {
+                    now.mockRestore();
+                }
+            });
+
+            test("draws it for what the catch-up brings after the return, and not for what is sent after it", async () => {
+                const returnedAt = new Date(at(12, 0)).getTime();
+                const now = jest.spyOn(Date, "now").mockReturnValue(returnedAt);
+                try {
+                    const { wrapper, timelines } = await opened(3, null);
+                    setTab("hidden");
+                    setTab("visible");
+                    timelines.applyEvent("c1", "message.created", message(4, anna, at(12, 1)));
+                    await nextTick();
+                    expect(lineBefore(wrapper)).toBeUndefined();
+
+                    await wrapper.setProps({ readCursor: 4 });
+                    setTab("hidden");
+                    setTab("visible");
+                    timelines.applyEvent("c1", "message.created", message(5, anna, at(11, 59)));
+                    await nextTick();
+                    expect(lineBefore(wrapper)).toBe("5");
+                }
+                finally {
+                    now.mockRestore();
+                }
+            });
+
+            test("keeps the line at the first message not read yet, where reading had not reached the newest", async () => {
+                const { wrapper, timelines } = await opened(1, 2);
+                await wrapper.setProps({ readCursor: 2 });
+                setTab("hidden");
+                timelines.applyEvent("c1", "message.created", message(4, anna, at(11, 32)));
+                await nextTick();
+                setTab("visible");
+                await nextTick();
+                expect(lineBefore(wrapper)).toBe("3");
+            });
+
+            test("draws none where the person answered from another device meanwhile, nor moves a mark unread", async () => {
+                const { wrapper, timelines } = await opened(3, null);
+                setTab("hidden");
+                timelines.applyEvent("c1", "message.created", message(4, anna, at(11, 32)));
+                timelines.applyEvent("c1", "message.created", message(5, me, at(11, 33)));
+                await nextTick();
+                setTab("visible");
+                await nextTick();
+                expect(lineBefore(wrapper)).toBeUndefined();
+
+                timelines.markUnread("c1", 2, 1);
+                await wrapper.setProps({ isReadHeld: true, readCursor: 1 });
+                setTab("hidden");
+                timelines.applyEvent("c1", "message.created", message(6, anna, at(11, 34)));
+                await nextTick();
+                setTab("visible");
+                await nextTick();
+                expect(lineBefore(wrapper)).toBe("2");
+            });
+
+            test("a send after the return takes the line away, and a late catch-up draws none above it", async () => {
+                const { wrapper, timelines } = await opened(3, null);
+                setTab("hidden");
+                timelines.applyEvent("c1", "message.created", message(4, anna, at(11, 32)));
+                await nextTick();
+                setTab("visible");
+                await nextTick();
+                expect(lineBefore(wrapper)).toBe("4");
+
+                await wrapper.setProps({ pending: [pendingRow("a")] });
+                expect(lineBefore(wrapper)).toBeUndefined();
+                timelines.applyEvent("c1", "message.created", message(5, anna, at(11, 33)));
+                await nextTick();
+                expect(lineBefore(wrapper)).toBeUndefined();
+            });
         });
 
         test("returning from another room starts at the unseen arrivals, skipping own and blocked messages", async () => {
