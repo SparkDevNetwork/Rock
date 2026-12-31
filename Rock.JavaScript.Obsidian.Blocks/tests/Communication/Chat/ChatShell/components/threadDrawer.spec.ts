@@ -779,8 +779,8 @@ describe("the Follow toggle", () => {
         [true, "all", "You're notified about every reply."],
         [false, "mentions", "Follow to be notified about every reply."],
         [true, "mentions", "You're notified about every reply."],
-        [false, "silent", "Notifications off for this conversation."],
-        [true, "silent", "Notifications off for this conversation."]
+        [false, "silent", "Notifications off for this channel."],
+        [true, "silent", "Notifications off for this channel."]
     ])("following %s in a conversation heard at %s, is described by what following means there, and shows it as its tooltip on hover", async (isFollowing, notifyMode, words) => {
         jest.useFakeTimers();
         try {
@@ -805,6 +805,13 @@ describe("the Follow toggle", () => {
         }
     });
 
+    test("calls a direct message or group a conversation where it says its notifications are off", () => {
+        const w = draw({ isFollowing: true, notifyMode: "silent", isChannel: false, isDirectMessage: true });
+
+        const toggle = w.get("[data-testid='thread-follow']");
+        expect(plain(document.getElementById(toggle.attributes("aria-describedby") ?? "")?.textContent)).toBe("Notifications off for this conversation.");
+    });
+
     test("still follows and stops in a conversation at Off, and says so again once its notifications are back on", async () => {
         const w = draw({ isFollowing: false, notifyMode: "silent" });
         const toggle = w.get("[data-testid='thread-follow']");
@@ -815,7 +822,7 @@ describe("the Follow toggle", () => {
         await toggle.trigger("click");
 
         expect(w.emitted("follow")).toEqual([[true], [false]]);
-        expect(described()).toBe("Notifications off for this conversation.");
+        expect(described()).toBe("Notifications off for this channel.");
 
         await w.setProps({ notifyMode: "mentions" });
 

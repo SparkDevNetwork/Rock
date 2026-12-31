@@ -732,7 +732,7 @@ describe("Notifications", () => {
     test.each([
         ["all", "Every new message in this channel."],
         ["mentions", "When someone mentions you by name or uses @all."],
-        ["silent", "Notifications off for this conversation."]
+        ["silent", "Notifications off for this channel."]
     ])("says in one line, as the bell says it, what only the chosen mode, %s, means", (mode, words) => {
         const w = mountDetails({ notifyMode: mode });
 
@@ -747,9 +747,15 @@ describe("Notifications", () => {
         expect(radios(w).map(r => document.getElementById(r.getAttribute("aria-describedby") ?? "")?.textContent?.trim())).toEqual([
             "Every new message in this channel.",
             "When someone mentions you by name or uses @all.",
-            "Notifications off for this conversation."
+            "Notifications off for this channel."
         ]);
         expect(w.get("[data-testid='details-notify'] [role='radiogroup']").attributes("aria-describedby")).toBeUndefined();
+    });
+
+    test.each(["person", "group"])("calls a room of kind %s a conversation in what each mode means", kind => {
+        const w = mountDetails({ kind, facts: kind === "group" ? groupFacts() : personFacts(), notifyMode: "silent" });
+
+        expect(w.get("[data-testid='notify-caption']").text()).toBe("Notifications off for this conversation.");
     });
 
     test("with no mode of its own, says what All means, the mode Tab lands on", () => {
@@ -769,7 +775,7 @@ describe("Notifications", () => {
 
         await w.setProps({ notifyMode: "silent" });
 
-        expect(w.get("[data-testid='notify-caption']").text()).toBe("Notifications off for this conversation.");
+        expect(w.get("[data-testid='notify-caption']").text()).toBe("Notifications off for this channel.");
     });
 
     test("no longer carries the foot about threads and badges", () => {

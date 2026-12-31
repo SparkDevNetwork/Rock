@@ -337,13 +337,22 @@ export type Prefs = {
     stop: () => void;
 };
 
-/** What Off means, in the one sentence the choice, its toast and a thread's Follow all say. */
-export const notificationsOffText = "Notifications off for this conversation.";
+/**
+ * What Off means, in the one sentence the choice, its toast, a thread's Follow and a channel's
+ * intro all say. A channel is a channel; a direct message or group is a conversation.
+ *
+ * @param isChannel Whether the room is a channel.
+ *
+ * @returns The sentence.
+ */
+export function notificationsOffText(isChannel: boolean): string {
+    return `Notifications off for this ${isChannel ? "channel" : "conversation"}.`;
+}
 
 /** Each mode's name and the toast a change from the header's menu shows. */
-const notifyWords: Record<NotifyMode, { title: string, toast: string, icon: string }> = {
-    all: { title: "All messages", toast: "You'll be notified about every message", icon: "bell" },
-    mentions: { title: "Mentions only", toast: "You'll be notified only when mentioned", icon: "bell-at" },
+const notifyWords: Record<NotifyMode, { title: string, toast: (isChannel: boolean) => string, icon: string }> = {
+    all: { title: "All messages", toast: () => "You'll be notified about every message", icon: "bell" },
+    mentions: { title: "Mentions only", toast: () => "You'll be notified only when mentioned", icon: "bell-at" },
     silent: { title: "Off", toast: notificationsOffText, icon: "bell-off" }
 };
 
@@ -373,13 +382,13 @@ export type NotifyOption = { value: NotifyMode, title: string, description: stri
  * @returns The modes, in order.
  */
 export function notifyOptionsFor(kind: string | null, hasHighlightWords = false): NotifyOption[] {
-    const room = kind === "channel" ? "channel" : "conversation";
+    const isChannel = kind === "channel";
     const mentions = hasHighlightWords ? "Your name, @all or a highlight word." : "When someone mentions you by name or uses @all.";
 
     return [
-        { value: "all", title: notifyWords.all.title, description: `Every new message in this ${room}.`, icon: notifyWords.all.icon },
+        { value: "all", title: notifyWords.all.title, description: `Every new message in this ${isChannel ? "channel" : "conversation"}.`, icon: notifyWords.all.icon },
         { value: "mentions", title: notifyWords.mentions.title, description: mentions, icon: notifyWords.mentions.icon },
-        { value: "silent", title: notifyWords.silent.title, description: notifyWords.silent.toast, icon: notifyWords.silent.icon }
+        { value: "silent", title: notifyWords.silent.title, description: notifyWords.silent.toast(isChannel), icon: notifyWords.silent.icon }
     ];
 }
 
@@ -648,7 +657,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     // A menu closes as it chooses, so the toast says what the choice means, read
                     // aloud by the notices' host as it is drawn.
                     if (isFromMenu) {
-                        dependencies.notify({ code: "notify-mode", text: notifyWords[mode].toast, icon: notifyWords[mode].icon });
+                        dependencies.notify({ code: "notify-mode", text: notifyWords[mode].toast(row.room_kind === "channel"), icon: notifyWords[mode].icon });
                     }
                 },
                 refused: failure => {

@@ -115,6 +115,7 @@
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import ChannelMark from "../ui/channelMark.partial.obs";
     import { useChatSession } from "../chatSession.partial";
+    import { notificationsOffText } from "../composables/usePrefs.partial";
     import { ChannelFacts } from "../types.partial";
 
     const props = defineProps({
@@ -161,7 +162,7 @@
     const notifySentences: Record<string, string> = {
         all: "You're notified of every post.",
         mentions: "You're notified only when you're mentioned.",
-        silent: "Notifications off for this conversation."
+        silent: notificationsOffText(true)
     };
 
     /** The one reason to be unable to post that the join bar already says, so the note leaves it out. */

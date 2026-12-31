@@ -262,7 +262,7 @@ describe("a room's notify mode", () => {
         s.prefCalls[0].answer.resolve(written(team, { notify_mode: "silent" }));
         await settle();
 
-        expect(s.toasts.map(t => t.text)).toEqual(["Notifications off for this conversation."]);
+        expect(s.toasts.map(t => t.text)).toEqual(["Notifications off for this channel."]);
 
         void s.prefs.setNotifyMode(team, "mentions", true);
         s.prefCalls[1].answer.resolve(written(team, { notify_mode: "mentions" }));
@@ -272,7 +272,7 @@ describe("a room's notify mode", () => {
         await settle();
 
         expect(s.toasts.map(t => t.text)).toEqual([
-            "Notifications off for this conversation.",
+            "Notifications off for this channel.",
             "You'll be notified only when mentioned",
             readOnlySentence
         ]);
@@ -280,6 +280,16 @@ describe("a room's notify mode", () => {
         expect(s.toasts[2].tone).toBe("failure");
         expect(s.lastSaid()).toBeNull();
         expect(rowOf(s, team)?.notify_mode).toBe("mentions");
+    });
+
+    test.each(["person", "group"] as const)("calls a room of kind %s a conversation in the toast for Off", async kind => {
+        const s = setup([sidebarRow(team, { channel_type: "dm", room_kind: kind })]);
+
+        void s.prefs.setNotifyMode(team, "silent", true);
+        s.prefCalls[0].answer.resolve(written(team, { notify_mode: "silent" }));
+        await settle();
+
+        expect(s.toasts.map(t => t.text)).toEqual(["Notifications off for this conversation."]);
     });
 
     test("an older save's refusal moves nothing once the person has chosen again", async () => {

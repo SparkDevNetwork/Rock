@@ -231,7 +231,7 @@ describe("the posting note", () => {
         mentions.unmount();
 
         const off = mountIntro({ facts: facts(reason), notifyMode: "silent" });
-        expect(off.get("[data-testid='intro-note']").text()).toBe("Only leaders can post in Announcements. Notifications off for this conversation.");
+        expect(off.get("[data-testid='intro-note']").text()).toBe("Only leaders can post in Announcements. Notifications off for this channel.");
     });
 });
 

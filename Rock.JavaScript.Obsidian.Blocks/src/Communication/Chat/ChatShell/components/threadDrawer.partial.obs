@@ -565,7 +565,7 @@
     /** What following a thread means for the reader's notifications. In a conversation at Off it brings none, so it says that instead. */
     const followText = computed((): string => {
         if (props.notifyMode === "silent") {
-            return notificationsOffText;
+            return notificationsOffText(props.isChannel);
         }
 
         return props.isFollowing ? "You're notified about every reply." : "Follow to be notified about every reply.";

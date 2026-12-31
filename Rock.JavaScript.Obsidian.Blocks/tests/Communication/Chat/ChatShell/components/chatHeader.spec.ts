@@ -962,7 +962,7 @@ describe("the notify menu and Star", () => {
         expect(radios.map(r => r.querySelector(".chat-menu-desc")?.textContent?.trim())).toEqual([
             "Every new message in this channel.",
             "When someone mentions you by name or uses @all.",
-            "Notifications off for this conversation."
+            "Notifications off for this channel."
         ]);
         expect(radios.map(r => r.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
         expect(radios[1].querySelector("[data-testid='menu-check']")).not.toBeNull();
