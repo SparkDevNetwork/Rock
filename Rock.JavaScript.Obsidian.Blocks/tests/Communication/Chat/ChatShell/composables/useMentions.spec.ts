@@ -881,6 +881,22 @@ describe("the picker's search", () => {
             expect(h.mentions.state.picker.isAllOffered).toBe(false);
         });
 
+        test.each([
+            ["all", false, true],
+            ["Everyone", false, true],
+            ["al", false, false],
+            ["allen", false, false],
+            ["all", true, false]
+        ])("@%s with the right %s is refused: %s", (query, canMentionAll, isRefused) => {
+            const h = setup();
+
+            h.mentions.search({ ...room, "can_mention_all": canMentionAll }, query);
+            expect(h.mentions.state.picker.isAllRefused).toBe(isRefused);
+
+            h.mentions.closeSearch();
+            expect(h.mentions.state.picker.isAllRefused).toBe(false);
+        });
+
         test("never without the right", async () => {
             const h = setup();
 

@@ -276,10 +276,12 @@
                            :anchor="boxElement ?? null"
                            :people="mentionSource.canMention ? mentionSource.people : []"
                            :isAllOffered="mentionSource.isAllOffered"
+                           :isAllRefused="mentionSource.isAllRefused"
                            :isAwaitingAnswer="mentionSource.canMention && mentionSource.isAwaitingAnswer === true"
                            :isAwaitingFirstAnswer="mentionSource.canMention && mentionSource.isAwaitingFirstAnswer === true"
                            :isConversation="!isChannel"
                            @choose="onMentionChoose"
+                           @enter="editor?.enter($event)"
                            @close="isMentionDismissed = true" />
         </template>
     </div>
@@ -1164,7 +1166,7 @@
 
     const isMentionOpen = computed((): boolean => {
         const source = props.mentionSource;
-        const isOffered = !!source && (source.canMention || source.isAllOffered);
+        const isOffered = source?.canMention || source?.isAllOffered || source?.isAllRefused === true;
         return isOffered && mentionQuery.value !== null && !isMentionDismissed.value && !props.isDisabled;
     });
 

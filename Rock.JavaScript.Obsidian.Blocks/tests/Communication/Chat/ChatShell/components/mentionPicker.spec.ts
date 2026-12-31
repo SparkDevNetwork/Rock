@@ -19,8 +19,8 @@
 // each with their face and name, the first row active; with nobody to list it says "No one in this
 // channel matches." The editor keeps focus and acts as the combobox: it carries aria-expanded,
 // aria-controls naming the listbox and aria-activedescendant naming the active row. Up and Down
-// move, Enter or Tab inserts the chip and a space, Escape closes, and Enter never sends while the
-// picker is open. @all is its first row only where the composer is told it is offered, and alone
+// move, Enter or Tab inserts the chip and a space, and Escape closes. Enter never sends while there
+// is somebody to choose; with nobody, it does what it does in the box. @all is its first row only where the composer is told it is offered, and alone
 // where the person may not see who is in the room; with neither, there is no picker at all.
 //
 // The component these tests are written to, components/mentionPicker.partial.obs:
@@ -30,6 +30,7 @@
 //          isAllOffered: boolean           the @all row leads the list
 //   emits: choose(token: string, name: string), the row's token (<@guid> or <@all>) and its chip's name
 //          close                            Escape
+//          enter(event)                     an Enter that waited for the answer, which found nobody
 //   marks: mention-picker (the popover), mention-option (each row, role="option")
 //   exports: MentionPickerSource = { canMention: boolean, people: MentionPerson[], isAllOffered: boolean }
 //
@@ -443,6 +444,92 @@ describe("the picker while its answer is on its way", () => {
         await press(target, "Enter");
 
         expect(w.emitted("choose")).toEqual([[`<@${ben}>`, "Ben Okafor", null]]);
+    });
+});
+
+describe("Enter where nobody matches", () => {
+    const nobody = { canMention: true, people: [], isAllOffered: false };
+
+    test("sends the words, as the hint under the box says", async () => {
+        const w = drawComposer(nobody);
+        await typeWords(w, "see you @zzz");
+        expect(picker()?.textContent?.trim()).toBe("No one in this conversation matches.");
+
+        await press(editorOf(w), "Enter");
+
+        expect(w.emitted("send")).toEqual([["see you @zzz"]]);
+    });
+
+    test("with Shift makes a line", async () => {
+        const w = drawComposer(nobody);
+        await typeWords(w, "see you @zzz");
+
+        await press(editorOf(w), "Enter", { shiftKey: true });
+
+        expect(w.emitted("send")).toBeUndefined();
+        expect(boxText(w)).toBe("see you @zzz\n");
+    });
+
+    test("pressed before the answer is in sends once it is, and only once", async () => {
+        const w = drawComposer({ ...nobody, isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+        await typeWords(w, "see you @zzz");
+        await press(editorOf(w), "Enter");
+        expect(w.emitted("send")).toBeUndefined();
+
+        await w.setProps({ mentionSource: nobody });
+        await nextTick();
+        expect(w.emitted("send")).toEqual([["see you @zzz"]]);
+    });
+
+    test("held down until the answer is in sends once, as pressed", async () => {
+        const w = drawComposer({ ...nobody, isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+        await typeWords(w, "see you @zzz");
+        await press(editorOf(w), "Enter");
+        await press(editorOf(w), "Enter", { repeat: true });
+
+        await w.setProps({ mentionSource: nobody });
+        await nextTick();
+        expect(w.emitted("send")).toEqual([["see you @zzz"]]);
+    });
+
+    test("with Shift, pressed before the answer is in, makes a line once it is", async () => {
+        const w = drawComposer({ ...nobody, isAwaitingAnswer: true, isAwaitingFirstAnswer: true });
+        await typeWords(w, "see you @zzz");
+        await press(editorOf(w), "Enter", { shiftKey: true });
+
+        await w.setProps({ mentionSource: nobody });
+        await nextTick();
+        expect(w.emitted("send")).toBeUndefined();
+        expect(boxText(w)).toBe("see you @zzz\n");
+    });
+
+    test("an Enter waiting for the answer is taken back by Escape", async () => {
+        const waiting = { ...nobody, isAwaitingAnswer: true };
+        const w = drawComposer({ ...waiting, people: [annaPerson] });
+        await typeWords(w, "see you @zzz");
+        await w.setProps({ mentionSource: waiting });
+        await press(editorOf(w), "Enter");
+        await press(editorOf(w), "Escape");
+
+        await w.setProps({ mentionSource: nobody });
+        await nextTick();
+        expect(w.emitted("send")).toBeUndefined();
+    });
+});
+
+describe("@all where the person may not use it", () => {
+    test.each([
+        ["nobody else matches", { canMention: true, people: [] }, 0],
+        ["a name matches too", { canMention: true, people: [{ ...annaPerson, nick_name: "Allen" }] }, 1],
+        ["the room's people are hidden", { canMention: false, people: [] }, 0]
+    ])("says so where %s", async (_where, source, rows) => {
+        const w = drawComposer({ isAllOffered: false, isAllRefused: true, ...source });
+
+        await typeWords(w, "@all");
+
+        expect(options()).toHaveLength(rows);
+        expect(picker()?.textContent).toContain("You can't mention everyone in this conversation.");
+        expect(picker()?.textContent).not.toContain("No one in this conversation matches.");
     });
 });
 

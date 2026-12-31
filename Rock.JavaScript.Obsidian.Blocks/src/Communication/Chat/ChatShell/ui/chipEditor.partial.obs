@@ -1518,5 +1518,5 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, finishComposition, getText, setText, focus, insertText, insertMention, applyFormat, setLink });
+    defineExpose({ editorElement, finishComposition, getText, setText, focus, enter, insertText, insertMention, applyFormat, setLink });
 </script>

@@ -281,7 +281,7 @@ export function useComposers(dependencies: ComposersDependencies) {
     function mentionSourceFor(row: SidebarRow | null): MentionPickerSource | null {
         const picker = shell.value.mentions.state.picker;
         return row
-            ? { canMention: row.can_mention, people: picker.people, isAllOffered: picker.isAllOffered, isAwaitingAnswer: picker.isAwaitingAnswer, isAwaitingFirstAnswer: picker.isAwaitingFirstAnswer }
+            ? { canMention: row.can_mention, people: picker.people, isAllOffered: picker.isAllOffered, isAllRefused: picker.isAllRefused, isAwaitingAnswer: picker.isAwaitingAnswer, isAwaitingFirstAnswer: picker.isAwaitingFirstAnswer }
             : null;
     }
 

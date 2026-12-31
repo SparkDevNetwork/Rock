@@ -67,6 +67,9 @@ export type MentionPickerState = {
     /** Whether the @all row leads the list. */
     isAllOffered: boolean;
 
+    /** Whether the person typed @all, or @everyone, where they may not mention everyone. */
+    isAllRefused: boolean;
+
     /**
      * Whether the answer for the newest query is still on its way; the people are then those
      * already held, narrowed to the query, so every row drawn matches what was typed.
@@ -192,12 +195,13 @@ type DotEntry = Omit<UnreadMention, "created_at"> & { createdAt: number | null }
  * Whether @all is what the person may be typing: nothing yet, or the start of "all" or "everyone".
  *
  * @param query The text after the @.
+ * @param isWhole Whether only the whole word counts, not its start.
  *
- * @returns True when the @all row leads the picker.
+ * @returns True when the query is for everyone.
  */
-function isAllQuery(query: string): boolean {
+function isAllQuery(query: string, isWhole = false): boolean {
     const typed = query.toLowerCase();
-    return "all".startsWith(typed) || "everyone".startsWith(typed);
+    return ["all", "everyone"].some(word => isWhole ? word === typed : word.startsWith(typed));
 }
 
 /**
@@ -271,7 +275,7 @@ function readMentionEvent(payload: unknown): ChannelMentionEvent | null {
  */
 export function createMentions(dependencies: MentionsDependencies): Mentions {
     const state = reactive<MentionsState>({
-        picker: { query: null, people: [], isAllOffered: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false },
+        picker: { query: null, people: [], isAllOffered: false, isAllRefused: false, isAwaitingAnswer: false, isAwaitingFirstAnswer: false },
         inbox: { rows: [], hasMore: false, isLoading: false, isRefreshing: false, isLoadingOlder: false, error: null, olderError: null, newIds: [], currentId: null },
         hasDot: false
     }) as MentionsState;
@@ -606,6 +610,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             const isOpening = state.picker.query === null;
             state.picker.query = query;
             state.picker.isAllOffered = channel.can_mention_all && isAllQuery(query);
+            state.picker.isAllRefused = !channel.can_mention_all && isAllQuery(query, true);
 
             // Where the roster is hidden from the person the platform would only refuse, so it is
             // not asked; @all, when they hold the right, is offered alone.
@@ -661,6 +666,7 @@ export function createMentions(dependencies: MentionsDependencies): Mentions {
             state.picker.query = null;
             state.picker.people = [];
             state.picker.isAllOffered = false;
+            state.picker.isAllRefused = false;
             state.picker.isAwaitingAnswer = false;
             state.picker.isAwaitingFirstAnswer = false;
         },

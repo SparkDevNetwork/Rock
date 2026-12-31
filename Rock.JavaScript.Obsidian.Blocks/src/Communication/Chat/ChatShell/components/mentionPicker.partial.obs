@@ -43,7 +43,8 @@
                     </div>
                 </template>
 
-                <div v-else-if="!isAwaitingAnswer" :id="listId" role="listbox" aria-label="People to mention" class="chat-mention-empty">No one in this {{ place }} matches.</div>
+                <div v-else-if="!isAwaitingAnswer" :id="listId" role="listbox" aria-label="People to mention" class="chat-mention-empty">{{ isAllRefused ? allRefusal : `No one in this ${place} matches.` }}</div>
+                <div v-if="isAllRefused && drawnRows.length > 0" class="chat-mention-empty">{{ allRefusal }}</div>
             </div>
         </Transition>
     </Teleport>
@@ -149,6 +150,9 @@
         people: MentionPerson[];
         isAllOffered: boolean;
 
+        /** Everyone was asked for by a person who may not mention everyone; absent, no. */
+        isAllRefused?: boolean;
+
         /** The answer for what was typed is on its way; absent, the people are its answer. */
         isAwaitingAnswer?: boolean;
 
@@ -209,6 +213,12 @@
             default: false
         },
 
+        /** Whether @all was typed where the person may not use it, which the picker says. */
+        isAllRefused: {
+            type: Boolean,
+            default: false
+        },
+
         /** A direct message or group, which the picker's words call a conversation rather than a channel. */
         isConversation: {
             type: Boolean,
@@ -231,6 +241,8 @@
     const emit = defineEmits<{
         /** A row was chosen: its token, and the name and photo its chip shows. */
         (e: "choose", token: string, name: string, photoUrl: string | null): void;
+        /** An Enter pressed before the answer, which found nobody, so it means what it does in the box. */
+        (e: "enter", event: KeyboardEvent): void;
         /** Escape, a press outside the picker and its editor, or Tab with nothing to choose. */
         (e: "close"): void;
     }>();
@@ -254,7 +266,7 @@
      * Enter or Tab pressed while no row matched what was typed and its answer was on its way: the
      * answer's first row is chosen when it comes, unless the query changes first.
      */
-    let isChoicePending = false;
+    let pending: KeyboardEvent | null = null;
 
     /**
      * Whether the picker is open and listening. A choice can close it while a mark is waiting on
@@ -288,6 +300,9 @@
 
     /** What the room is called in the picker's words, by its kind. */
     const place = computed((): string => props.isConversation ? "conversation" : "channel");
+
+    /** Said in place of nobody matching, or the words would seem to tell everyone. */
+    const allRefusal = computed((): string => `You can't mention everyone in this ${place.value}.`);
 
     /** @all first where it is offered, then the people found. */
     /** The church's campus names, which name each person's campus under their name. */
@@ -324,8 +339,8 @@
 
     /**
      * The picker's keys, read before the editor's own: listened for on the window as it is
-     * captured, so Enter inserts the chip and never reaches the editor as a send, and a Tab that
-     * chooses never reaches the popover, which would take it for Tab past its end. Escape is the
+     * captured, so an Enter with somebody to choose inserts the chip and never reaches the editor
+     * as a send, and a Tab that chooses never reaches the popover, which would take it for Tab past its end. Escape is the
      * popover's, which closes it as it closes every popover.
      */
     function onKeydown(event: KeyboardEvent): void {
@@ -343,16 +358,16 @@
                 activeIndex.value = (activeIndex.value + (event.key === "ArrowDown" ? 1 : -1) + count) % count;
             }
         }
-        else if (event.key === "Enter" || (event.key === "Tab" && (count > 0 || isAwaiting))) {
-            // Enter is held even with nothing to choose, since a send is never what it means here.
+        else if ((event.key === "Enter" || event.key === "Tab") && (count > 0 || isAwaiting)) {
             event.preventDefault();
             event.stopPropagation();
             const row = count > 0 ? rows.value[activeIndex.value] : undefined;
             if (row) {
                 choose(row);
             }
-            else if (isAwaiting) {
-                isChoicePending = true;
+            else {
+                // Held down, the key repeats; the press itself is the one that waits.
+                pending ??= event;
             }
         }
     }
@@ -399,7 +414,7 @@
     function opened(): void {
         isShown = true;
         isChosen.value = false;
-        isChoicePending = false;
+        pending = null;
         lastRows.value = rows.value.length > 0 ? rows.value : [];
         activeIndex.value = 0;
         markTarget();
@@ -410,6 +425,7 @@
     /** Ends an opening: its keys no longer listened for, the editor collapsed and the popover closed. */
     function closed(): void {
         isShown = false;
+        pending = null;
         window.removeEventListener("keydown", onKeydown, true);
         unmarkTarget();
         pop.close();
@@ -433,19 +449,23 @@
 
     // A keyboard suggestion, paste or caret move can change the query without a key.
     watch(() => props.query, () => {
-        isChoicePending = false;
+        pending = null;
     }, { flush: "sync" });
 
-    // The answer an Enter waited for has come: its first row is chosen, or nothing when it found nobody.
+    // The answer a key waited for has come: its first row is chosen, or an Enter is the box's.
     watch([rows, () => props.isAwaitingAnswer, () => props.isAwaitingFirstAnswer], () => {
-        if (!isChoicePending || props.isAwaitingAnswer || props.isAwaitingFirstAnswer) {
+        if (!pending || props.isAwaitingAnswer || props.isAwaitingFirstAnswer) {
             return;
         }
 
-        isChoicePending = false;
+        const key = pending;
+        pending = null;
         const row = rows.value[0];
         if (row) {
             choose(row);
+        }
+        else if (key.key === "Enter") {
+            emit("enter", key);
         }
     });
 
