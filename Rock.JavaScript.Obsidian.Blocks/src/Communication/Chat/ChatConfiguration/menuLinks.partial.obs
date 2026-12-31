@@ -95,7 +95,7 @@
     /** The one library chat draws icons from. Rock knows a library by the address of its list. */
     const tablerLibrary = ["/Assets/Icons/Libraries/tabler-icons.json"];
 
-    const help = "Up to 5, shown in this order when someone presses their own name in chat. An address is a page of this Rock, such as /leaderboard, or starts with https://. Only people who may view a page of this Rock see its link. With no icon chosen, a link shows the plain one.";
+    const help = "Up to 5, shown in this order when someone presses their own name in chat. An address is a page of this Rock, such as /leaderboard, or starts with https://. Only people who may view a page of this Rock see its link, and a link to the leaderboard on chat's own site shows only while Chat Points is on. With no icon chosen, a link shows the plain one.";
 
     const props = defineProps({
         modelValue: {

@@ -727,7 +727,7 @@ SELECT COALESCE(
                 IsMissedEmailEnabled = configuration.IsMissedEmailEnabled,
                 IsAiConnectionAllowed = configuration.IsAiConnectionAllowed,
                 ViewProfileAddress = configuration.ViewProfileAddress,
-                MenuLinks = ( configuration.MenuLinks ?? new List<ChatMenuLink>() )
+                MenuLinks = ChatMenuLink.OrShipped( configuration.MenuLinks )
                     .Select( link => new ChatMenuLinkBag { Title = link.Title, Url = link.Url, IconCssClass = link.IconCssClass } )
                     .ToList(),
                 PointsIcon = ToListItem( configuration.PointsIconGuid ),

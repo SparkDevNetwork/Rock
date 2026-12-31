@@ -18,6 +18,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
+using Rock.Communication.Chat.Platform.Shipped;
+using Rock.Data;
 using Rock.Model;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 
@@ -64,6 +66,27 @@ namespace Rock.Communication.Chat.Platform.Configuration
         public string IconCssClass { get; set; }
 
         /// <summary>
+        /// The church's links: those it saved, which may be none, or the one chat ships where it never
+        /// saved any.
+        /// </summary>
+        /// <param name="stored">The links as stored, or null where none were ever saved.</param>
+        /// <param name="context">The context to read the page chat ships with, or null for one of its own.</param>
+        /// <returns>The links, never null.</returns>
+        internal static List<ChatMenuLink> OrShipped( List<ChatMenuLink> stored, RockContext context = null )
+        {
+            if ( stored != null )
+            {
+                return stored;
+            }
+
+            var address = ChatAddress.Url( new ChatLink { Page = ChatAddress.LeaderboardPage( context ) } );
+
+            return address == null
+                ? new List<ChatMenuLink>()
+                : new List<ChatMenuLink> { new ChatMenuLink { Title = "Leaderboard", Url = address, IconCssClass = "ti ti-trophy" } };
+        }
+
+        /// <summary>
         /// Says why these links cannot be saved.
         /// </summary>
         /// <param name="links">The links as typed, or null for none.</param>
@@ -86,22 +109,28 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <summary>
         /// The links one person is shown: those stored well, that lead nowhere the person may not go.
         /// </summary>
-        /// <param name="links">The links as stored, or null for none.</param>
+        /// <param name="links">The links as stored, or null where none were ever saved.</param>
         /// <param name="viewer">The person whose menu it is.</param>
+        /// <param name="context">The context to read the page chat ships with, or null for one of its own.</param>
         /// <returns>The links in the order the church gave them.</returns>
-        internal static List<ChatMenuLinkBag> Read( IEnumerable<ChatMenuLink> links, Person viewer )
+        internal static List<ChatMenuLinkBag> Read( List<ChatMenuLink> links, Person viewer, RockContext context = null )
         {
-            var stored = ( links ?? Enumerable.Empty<ChatMenuLink>() )
+            var leaderboardId = ChatAddress.LeaderboardPage( context )?.Id;
+            var stored = OrShipped( links, context )
                 .Take( MaxLinks )
                 .Where( link => link != null && IsTitleAllowed( link.Title ) )
                 .ToList();
 
             return stored
-                .Zip( ChatLinkAddress.ReadAll( stored.Select( link => (link.Url, ( IDictionary<string, string> ) null) ), viewer ), ( link, url ) => new ChatMenuLinkBag
+                .Zip( ChatLinkAddress.ReadAll( stored.Select( link => (link.Url, ( IDictionary<string, string> ) null) ), viewer ), ( link, read ) => new ChatMenuLinkBag
                 {
                     Title = link.Title.Trim(),
-                    Url = url,
-                    IconCssClass = ReadIcon( link.IconCssClass )
+                    Url = read.Url,
+                    IconCssClass = ReadIcon( link.IconCssClass ),
+
+                    // Known by the page it opens, so it holds whatever staff call it or however they write
+                    // its address.
+                    IsForPoints = leaderboardId.HasValue && read.PageIds.Contains( leaderboardId.Value )
                 } )
                 .Where( link => link.Url != null )
                 .ToList();

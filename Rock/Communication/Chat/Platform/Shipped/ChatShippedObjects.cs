@@ -168,6 +168,11 @@ namespace Rock.Communication.Chat.Platform.Shipped
                     Remember( woken, ChatAddress.LoginRouteGuid.AsGuid() );
                 }
 
+                if ( !woken.Contains( ChatAddress.LeaderboardRouteGuid.AsGuid() ) && ChatAddress.ReserveLeaderboard( context ) != null )
+                {
+                    Remember( woken, ChatAddress.LeaderboardRouteGuid.AsGuid() );
+                }
+
                 context.SaveChanges();
 
                 stored.WokenObjectGuids = woken;
@@ -292,7 +297,7 @@ namespace Rock.Communication.Chat.Platform.Shipped
         /// </summary>
         private static void ReportMissing( RockContext context )
         {
-            var pages = _menuPages.Concat( new[] { SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid(), ChatAddress.ChatPageGuid.AsGuid(), ChatAddress.LoginPageGuid.AsGuid() } ).ToList();
+            var pages = _menuPages.Concat( new[] { SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid(), ChatAddress.ChatPageGuid.AsGuid(), ChatAddress.LoginPageGuid.AsGuid(), ChatAddress.LeaderboardPageGuid.AsGuid() } ).ToList();
             var found = new PageService( context ).Queryable().Where( p => pages.Contains( p.Guid ) ).Select( p => p.Guid ).ToList();
             var missing = pages.Except( found ).ToList();
 

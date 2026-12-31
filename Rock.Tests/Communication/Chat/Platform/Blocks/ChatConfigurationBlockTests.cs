@@ -23,6 +23,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Model;
+using Rock.Tests.Shared.TestFramework;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration;
 using Rock.ViewModels.Blocks.Communication.Chat.ChatShell;
 using Rock.ViewModels.Utility;
@@ -39,6 +40,23 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
     public class ChatConfigurationBlockTests
     {
         private const string PrivateKey = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"kid-1\",\"d\":\"secret-part\"}";
+
+        private TestHelper.RockAppScope _scope;
+
+        /// <summary>
+        /// A Rock with nothing in it, where chat's own pages are looked for.
+        /// </summary>
+        [TestInitialize]
+        public void TestInitialize()
+        {
+            _scope = TestHelper.CreateScopedRockApp();
+        }
+
+        [TestCleanup]
+        public void TestCleanup()
+        {
+            _scope.Dispose();
+        }
 
         #region What the browser is sent
 

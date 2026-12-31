@@ -122,7 +122,67 @@ WHERE s.[Guid] = '{AddChatSite.SiteGuid}' AND s.[Theme] = 'RockChatFullWindow' A
         }
     }
 
+    [TestMethod]
+    public void OnANewRockTheLeaderboardHasAPageOfChatsSiteAndNoAddress()
+    {
+        using var scene = new Scene();
+
+        Assert.AreEqual( 1, scene.LeaderboardPages() );
+        Assert.AreEqual( 0, scene.Count( $"[PageRoute] r JOIN [Page] p ON p.[Id] = r.[PageId] WHERE p.[Guid] = '{AddChatLeaderboardPage.PageGuid}'" ) );
+    }
+
+    [TestMethod]
+    public void WhoMayViewTheLeaderboardFollowsChatsPage()
+    {
+        using var context = new RockContext();
+        var chat = PageCache.Get( new Guid( AddChatSite.ChatPageGuid ) );
+        var leaderboard = PageCache.Get( new Guid( AddChatLeaderboardPage.PageGuid ) );
+        var person = new PersonService( context ).Queryable().First( p => !p.IsSystem );
+
+        Assert.IsTrue( leaderboard.IsAuthorized( Authorization.VIEW, person ) );
+        Assert.IsFalse( leaderboard.IsAuthorized( Authorization.VIEW, null ), "nobody signed in" );
+
+        var rule = new Auth { EntityTypeId = EntityTypeCache.Get<Page>().Id, EntityId = chat.Id, Order = -1, Action = Authorization.VIEW, AllowOrDeny = "D", SpecialRole = SpecialRole.AllUsers };
+        var rules = new AuthService( context );
+        rules.Add( rule );
+        context.SaveChanges();
+        Authorization.Clear();
+        try
+        {
+            Assert.IsFalse( leaderboard.IsAuthorized( Authorization.VIEW, person ), "whom staff shut out of chat's page" );
+        }
+        finally
+        {
+            rules.Delete( rule );
+            context.SaveChanges();
+            Authorization.Clear();
+        }
+    }
+
     #endregion A new Rock
+
+    #region An update that brings the leaderboard
+
+    [TestMethod]
+    public void AChatSiteWithoutTheLeaderboardIsGivenItOnceAndWhatStaffChangedStays()
+    {
+        using var scene = new Scene();
+        scene.RemoveLeaderboardPage();
+        Assert.AreEqual( 0, scene.LeaderboardPages() );
+
+        scene.AddLeaderboard();
+        Assert.AreEqual( 1, scene.LeaderboardPages() );
+
+        scene.Migration.Sql( $@"
+UPDATE [Page] SET [PageTitle] = 'Kudos', [IncludeAdminFooter] = 0 WHERE [Guid] = '{AddChatLeaderboardPage.PageGuid}';
+DELETE FROM [Block] WHERE [Guid] = '{AddChatLeaderboardPage.BlockGuid}';" );
+        var changed = scene.LeaderboardPage();
+
+        scene.AddLeaderboard();
+        Assert.AreEqual( changed, scene.LeaderboardPage(), "a second run changes nothing" );
+    }
+
+    #endregion An update that brings the leaderboard
 
     #region An organization's own page at /chat
 
@@ -447,6 +507,37 @@ UPDATE [AIAgent] SET [Instructions] = 'Ours', [ModifiedDateTime] = GETDATE() WHE
             new TurnMissedChatEmailsOff { Connection = _connection, Transaction = _transaction }.Up();
         }
 
+        public void AddLeaderboard()
+        {
+            new AddChatLeaderboardPage { Connection = _connection, Transaction = _transaction }.Up();
+        }
+
+        /// <summary>
+        /// How many pages are as the update makes the leaderboard's: on chat's site, under chat's page,
+        /// in no menu, with the block on it and no rule of its own.
+        /// </summary>
+        public int LeaderboardPages()
+        {
+            return Count( $@"[Page] p JOIN [Page] c ON c.[Id] = p.[ParentPageId] JOIN [Layout] l ON l.[Id] = p.[LayoutId] JOIN [Site] s ON s.[Id] = l.[SiteId] AND s.[Id] = p.[SiteId]
+JOIN [Block] b ON b.[PageId] = p.[Id] AND b.[Zone] = 'Main' JOIN [BlockType] t ON t.[Id] = b.[BlockTypeId]
+WHERE p.[Guid] = '{AddChatLeaderboardPage.PageGuid}' AND c.[Guid] = '{AddChatSite.ChatPageGuid}' AND s.[Guid] = '{AddChatSite.SiteGuid}' AND t.[Guid] = '{AddChatLeaderboardPage.BlockTypeGuid}'
+    AND p.[PageTitle] = 'Leaderboard' AND p.[AllowIndexing] = 0 AND p.[DisplayInNavWhen] = {( int ) DisplayInNavWhen.Never}
+    AND NOT EXISTS (SELECT 1 FROM [Auth] a WHERE a.[EntityId] = p.[Id] AND a.[EntityTypeId] = (SELECT [Id] FROM [EntityType] WHERE [Name] = 'Rock.Model.Page'))" );
+        }
+
+        public string LeaderboardPage()
+        {
+            return Rows( $"SELECT p.*, (SELECT * FROM [Block] b WHERE b.[PageId] = p.[Id] FOR JSON PATH) AS [Blocks] FROM [Page] p WHERE p.[Guid] = '{AddChatLeaderboardPage.PageGuid}'" );
+        }
+
+        public void RemoveLeaderboardPage()
+        {
+            Migration.Sql( $@"
+DECLARE @PageId int = (SELECT [Id] FROM [Page] WHERE [Guid] = '{AddChatLeaderboardPage.PageGuid}');
+DELETE FROM [Block] WHERE [PageId] = @PageId;
+DELETE FROM [Page] WHERE [Id] = @PageId;" );
+        }
+
         public int Count( string from )
         {
             return ( int ) Migration.SqlScalar( "SELECT COUNT(*) FROM " + from );
@@ -563,6 +654,7 @@ UPDATE [Site] SET [DefaultPageId] = (SELECT [Id] FROM [Page] WHERE [Guid] = '{Ow
             Migration.Sql( $@"
 DECLARE @PageId int = (SELECT [Id] FROM [Page] WHERE [Guid] = '{AddChatSite.ChatPageGuid}');
 UPDATE [Site] SET [DefaultPageId] = NULL WHERE [DefaultPageId] = @PageId;
+UPDATE [Page] SET [ParentPageId] = NULL WHERE [ParentPageId] = @PageId;
 DELETE FROM [Auth] WHERE [EntityId] = @PageId AND [EntityTypeId] = (SELECT [Id] FROM [EntityType] WHERE [Name] = 'Rock.Model.Page');
 DELETE FROM [Block] WHERE [PageId] = @PageId;
 DELETE FROM [Page] WHERE [Id] = @PageId;" );

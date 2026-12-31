@@ -221,6 +221,60 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
         }
 
         [TestMethod]
+        public void TheLeaderboardHasAnAddressOnceChatIsOnAndKeepsIt()
+        {
+            InATransaction( scene =>
+            {
+                Assert.AreEqual( "", scene.LeaderboardRoutes() );
+
+                scene.TurnOn();
+                Assert.AreEqual( "chat/leaderboard", scene.LeaderboardRoutes() );
+                Assert.AreEqual( 1, scene.Count( "[PageRoute] WHERE [Guid] = @p0 AND [IsGlobal] = 1", ChatAddress.LeaderboardRouteGuid ), "it answers on every domain" );
+
+                scene.TurnOff();
+                Assert.AreEqual( "chat/leaderboard", scene.LeaderboardRoutes() );
+
+                Assert.IsNull( scene.ChangeAddress( "community" ) );
+                Assert.AreEqual( "chat/leaderboard", scene.LeaderboardRoutes(), "links that staff saved go on working" );
+            } );
+        }
+
+        [TestMethod]
+        public void WhereChatIsOnAlreadyTheLeaderboardsAddressComesAtTheNextStartAndOnlyOnce()
+        {
+            InATransaction( scene =>
+            {
+                scene.TurnOn();
+                scene.Context.Database.ExecuteSqlCommand( "DELETE FROM [PageRoute] WHERE [Guid] = @p0", ChatAddress.LeaderboardRouteGuid );
+                ChatPlatformConfigurationService.Change( scene.Context, stored => stored.WokenObjectGuids.Remove( ChatAddress.LeaderboardRouteGuid.AsGuid() ) );
+
+                ChatShippedObjects.Reconcile( scene.Context );
+                Assert.AreEqual( "chat/leaderboard", scene.LeaderboardRoutes() );
+
+                scene.Context.Database.ExecuteSqlCommand( "DELETE FROM [PageRoute] WHERE [Guid] = @p0", ChatAddress.LeaderboardRouteGuid );
+                ChatShippedObjects.Reconcile( scene.Context );
+                Assert.AreEqual( "", scene.LeaderboardRoutes(), "staff took it away" );
+            } );
+        }
+
+        [TestMethod]
+        [DataRow( "chat/leaderboard", "rock-chat/leaderboard", DisplayName = "the same address" )]
+        [DataRow( "chat/{Slug}", "rock-chat/leaderboard", DisplayName = "one that answers there" )]
+        [DataRow( "leaderboard", "chat/leaderboard", DisplayName = "an organization's own /leaderboard" )]
+        public void TheLeaderboardTakesNobodysAddress( string held, string expected )
+        {
+            InATransaction( scene =>
+            {
+                scene.Hold( held, false );
+
+                scene.TurnOn();
+
+                Assert.AreEqual( expected, scene.LeaderboardRoutes() );
+                Assert.AreEqual( 1, scene.Count( "[PageRoute] WHERE [Route] = @p0", held ), "the other page keeps its address" );
+            } );
+        }
+
+        [TestMethod]
         public void AJobStaffDeletedStaysDeleted()
         {
             InATransaction( scene =>
@@ -899,6 +953,11 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
                 return Text( "SELECT STRING_AGG( r.[Route], ', ' ) WITHIN GROUP ( ORDER BY r.[Route] ) FROM [PageRoute] r JOIN [Page] p ON p.[Id] = r.[PageId] WHERE p.[Guid] IN ( @p0, @p1 )", ChatAddress.ChatPageGuid, ChatAddress.LoginPageGuid );
             }
 
+            public string LeaderboardRoutes()
+            {
+                return Text( "SELECT STRING_AGG( r.[Route], ', ' ) FROM [PageRoute] r JOIN [Page] p ON p.[Id] = r.[PageId] WHERE p.[Guid] = @p0", ChatAddress.LeaderboardPageGuid );
+            }
+
             public string ChangeAddress( string route )
             {
                 return ChatAddress.Change( route, new ChatPlatformConfiguration(), Context );
@@ -916,7 +975,8 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
                     Text( "SELECT CAST( ( SELECT [Guid], [DisplayInNavWhen] FROM [Page] WHERE [Guid] IN ( @p0, @p1, @p2 ) ORDER BY [Guid] FOR JSON PATH ) AS NVARCHAR(MAX) )", Reports, Bots, ConfigurationPage ),
                     Text( "SELECT CAST( ( SELECT a.[Guid], a.[Order], a.[AllowOrDeny], a.[SpecialRole], a.[GroupId] FROM [Auth] a JOIN [AIAgent] g ON g.[Id] = a.[EntityId] AND a.[EntityTypeId] = @p0 WHERE g.[Guid] = @p1 ORDER BY a.[Order], a.[Guid] FOR JSON PATH ) AS NVARCHAR(MAX) )", EntityTypeCache.GetId<AIAgent>(), ChatAiAccess.AppAgentGuid ),
                     Text( "SELECT CAST( ( SELECT [DefaultPageRouteId], [LoginPageRouteId] FROM [Site] WHERE [Guid] = @p0 FOR JSON PATH ) AS NVARCHAR(MAX) )", ChatAddress.SiteGuid ),
-                    Routes() );
+                    Routes(),
+                    LeaderboardRoutes() );
             }
 
             public void AssertAsleep( bool areAddressesKept = false, bool? isConfigurationShown = null )

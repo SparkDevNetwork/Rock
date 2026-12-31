@@ -415,7 +415,7 @@ namespace Rock.Communication.Chat.Platform.Session
                 // Offered only where it would answer: without Rock's AI service its page can only say
                 // that there is none.
                 AiAssistantUrl = isAiHidden || !AgentProviderContainer.IsReady() ? null : ChatAiAccess.ReadAssistantUrl( person, rockContext ),
-                MenuLinks = ChatMenuLink.Read( configuration.MenuLinks, person ),
+                MenuLinks = ChatMenuLink.Read( configuration.MenuLinks, person, rockContext ),
                 PointIconUrl = ChatPointsIcon.UrlOf( configuration.PointsIconGuid )
             };
         }

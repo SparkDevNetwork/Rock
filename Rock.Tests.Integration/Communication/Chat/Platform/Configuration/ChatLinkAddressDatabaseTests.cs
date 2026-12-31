@@ -28,9 +28,11 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Doors;
+using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Model;
 using Rock.Tests.Integration.Communication.Chat.Platform.Doors;
+using Rock.Tests.Integration.Communication.Chat.Platform.Sync;
 using Rock.Tests.Integration.TestFramework.Database;
 using Rock.Web;
 using Rock.Web.Cache;
@@ -209,6 +211,84 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
                 AssertLookups( 1, () => Assert.AreEqual( 40, ProfilesGiven( "/chat-test-one?id={PersonId}" ) ) );
                 AssertLookups( 1, () => Assert.AreEqual( 40, ProfilesGiven( "/{PersonId}" ) ) );
                 AssertLookups( 0, () => Assert.AreEqual( 40, ProfilesGiven( "https://elsewhere.example/{PersonGuid}" ) ) );
+            }
+        }
+
+        /// <summary>
+        /// Chat ships one link, to its leaderboard, for as long as nobody saved the links.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void TheLinkChatShips_IsThereUntilTheLinksAreSaved_AndStaysGoneOnceDeleted()
+        {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var plain = new PersonService( rockContext ).Get( scene.AddChatPerson( "Plain" ) );
+
+                // The scene turned chat on, which gave the page its address. Rock registers it as at a start.
+                PageRouteService.RefreshRouteTable();
+
+                string Shown() => string.Join( ", ", ChatPlatformConfigurationService.ToConfigurationBag( ChatPlatformConfigurationService.Read() ).MenuLinks.Select( l => $"{l.Title}|{l.Url}|{l.IconCssClass}" ) );
+                string Given() => string.Join( ", ", ChatMenuLink.Read( ChatPlatformConfigurationService.Read().MenuLinks, plain ).Select( l => $"{l.Title}|{l.Url}|{l.IsForPoints}" ) );
+                void Save( string name, params ChatMenuLink[] links ) => ChatPlatformConfigurationService.SaveChurchSettings( new ChatPlatformConfiguration { MenuLinks = links.ToList(), AreGifsEnabled = true }, new[] { name } );
+
+                Assert.AreEqual( "Leaderboard|/chat/leaderboard|ti ti-trophy", Shown() );
+                Assert.AreEqual( "Leaderboard|/chat/leaderboard|True", Given() );
+
+                Save( "areGifsEnabled" );
+                Assert.IsNull( ChatPlatformConfigurationService.Read().MenuLinks );
+                Assert.AreEqual( "Leaderboard|/chat/leaderboard|ti ti-trophy", Shown(), "another setting was saved" );
+
+                Save( "menuLinks" );
+                Assert.AreEqual( "", Shown() + Given(), "deleted" );
+                Save( "areGifsEnabled" );
+                Assert.AreEqual( "", Shown() + Given(), "and another setting saved since" );
+
+                Save( "menuLinks", new ChatMenuLink { Title = "Kudos", Url = "/CHAT/Leaderboard?a=b" }, new ChatMenuLink { Title = "Handbook", Url = "/Content/handbook.pdf" } );
+                Assert.AreEqual( "Kudos|/CHAT/Leaderboard?a=b|True, Handbook|/Content/handbook.pdf|False", Given(), "it is known by the page, whatever staff write" );
+            }
+        }
+
+        /// <summary>
+        /// Whom staff shut out of chat's page may not view the leaderboard under it, and is given no link.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        public void TheLinkChatShips_IsGivenOnlyToThoseWhoMayViewThePage_AndAsksTheDatabaseNothing()
+        {
+            using ( ChatSyncProjectionFixture.KeepRouteTable() )
+            using ( var scene = new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                var plain = new PersonService( rockContext ).Get( scene.AddChatPerson( "Plain" ) );
+                PageRouteService.RefreshRouteTable();
+
+                // What is read once and then cached is not what is counted.
+                Assert.AreEqual( 1, ChatMenuLink.Read( null, plain ).Count );
+                var queries = new List<string>();
+                using ( new CountingCommands( queries.Add ) )
+                {
+                    Assert.AreEqual( 1, ChatMenuLink.Read( null, plain ).Count );
+                }
+
+                Assert.AreEqual( "", string.Join( Environment.NewLine, queries ) );
+                Assert.AreEqual( 0, ChatMenuLink.Read( null, null ).Count, "nobody signed in" );
+
+                new AuthService( rockContext ).Add( new Auth
+                {
+                    EntityTypeId = EntityTypeCache.Get<Page>().Id,
+                    EntityId = PageCache.Get( ChatAddress.ChatPageGuid.AsGuid() ).Id,
+                    Order = -1,
+                    Action = Rock.Security.Authorization.VIEW,
+                    AllowOrDeny = "D",
+                    SpecialRole = SpecialRole.AllUsers
+                } );
+                rockContext.SaveChanges();
+                Rock.Security.Authorization.Clear();
+
+                Assert.AreEqual( 0, ChatMenuLink.Read( null, plain ).Count );
             }
         }
 
