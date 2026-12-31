@@ -1065,6 +1065,26 @@ describe("the thread's read position", () => {
         expect(threads.state.thread).toBeNull();
     });
 
+    // A page can die before it leaves the thread, and the person's own words must not come back
+    // as unread to them.
+    test("is saved as the person's own newest reply is seen, once, and leaving sends nothing more", async () => {
+        const harness = await setup();
+        harness.answers.chat_get_thread_history = [threadAnswer(root(40), [reply(43, 40, { person_alias_guid: me }), reply(42, 40), reply(41, 40, { person_alias_guid: me })], { read_cursor: 40 })];
+        await harness.threads.openThread(channel, 40);
+        const saved = (): unknown[] => harness.callsTo("chat_mark_thread_read").map(c => c.args.p_message_id);
+
+        harness.threads.seen(41);
+        harness.threads.seen(42);
+        expect(saved()).toEqual([]);
+
+        harness.threads.seen(43);
+        expect(saved()).toEqual([43]);
+
+        await settle();
+        await harness.threads.closeThread();
+        expect(saved()).toEqual([43]);
+    });
+
     // The replies above and below the one a link names were never on screen.
     test("after a jump moves only over replies read on from the first unread, until the newest is seen", async () => {
         const saved = async (readCursor: number | null, seen: number[]): Promise<unknown[]> => {

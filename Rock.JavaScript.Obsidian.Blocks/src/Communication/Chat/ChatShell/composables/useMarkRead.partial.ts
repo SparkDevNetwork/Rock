@@ -17,7 +17,8 @@
 // The read position, a conversation's and an open thread's alike. It is the busiest write chat
 // has, so it is saved on events only and never on a timer: when the person leaves the
 // conversation or thread, when the tab or app goes to the background or the window loses focus,
-// and when the page closes. What is saved is the newest message that was actually on screen, and
+// and when the page closes; an open thread's also as the person's own reply comes on screen as its
+// newest, stored. What is saved is the newest message that was actually on screen, and
 // nothing is sent when nothing newer was seen since the last save. A person who sits in a busy
 // channel writes nothing until they leave it.
 //

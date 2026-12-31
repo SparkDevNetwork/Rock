@@ -1308,7 +1308,15 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
             return load.done;
         },
 
-        seen: reader.seen,
+        // The person's own newest reply on screen, stored, is the thread read to its end: saved at
+        // once rather than on leaving, so a page that dies first never leaves their own words unread.
+        seen: (messageId: number): void => {
+            reader.seen(messageId);
+            const newest = state.thread?.replies[state.thread.replies.length - 1];
+            if (newest?.id === messageId && isOwnMessage(newest, me)) {
+                void reader.flush();
+            }
+        },
 
         jumped: (): void => reader.jumped(() => heldRows(state.thread?.replies ?? [], state.thread?.hasMore ?? false, state.thread?.readCursor ?? null, dependencies.personAliasGuid)),
 
