@@ -1921,7 +1921,8 @@ namespace Rock.Communication.Chat.Platform.Doors
 
         /// <summary>
         /// Which of some rooms a person may see now: those they are in, and those everyone sees,
-        /// but none they are banned from and none that is no longer in chat.
+        /// but none they are banned from and none that is no longer in chat. Somebody on the Chat Ban
+        /// List may see none, though the projection still states the rooms they are in.
         /// </summary>
         /// <param name="rockContext">The context read in.</param>
         /// <param name="configuration">The church's chat settings.</param>
@@ -1939,6 +1940,11 @@ namespace Rock.Communication.Chat.Platform.Doors
             }
 
             var projection = ChatPlatformSyncHelper.ReadScopedProjection( rockContext, configuration, changes );
+            if ( projection.People.TryGetValue( personId, out var person ) && person?.IsGloballyBanned == true )
+            {
+                return new HashSet<Guid>();
+            }
+
             var rows = projection.Members.Where( m => m.PersonId == personId ).ToLookup( m => m.ChannelGuid );
 
             return new HashSet<Guid>( channelGuids.Where( g => projection.Channels.TryGetValue( g, out var channel )

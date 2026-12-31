@@ -96,6 +96,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// Somebody put on the Chat Ban List after the platform had queued their email reads no more of
+        /// chat, a public channel included, and their memberships stay as they were.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void NothingGoesToSomebodyOnTheChatBanList( bool isPublic )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Doors.Fixture.AddMember( scene.Room, scene.Ada );
+                var room = isPublic ? scene.Doors.Fixture.AddChannel( scene.Doors.Fixture.SharedGroupTypeId, "Announcements" ) : scene.Room;
+                Assert.IsNotNull( scene.EmailFor( scene.Missed( room, "channel" ) ), "the scene: before the ban the email goes" );
+
+                scene.Doors.AddToBanList( scene.Ada );
+
+                Assert.IsNull( scene.EmailFor( scene.Missed( room, "channel" ) ) );
+                Assert.AreEqual( 2, scene.Acknowledged, "and its event is done" );
+            }
+        }
+
+        /// <summary>
         /// The rooms the person may still see are told as before.
         /// </summary>
         [TestMethod]
