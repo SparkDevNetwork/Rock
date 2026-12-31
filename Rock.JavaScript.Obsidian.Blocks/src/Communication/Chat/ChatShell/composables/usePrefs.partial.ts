@@ -538,6 +538,23 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
         return result.ok ? { isSaved: true, data: result.data } : { isSaved: false, failure: refusalWords(result.error) };
     }
 
+    /**
+     * What a star or a hide sends: the keys the choice is about, and any other the room shows
+     * that is not known saved, which a change it took the place of had set. A key the person did
+     * not change is left out, which the platform reads as unchanged, so this page's older reading
+     * of it never undoes what another of their pages saved.
+     *
+     * @param choice The keys the choice is about.
+     * @param shown The room's whole star and hide, as it shows them now.
+     * @param saved The same as last known saved.
+     *
+     * @returns The patch.
+     */
+    function sidebarPatch(choice: RowPrefs, shown: Record<"is_favorite" | "hidden", boolean>, saved: RowPrefs): Record<string, boolean> {
+        const keys = (["is_favorite", "hidden"] as const).filter(key => key in choice || shown[key] !== saved[key]);
+        return Object.fromEntries(keys.map(key => [key, shown[key]]));
+    }
+
     /** One of the person's own switches through the save rule. */
     function saveMe(key: MeKey, value: boolean, ask: () => Promise<SaveOutcome>): Promise<void> {
         const field = meFields[key];
@@ -672,9 +689,10 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 return;
             }
 
-            // starring a hidden room brings it back, in the same one save
+            // A favorite is in the list, so starring a hidden room brings it back in the same one
+            // save; asked for whatever this page shows, as another may have hidden it since.
             const isUnhiding = isStarred && row.hidden === true;
-            const patch: Record<string, boolean> = isUnhiding ? { is_favorite: true, hidden: false } : { is_favorite: isStarred };
+            const choice = isStarred ? { is_favorite: true, hidden: false } : { is_favorite: false };
             const notes = room(channelId).notes;
             delete notes.star;
             delete notes.hide;
@@ -682,15 +700,15 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 notes.star = { kind: "info", text: "Added to favorites, so it's back in your list." };
             }
 
-            // Star and hide are one save's two halves, so they share one newest, and each save asks
-            // for both: the newest then lands what is shown whatever an older one still out does.
+            // Star and hide are one save's two halves, so they share one newest, which asks for all
+            // that is shown and not yet saved: it lands that whatever an older one still out does.
             const was = { is_favorite: row.is_favorite, hidden: row.hidden ?? false };
-            const value = { ...was, ...patch };
+            const value = { ...was, ...choice };
             await save<RowPrefs>(`${channelId}:sidebar`, {
                 was,
                 value,
                 show: shown => dependencies.channels.applyPrefs(channelId, shown),
-                ask: () => askRoom(channelId, value),
+                ask: saved => askRoom(channelId, sidebarPatch(choice, value, saved)),
                 refused: failure => {
                     delete notes.hide;
                     notes.star = refusalNote(failure, () => prefs.setStarred(channelId, isStarred, false));
@@ -704,9 +722,9 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 return;
             }
 
-            // hiding a starred room takes it out of Favorites, in the same one save
+            // hiding a starred room takes it out of Favorites, in the same one save, as starring brings one back
             const isUnstarring = isHidden && row.is_favorite === true;
-            const patch: Record<string, boolean> = isUnstarring ? { hidden: true, is_favorite: false } : { hidden: isHidden };
+            const choice = isHidden ? { is_favorite: false, hidden: true } : { hidden: false };
             const notes = room(channelId).notes;
             delete notes.star;
             delete notes.hide;
@@ -724,12 +742,12 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             }
 
             const was = { is_favorite: row.is_favorite, hidden: row.hidden ?? false };
-            const value = { ...was, ...patch };
+            const value = { ...was, ...choice };
             await save<RowPrefs>(`${channelId}:sidebar`, {
                 was,
                 value,
                 show: shown => dependencies.channels.applyPrefs(channelId, shown),
-                ask: () => askRoom(channelId, value),
+                ask: saved => askRoom(channelId, sidebarPatch(choice, value, saved)),
                 refused: failure => {
                     delete notes.star;
                     notes.hide = refusalNote(failure, () => prefs.setHidden(channelId, isHidden));

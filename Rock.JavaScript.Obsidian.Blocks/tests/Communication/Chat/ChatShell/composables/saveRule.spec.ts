@@ -110,6 +110,22 @@ describe("one save of a setting at a time", () => {
         expect(s.rule.isOut("status")).toBe(false);
     });
 
+    test("each ask is told the value last known saved, under an owner's lock too", async () => {
+        const s = setup();
+        const told: string[] = [];
+        const ask = async (saved: string): Promise<SaveOutcome> => {
+            told.push(saved);
+            return { isSaved: true };
+        };
+        const before = s.shown.value;
+
+        void s.rule.save("status", s.change("busy", { ask }));
+        void s.rule.save("status", s.change("auto", { ask, exclusive: run => run() }));
+        await settle();
+
+        expect(told).toEqual([before, "busy"]);
+    });
+
     test("of three quick changes only the newest is asked after the first, the skipped one resolving false without asking", async () => {
         const s = setup();
 

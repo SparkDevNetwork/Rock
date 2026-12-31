@@ -1209,10 +1209,24 @@ describe("the person's own preferences", () => {
 
         // the platform's sidebar leaves a hidden room out
         s.setSidebar([row(one)]);
-        expect(s.rows.map(r => r.channel_id)).toEqual([one, two]);
+        expect(s.listed.map(r => r.channel_id)).toEqual([one, two]);
 
         s.setActive(one);
-        expect(s.rows.map(r => r.channel_id)).toEqual([one]);
+        expect(s.listed.map(r => r.channel_id)).toEqual([one]);
+    });
+
+    test("a hide put back after another conversation opened lists the room again, and the next list without it lets it go", () => {
+        const { store: s } = store();
+        s.setActive(two);
+        s.applyPrefs(two, { hidden: true });
+        s.setActive(one);
+
+        s.applyPrefs(two, { hidden: false });
+        expect(s.listed.map(r => r.channel_id)).toEqual([one, two]);
+
+        s.applyPrefs(two, { hidden: true });
+        s.setSidebar([row(one)]);
+        expect(s.rowOf(two)).toBeUndefined();
     });
 
     test("a room shown again before another opens stays", () => {

@@ -458,6 +458,17 @@ describe("star and hide", () => {
         expect(s.prefs.roomOf(team).notes.hide).toEqual({ kind: "info", text: "Hidden. It leaves your list when you open another conversation." });
     });
 
+    // Another tab may have hidden the room since this one read it: a key the person did not change
+    // would write this tab's older reading of it back.
+    test("taking a room out of favorites says nothing of hidden, and unhiding nothing of favorite", async () => {
+        const s = setup([sidebarRow(team, { is_favorite: true }), sidebarRow(prayer, { hidden: true })]);
+
+        void s.prefs.setStarred(team, false, false);
+        void s.prefs.setHidden(prayer, false);
+
+        expect(s.prefCalls.map(c => JSON.stringify(c.changes))).toEqual(["{\"is_favorite\":false}", "{\"hidden\":false}"]);
+    });
+
     // The platform reads a key left out of the patch as unchanged, so the bytes sent are what
     // matters, not the object: toEqual would pass an undefined favorite that the wire drops.
     test("a hide and a star send the row's star and hidden both, by value, on the wire", async () => {
@@ -499,6 +510,32 @@ describe("star and hide", () => {
         expect(rowOf(s, team)?.hidden).toBeFalsy();
         // The note said with the change gives way to the refusal.
         expect(s.prefs.roomOf(team).notes.hide).toEqual({ kind: "error", text: readOnlySentence });
+    });
+
+    test("a hide refused after another conversation opened puts the room back in the list, a favorite as before", async () => {
+        const s = setup([sidebarRow(team, { is_favorite: true }), sidebarRow(prayer, { name: "Prayer" })]);
+        s.channels.setActive(team);
+
+        void s.prefs.setHidden(team, true, true);
+        s.channels.setActive(prayer);
+        expect(s.channels.listed.map(row => row.channel_id)).toEqual([prayer]);
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+
+        expect(s.channels.listed.map(row => row.channel_id)).toEqual([team, prayer]);
+        expect(rowOf(s, team)).toMatchObject({ is_favorite: true, hidden: false });
+    });
+
+    test("a list read while a hide is out leaves the room hidden after another conversation opened", async () => {
+        const s = setup();
+        s.channels.setActive(team);
+        void s.prefs.setHidden(team, true);
+        s.channels.setActive(prayer);
+
+        // read before the hide reached the platform
+        s.prefs.setRooms([sidebarRow(team), sidebarRow(prayer, { name: "Prayer" })]);
+
+        expect(s.channels.listed.map(row => row.channel_id)).toEqual([prayer]);
     });
 
     // The star in the header shows it, so only a refusal is toasted.
@@ -594,6 +631,20 @@ describe("star and hide", () => {
 
         expect(rowOf(s, team)?.is_favorite).toBe(true);
         expect(rowOf(s, team)?.hidden).toBe(false);
+    });
+
+    // A change that replaces one still waiting carries what that one changed, or it would be lost.
+    test("a hide out, then unhidden and starred and unstarred again: the newest asks for all that is shown", async () => {
+        const s = setup();
+
+        void s.prefs.setHidden(team, true);
+        void s.prefs.setStarred(team, true, false);
+        void s.prefs.setStarred(team, false, false);
+        s.prefCalls[0].answer.resolve(written(team, { hidden: true }));
+        await settle();
+
+        expect(s.prefCalls[1].changes).toEqual({ is_favorite: false, hidden: false });
+        expect(rowOf(s, team)).toMatchObject({ is_favorite: false, hidden: false });
     });
 
     test("a save whose call throws goes back, says it couldn't save with Try again, and is no longer out", async () => {
@@ -873,7 +924,7 @@ describe("a room's choice and Chat settings' switches", () => {
         await settle();
 
         expect(s.prefCalls.map(c => [c.channelId, c.changes])).toEqual([
-            [team, { is_favorite: false, hidden: false }],
+            [team, { is_favorite: false }],
             [prayer, { is_favorite: true, hidden: false }],
             [prayer, { is_favorite: true, hidden: false }]
         ]);

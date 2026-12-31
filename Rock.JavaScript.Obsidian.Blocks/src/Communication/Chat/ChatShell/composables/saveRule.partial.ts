@@ -66,8 +66,8 @@ export type SaveChange<T> = {
     /** Puts a value on the control. */
     show: (value: T) => void;
 
-    /** Writes the value. */
-    ask: () => Promise<SaveOutcome>;
+    /** Writes the value, told the one last known saved, for an owner that sends only what differs from it. */
+    ask: (saved: T) => Promise<SaveOutcome>;
 
     /**
      * The least time from when the change was made to when it is asked, so quick changes inside
@@ -214,7 +214,8 @@ export function createSaveRule(isStopped: () => boolean): SaveRule {
         // A call that throws is a failed save like any other, so the save is never left out.
         let outcome: SaveOutcome;
         try {
-            outcome = await (change.exclusive ? change.exclusive(change.ask) : change.ask());
+            const ask = (): Promise<SaveOutcome> => change.ask(track.saved);
+            outcome = await (change.exclusive ? change.exclusive(ask) : ask());
         }
         catch {
             outcome = { isSaved: false, failure: saveFailed };

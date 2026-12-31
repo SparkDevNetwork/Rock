@@ -10584,6 +10584,20 @@ describe("settings", () => {
         }
     });
 
+    test("a room hidden from the list counts nothing on the app icon, and counts again once it is shown", async () => {
+        const h = await startedWith({
+            channels: [{ channel_id: channelC, is_member: true, room_kind: "person", notify_mode: "all", last_message_id: 12, read_cursor: 10, is_unread: true, mention_count: 0, all_mention_count: 0 }],
+            me: { unread_mentions: [] }
+        });
+        expect(h.shell.appBadge()).toBe(1);
+
+        h.shell.channels.applyPrefs(channelC, { hidden: true });
+        expect(h.shell.appBadge()).toBe(0);
+
+        h.shell.channels.applyPrefs(channelC, { hidden: false });
+        expect(h.shell.appBadge()).toBe(1);
+    });
+
     test("the reaction switch is chat_set_prefs with no room", async () => {
         const h = await startedWith({ channels: [], me: { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, unread_mentions: [] } });
 

@@ -1000,11 +1000,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             }
             const opening = channelId ? find(channelId) : undefined;
             store.heldUnreadId = opening && isUnreadPlaced(opening, null, null) ? opening.channel_id : null;
+            // A room hidden while it was open leaves the list drawn as another opens. Its row is
+            // held until the next list read, since its save may still be refused.
             store.activeChannelId = channelId;
-            // a room hidden while it was open leaves once another opens
-            if (store.rows.some(row => row.hidden && row.channel_id !== channelId)) {
-                store.rows = store.rows.filter(row => !row.hidden || row.channel_id === channelId);
-            }
             sortUnreadFirst();
         },
 
