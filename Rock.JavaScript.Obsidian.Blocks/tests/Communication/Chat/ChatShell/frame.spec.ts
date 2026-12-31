@@ -942,6 +942,9 @@ function entryFor(element: Element): ResizeObserverEntry {
 
 let wrapper: VueWrapper | null = null;
 
+/** Every block a test mounted, since one that opens the next page mounts a second. */
+const mountedBlocks: VueWrapper[] = [];
+
 /** The sender's latest failure, as the fake shell's sender answers it. */
 const mockFailureNews = reactive<{ last: { localId: string, count: number, reason?: string | null, isRefused?: boolean } | null }>({ last: null });
 
@@ -1007,6 +1010,7 @@ async function mountBlock(width: number, isTransitionKept = false): Promise<VueW
     blockWidth = width;
     const ChatShell = (await import("../../../../src/Communication/Chat/ChatShell/frame.partial.obs")).default;
     wrapper = mount(ChatShell, { attachTo: document.body, global: isTransitionKept ? { stubs: { transition: false } } : {} });
+    mountedBlocks.push(wrapper);
     await settle();
     return wrapper;
 }
@@ -1084,6 +1088,8 @@ beforeAll(() => {
 afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    // one left mounted would hear the next test's Back beside the block that test mounts
+    mountedBlocks.splice(0).filter(block => document.contains(block.element)).forEach(block => block.unmount());
     mockStatus?.store.stop();
     mockStatus = null;
     mockShell = null;
