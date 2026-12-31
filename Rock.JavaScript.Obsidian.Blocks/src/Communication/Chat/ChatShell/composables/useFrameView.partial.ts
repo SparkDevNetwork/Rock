@@ -144,7 +144,8 @@ export type Frame = MembersPanelViews & ThreadsPanelWiring & PinsPanelWiring & S
 
     /**
      * Whether the conversation's column is out of reach: off a phone's screen, or under the panel
-     * laid over it, where it stays in view, so push still counts it seen.
+     * laid over it. Either way it is not being read: the panel leaves the start of its lines showing
+     * at most, so what arrives there waits, unread and told of, until the panel closes.
      */
     isMainInert: ComputedRef<boolean>;
 
@@ -523,8 +524,8 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     /** Which pane a phone shows: the front of the stack. */
     const pane = computed((): FramePane => paneOrder.value[paneOrder.value.length - 1]);
 
-    /** The panel laid over the conversation, open: the conversation under it is out of reach, the sidebar is not. */
-    const isPanelSheetOpen = computed((): boolean => isPanelOver.value && !!panelKind.value && !mainView.value);
+    /** The panel laid over the conversation, or over the full view in its place, open: what is under it is out of reach, the sidebar is not. */
+    const isPanelSheetOpen = computed((): boolean => isPanelOver.value && !!panelKind.value);
 
     const isSidebarHidden = computed((): boolean => isPhone.value && pane.value !== "list");
 
@@ -862,9 +863,13 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
                 shell.value.directMessages.begin(people);
             }
         }
-        else if (kind === "newdm" && people) {
-            // A profile card's Message over New message begins it again with its person.
-            shell.value.directMessages.begin(people);
+        else {
+            // Asked for again under the panel laid over it, it comes back as a conversation does.
+            uncoverConversation();
+            if (kind === "newdm" && people) {
+                // A profile card's Message over New message begins it again with its person.
+                shell.value.directMessages.begin(people);
+            }
         }
 
         // Over a conversation in front the view is one screen more; from the list or Activity it
@@ -1574,12 +1579,13 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
 
     // The shell cannot see the panes, yet the push worker's asks, the feed's and the thread's seen
     // reports and the sidebar's open row all turn on them: a thread is out of view unless the
-    // panel shows it, a phone shows only one pane, and the welcome guide covers them all.
+    // panel shows it, a phone shows only one pane, a panel laid over the conversation covers it, and
+    // the welcome guide covers them all.
     watchEffect(() => {
         const isCovered = dependencies.isCovered?.value ?? false;
         shell.value.state.hiddenPanes = {
             // a full view covers the conversation wherever it is drawn
-            conversation: isCovered || isConversationHidden.value || !!mainView.value,
+            conversation: isCovered || isMainInert.value || !!mainView.value,
             thread: isCovered || isPanelHidden.value || panelKind.value !== "thread"
         };
     });

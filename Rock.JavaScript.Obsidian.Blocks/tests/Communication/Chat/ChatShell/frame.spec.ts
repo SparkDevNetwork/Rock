@@ -2363,7 +2363,10 @@ describe("the phone's Back, one screen at a time", () => {
         const sheet = readFileSync(join(__dirname, "../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
         const layer = (name: string): number => Number(new RegExp(`--chat-z-${name}:\\s*(\\d+);`).exec(sheet)?.[1]);
         expect(layer("over-panel")).toBeGreaterThan(layer("panel"));
-        expect(layer("over-panel")).toBeLessThan(layer("view"));
+        // one order for a full view, the panel over it, and the conversation over that, all under a notice and a dialog
+        expect(layer("panel")).toBeGreaterThan(layer("view"));
+        expect(layer("over-panel")).toBeLessThan(layer("notice"));
+        expect(layer("over-panel")).toBeLessThan(layer("modal"));
     });
 });
 
@@ -4153,11 +4156,11 @@ describe("focus as the frame changes what it shows", () => {
         ["another conversation", `[data-testid='channel-row'][data-channel-id='${dmAnna.channel_id}']`],
         ["New message", "[data-testid='new-message']"],
         ["Browse", "[data-testid='sidebar-browse']"]
-    ])("at 1024, %s chosen beside the panel laid over the conversation closes it, the conversation still in view until then", async (_what, row) => {
+    ])("at 1024, %s chosen beside the panel laid over the conversation closes it, the conversation out of view until then", async (_what, row) => {
         const w = await openTeam(1024);
         await press(w, "[data-testid='frame-main'] [data-testid='header-members']");
         expect(isPaneHidden(w, "frame-main")).toBe(true);
-        expect((mockShell!.state as { hiddenPanes: { conversation: boolean } }).hiddenPanes.conversation).toBe(false);
+        expect((mockShell!.state as { hiddenPanes: { conversation: boolean } }).hiddenPanes.conversation).toBe(true);
 
         await press(w, `[data-testid='frame-sidebar'] ${row}`);
         await fadeOut();
@@ -4165,6 +4168,50 @@ describe("focus as the frame changes what it shows", () => {
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
         expect(isPaneHidden(w, "frame-main")).toBe(false);
         expect(isOutOfReach(document.activeElement)).toBe(false);
+    });
+
+    // The panel leaves the start of a line showing at most, so what arrives under it is not read, at
+    // any width it lies over; beside the conversation it covers nothing.
+    test("a panel laid over the conversation takes it out of view until it closes, and one beside it does not", async () => {
+        const w = await openTeam(1024);
+        const isHidden = (): boolean => (mockShell!.state as { hiddenPanes: { conversation: boolean } }).hiddenPanes.conversation;
+        expect(isHidden()).toBe(false);
+
+        await press(w, "[data-testid='sidebar-activity']");
+        for (const [width, hidden] of [[680, true], [1024, true], [1167, true], [1168, false], [1024, true]] as const) {
+            FakeResizeObserver.resize(width);
+            await settle();
+            expect({ width, hidden: isHidden() }).toEqual({ width, hidden });
+        }
+
+        await w.get("[data-testid='scrim']").trigger("pointerdown");
+        await press(w, "[data-testid='scrim']");
+        expect(isHidden()).toBe(false);
+    });
+
+    // A full view stands in the conversation's place, so the panel lies over it as over a conversation.
+    test.each([["Browse", "sidebar-browse", "directory"], ["New message", "new-message", "newdm"]])("at 1024, Activity over %s lies in front of it with its shade, and the view comes back as it closes or is asked for again", async (_what, button, kind) => {
+        const w = await openTeam(1024);
+        const frame = w.get("[data-testid='chat-frame']");
+        for (const back of ["scrim", button]) {
+            await press(w, `[data-testid='${button}']`);
+            await press(w, "[data-testid='sidebar-activity']");
+            await fadeOut();
+            expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe(kind);
+            expect(frame.find("[data-testid='scrim']").exists()).toBe(true);
+            expect(isPaneHidden(w, "frame-main")).toBe(true);
+            expect(w.get("[data-testid='frame-panel']").element.contains(document.activeElement)).toBe(true);
+
+            if (back === "scrim") {
+                await w.get("[data-testid='scrim']").trigger("pointerdown");
+            }
+            await press(w, `[data-testid='${back}']`);
+            await fadeOut();
+            expect(frame.attributes("data-panel-open")).toBe("false");
+            expect(w.get("[data-testid='main-view']").attributes("data-kind")).toBe(kind);
+            expect(isPaneHidden(w, "frame-main")).toBe(false);
+            expect(isOutOfReach(document.activeElement)).toBe(false);
+        }
     });
 
     test("at 1024, Escape closes the panel laid over the conversation, its shade fading out, with focus on the button that opened it", async () => {

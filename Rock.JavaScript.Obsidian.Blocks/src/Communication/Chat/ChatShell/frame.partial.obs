@@ -380,7 +380,7 @@
                 </div>
             </section>
 
-            <!-- Over the conversation alone, under the panel laid over it: a press on it closes the panel. -->
+            <!-- Over the conversation, or the full view in its place, alone, under the panel laid over it: a press on it closes the panel. -->
             <Scrim class="chat-frame-shade" :isShown="isPanelSheetOpen" @dismiss="closePanel()" />
 
             <!--
@@ -874,12 +874,12 @@
 /*
     Over the whole frame, on its surface, in the place of a chat that never loaded: a full view of
     the whole chat, so over the first load's veil, which stays under it until sign-in, and drawn
-    after the frame, so over any view of the frame's own.
+    after the frame at its highest layer, so over all the frame holds.
 */
 .chat-conn-over {
     position: absolute;
     inset: 0;
-    z-index: var(--chat-z-view);
+    z-index: var(--chat-z-over-panel);
     background: var(--chat-surface);
 }
 
