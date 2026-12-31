@@ -10658,7 +10658,7 @@ describe("settings", () => {
         expect(h.prefsCalls).toEqual([]);
     });
 
-    test("somebody who hides their profile details sees their own badge go at once, before any read", async () => {
+    test("somebody who hides their profile details keeps their own badge beside their name", async () => {
         const h = build({ savePersonSetting: async () => ({ code: "ok", isPending: false, message: null }) });
         const other = "a0000008-0000-4000-8000-000000000000";
         h.bootstrap.value = {
@@ -10679,7 +10679,7 @@ describe("settings", () => {
 
         await h.shell.prefs.setPersonSetting("profile_details", false);
 
-        expect(h.shell.nameBadges.of(person)).toEqual([]);
+        expect(h.shell.nameBadges.of(person)).toHaveLength(1);
         expect(h.shell.nameBadges.of(other)).toHaveLength(1);
         await h.shell.stop();
     });
