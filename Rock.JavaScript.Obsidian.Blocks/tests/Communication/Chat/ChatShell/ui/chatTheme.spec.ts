@@ -1081,9 +1081,12 @@ describe("the components' own styles", () => {
         const shellPath = resolve(components, "../frame.partial.obs");
         const theme = resolve(themePath, "Styles/theme.scss");
         expect(declarationOf(theme, ".chat-shell.chat-page", "--chat-page-height")).toBe("100dvh");
-        for (const edge of ["left", "right", "top"]) {
+        for (const edge of ["left", "right"]) {
             expect(declarationOf(theme, ".chat-shell.chat-page", `padding-${edge}`)).toBe(normalize(`env(safe-area-inset-${edge}, 0px)`));
         }
+        // The layout's padding stands in for the sheet's own, so it keeps the desktop window's buttons clear as well.
+        expect(declarationOf(sheetPath, ".chat-page", "padding-top")).toBe("var(--chat-page-head)");
+        expect(declarationOf(theme, ".chat-shell.chat-page", "padding-top")).toBe(normalize("calc(var(--chat-page-head) + env(safe-area-inset-top, 0px))"));
         // The bottom row has its own 14px under its words, which already stands off the home indicator.
         expect(declarationOf(theme, ".chat-shell.chat-page", "--chat-page-foot")).toBe(normalize("max(env(safe-area-inset-bottom, 0px) - 14px, 0px)"));
         expect(declarationOf(theme, "html", "overscroll-behavior")).toBe("none");
