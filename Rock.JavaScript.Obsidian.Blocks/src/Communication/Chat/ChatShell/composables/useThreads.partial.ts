@@ -361,26 +361,27 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
     // page closes or the shell stops still arrives; each answer marks the thread's root and row,
     // whether the thread is still open or was left.
     let readKey: ThreadReadKey | null = null;
-    const reader = createReadTracker<ThreadReadKey, Partial<MarkThreadReadAnswer>>({
+    const reader = createReadTracker<ThreadReadKey, Partial<MarkThreadReadAnswer> & { knownReplyAt: number }>({
         save: async (key, messageId) => {
             if (isStopped) {
                 return null;
             }
 
+            const knownReplyAt = newestReplyAt(key.channelId, key.rootId);
             const result = await dependencies.call("chat_mark_thread_read", { p_root_id: key.rootId, p_message_id: messageId }, { keepalive: true });
             if (isStopped || !result.ok) {
                 return null;
             }
 
             const answer = body<MarkThreadReadAnswer>(result);
-            return { ...answer, read_cursor: answer.read_cursor ?? messageId };
+            return { ...answer, read_cursor: answer.read_cursor ?? messageId, knownReplyAt };
         },
         onSaved: (key, answer) => {
             if (key === readKey && state.thread) {
                 state.thread.readCursor = answer.read_cursor ?? null;
             }
 
-            applySaved(key.channelId, key.rootId, answer);
+            applySaved(key.channelId, key.rootId, answer.thread_unread, answer.knownReplyAt);
         }
     });
 
@@ -746,12 +747,26 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         return row;
     }
 
-    /** Puts the thread's saved position on its root in the conversation and on its row in the list. */
-    function applySaved(channelId: string, rootId: number, answer: Partial<MarkThreadReadAnswer>): void {
+    /** When the newest reply this page knows of a thread came, by whichever copy of it is held; 0 for none. */
+    function newestReplyAt(channelId: string, rootId: number): number {
+        const roots = [...timelineRoots(channelId, rootId), ...state.list.rows.filter(row => row.channel_id === channelId).map(row => row.root)];
+        if (state.thread?.root) {
+            roots.push(state.thread.root);
+        }
+        return Math.max(0, ...roots.filter(root => root.id === rootId).map(root => Date.parse(root.last_reply_at ?? "") || 0));
+    }
+
+    /**
+     * Puts the bold a save answered on the thread's root in the conversation and on its row in the
+     * list. An answer that calls the thread read is about the replies known as it was asked, so a
+     * newer one heard since keeps the marks it made.
+     *
+     * @param knownReplyAt When the newest reply known as the save was asked came; what is known now where nothing was asked.
+     */
+    function applySaved(channelId: string, rootId: number, isUnread: boolean | null | undefined, knownReplyAt = newestReplyAt(channelId, rootId)): void {
         // A reply that landed as the person left keeps the thread unread. The platform answers the
         // bold by the rule its pages read, since the newest reply may be by someone they blocked.
-        const isUnread = answer.thread_unread;
-        if (typeof isUnread !== "boolean") {
+        if (typeof isUnread !== "boolean" || (!isUnread && newestReplyAt(channelId, rootId) > knownReplyAt)) {
             return;
         }
 
@@ -770,7 +785,7 @@ export function createThreads(dependencies: ThreadsDependencies): Threads {
         // since with nothing read there is no save whose answer would bring it.
         const left = state.thread;
         if (left?.following && reader.hasGap()) {
-            applySaved(left.channelId, left.rootId, { thread_unread: true });
+            applySaved(left.channelId, left.rootId, true);
         }
 
         threadOpen++;

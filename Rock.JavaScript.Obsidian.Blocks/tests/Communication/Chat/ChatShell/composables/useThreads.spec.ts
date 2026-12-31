@@ -1695,6 +1695,38 @@ describe("the threads list's rows, as thread.updated moves them", () => {
         expect(row(h, 40).root).toMatchObject({ thread_unread: false });
     });
 
+    // Her own reply is saved as it is seen. Its answer, on a slow line, was given before the reply
+    // that came once she had left, so it says nothing of that one.
+    test("an answer older than a reply heard since leaves the thread unread, and one that knows it reads it", async () => {
+        const h = await setup({ messages: [root(40)], read_cursor: null, unread_count: 0, has_more: false });
+        h.answers.chat_list_threads = [listAnswer([listRow(40)])];
+        await h.threads.openList(channel);
+        h.answers.chat_get_thread_history = [threadAnswer(root(40), [reply(41, 40, { person_alias_guid: me })], { read_cursor: 40 })];
+        await h.threads.openThread(channel, 40);
+        const slow = deferred<CallResult>();
+        h.answers.chat_mark_thread_read = [slow];
+        h.threads.seen(41);
+        await h.threads.closeThread();
+
+        deliver(h, heard(40, [benReplier, meReplier], 3, 7));
+        expect(row(h, 40).has_unread).toBe(true);
+        slow.resolve({ ok: true, data: { read_cursor: 41, last_reply_id: 41, thread_unread: false } });
+        await settle();
+
+        expect(row(h, 40).has_unread).toBe(true);
+        expect(row(h, 40).root).toMatchObject({ thread_unread: true });
+        expect(timelineRoot(h.timelines, 40).thread_unread).toBe(true);
+
+        h.answers.chat_get_thread_history = [threadAnswer(root(40), [reply(42, 40), reply(41, 40, { person_alias_guid: me })], { read_cursor: 41 })];
+        await h.threads.openThread(channel, 40);
+        h.threads.seen(42);
+        h.answers.chat_mark_thread_read = [{ ok: true, data: { read_cursor: 42, last_reply_id: 42, thread_unread: false } }];
+        await h.threads.closeThread();
+        await settle();
+        expect(row(h, 40).has_unread).toBe(false);
+        expect(timelineRoot(h.timelines, 40).thread_unread).toBe(false);
+    });
+
     test("a live reply leaves the mention badge as the list was fetched", async () => {
         const h = await listed([listRow(40, { has_unread: true, mention_count: 1, root: root(40, { thread_unread: true }) })]);
 
