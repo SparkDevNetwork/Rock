@@ -200,12 +200,12 @@
                     </SettingGroup>
                     <SettingGroup label="Sign-in">
                         <SettingRow title="Desktop apps"
-                                    sub="Signs you out of Rock Chat on every computer"
+                                    sub="Signs you out of Rock everywhere, your browsers included"
                                     :note="signOutNote"
                                     data-testid="sign-out-apps">
                             <Button size="sm"
                                     :busy="appSignOut === 'busy'"
-                                    aria-label="Sign out of every desktop app"
+                                    aria-label="Sign out of every desktop app and browser"
                                     data-testid="sign-out-ask"
                                     @click="askSignOut">Sign out</Button>
                         </SettingRow>
@@ -639,7 +639,7 @@
             default: () => ({ people: [], listState: "idle", listError: null, busy: {}, notes: {} })
         },
 
-        /** Her sign-out of every desktop app, as the shell holds it. */
+        /** Her sign-out of every desktop app and browser, as the shell holds it. */
         appSignOut: {
             type: String as PropType<AppSignOut>,
             default: "none"
@@ -669,7 +669,7 @@
         (e: "sidebar", key: SidebarKey, value: SidebarSettings[SidebarKey]): void;
         /** Play on a sound's volume row, to hear it at that volume. */
         (e: "play", sound: PushSound, volume: number): void;
-        /** Her sign-out of the desktop app on every computer, once its row has asked and had its yes; and Try again on one refused. */
+        /** Her sign-out of every desktop app and browser, once its row has asked and had its yes; and Try again on one refused. */
         (e: "signOutApps"): void;
     }>();
 
@@ -1007,7 +1007,7 @@
     function askSignOut(): void {
         ask({
             title: "Sign out your desktop apps?",
-            body: "You'll be signed out of Rock Chat on every computer, this one too.",
+            body: "You'll be signed out of Rock everywhere: every desktop app, every browser, and this computer too.",
             confirmLabel: "Sign out",
             onYes: () => emit("signOutApps")
         });

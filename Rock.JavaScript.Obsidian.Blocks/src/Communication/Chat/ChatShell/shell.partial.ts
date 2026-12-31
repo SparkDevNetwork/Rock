@@ -141,7 +141,7 @@ export type ShellOptions = {
      */
     ensurePerson?: () => Promise<boolean>;
 
-    /** Asks Rock's door to end the person's sign-ins in the desktop app on every computer; without it, none end. */
+    /** Asks Rock's door to end the person's sign-ins, desktop apps and browsers, on every computer; without it, none end. */
     endDesktopSignIns?: () => Promise<{ code: string }>;
 
     /**
@@ -485,7 +485,7 @@ export type ChatShell = {
     turnOffPush: () => Promise<void>;
 
     /**
-     * Signs the person out of the desktop app on every computer, the app around this page too, so
+     * Signs the person out of every desktop app and browser, the app around this page too, so
      * chat leaves as it does for any sign-in that ended. One Rock did not confirm changes nothing
      * and is held in the state, so it is said wherever the person has gone meanwhile.
      */

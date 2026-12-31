@@ -797,12 +797,13 @@ describe("the desktop app", () => {
         await settle();
 
         const button = w.get("[data-testid='sign-out-ask']");
-        expect(button.attributes("aria-label")).toBe("Sign out of every desktop app");
+        expect(button.attributes("aria-label")).toBe("Sign out of every desktop app and browser");
+        expect(w.get("[data-testid='sign-out-apps']").text()).toContain("Signs you out of Rock everywhere, your browsers included");
         (button.element as HTMLElement).focus();
         await button.trigger("click");
         await settle();
         const dialog = w.findAll("[role='dialog']").find(one => one.text().includes("Sign out your desktop apps?"))!;
-        expect(dialog.text()).toContain("You'll be signed out of Rock Chat on every computer, this one too.");
+        expect(dialog.text()).toContain("You'll be signed out of Rock everywhere: every desktop app, every browser, and this computer too.");
         expect(plain(document.activeElement?.textContent ?? "")).toBe("Cancel");
 
         // Escape answers no, and the window stays
