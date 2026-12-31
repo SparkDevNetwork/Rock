@@ -147,6 +147,11 @@
     text-overflow: ellipsis;
 }
 
+/* With no time to say, what stands beside the name reaches the row's end. */
+.chat-row-time:empty {
+    display: none;
+}
+
 /* One mark per row, on the preview's line under the time: the mention badge or the dot. */
 .chat-row-end {
     display: flex;

@@ -90,6 +90,11 @@ describe("the sidebar row", () => {
         expect(wrapper.get("[data-testid='row-preview']").text()).toBe("");
     });
 
+    // a first message not sent has no time, and its mark ends where the times below it do
+    test("keeps no gap for a time it does not have", () => {
+        expect(ruleOf(styleOf("sideRow.partial.obs"), ".chat-row-time:empty")).toMatch(/display:\s*none/);
+    });
+
     test("draws one line, its name and marks, with its end only when given one", () => {
         wrapper = mount(SideRow, { props: { name: "Worship Team", isOneLine: true }, slots });
 
