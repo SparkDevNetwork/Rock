@@ -558,6 +558,7 @@
                     </SearchPanel>
 
                     <ThreadDrawer v-else-if="shownList === 'thread' && drawnThread"
+                                  ref="threadDrawer"
                                   :key="drawnThread.rootId"
                                   :root="drawnThread.root"
                                   :replies="drawnThread.replies"
@@ -1297,7 +1298,8 @@
     import { quoteLine } from "./composables/useAttachments.partial";
     import type { FocusStopOptions } from "./composables/useFrameFocus.partial";
     import { useFrameView } from "./composables/useFrameView.partial";
-    import { ActivityTab } from "./composables/usePanelsView.partial";
+    import { LeftPlace, takeLeftPlace, usePageUpdate } from "./composables/usePageUpdate.partial";
+    import { ActivityTab, isListPanel, PanelKind } from "./composables/usePanelsView.partial";
     import { provideActionBars } from "./composables/useActionBar.partial";
     import { useComposers } from "./composables/useComposers.partial";
     import { usePushPage } from "./composables/usePushPage.partial";
@@ -1318,7 +1320,7 @@
     import { unlinkedAddressOf } from "./messageLink.partial";
     import { Announcer, provideAnnouncer } from "./ui/announcer.partial";
     import Dialog from "./ui/dialog.partial.obs";
-    import { isFocusQuiet } from "./ui/focusTrap.partial";
+    import { isFocusQuiet, openSurfaces } from "./ui/focusTrap.partial";
     import EmptyState from "./ui/emptyState.partial.obs";
     import PanelHost from "./ui/panelHost.partial.obs";
     import Scrim from "./ui/scrim.partial.obs";
@@ -1393,8 +1395,17 @@
     /** The chat's one voice, once provided below; the shell's rooms and settings speak in it. */
     let announcer: Announcer | null = null;
 
+    /** Where this tab was left as it loaded itself again for newer code, which it opens at before any link in its address. */
+    const leftPlace = takeLeftPlace(config.session?.personAliasGuid ?? "");
+
+    /** The place the page opens at: where it was left, else what the link to it named. */
+    const opened = leftPlace
+        ? { channelId: leftPlace.channelId, rootId: leftPlace.rootId, messageId: leftPlace.messageId }
+        : { channelId: config.channelGuid?.toLowerCase() ?? null, rootId: config.threadRootId ?? null, messageId: config.messageId ?? null };
+
     const buildShell = createBrowserShellBuilder({
-        linkedChannelId: config.channelGuid ?? null,
+        linkedChannelId: opened.channelId,
+        lastInputAt: leftPlace?.touchedAt,
         areSharedChannelsFilteredByCampus: config.areSharedChannelsFilteredByCampus ?? false,
         notify: showNotice,
         // Provided below with the chat's root; nothing is said before the shell has started.
@@ -1486,6 +1497,7 @@
 
     /** The open conversation's feed, which says how far what stands at its foot reaches. */
     const mainFeed = ref<InstanceType<typeof MessageFeed>>();
+    const threadDrawer = ref<InstanceType<typeof ThreadDrawer>>();
 
     /**
      * The message boxes of the conversation and the thread drawer, one grown past its bar at a time,
@@ -1525,13 +1537,13 @@
     const draft = computed((): DirectMessageDraft | null => shell.value.directMessages.draft);
 
     /** The reply a link to this page named, which the frame opens over its conversation. */
-    const linkedReply = config.channelGuid && config.threadRootId
-        ? { channelId: config.channelGuid.toLowerCase(), rootId: config.threadRootId, messageId: config.messageId ?? null }
+    const linkedReply = opened.channelId && opened.rootId
+        ? { channelId: opened.channelId, rootId: opened.rootId, messageId: opened.messageId }
         : null;
 
     /** The message a link to this page named in its conversation, which the frame lands on. */
-    const linkedMessage = config.channelGuid && !config.threadRootId && config.messageId
-        ? { channelId: config.channelGuid.toLowerCase(), messageId: config.messageId }
+    const linkedMessage = opened.channelId && !opened.rootId && opened.messageId
+        ? { channelId: opened.channelId, messageId: opened.messageId }
         : null;
 
     // Created here rather than with the values, since it reads the open conversation above.
@@ -1567,6 +1579,7 @@
         rootElement,
         linkedReply,
         linkedMessage,
+        isListFirst: leftPlace?.isListInFront,
         campuses,
         showNotice,
         isCovered: isWelcomeShown,
@@ -1687,6 +1700,60 @@
      * would draw the whole sidebar again with each send, notice and thread change.
      */
     const statusChoice = computed((): StatusChoice => shell.value.prefs.shownStatus());
+
+    /**
+     * Where the person is, for the page to load itself again for newer code and come back to, or
+     * null while it may not. Words in a box are kept as every reload keeps them. Anything else begun
+     * and not finished holds it, and so does a place that could not be come back to.
+     */
+    function leavePlace(): Omit<LeftPlace, "touchedAt"> | null {
+        const current = shell.value;
+        const channelId = activeChannelId.value;
+        const kind = panelKind.value;
+        if (current.state.phase !== "ready" || current.state.isOpening || current.state.connection.cause !== "ok" || !channelId) {
+            return null;
+        }
+
+        current.drafts.flush();
+        const isUnfinished = current.reloadLoses() !== null || unkeptBoxes.value > 0
+            || current.sender.hasPending || current.directMessages.hasPending || !!current.ai.message.state.opened
+            // the hold of a position marked unread is the open page's own
+            || current.isReadHeld(channelId)
+            || !!mainView.value || isWelcomeShown.value || openSurfaces().length > 0
+            || Array.from(rootElement.value?.querySelectorAll<HTMLMediaElement>("audio, video") ?? []).some(media => !media.paused)
+            // the page may hold more than chat
+            || Array.from(document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input:not([type='hidden']), textarea"))
+                .some(field => !rootElement.value?.contains(field) && field.value !== field.defaultValue);
+        const isThread = kind === "thread";
+        const messageId = mainFeed.value?.placeOf() ?? null;
+        const isPlaceKept = isThread
+            ? !!threadDrawer.value?.isAtNewest && messageId === null && !isPhone.value
+            : kind === null || (isListPanel(kind) && kind !== "search" && !isPhone.value);
+        return isUnfinished || !isPlaceKept ? null : {
+            personAliasGuid: personAliasGuid.value,
+            channelId,
+            rootId: isThread ? drawnThread.value?.rootId ?? null : null,
+            messageId,
+            panel: isThread ? null : kind,
+            isListInFront: isPhone.value && pane.value === "list"
+        };
+    }
+
+    usePageUpdate({ leave: leavePlace });
+
+    // The list that was open in the column opens again once its conversation has, unless something else has.
+    const leftPanel = leftPlace?.panel as PanelKind | null | undefined;
+    if (leftPanel && isListPanel(leftPanel)) {
+        const stopWaiting = watch(() => shell.value.state.phase === "ready" && !shell.value.state.isOpening
+            && !!activeChannelId.value && (leftPanel !== "members" || isMembersOffered.value), isReady => {
+            if (isReady) {
+                stopWaiting();
+                if (!panelKind.value) {
+                    void onListPanel(leftPanel);
+                }
+            }
+        }, { flush: "post" });
+    }
 
     const desktopActions = window.rockChatDesktop?.actions;
     if (desktopActions) {

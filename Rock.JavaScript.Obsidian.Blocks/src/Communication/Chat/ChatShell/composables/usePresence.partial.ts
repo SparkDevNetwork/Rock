@@ -102,7 +102,7 @@ export type PresenceDependencies = {
      * input in her other tabs, which this page tells them its own.
      */
     prefs: Pick<Prefs, "shownStatus" | "isStatusKnown" | "noteInput"> & { state: Pick<Prefs["state"], "ownInputAt"> };
-} & Pick<PresenceStatusDependencies, "targets" | "leave" | "session" | "isDesktop">;
+} & Pick<PresenceStatusDependencies, "targets" | "leave" | "session" | "isDesktop" | "lastInputAt">;
 
 /** Typing, as the shell holds it. */
 export type Presence = {

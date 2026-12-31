@@ -1746,6 +1746,18 @@
         }
     }
 
+    /** The first message on screen, or null for a reader at the newest. */
+    function placeOf(): number | null {
+        const element = feed.value;
+        reader.read();
+        if (!element || (isAtNewest.value && !props.feedWindow)) {
+            return null;
+        }
+        const top = element.getBoundingClientRect().top;
+        const row = Array.from(element.querySelectorAll<HTMLElement>("[data-message-id]")).find(one => one.getBoundingClientRect().bottom > top);
+        return row ? Number(row.dataset.messageId) : null;
+    }
+
     // #endregion Functions
 
     // #region Watchers
@@ -1993,5 +2005,5 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ footReach });
+    defineExpose({ footReach, placeOf });
 </script>

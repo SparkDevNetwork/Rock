@@ -34,6 +34,9 @@ export type BrowserShellOptions = {
     /** The channel a link to the page names, if any. */
     linkedChannelId: string | null;
 
+    /** When the person last did something here, for a page that loaded itself again; the load itself where none is given. */
+    lastInputAt?: number;
+
     areSharedChannelsFilteredByCampus: boolean;
 
     /** Shows a toast that is not a failure. */
@@ -279,6 +282,7 @@ export function createBrowserShellBuilder(options: BrowserShellOptions): (sessio
     return session => createChatShell({
         session,
         linkedChannelId: options.linkedChannelId,
+        lastInputAt: options.lastInputAt,
         notify: options.notify,
         announce: options.announce,
         mentionViews: options.mentionViews,

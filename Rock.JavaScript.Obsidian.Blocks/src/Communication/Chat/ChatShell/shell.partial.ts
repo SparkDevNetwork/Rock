@@ -106,6 +106,9 @@ export type ShellOptions = {
     /** The channel a link named, or null. */
     linkedChannelId: string | null;
 
+    /** When the person last did something here, for a page that loaded itself again; the load itself where none is given. */
+    lastInputAt?: number;
+
     /** Asks Rock for a church token. */
     mintChurchToken: () => Promise<MintActionResult>;
 
@@ -1626,6 +1629,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         currentToken: session.currentToken,
         session,
         targets: options.pageTargets,
+        lastInputAt: options.lastInputAt,
         isDesktop: !!options.push?.desktopDevice,
         // Straight through the call path, never the shell's call: a page closing has no time to
         // ask for a token, and a goodbye refused as expired only costs her the seconds it saves.

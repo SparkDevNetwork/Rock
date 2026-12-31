@@ -84,6 +84,9 @@ export type FrameViewDependencies = {
      */
     linkedMessage: { channelId: string, messageId: number } | null;
 
+    /** Whether a phone opens on the list of conversations, with the conversation under it, as it was left; not where nothing says. */
+    isListFirst?: boolean;
+
     /** The church's campuses, from the init box, which Add people's search names. */
     campuses: Array<{ guid: string, name?: string | null }>;
 
@@ -411,7 +414,7 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // The page's first paint seeds the panes from the room the page load opens first, a link's or
     // the one this browser opened last, so a reload or a push opens on that conversation with the
     // list under it, drawn at once, before sign-in can name anything.
-    const paneOrder = shallowRef<readonly FramePane[]>(shell.value.openingRoom() ? ["list", "conversation"] : ["list"]);
+    const paneOrder = shallowRef<readonly FramePane[]>(shell.value.openingRoom() && !dependencies.isListFirst ? ["list", "conversation"] : ["list"]);
     const paneMove = ref<PaneMove>("cut");
 
     /** Set while a Back the browser drew itself runs, so each pane it moves is drawn at once. */
@@ -1593,7 +1596,9 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
     // A conversation chosen from a row, a push or a first message comes forward on a phone
     // and takes the place of a full view; its own thread opened with it
     // stays in front. None left takes the conversation's pane away. A New message draft is drawn
-    // inside its view, so it coming or going changes nothing here.
+    // inside its view, so it coming or going changes nothing here. A page left on its list opens
+    // that room under the list, as it was.
+    let isListKept = !!dependencies.isListFirst;
     watch([activeChannelId, () => shell.value.state.conversationChoice], ([channelId, choice], [, previous]) => {
         // A full view stays in front while the room behind it closes or is replaced without a choice.
         if (mainView.value && choice === previous) {
@@ -1605,6 +1610,12 @@ export function useFrameView(dependencies: FrameViewDependencies): Frame {
         leaveMainView();
         if (!channelId) {
             dropConversation();
+            return;
+        }
+
+        const isOpenedUnder = isListKept && choice === previous;
+        isListKept = false;
+        if (isOpenedUnder) {
             return;
         }
 
