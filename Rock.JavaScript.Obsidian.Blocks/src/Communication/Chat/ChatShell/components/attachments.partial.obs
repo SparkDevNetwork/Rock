@@ -1,53 +1,70 @@
 <!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
 <template>
-    <div class="chat-attach" :class="{ 'is-strip': !!tray, 'is-own': isOwn }">
+    <div class="chat-attach" :class="{ 'is-strip': !!tray, 'is-phone': isPhone, 'is-own': isOwn }">
         <template v-if="tray">
             <div v-if="tray.files.length > 0 || tray.notice" class="chat-attach-strip" data-testid="attachment-strip">
-                <div v-for="file in tray.files"
-                     :key="file.localId"
-                     class="chat-attach-chip"
-                     data-testid="attachment-tray-file"
-                     :data-status="file.status">
-                    <span class="chat-attach-chip-thumb" aria-hidden="true">
-                        <img v-if="file.localCopyUrl" :src="file.localCopyUrl" alt="" />
-                        <Icon v-else name="file" />
-                    </span>
-                    <span class="chat-attach-chip-main">
-                        <span class="chat-attach-chip-name"
-                              data-testid="attachment-tray-name"
-                              @mouseenter="onWordsEnter($event, file.name)"
-                              @mouseleave="wordsTip.hideTip">{{ file.name }}</span>
-                        <!-- A failure stands where a file's size does: its words, then Try again. -->
-                        <span v-if="file.status === 'failed'" class="chat-attach-chip-line">
-                            <span class="chat-attach-chip-failure"
-                                  data-testid="attachment-tray-failure"
-                                  @mouseenter="onWordsEnter($event, failureText(file))"
-                                  @mouseleave="wordsTip.hideTip">{{ failureText(file) }}</span>
-                            <Button v-if="file.failure?.canRetry && !isLocked"
-                                    kind="ghost"
-                                    size="sm"
-                                    class="chat-attach-chip-retry"
-                                    data-testid="attachment-tray-retry"
-                                    @click="tray.retry(file.localId)">Try again</Button>
+                <div ref="chipsElement" class="chat-attach-chips">
+                    <div v-for="file in tray.files"
+                         :key="file.localId"
+                         class="chat-attach-chip"
+                         data-testid="attachment-tray-file"
+                         :data-status="file.status">
+                        <span class="chat-attach-chip-thumb" aria-hidden="true">
+                            <img v-if="file.localCopyUrl" :src="file.localCopyUrl" alt="" />
+                            <Icon v-else name="file" />
                         </span>
-                        <span v-else-if="file.status !== 'uploaded'"
-                              class="chat-attach-progress"
-                              role="progressbar"
-                              aria-valuemin="0"
-                              aria-valuemax="100"
-                              :aria-valuenow="Math.round(file.progress * 100)"
-                              :aria-label="`Uploading ${file.name}`">
-                            <span class="chat-attach-progress-fill" :style="{ transform: `scaleX(${file.progress})` }"></span>
+                        <span class="chat-attach-chip-main">
+                            <!-- A square shows its photo in place of the name, which is then read alone. -->
+                            <span class="chat-attach-chip-name"
+                                  :class="{ 'chat-sr-only': isPhone && file.localCopyUrl }"
+                                  data-testid="attachment-tray-name"
+                                  @mouseenter="onWordsEnter($event, file.name)"
+                                  @mouseleave="wordsTip.hideTip">{{ file.name }}</span>
+                            <!-- A square is only marked as failed; what happened is said under the strip. -->
+                            <span v-if="isPhone && file.status === 'failed'" class="chat-attach-chip-bad" aria-hidden="true"><Icon name="alert" /></span>
+                            <!-- A failure stands where a file's size does: its words, then Try again. -->
+                            <span v-else-if="file.status === 'failed'" class="chat-attach-chip-line">
+                                <span class="chat-attach-chip-failure"
+                                      data-testid="attachment-tray-failure"
+                                      @mouseenter="onWordsEnter($event, failureText(file))"
+                                      @mouseleave="wordsTip.hideTip">{{ failureText(file) }}</span>
+                                <Button v-if="file.failure?.canRetry && !isLocked"
+                                        kind="ghost"
+                                        size="sm"
+                                        class="chat-attach-chip-retry"
+                                        data-testid="attachment-tray-retry"
+                                        @click="tray.retry(file.localId)">Try again</Button>
+                            </span>
+                            <span v-else-if="file.status !== 'uploaded'"
+                                  class="chat-attach-progress"
+                                  role="progressbar"
+                                  aria-valuemin="0"
+                                  aria-valuemax="100"
+                                  :aria-valuenow="Math.round(file.progress * 100)"
+                                  :aria-label="`Uploading ${file.name}`">
+                                <span class="chat-attach-progress-fill" :style="{ transform: `scaleX(${file.progress})` }"></span>
+                            </span>
+                            <span v-else-if="!isPhone" class="chat-attach-chip-size">{{ formatFileSize(file.size) }}</span>
                         </span>
-                        <span v-else class="chat-attach-chip-size">{{ formatFileSize(file.size) }}</span>
-                    </span>
-                    <IconButton icon="x"
-                                icon-size="sm"
-                                class="chat-attach-chip-remove"
-                                :label="`Remove ${file.name}`"
-                                data-testid="attachment-tray-remove"
-                                @click="tray.remove(file.localId)" />
+                        <IconButton icon="x"
+                                    :size="isPhone ? 'sm' : 'md'"
+                                    :icon-size="isPhone ? 'xs' : 'sm'"
+                                    :tone="isPhone ? 'media' : 'default'"
+                                    class="chat-attach-chip-remove"
+                                    :label="`Remove ${file.name}`"
+                                    data-testid="attachment-tray-remove"
+                                    @click="tray.remove(file.localId)" />
+                    </div>
                 </div>
+                <!-- On a phone each file that failed is named whole, with its words and Try again, one notice each. -->
+                <InlineNotice v-for="file in saidFailures"
+                              :key="file.localId"
+                              class="chat-attach-notice"
+                              :note="{ kind: 'error', text: '', retry: file.failure?.canRetry && !isLocked ? () => tray?.retry(file.localId) : undefined }"
+                              :retryAttrs="{ 'data-testid': 'attachment-tray-retry', 'aria-label': `Try again: ${file.name}` }"
+                              data-testid="attachment-tray-failed">
+                    <b class="chat-attach-failed-name">{{ file.name }}:</b>{{ " " }}<span data-testid="attachment-tray-failure">{{ failureText(file) }}</span>
+                </InlineNotice>
                 <InlineNotice v-if="tray.notice" class="chat-attach-notice" :note="{ kind: 'info', text: tray.notice }" data-testid="attachment-tray-notice" />
             </div>
 
@@ -222,6 +239,11 @@
     animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
 }
 
+/* The chips flow as the strip's own; a phone's stand in a strip of their own, which slides. */
+.chat-attach-chips {
+    display: contents;
+}
+
 /* A chip grows with what is said under the file's name, so a failure reads whole beside Try again. */
 .chat-attach-chip {
     display: flex;
@@ -324,6 +346,122 @@
     background: var(--chat-brand-fill);
     transform-origin: left;
     transition: transform var(--chat-d-progress) var(--chat-ease-state);
+}
+
+/*
+    On a phone the files are one strip of squares that slides sideways, so many never bury the
+    conversation. It runs to the screen's edges, past the composer's 10px, and stands 6px taller
+    than its squares, since the remove's reach goes that far past its corner and a scroller clips.
+*/
+.chat-attach.is-phone .chat-attach-chips {
+    display: flex;
+    flex: 1 0 100%;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 10px 0;
+    margin: -6px -10px 0;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+}
+
+.chat-attach.is-phone .chat-attach-chip {
+    position: relative;
+    display: block;
+    flex: none;
+    width: 84px;
+    min-width: 0;
+    height: 84px;
+    padding: 0;
+    background: none;
+    border: 0;
+}
+
+/* The square's edge, drawn over its photo; red where the file failed. */
+.chat-attach.is-phone .chat-attach-chip::after {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    content: "";
+    border: 1px solid var(--chat-line);
+    border-radius: inherit;
+}
+
+.chat-attach.is-phone .chat-attach-chip[data-status="failed"]::after {
+    border: 2px solid var(--chat-danger);
+}
+
+/* The photo fills the square; a file is its mark over its name on the church's tint. */
+.chat-attach.is-phone .chat-attach-chip-thumb {
+    --chat-ic-size: 15px;
+
+    position: absolute;
+    inset: 0;
+    place-items: start;
+    width: 100%;
+    height: 100%;
+    padding: 9px;
+    border-radius: inherit;
+}
+
+.chat-attach.is-phone .chat-attach-chip-thumb:has(> img) {
+    padding: 0;
+}
+
+.chat-attach.is-phone .chat-attach-chip-main {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+}
+
+.chat-attach.is-phone .chat-attach-chip-name:not(.chat-sr-only) {
+    display: -webkit-box;
+    width: auto;
+    min-width: 0;
+    font-size: var(--chat-fs-small);
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+/* With its progress under it a name has two lines. */
+.chat-attach.is-phone .chat-attach-chip-name:not(:last-child) {
+    -webkit-line-clamp: 2;
+}
+
+/* The bar on the photo's veil, so it reads over any photo. */
+.chat-attach.is-phone .chat-attach-progress {
+    height: 10px;
+    padding: 3px;
+    background: var(--chat-media-scrim);
+}
+
+.chat-attach.is-phone .chat-attach-progress-fill {
+    border-radius: inherit;
+}
+
+.chat-attach.is-phone .chat-attach-chip-bad {
+    position: absolute;
+    inset: -68px -8px -8px;
+    display: grid;
+    place-items: center;
+    color: var(--chat-media-fg);
+    background: var(--chat-media-scrim);
+    border-radius: var(--chat-r-surface);
+}
+
+.chat-attach.is-phone .chat-attach-chip-remove {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+}
+
+.chat-attach-failed-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
 }
 
 /* The inline notice takes the strip's whole width, under the chips. */
@@ -609,6 +747,7 @@ a.chat-attach-file:focus-visible {
     import { computed, inject, nextTick, onBeforeUnmount, PropType, reactive, ref, watch } from "vue";
     import { fileOpenerKey } from "../../ChatReports/fileOpener.partial";
     import { AttachmentLink, attachmentViewsKey, AttachmentTray, formatFileSize, isStoredPreview, photoSource, TrayFile, useFileDownloads } from "../composables/useAttachments.partial";
+    import { useChatSession } from "../chatSession.partial";
     import { useIsMotionReduced } from "../ui/viewport.partial";
     import { AttachmentItem, FileItem, GifItem, isGifItem } from "../types.partial";
     import Badge from "../ui/badge.partial.obs";
@@ -663,6 +802,11 @@ a.chat-attach-file:focus-visible {
 
     /** The page's own way to open a file, where it is not the chat and has one. */
     const opener = inject(fileOpenerKey, null);
+
+    /** Whether the chat is in its phone layout, where the waiting files are one strip of squares. */
+    const { isPhone } = useChatSession();
+
+    const chipsElement = ref<HTMLElement>();
 
     // One message's photos hide until decoded and reveal together. On the first load the page's
     // reveal waits for their previews, which the history page carries, and never for the photos.
@@ -738,6 +882,9 @@ a.chat-attach-file:focus-visible {
     const summaries = computed((): FileItem[] => views
         ? []
         : props.items.filter((item): item is FileItem => item.kind === "image" || item.kind === "file"));
+
+    /** The waiting files a phone says failed, under the strip; a wider box says it on each file's chip. */
+    const saidFailures = computed((): TrayFile[] => isPhone.value ? props.tray?.files.filter(file => file.status === "failed") ?? [] : []);
 
     const shownImages = computed((): FileItem[] => images.value.slice(0, gridTiles));
 
@@ -865,6 +1012,14 @@ a.chat-attach-file:focus-visible {
             onCleanup(views.links.subscribe(props.items));
         }
     }, { immediate: true });
+
+    // A file added to a phone's strip lands past its edge, so the strip goes to it.
+    watch(() => props.tray?.files.length ?? 0, (count, before) => {
+        const chips = chipsElement.value;
+        if (isPhone.value && chips && before > 0 && count > before) {
+            chips.scrollLeft = chips.scrollWidth;
+        }
+    }, { flush: "post" });
 
     // A change of the setting starts every GIF over by the one rule: reduced motion unmounts the
     // videos, which stops them, and motion allowed mounts them, which the observer plays on screen.
