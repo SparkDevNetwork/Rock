@@ -81,7 +81,7 @@
                                 <span v-if="drawn.status"
                                       class="chat-ls-fol"
                                       :class="{ 'is-off': drawn.isOff }"
-                                      data-testid="thread-row-status"><Icon v-if="!drawn.isOff" name="bell" size="xs" />{{ drawn.status }}</span>
+                                      data-testid="thread-row-status">{{ drawn.status }}</span>
                                 <Badge v-if="drawn.mentions" icon="at" :count="drawn.mentions" data-testid="thread-row-mentions" />
                             </span>
                         </div>
@@ -151,10 +151,6 @@
 }
 
 .chat-ls-fol {
-    --chat-ic-size: 12px;
-    display: inline-flex;
-    gap: 3px;
-    align-items: center;
     font-weight: 600;
     color: var(--chat-brand-ink);
 }

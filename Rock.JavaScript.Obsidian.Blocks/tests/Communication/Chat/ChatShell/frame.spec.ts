@@ -9166,6 +9166,11 @@ describe("the conversation's details", () => {
         await settle();
         expect(w.get("[data-testid='rename-note']").text()).toContain("Only a leader can rename this.");
         expect(notice()).toBeUndefined();
+
+        // and the notice they took over does not come back once they close
+        await w.get("[data-testid='panel-close']").trigger("click");
+        await settle();
+        expect(notice()).toBeUndefined();
     });
 
     test("a group's Rename goes to the rooms with the name typed", async () => {
@@ -9248,7 +9253,7 @@ describe("the members panel", () => {
         await settle();
     }
 
-    test("opens from a channel's facepile, named with its count, and closes on a second press", async () => {
+    test("opens from a channel's facepile, named, and closes on a second press", async () => {
         const w = await mountBlock(1200);
         await openTeam(w);
 
@@ -9256,7 +9261,7 @@ describe("the members panel", () => {
         await pile.trigger("click");
         await settle();
         expect(membersOf().open).toHaveBeenCalledWith(team.channel_id);
-        expect(w.get("[data-testid='panel-host'] [data-testid='panel-subtitle']").text()).toBe("Worship Team · 12 members");
+        expect(w.get("[data-testid='panel-host'] [data-testid='panel-subtitle']").text()).toBe("Worship Team");
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
         expect(w.get("[data-testid='frame-main'] [data-testid='header-members']").attributes("aria-expanded")).toBe("true");
 
@@ -9266,7 +9271,7 @@ describe("the members panel", () => {
         expect(w.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("false");
     });
 
-    test("opens from a group's Members button, counting its people", async () => {
+    test("opens from a group's Members button, named", async () => {
         const w = await mountBlock(1200);
         (mockShell!.channels as { rows: SidebarRow[] }).rows.push(hike);
         roomsOf().state.facts[hike.channel_id] = roomFacts({ channel_id: hike.channel_id, channel_type: "dm", name: "Hike planning", member_count: 3 });
@@ -9276,7 +9281,7 @@ describe("the members panel", () => {
         await w.get("[data-testid='frame-main'] [data-testid='header-members']").trigger("click");
         await settle();
         expect(membersOf().open).toHaveBeenCalledWith(hike.channel_id);
-        expect(w.get("[data-testid='panel-host'] [data-testid='panel-subtitle']").text()).toBe("Hike planning · 3 people");
+        expect(w.get("[data-testid='panel-host'] [data-testid='panel-subtitle']").text()).toBe("Hike planning");
     });
 
     test("is not offered in a conversation of two", async () => {
@@ -10095,7 +10100,7 @@ describe("settings", () => {
             await openSection("desktop");
             document.querySelector<HTMLElement>("[data-testid='sign-out-ask']")!.click();
             await settle();
-            document.querySelector<HTMLElement>("[data-testid='sign-out-yes']")!.click();
+            document.querySelector<HTMLElement>("[data-testid='dialog-confirm']")!.click();
             await settle();
             expect(mockShell!.signOutApps).toHaveBeenCalledTimes(1);
 
@@ -10161,6 +10166,9 @@ describe("settings", () => {
         await settle();
         expect(document.querySelector("[data-code='edit-not-saved']")).not.toBeNull();
         isOver.value = true;
+        await settle();
+        expect(document.querySelector("[data-code='edit-not-saved']")).toBeNull();
+        isOver.value = false;
         await settle();
         expect(document.querySelector("[data-code='edit-not-saved']")).toBeNull();
     });

@@ -38,7 +38,7 @@
                     <Button v-bind="attrs" :disabled="isSaving" kind="ghost" size="sm" icon="clock" class="chat-editor-time" data-testid="edit-time">{{ laterTitle(at, later.now()) }}</Button>
                 </template>
             </LaterMenu>
-            <span v-if="!isPhone" class="chat-editor-hint"><kbd>Esc</kbd> to cancel, <kbd>{{ sendKeys.send }}</kbd> to save</span>
+            <span v-if="!isPhone" class="chat-editor-hint chat-key-hint"><kbd>Esc</kbd> to cancel, <kbd>{{ sendKeys.send }}</kbd> to save</span>
             <Button kind="ghost" size="sm" data-testid="edit-cancel" :disabled="isSaving" @click="emit('cancel')">Cancel</Button>
             <!-- Held while the save is out, so a second press does not send the same edit twice, while there is nothing to save, and while chat cannot reach its server. -->
             <Button kind="brand"
@@ -115,48 +115,23 @@
     min-width: 0;
 }
 
-/*
-    With a time before them the keys' names are drawn only where the line has room for both, as in
-    the page's column; in a panel the time, Cancel and Save fill it.
-*/
+/* A message waiting to go has its time in the foot; where the column is narrow, as in a panel, the time takes a row of its own. */
 .chat-editor.is-later .chat-editor-foot {
+    flex-wrap: wrap;
     padding-inline: 0;
-    gap: 4px;
     container-type: inline-size;
 }
 
-/* Only the date may need a second line, especially when it includes a year.
-   Keep the two actions together and let the time use the remaining width. */
 .chat-editor.is-later .chat-editor-time {
-    flex: 0 1 auto;
-    min-width: 0;
-    margin-right: auto;
-    text-align: left;
-    text-wrap: balance;
     padding-inline: 2px;
     font-size: var(--chat-fs-small);
-    line-height: 1.3;
-    white-space: normal;
-    height: auto;
-    min-height: 28px;
-    overflow-wrap: anywhere;
 }
 
 @container (max-width: 440px) {
-    .chat-editor.is-later .chat-editor-hint {
-        display: none;
+    .chat-editor.is-later .chat-editor-time {
+        flex-basis: 100%;
+        justify-content: flex-start;
     }
-}
-
-/* Rock's theme draws a kbd as a dark key cap; here it is the browser's plain key name. */
-.chat-editor-hint kbd {
-    padding: 0;
-    font-family: monospace;
-    color: inherit;
-    background: none;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
 }
 </style>
 

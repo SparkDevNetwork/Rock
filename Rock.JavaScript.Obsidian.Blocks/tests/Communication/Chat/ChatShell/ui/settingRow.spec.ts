@@ -85,13 +85,10 @@ describe("a settings row", () => {
         expect(row.find("[data-testid='setting-value']").exists()).toBe(false);
     });
 
-    test("a row asking a question in place is set apart by the hover fill, its consequence in the secondary text colour so it reads before the answer", () => {
-        const row = mount(SettingRow, { props: { title: "Unblock Sam?", sub: "They can message you, and you'll see their messages.", isAsking: true } });
-
-        expect(row.classes()).toContain("is-asking");
-        expect(ruleOf(styleOf("settingRow.partial.obs"), ".chat-sg-row.is-asking")).toMatch(/background:\s*var\(--chat-hover\)/);
-        expect(row.find(".chat-sg-sub").text()).toBe("They can message you, and you'll see their messages.");
-        expect(ruleOf(styleOf("settingRow.partial.obs"), ".chat-sg-row.is-asking .chat-sg-sub")).toMatch(/color:\s*var\(--chat-text-2\)/);
+    // Settings asks before it does something in the one dialog, over the window, so no row has a look for asking in place.
+    test("has no look for a question asked in place", () => {
+        expect(Object.keys((SettingRow as unknown as { props: Record<string, unknown> }).props)).not.toContain("isAsking");
+        expect(styleOf("settingRow.partial.obs")).not.toContain("is-asking");
     });
 
     // Taken out of the flow at once, the row let its group's box shrink before it faded, and the box

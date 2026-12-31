@@ -26,6 +26,7 @@
 }
 
 .chat-set-row.is-disabled {
+    color: var(--chat-muted);
     cursor: default;
 }
 </style>

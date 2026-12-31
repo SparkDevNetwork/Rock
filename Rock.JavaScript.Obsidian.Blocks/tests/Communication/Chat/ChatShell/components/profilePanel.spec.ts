@@ -288,6 +288,13 @@ describe("the actions", () => {
 });
 
 describe("shared conversations", () => {
+    test("a private channel carries the sidebar's lock; an open one and a group conversation carry none", () => {
+        const w = mountPanel(profile({ shared_conversations: [shared("Young adults"), shared("Staff"), shared("Hike planning", "group")], shared_conversations_more: false }),
+            { publicRooms: { "c-Young adults": true, "c-Staff": false, "c-Hike planning": false } });
+
+        expect(w.findAll("[data-testid='profile-shared'] li").map(row => row.find("[data-testid='profile-shared-lock']").exists())).toEqual([false, true, false]);
+    });
+
     test("lists the channels and group conversations the two share, each opening its room", async () => {
         const w = mountPanel(profile({ shared_conversations: [shared("Young adults"), shared("Hike planning", "group")], shared_conversations_more: false }));
 

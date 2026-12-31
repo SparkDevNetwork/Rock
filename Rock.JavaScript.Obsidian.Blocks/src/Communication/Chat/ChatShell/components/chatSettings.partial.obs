@@ -199,28 +199,20 @@
                                     @click="goToNotifications" />
                     </SettingGroup>
                     <SettingGroup label="Sign-in">
-                        <SettingRow :title="isSignOutAsked ? 'Sign out your desktop apps?' : 'Desktop apps'"
-                                    :sub="isSignOutAsked ? 'On every computer, this one too.' : 'Signs you out of Rock Chat on every computer'"
+                        <SettingRow title="Desktop apps"
+                                    sub="Signs you out of Rock Chat on every computer"
                                     :note="signOutNote"
-                                    :isAsking="isSignOutAsked"
-                                    data-testid="sign-out-apps"
-                                    @keydown.esc="onSignOutEscape">
-                            <template v-if="isSignOutAsked">
-                                <Button ref="signOutCancel" size="sm" @click="askSignOut(false)">Cancel</Button>
-                                <Button kind="brand" size="sm" data-testid="sign-out-yes" @click="onSignOut">Sign out</Button>
-                            </template>
-                            <Button v-else
-                                    ref="signOutButton"
-                                    size="sm"
+                                    data-testid="sign-out-apps">
+                            <Button size="sm"
                                     :busy="appSignOut === 'busy'"
                                     aria-label="Sign out of every desktop app"
                                     data-testid="sign-out-ask"
-                                    @click="askSignOut(true)">Sign out</Button>
+                                    @click="askSignOut">Sign out</Button>
                         </SettingRow>
                     </SettingGroup>
                 </template>
 
-                <YourAi v-else-if="shownSection === 'ai'" @connect="isAiConnectOpen = true" @activity="isAiActivityOpen = true" />
+                <YourAi v-else-if="shownSection === 'ai'" @connect="isAiConnectOpen = true" @activity="isAiActivityOpen = true" @disconnect="askDisconnect" />
 
                 <template v-else-if="shownSection === 'about'">
                     <div class="chat-ms-id">
@@ -267,10 +259,8 @@
                                        :isOn="notify[sound.key]"
                                        :note="notifyNotes[sound.key] ?? null"
                                        @toggle="emit('notify', sound.key, $event)" />
-                        <SettingRow v-if="notify[sound.key]" :note="notifyNotes[sound.volume] ?? null" :data-testid="`volume-${sound.kind}`">
-                            <template #text>
-                                <Volume :value="notify[sound.volume]" :label="`${sound.title} volume`" @change="emit('notify', sound.volume, $event)" />
-                            </template>
+                        <SettingRow v-if="notify[sound.key]" title="Volume" :note="notifyNotes[sound.volume] ?? null" :data-testid="`volume-${sound.kind}`">
+                            <Volume :value="notify[sound.volume]" :label="`${sound.title} volume`" @change="emit('notify', sound.volume, $event)" />
                             <Button size="sm" icon="play" :aria-label="`Play the ${sound.title.toLowerCase()} sound`" data-testid="volume-play" @click="emit('play', sound.kind, notify[sound.volume])">Play</Button>
                         </SettingRow>
                     </template>
@@ -287,15 +277,19 @@
                            aria-label="Add a highlight word"
                            :maxlength="String(wordMaxLength)"
                            :disabled="isWordsFull || undefined"
-                           :helper="isWordsFull ? `${wordMaxCount} of ${wordMaxCount} words` : ''"
+                           :helper="wordHelper"
                            @keydown.enter.prevent="onAddWord">
                         <template #end>
-                            <Button kind="brand" size="sm" :disabled="isWordsFull" data-testid="word-add" @click="onAddWord">Add</Button>
+                            <Button kind="brand" size="sm" :disabled="!canAddWord" data-testid="word-add" @click="onAddWord">Add</Button>
                         </template>
                     </Field>
                 </div>
                 <InlineNotice v-if="notifyNotes.highlight_words" class="chat-ms-cap" :note="notifyNotes.highlight_words" data-testid="words-error" />
-                <p v-if="notify.highlight_words.length === 0" class="chat-ms-empty" data-testid="words-empty">No highlight words yet.</p>
+                <EmptyState v-if="notify.highlight_words.length === 0"
+                            icon="at"
+                            title="No highlight words"
+                            text="Add a word you want to hear about, such as your team's name."
+                            data-testid="words-empty" />
                 <SettingGroup v-else ref="wordsList" ariaLabel="Highlight words" isList>
                     <SettingRow v-for="word in notify.highlight_words"
                                 :key="word"
@@ -329,6 +323,7 @@
                             ref="blockedEmpty"
                             icon="ban"
                             title="No one blocked"
+                            text="To block someone, open their profile and press More."
                             tabindex="-1"
                             data-testid="blocked-empty" />
                 <SettingGroup v-if="blocked.people.length > 0 || isListDrawn"
@@ -367,13 +362,13 @@
         </template>
     </Dialog>
 
-    <Dialog :isOpen="isUnblockAsked"
-            :title="unblockTitle"
-            body="They can message you, and you'll see their messages."
-            confirmLabel="Unblock"
-            :returnFocus="unblockReturnTarget"
-            @close="isUnblockAsked = false"
-            @confirm="onUnblock" />
+    <Dialog :isOpen="isAsked"
+            :title="question.title"
+            :body="question.body"
+            :confirmLabel="question.confirmLabel"
+            :returnFocus="question.returnFocus"
+            @close="isAsked = false"
+            @confirm="onYes" />
 </template>
 
 <style scoped>
@@ -452,21 +447,16 @@
     margin: 0 2px;
 }
 
-.chat-ms-lead,
-.chat-ms-empty {
+.chat-ms-lead {
     margin: 0 2px 12px;
     font-size: var(--chat-fs-ui);
     color: var(--chat-muted);
 }
 
-/* The empty line stands off the field by a group's 16px, as the list it stands in for would. */
-.chat-ms-empty {
-    margin-top: 16px;
-}
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, onBeforeUnmount, PropType, ref, watch } from "vue";
+    import { computed, inject, nextTick, onBeforeUnmount, PropType, ref, shallowRef, watch } from "vue";
     import { busyEndOf, MeKey, MeSettings, meTitles, notifyDefaults, NotifyDefault, NotifyKey, NotifySettings, SidebarKey, sidebarDefaults, SidebarSettings, StatusChoice } from "../composables/usePrefs.partial";
     import { PushSound, PushState } from "../composables/usePush.partial";
     import { useDesktopApp } from "../composables/useDesktopApp.partial";
@@ -510,6 +500,7 @@
     import AiActivity from "./aiActivity.partial.obs";
     import AiConnect from "./aiConnect.partial.obs";
     import YourAi from "./yourAi.partial.obs";
+    import { AiApp } from "../aiCalls.partial";
     import { shellAiKey } from "../shellAi.partial";
     import { statusRetryingWords } from "../composables/statusTabs.partial";
 
@@ -517,6 +508,15 @@
 
     /** A section of the window: what the person changes, by what it is about. */
     type SectionKey = "you" | "notifications" | "appearance" | "conversations" | "desktop" | "ai" | "about";
+
+    /** What the window asks before it does something, in the dialog every question of chat's is asked in. */
+    type Question = {
+        title: string;
+        body: string;
+        confirmLabel: string;
+        onYes?: () => void;
+        returnFocus?: () => HTMLElement | null;
+    };
 
     // #endregion Types
 
@@ -675,8 +675,8 @@
 
     // The person's own settings in one window that never changes size: its sections down its side, the
     // one picked beside them, and what a row leads to as a page in the same place. On a phone it is
-    // a screen of the chat: the list of sections, then a section. Blocked people is one such page,
-    // where Unblock asks in a dialog over the window, as Block does, and only its yes unblocks.
+    // a screen of the chat: the list of sections, then a section. What it asks before it
+    // does it, as Unblock, it asks in one dialog over the window, and only its yes does it.
 
     // #region Values
 
@@ -687,7 +687,8 @@
     const desktop = useDesktopApp();
 
     /** Whether the church and Rock let this person use an AI in chat, or would once they give a birth date. */
-    const isAiOffered = (inject(shellAiKey, null)?.current.availability ?? "hidden") !== "hidden";
+    const ai = inject(shellAiKey, null)?.current;
+    const isAiOffered = (ai?.availability ?? "hidden") !== "hidden";
 
     /** The sections in their order; the desktop app's own is drawn in it alone. */
     const sections: Array<{ key: SectionKey, name: string, icon: string }> = [
@@ -741,10 +742,8 @@
     const isAiConnectOpen = ref(false);
     const isAiActivityOpen = ref(false);
 
-    /** Whether the Desktop apps row asks before it signs them out. */
-    const isSignOutAsked = ref(false);
-    const signOutCancel = ref<InstanceType<typeof Button>>();
-    const signOutButton = ref<InstanceType<typeof Button>>();
+    /** The count shows from this many characters short of the most a word may hold. */
+    const countShortOf = 10;
 
     /** The word being typed into Add a word or phrase. */
     const wordDraft = ref("");
@@ -789,10 +788,9 @@
     }
     const enterSendsNote = computed((): Note | null => unkeptNote(computer?.unkept.value.enterSending, () => computer?.setEnterSending(computer.isEnterSending.value)));
 
-    // Unblock asks as Block does, in a dialog over the window; it starts on Cancel, so a stray Enter keeps them blocked.
-    /** Whether Unblock has asked its question, and of whom, who stays named while the dialog goes. */
-    const isUnblockAsked = ref(false);
-    const unblockAsked = ref<ChatPerson | null>(null);
+    /** Whether a question is asked, and the last one, whose words stay while the dialog goes. It starts on Cancel, so a stray Enter does nothing. */
+    const isAsked = ref(false);
+    const question = shallowRef<Question>({ title: "", body: "", confirmLabel: "" });
 
     /** The viewer's clock as the status line last read it, moved on when the line's words would change. */
     const statusNow = ref(Date.now());
@@ -858,6 +856,7 @@
             rows: [
                 { title: "Send", keys: sendKeys.value.send.split(" + ") },
                 { title: "New line", keys: sendKeys.value.line.split(" + ") },
+                { title: "Edit your last message", keys: ["Up"] },
                 { title: "Mark all as read", keys: ["Shift", "Esc"] }
             ]
         },
@@ -931,6 +930,22 @@
         return count === 0 ? "None" : `${count.toLocaleString()} ${count === 1 ? "word" : "words"}`;
     });
 
+    /** The word typed, in the spacing and case the platform keeps it in. */
+    const typedWord = computed((): string => wordDraft.value.trim().replace(/\s+/g, " ").toLowerCase());
+
+    /** Counted in characters as the platform counts them, not in UTF-16 units, in which one emoji is two. */
+    const canAddWord = computed((): boolean => !isWordsFull.value && typedWord.value !== "" && Array.from(typedWord.value).length >= props.limits.highlight_word_min_length);
+
+    /** What the field says under it: that no more words fit, or how near a long phrase is to the most it holds, as a group's name is counted. */
+    const wordHelper = computed((): string => {
+        if (isWordsFull.value) {
+            return `${wordMaxCount.value} of ${wordMaxCount.value} words`;
+        }
+
+        const { length } = wordDraft.value;
+        return length >= wordMaxLength.value - countShortOf ? `${length} of ${wordMaxLength.value} characters` : "";
+    });
+
     const wordMaxCount = computed((): number => props.limits.highlight_words_max);
     const wordMaxLength = computed((): number => props.limits.highlight_word_max_length);
 
@@ -978,36 +993,39 @@
         });
     }
 
-    /** Sign out asks in its row first, on Cancel, so a stray Enter signs nothing out; the answer gives focus back. */
-    function askSignOut(isAsked: boolean): void {
-        isSignOutAsked.value = isAsked;
-        void nextTick(() => (isAsked ? signOutCancel : signOutButton).value?.buttonElement?.focus());
+    function ask(asked: Question): void {
+        question.value = asked;
+        isAsked.value = true;
     }
 
-    /** Escape while the row asks answers no; anywhere else it is the window's, which goes back. */
-    function onSignOutEscape(event: KeyboardEvent): void {
-        if (isSignOutAsked.value) {
-            event.stopPropagation();
-            askSignOut(false);
-        }
+    function onYes(): void {
+        isAsked.value = false;
+        question.value.onYes?.();
     }
 
-    /** The row's yes. Signed out, this app leaves chat for its own sign-in page. */
-    function onSignOut(): void {
-        askSignOut(false);
-        emit("signOutApps");
+    /** Signed out, this app leaves chat for its own sign-in page. */
+    function askSignOut(): void {
+        ask({
+            title: "Sign out your desktop apps?",
+            body: "You'll be signed out of Rock Chat on every computer, this one too.",
+            confirmLabel: "Sign out",
+            onYes: () => emit("signOutApps")
+        });
+    }
+
+    function askDisconnect(app: AiApp): void {
+        ask({
+            title: `Disconnect ${app.name}?`,
+            body: "It can no longer read your chat or prepare messages.",
+            confirmLabel: "Disconnect",
+            onYes: () => void ai?.settings.disconnect(app)
+        });
     }
 
     /** A blocked person's name, or words for one the church no longer lists, who has none. */
     function blockedName(person: ChatPerson): string {
         return nameOf(person) || unnamedBlocked;
     }
-
-    /** The question, by the full name, as Block asks it. */
-    const unblockTitle = computed((): string => {
-        const name = unblockAsked.value ? nameOf(unblockAsked.value) : "";
-        return `Unblock ${name || `${unnamedBlocked.charAt(0).toLowerCase()}${unnamedBlocked.slice(1)}`}?`;
-    });
 
     function keyOf(person: ChatPerson): string {
         return person.person_alias_guid.toLowerCase();
@@ -1019,23 +1037,19 @@
         return list?.querySelector<HTMLElement>(`[data-person='${guid}'] [data-focus-stop='blocked-unblock']`) ?? null;
     }
 
-    function unblockReturnTarget(): HTMLElement | null {
-        return unblockAsked.value ? unblockButton(keyOf(unblockAsked.value)) : null;
-    }
-
+    /** Unblock asks by the full name, as Block does. */
     function onAsk(person: ChatPerson): void {
-        unblockAsked.value = person;
-        isUnblockAsked.value = true;
-    }
-
-    /** The question's yes: the unblock is asked. */
-    function onUnblock(): void {
-        const person = unblockAsked.value;
-        isUnblockAsked.value = false;
-        if (person) {
-            holdUnblocking(person);
-            emit("unblock", person);
-        }
+        const name = nameOf(person) || `${unnamedBlocked.charAt(0).toLowerCase()}${unnamedBlocked.slice(1)}`;
+        ask({
+            title: `Unblock ${name}?`,
+            body: "They can message you, and you'll see their messages.",
+            confirmLabel: "Unblock",
+            onYes: () => {
+                holdUnblocking(person);
+                emit("unblock", person);
+            },
+            returnFocus: () => unblockButton(keyOf(person))
+        });
     }
 
     /**
@@ -1074,18 +1088,12 @@
         emit("toggle", key, value);
     }
 
-    /**
-     * Use the same spacing and case as the platform before checking length and duplicates.
-     */
     function onAddWord(): void {
-        const word = wordDraft.value.trim().replace(/\s+/g, " ").toLowerCase();
-
-        // Counted in characters as the platform counts them, not in UTF-16 units, in which one
-        // emoji is two.
-        if (Array.from(word).length < props.limits.highlight_word_min_length || isWordsFull.value) {
+        if (!canAddWord.value) {
             return;
         }
 
+        const word = typedWord.value;
         wordDraft.value = "";
 
         if (!props.notify.highlight_words.includes(word)) {
@@ -1136,18 +1144,17 @@
         wordDraft.value = "";
         section.value = isOpen ? props.section : null;
         railKeys.current.value = null;
-        isSignOutAsked.value = false;
+        isAsked.value = false;
         if (isOpen) {
             desktop.read();
         }
     }, { immediate: true });
 
     // Leaving the page, or the section, drops its question.
-    watch(isBlockedOpen, () => {
-        isUnblockAsked.value = false;
+    watch([isBlockedOpen, shownSection], () => {
+        isAsked.value = false;
     });
     watch(shownSection, section => {
-        isSignOutAsked.value = false;
         if (section === "about") {
             void props.terms?.load();
         }

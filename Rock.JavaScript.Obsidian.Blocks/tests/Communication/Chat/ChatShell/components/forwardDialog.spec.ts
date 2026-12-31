@@ -144,28 +144,27 @@ describe("the line, following the choices", () => {
         expect(line(draw())).toBe("Choose up to 5 conversations. Everyone in them will see this message and that Linda Hayes wrote it.");
     });
 
-    test("names a channel's members and a direct message, as chosen", () => {
-        expect(line(draw({ chosenRooms: [deckers], chosen: [peggy] }))).toBe("Everyone in Decker Group and your direct message with Peggy Carter will see this message and that Linda Hayes wrote it.");
+    test("names a person and a channel's members, as chosen", () => {
+        expect(line(draw({ chosenRooms: [deckers], chosen: [peggy] }))).toBe("Peggy Carter and everyone in Decker Group will see this message and that Linda Hayes wrote it.");
     });
 
     test("names several of each in one sentence", () => {
-        expect(line(draw({ chosenRooms: [deckers, prayerTeam], chosen: [peggy, ted] }))).toBe("Everyone in Decker Group and Prayer Team and your direct messages with Peggy Carter and Ted Decker will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [deckers, prayerTeam], chosen: [peggy, ted] }))).toBe("Peggy Carter, Ted Decker and everyone in Decker Group and Prayer Team will see this message and that Linda Hayes wrote it.");
     });
 
-    test("names people alone, capitalised to lead the sentence", () => {
-        expect(line(draw({ chosen: [peggy] }))).toBe("Your direct message with Peggy Carter will see this message and that Linda Hayes wrote it.");
+    test("names people alone", () => {
+        expect(line(draw({ chosen: [peggy] }))).toBe("Peggy Carter will see this message and that Linda Hayes wrote it.");
     });
 
-    // A direct message the reader has is named as one with a person chosen is. A group titled by its
+    // A direct message the reader has is its person, as a person chosen is. A group titled by its
     // people is a group message with them, so the "and" in its title never runs into the next name
-    // ("Everyone in Pete and Ted and outreach"); a group with a name of its own is, like a channel,
-    // everyone in it.
+    // ("Everyone in Pete and Ted and outreach"); a group with a name of its own is named as a channel is.
     test("names a direct message chosen as a conversation with the people chosen, a group titled by its people as a group message with them, and a named group by everyone in it", () => {
-        expect(line(draw({ chosenRooms: [petesGroup, tedDm], chosen: [peggy] }))).toBe("Your direct messages with Ted Decker and Peggy Carter and your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
-        expect(line(draw({ chosenRooms: [deckers, petesGroup, tedDm] }))).toBe("Everyone in Decker Group, your direct message with Ted Decker and your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
-        expect(line(draw({ chosenRooms: [petesGroup] }))).toBe("Your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
-        expect(line(draw({ chosenRooms: [leaders, tedDm] }))).toBe("Everyone in Youth Leaders and your direct message with Ted Decker will see this message and that Linda Hayes wrote it.");
-        expect(line(draw({ chosenRooms: [tedDm] }))).toBe("Your direct message with Ted Decker will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [petesGroup, tedDm], chosen: [peggy] }))).toBe("Ted Decker, Peggy Carter and everyone in your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [deckers, petesGroup, tedDm] }))).toBe("Ted Decker and everyone in Decker Group and your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [petesGroup] }))).toBe("Everyone in your group message with Pete and Ted will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [leaders, tedDm] }))).toBe("Ted Decker and everyone in Youth Leaders will see this message and that Linda Hayes wrote it.");
+        expect(line(draw({ chosenRooms: [tedDm] }))).toBe("Ted Decker will see this message and that Linda Hayes wrote it.");
     });
 
     test("names the reader as you when the original is theirs", () => {

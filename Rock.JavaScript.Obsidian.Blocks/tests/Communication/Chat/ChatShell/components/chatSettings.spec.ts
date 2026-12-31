@@ -580,6 +580,7 @@ describe("what this computer keeps", () => {
         expect(w.get("[data-testid='page-title']").text()).toBe("Keyboard shortcuts");
         expect(keysOf("Send")).toEqual(["Enter"]);
         expect(keysOf("New line")).toEqual(["Shift", "Enter"]);
+        expect(keysOf("Edit your last message")).toEqual(["Up"]);
         expect(keysOf("Bold")).toEqual(["Ctrl", "B"]);
 
         computer.setEnterSending(false);
@@ -795,22 +796,26 @@ describe("the desktop app", () => {
         const w = mountSettings({ section: "desktop" });
         await settle();
 
-        const row = w.get("[data-testid='sign-out-apps']");
-        expect(row.get("button").attributes("aria-label")).toBe("Sign out of every desktop app");
-        await row.get("button").trigger("click");
+        const button = w.get("[data-testid='sign-out-ask']");
+        expect(button.attributes("aria-label")).toBe("Sign out of every desktop app");
+        (button.element as HTMLElement).focus();
+        await button.trigger("click");
         await settle();
-        expect(plain(row.get(".chat-sg-title").text())).toBe("Sign out your desktop apps?");
+        const dialog = w.findAll("[role='dialog']").find(one => one.text().includes("Sign out your desktop apps?"))!;
+        expect(dialog.text()).toContain("You'll be signed out of Rock Chat on every computer, this one too.");
         expect(plain(document.activeElement?.textContent ?? "")).toBe("Cancel");
 
         // Escape answers no, and the window stays
         await press("Escape");
-        expect(w.find("[data-testid='sign-out-yes']").exists()).toBe(false);
+        await leaveEnds();
+        expect(w.find("[data-testid='dialog-confirm']").exists()).toBe(false);
         expect(document.activeElement).toBe(w.get("[data-testid='sign-out-ask']").element);
         expect(w.emitted("close")).toBeUndefined();
         expect(w.emitted("signOutApps")).toBeUndefined();
 
         await w.get("[data-testid='sign-out-ask']").trigger("click");
-        await w.get("[data-testid='sign-out-yes']").trigger("click");
+        await settle();
+        await w.get("[data-testid='dialog-confirm']").trigger("click");
         await settle();
         expect(w.emitted("signOutApps")).toHaveLength(1);
         expect(w.find("[data-testid='sign-out-apps'] [data-testid='switch-note']").exists()).toBe(false);
@@ -852,12 +857,14 @@ describe("the desktop app", () => {
         const w = mountSettings({ section: "desktop" });
         await settle();
         await w.get("[data-testid='sign-out-ask']").trigger("click");
-        expect(w.find("[data-testid='sign-out-yes']").exists()).toBe(true);
+        await settle();
+        expect(w.find("[data-testid='dialog-confirm']").exists()).toBe(true);
 
         await openSection(w, "you");
         await openSection(w, "desktop");
+        await leaveEnds();
 
-        expect(w.find("[data-testid='sign-out-yes']").exists()).toBe(false);
+        expect(w.find("[data-testid='dialog-confirm']").exists()).toBe(false);
     });
 });
 
@@ -1034,7 +1041,7 @@ describe("this browser's notifications", () => {
         ["blocked", false, "Allow it in browser settings, then reload", true],
         // A sign-in that ends with the browser session gets none, and nothing to press: a phone-number
         // sign-in has no Keep me logged in box to point at.
-        ["not_kept", false, "Your sign-in here ends when the browser closes", true],
+        ["not_kept", false, "Can't be turned on here, because your sign-in ends when the browser closes", true],
         // the reason it is not set up is nothing a person can act on
         ["unavailable", false, "Not available", true]
     ];
@@ -1379,7 +1386,7 @@ describe("Blocked people", () => {
     test("says No one blocked when nobody is, a skeleton of rows while the list loads, and the one voice with Try again when it failed", async () => {
         const empty = mountSettings({ blocked: list({ people: [] }) });
         await openPage(empty);
-        expect(plain(empty.get("[data-testid='blocked-empty']").text())).toBe("No one blocked");
+        expect(plain(empty.get("[data-testid='blocked-empty']").text())).toBe("No one blockedTo block someone, open their profile and press More.");
         empty.unmount();
 
         const loading = mountSettings({ blocked: list({ listState: "loading" }) });
@@ -1908,6 +1915,7 @@ describe("the Sounds page", () => {
         expect(plain(w.get("[data-testid='switch-message_sound']").text())).toBe("Messages");
         expect(plain(w.get("[data-testid='switch-mention_sound']").text())).toBe("Mentions and direct messages Also your highlight words");
         expect(w.find("[data-testid='volume-message']").exists()).toBe(false);
+        expect(plain(w.get("[data-testid='volume-mention'] .chat-sg-title").text())).toBe("Volume");
         const slider = w.get("[data-testid='volume-mention'] input[type='range']");
         expect(slider.attributes("min")).toBe("0");
         expect(slider.attributes("max")).toBe("100");
@@ -1967,11 +1975,10 @@ describe("the notify pages' spacing", () => {
 
     // The group under a part already stands 16px off it (SettingGroup's own section margin), and
     // margins in the page's flex column do not collapse, so a part above a group adds none.
-    test("a part above a group adds no gap of its own, and the empty line stands the group's 16px off the field", async () => {
+    test("a part above a group adds no gap of its own", async () => {
         const style = styleOf("../components/chatSettings.partial.obs");
 
         expect(marginsOf(ruleOf(style, ".chat-ms-info")).bottom).toBe("0");
-        expect(marginsOf(ruleOf(style, ".chat-ms-empty")).top).toBe("16px");
 
         // The word field's wrapper as the page renders it: any class it carries is read from the
         // page's style, so a class that brought a bottom margin back would widen the gap above the list.
@@ -2080,7 +2087,7 @@ describe("the Highlight words page", () => {
     test("with none, says so; at the limit the field is held and says how many", async () => {
         const empty = mountNotifications({ notify: { ...notify, highlight_words: [] } });
         await openNotifyPage(empty, "words-row");
-        expect(plain(empty.get("[data-testid='words-empty']").text())).toBe("No highlight words yet.");
+        expect(plain(empty.get("[data-testid='words-empty']").text())).toBe("No highlight wordsAdd a word you want to hear about, such as your team's name.");
         empty.unmount();
 
         const full = mountNotifications({ notify: { ...notify, highlight_words: Array.from({ length: 20 }, (_, i) => `word ${i}`) } });
@@ -2088,6 +2095,30 @@ describe("the Highlight words page", () => {
         expect(full.get("[data-testid='word-field'] input").attributes("disabled")).toBeDefined();
         expect(full.get("[data-testid='word-add']").attributes("disabled")).toBeDefined();
         expect(plain(full.get("[data-testid='word-field']").text())).toContain("20 of 20 words");
+    });
+
+    test("Add waits for a word long enough to save", async () => {
+        const w = mountNotifications({ notify });
+        await openNotifyPage(w, "words-row");
+        const isHeld = (): boolean => w.get("[data-testid='word-add']").attributes("disabled") !== undefined;
+        const input = w.get("[data-testid='word-field'] input");
+
+        expect(isHeld()).toBe(true);
+        await input.setValue(" a ");
+        expect(isHeld()).toBe(true);
+        await input.setValue("ab");
+        expect(isHeld()).toBe(false);
+    });
+
+    test("a phrase near the most a word may hold is counted under the field, so one that stops there says why", async () => {
+        const w = mountNotifications({ notify });
+        await openNotifyPage(w, "words-row");
+        const field = w.get("[data-testid='word-field']");
+
+        await field.get("input").setValue("a".repeat(29));
+        expect(field.text()).not.toContain("characters");
+        await field.get("input").setValue("a".repeat(40));
+        expect(plain(field.text())).toContain("40 of 40 characters");
     });
 
     test("the limits are the platform's, not the client's: the count, the shortest and the longest word", async () => {

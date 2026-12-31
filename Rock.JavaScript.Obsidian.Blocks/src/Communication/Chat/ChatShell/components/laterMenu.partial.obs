@@ -53,7 +53,7 @@
                     <div v-if="later.zoneNote" data-testid="later-zone">{{ later.zoneNote }}</div>
                 </div>
                 <div class="chat-later-foot">
-                    <Button kind="ghost" size="sm" data-testid="later-back" @click="onBack">Back</Button>
+                    <Button size="sm" data-testid="later-back" @click="onBack">Back</Button>
                     <Button kind="brand" size="sm" :disabled="!!refusal" data-testid="later-set" @click="onSet">Set time</Button>
                 </div>
             </div>

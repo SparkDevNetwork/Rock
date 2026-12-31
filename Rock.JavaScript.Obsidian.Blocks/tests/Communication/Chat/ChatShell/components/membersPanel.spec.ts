@@ -140,7 +140,7 @@ describe("sections", () => {
             .toEqual(["Tom Hale, leader. View profile", "Grace Kim, leader. View profile", "Anna Reyes. View profile", "Ben Okafor. View profile", "Jordan Lee, you. View profile"]);
     });
 
-    test("with more to load, Members carries no count, and Leaders only once a member row has loaded", () => {
+    test("with more to load and the room's count not read, Members carries none, and Leaders only once a member row has loaded", () => {
         expect(all(draw({ hasMore: true }), "members-section")).toEqual(["Leaders 2", "Members"]);
         wrapper?.unmount();
         expect(all(draw({ hasMore: true, members: [tom, grace] }), "members-section")).toEqual(["Leaders"]);
@@ -453,35 +453,31 @@ describe("the search", () => {
     });
 });
 
-// Under "Members" the panel names the room and how many are in it, once the room's facts are read:
-// a channel by name with no "#" and its members, a group by its title and its people.
-describe("the subtitle", () => {
-    test("names a channel and its members", () => {
-        const w = draw({ memberCount: 42 });
-
-        expect(text(w, "panel-subtitle")).toBe("young-adults · 42 members");
-    });
-
-    test("names a group and its people, one person as one", async () => {
-        const w = draw({ channelName: "Hike planning", isChannel: false, memberCount: 4 });
-        expect(text(w, "panel-subtitle")).toBe("Hike planning · 4 people");
-
-        await w.setProps({ memberCount: 1 });
-        expect(text(w, "panel-subtitle")).toBe("Hike planning · 1 person");
-    });
-
-    test("counts a large room the way the page writes numbers, and one member as one", async () => {
-        const w = draw({ memberCount: 13536 });
-        expect(text(w, "panel-subtitle")).toBe(`young-adults · ${(13536).toLocaleString()} members`);
-
-        await w.setProps({ memberCount: 1 });
-        expect(text(w, "panel-subtitle")).toBe("young-adults · 1 member");
-    });
-
-    test("is the name alone until the room's facts are read", () => {
-        const w = draw({ memberCount: null });
+// Under "Members" the panel names the room, a channel by name with no "#" and a group by its title.
+// How many are in it stands once, beside the list's own heading.
+describe("the room's name and count", () => {
+    test("names a channel, its members counted beside their heading and its leaders beside theirs", () => {
+        const w = draw({ memberCount: 42, hasMore: true });
 
         expect(text(w, "panel-subtitle")).toBe("young-adults");
+        expect(all(w, "members-section")).toEqual(["Leaders 2", "Members 40"]);
+    });
+
+    test("names a group, its people counted beside theirs", () => {
+        const w = draw({ channelName: "Hike planning", isChannel: false, memberCount: 9, members: [tom, anna], hasMore: true });
+
+        expect(text(w, "panel-subtitle")).toBe("Hike planning");
+        expect(all(w, "members-section")).toEqual(["In this conversation 9"]);
+    });
+
+    test("counts a large room the way the page writes numbers", () => {
+        const w = draw({ memberCount: 13536, hasMore: true });
+
+        expect(all(w, "members-section")).toEqual(["Leaders 2", `Members ${(13534).toLocaleString()}`]);
+    });
+
+    test("counts the rows themselves once they are all in, whatever the room's facts say", () => {
+        expect(all(draw({ memberCount: 42 }), "members-section")).toEqual(["Leaders 2", "Members 3"]);
     });
 });
 

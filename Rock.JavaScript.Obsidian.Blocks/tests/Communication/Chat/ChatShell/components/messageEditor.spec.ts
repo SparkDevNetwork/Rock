@@ -326,7 +326,7 @@ describe("an edit whose message is gone", () => {
         await flushPromises();
 
         expect(writeText).not.toHaveBeenCalled();
-        expect(wrapper.text()).not.toContain("Copied");
+        expect(wrapper.text()).not.toContain("Text copied");
     });
 
     test("words typed back to the message's own are not kept", async () => {

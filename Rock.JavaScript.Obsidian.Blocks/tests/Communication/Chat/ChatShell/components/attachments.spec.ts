@@ -335,6 +335,18 @@ describe("the photo grid", () => {
         expect(img.attributes("alt")).toBe("photo-1.jpg");
     });
 
+    test("a photo smaller than the smallest tile stands in it at its own size, and one of a grid is a tile like the rest", async () => {
+        const { wrapper } = await mountFiles([image(1, { width: 24, height: 24 })]);
+        const grid = wrapper.get("[data-testid='attachment-grid']");
+        expect((grid.element as HTMLElement).style.width).toBe("64px");
+        expect(grid.attributes("data-small")).toBe("true");
+        expect(ruleOf("components/attachments.partial.obs", ".chat-attach-grid[data-small] .chat-attach-pic > img")["object-fit"]).toBe("scale-down");
+        wrapper.unmount();
+
+        const pair = await mountFiles([image(1, { width: 24, height: 24 }), image(2)]);
+        expect(pair.wrapper.get("[data-testid='attachment-grid']").attributes("data-small")).toBeUndefined();
+    });
+
     // The grid alone owns a single photo's width, and its one column follows the grid. A tile
     // that carried a width of its own would stretch an auto column past the grid's clamp at phone
     // width, and the grid would cut the photo off instead of shrinking it. jsdom cannot lay out, so

@@ -71,7 +71,7 @@
 
             // Says why, and asks nothing: a phone-number sign-in has no Keep me logged in box.
             case "not_kept":
-                return { isOn: false, sub: "Your sign-in here ends when the browser closes", isHeld: true };
+                return { isOn: false, sub: "Can't be turned on here, because your sign-in ends when the browser closes", isHeld: true };
 
             // the reason it is not set up is nothing the person can act on
             default:

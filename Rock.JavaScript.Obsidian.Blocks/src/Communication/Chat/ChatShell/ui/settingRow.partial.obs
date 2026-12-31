@@ -3,7 +3,7 @@
     <component :is="isButton || isLink ? 'button' : 'div'"
                :type="isButton || isLink ? 'button' : undefined"
                class="chat-sg-row"
-               :class="{ 'is-button': isButton || isLink, 'is-asking': isAsking, 'has-choice': hasChoice }"
+               :class="{ 'is-button': isButton || isLink, 'has-choice': hasChoice }"
                :aria-disabled="busy ? 'true' : undefined"
                :aria-busy="busy ? 'true' : undefined"
                :role="isListItem ? 'listitem' : undefined">
@@ -154,18 +154,6 @@
 }
 
 /*
-    A row asking a question in place, its answer at its end, is set apart by the hover fill; its line
-    is the consequence the person is weighing, so it reads in the secondary text colour, not muted.
-*/
-.chat-sg-row.is-asking {
-    background: var(--chat-hover);
-}
-
-.chat-sg-row.is-asking .chat-sg-sub {
-    color: var(--chat-text-2);
-}
-
-/*
     The Leave motion: a row taken out of its list fades and shrinks to the popover's scale where it
     stands, over the fast time, still in the flow, so its group keeps its height and nothing below
     moves until it has gone; then the group closes and glides the rows below up. Its height never
@@ -246,12 +234,6 @@
          * does, a spinner in its chevron's place. The press still arrives, for its owner to drop.
          */
         busy: {
-            type: Boolean,
-            default: false
-        },
-
-        /** The row asks a question in place, its answer at its end, as Unblock asks in a person's row. */
-        isAsking: {
             type: Boolean,
             default: false
         },

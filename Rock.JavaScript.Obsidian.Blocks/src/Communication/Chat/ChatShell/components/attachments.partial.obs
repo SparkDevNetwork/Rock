@@ -83,7 +83,7 @@
                 </span>
             </span>
 
-            <div v-if="views && images.length > 0" class="chat-attach-grid" data-testid="attachment-grid" :data-layout="layout" :style="gridStyle">
+            <div v-if="views && images.length > 0" class="chat-attach-grid" data-testid="attachment-grid" :data-layout="layout" :data-small="isSmall ? 'true' : undefined" :style="gridStyle">
                 <button v-for="(item, index) in shownImages"
                         :key="item.id"
                         type="button"
@@ -350,6 +350,15 @@
     grid-template-columns: minmax(0, 1fr);
     width: auto;
     max-width: 100%;
+}
+
+/* The tile's edge is drawn, since the picture stands inside it. */
+.chat-attach-grid[data-small] {
+    border: 1px solid var(--chat-line);
+}
+
+.chat-attach-grid[data-small] .chat-attach-pic > img {
+    object-fit: scale-down;
 }
 
 .chat-attach-grid[data-layout="2"] {
@@ -688,6 +697,9 @@ a.chat-attach-file:focus-visible {
     const singleWidth = 320;
     const singleHeight = 360;
 
+    /** A single photo's smallest tile, in pixels, so an icon-sized picture is not a dot. */
+    const smallTile = 64;
+
     /** Whether the person asked for less motion, which holds every GIF still until it is played. */
     const isMotionReduced = useIsMotionReduced();
 
@@ -743,13 +755,19 @@ a.chat-attach-file:focus-visible {
 
     const layout = computed((): string => images.value.length >= gridTiles ? "4+" : String(images.value.length));
 
+    /** Whether the single photo is smaller both ways than the smallest tile, which then holds it at its own size. */
+    const isSmall = computed((): boolean => {
+        const { width, height } = images.value[0] ?? {};
+        return images.value.length === 1 && !!width && !!height && Math.max(width, height) < smallTile;
+    });
+
     /**
      * A single photo's box, sized from its declared size before it loads, within the largest
      * width and height, so the feed never moves when it arrives. The grid carries the width alone
      * and its one column follows it, so a narrow screen shrinks the whole box and the tile only
      * keeps the photo's shape.
      */
-    const singleStyle = computed((): Record<string, string> => boxStyle(images.value[0]?.width, images.value[0]?.height));
+    const singleStyle = computed((): Record<string, string> => isSmall.value ? { aspectRatio: "1 / 1", width: `${smallTile}px` } : boxStyle(images.value[0]?.width, images.value[0]?.height));
 
     const gridStyle = computed((): Record<string, string> | undefined => images.value.length === 1 ? { width: singleStyle.value.width } : undefined);
 

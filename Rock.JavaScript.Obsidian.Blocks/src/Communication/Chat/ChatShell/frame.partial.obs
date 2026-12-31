@@ -642,6 +642,7 @@
                                   :detailsCheck="shell.profile.state.card.detailsCheck"
                                   :rock="shell.profile.state.card.rock"
                                   :isLavaConfigured="isProfileLavaConfigured"
+                                  :publicRooms="publicRooms"
                                   :isBlockBusy="!!shell.blocks.state.busy[shell.profile.state.card.person.person_alias_guid.toLowerCase()]"
                                   :canReport="!!shell.profile.state.card.channelId"
                                   :backLabel="personBackLabel"
@@ -1487,7 +1488,7 @@
      * Settings, which says it itself, is closed, and the person's words from a lost conversation.
      */
     const shownNotices = computed((): ToastNotice[] => [
-        ...notices.value.filter(notice => !notice.isOver?.()),
+        ...notices.value,
         ...(shell.value.wordsBack.sentence ? [wordsBackNotice] : []),
         ...(shell.value.state.appSignOut === "failed" && !isSettingsOpen.value ? [signOutNotice] : [])
     ]);
@@ -2174,6 +2175,14 @@
         const shown = isForBoth ? { ...notice, text: messageForError({ code: error.code, severity: error.severity }), action: undefined } : notice;
         notices.value = [...notices.value.filter(n => n.code !== notice.code), shown];
     }
+
+    // Something else has told a notice's news, as the details show a name not saved: it is let go,
+    // so it does not come back once that has gone too.
+    watch(() => notices.value.filter(notice => notice.isOver?.()), over => {
+        if (over.length > 0) {
+            notices.value = notices.value.filter(notice => !over.includes(notice));
+        }
+    });
 
     /** Try again on a refused sign-out of the desktop apps, as Settings has it. */
     function onSignOutAgain(): void {

@@ -37,27 +37,18 @@
                                 @click="openAssistant" />
                 </SettingGroup>
 
-                <SettingGroup ref="appsGroup" label="Apps outside Rock">
+                <SettingGroup label="Apps outside Rock">
                     <SettingRow v-for="app in settings.apps"
                                 :key="app.id"
-                                :title="askingId === app.id ? `Disconnect ${app.name}?` : app.name"
-                                :sub="askingId === app.id ? 'It can no longer read your chat or prepare messages.' : appLine(app, new Date())"
+                                :title="app.name"
+                                :sub="appLine(app, new Date())"
                                 :note="state.appNotes[app.id] ?? null"
-                                :isAsking="askingId === app.id"
-                                :data-app="app.id"
-                                data-testid="your-ai-app"
-                                @keydown.esc="onAskEscape($event, app)">
-                        <template v-if="askingId === app.id">
-                            <Button size="sm" data-part="no" @click="ask(app, false)">Cancel</Button>
-                            <Button kind="brand" size="sm" data-testid="your-ai-disconnect-yes" @click="onDisconnect(app)">Disconnect</Button>
-                        </template>
-                        <Button v-else
-                                size="sm"
-                                data-part="ask"
+                                data-testid="your-ai-app">
+                        <Button size="sm"
                                 :busy="!!state.leaving[app.id]"
                                 :aria-label="`Disconnect ${app.name}`"
                                 data-testid="your-ai-disconnect"
-                                @click="ask(app, true)">Disconnect</Button>
+                                @click="emit('disconnect', app)">Disconnect</Button>
                     </SettingRow>
                     <SettingSwitch name="ai_private"
                                    title="Private conversations"
@@ -100,7 +91,7 @@
     // What the person allows their own AI in chat: whether it may use chat at all, the church's own
     // assistant, the apps outside Rock they connected and how much those may read, and what it did.
     // Where its words go is said before the switch, since that is what turning it on decides.
-    import { computed, inject, nextTick, onMounted, ref } from "vue";
+    import { computed, inject, onMounted } from "vue";
     import { AiApp } from "../aiCalls.partial";
     import { appLine } from "../aiWords.partial";
     import { useChatSession } from "../chatSession.partial";
@@ -119,6 +110,8 @@
         (e: "connect"): void;
         /** To the page of what the AI did. */
         (e: "activity"): void;
+        /** Disconnect on an app's row, which the window asks about first. */
+        (e: "disconnect", app: AiApp): void;
     }>();
 
     // #region Values
@@ -132,10 +125,6 @@
         kind: "info",
         text: "What your AI reads goes to the company that runs it, other people's messages included. That company decides how long it keeps them."
     };
-
-    /** The app whose row asks whether to disconnect it, by id; null for none. */
-    const askingId = ref<string | null>(null);
-    const appsGroup = ref<InstanceType<typeof SettingGroup>>();
 
     // #endregion Values
 
@@ -154,28 +143,6 @@
     // #endregion Computed Values
 
     // #region Event Handlers
-
-    /** Disconnect asks in its row first, on Cancel, so a stray Enter disconnects nothing; the answer gives focus back. */
-    function ask(app: AiApp, isAsked: boolean): void {
-        askingId.value = isAsked ? app.id : null;
-        void nextTick(() => {
-            const rows = appsGroup.value?.$el as HTMLElement | undefined;
-            rows?.querySelector<HTMLElement>(`[data-app='${app.id}'] [data-part='${isAsked ? "no" : "ask"}']`)?.focus();
-        });
-    }
-
-    /** Escape while a row asks answers no; anywhere else it is the window's, which goes back. */
-    function onAskEscape(event: KeyboardEvent, app: AiApp): void {
-        if (askingId.value === app.id) {
-            event.stopPropagation();
-            ask(app, false);
-        }
-    }
-
-    function onDisconnect(app: AiApp): void {
-        ask(app, false);
-        void ai.settings.disconnect(app);
-    }
 
     /** The assistant is a page of the church's own, so the conversation open here stays where it is. */
     function openAssistant(): void {

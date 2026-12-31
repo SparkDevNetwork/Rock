@@ -118,28 +118,31 @@ describe("the section", () => {
         expect(ai.settings.load).toHaveBeenCalledTimes(2);
     });
 
-    test("an app is disconnected only once its row's question is answered", async () => {
+    test("an app is disconnected only once the dialog's question is answered", async () => {
         const w = await openAi("allowed", on);
 
         await w.get("[data-testid='your-ai-disconnect']").trigger("click");
         await nextTick();
-        expect(text(w, "your-ai-app")).toContain("Disconnect Claude Code?");
+        expect(document.body.textContent).toContain("Disconnect Claude Code?");
+        expect(document.body.textContent).toContain("It can no longer read your chat or prepare messages.");
         expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
         expect(ai.settings.disconnect).not.toHaveBeenCalled();
 
-        await w.get("[data-testid='your-ai-disconnect-yes']").trigger("click");
+        await w.get("[data-testid='dialog-confirm']").trigger("click");
         expect(ai.settings.disconnect).toHaveBeenCalledWith(on.apps[0]);
     });
 
     test("Escape answers the question no and leaves the window open", async () => {
         const w = await openAi("allowed", on);
+        (w.get("[data-testid='your-ai-disconnect']").element as HTMLElement).focus();
         await w.get("[data-testid='your-ai-disconnect']").trigger("click");
         await nextTick();
 
         document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
         await nextTick();
 
-        expect(text(w, "your-ai-app")).not.toContain("Disconnect Claude Code?");
+        expect(ai.settings.disconnect).not.toHaveBeenCalled();
+        expect(document.activeElement?.closest("[data-testid='your-ai-app']")).not.toBeNull();
         expect(w.emitted("close")).toBeUndefined();
     });
 });

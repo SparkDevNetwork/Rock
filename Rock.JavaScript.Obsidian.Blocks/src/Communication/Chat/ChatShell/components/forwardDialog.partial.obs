@@ -300,8 +300,7 @@
      */
     const line = computed((): string => {
         const author = isReaders.value ? "you" : authorName.value;
-        // A direct message chosen as a conversation is named as one with a person chosen is, its
-        // name its person's. A group titled by its people ("Pete and Ted") is a group message with
+        // A person is who sees it, chosen as a person or as the direct message with them. A group titled by its people ("Pete and Ted") is a group message with
         // them, so the "and" in its title never runs into the next name; a channel, or a group with
         // a name of its own, by everyone in it.
         const rooms = props.chosenRooms.filter(room => room.room_kind === "channel" || (room.room_kind === "group" && !isTitledByPeople(room))).map(room => room.name);
@@ -314,16 +313,9 @@
             return `Choose up to ${props.max} conversations. Everyone in them will see this message and that ${author} wrote it.`;
         }
 
-        const parts: string[] = [];
-        if (rooms.length > 0) {
-            parts.push(`Everyone in ${joinedNames(rooms)}`);
-        }
-        if (people.length > 0) {
-            parts.push(`your direct ${people.length === 1 ? "message" : "messages"} with ${joinedNames(people)}`);
-        }
-        parts.push(...groups);
-
-        const who = joinedNames(parts);
+        // The people first, so none reads as one more of the conversations everyone in which sees it.
+        const everyone = [...rooms, ...groups];
+        const who = joinedNames([...people, ...(everyone.length > 0 ? [`everyone in ${joinedNames(everyone)}`] : [])]);
         return `${who.charAt(0).toUpperCase()}${who.slice(1)} will see this message and that ${author} wrote it.`;
     });
 

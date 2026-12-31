@@ -138,7 +138,7 @@
                         <template #lead>
                             <ChannelMark class="chat-pp-tile" :isPublic="room.kind === 'channel'" :imageUrl="room.icon_url" :tileName="room.name" />
                         </template>
-                        <span class="chat-pp-room">{{ room.name }}</span>
+                        <span class="chat-pp-room">{{ room.name }}<ChannelLock v-if="room.kind === 'channel' && publicRooms[room.channel_id] === false" class="chat-pp-lock" data-testid="profile-shared-lock" /></span>
                     </ListRow>
                 </ul>
                 <p v-if="hasMoreShared" class="chat-pp-more" data-testid="profile-shared-more">and more</p>
@@ -432,6 +432,10 @@
     white-space: nowrap;
 }
 
+.chat-pp-lock {
+    margin-left: 5px;
+}
+
 .chat-pp-more {
     margin: 6px 0 0;
     font-size: var(--chat-fs-ui);
@@ -446,6 +450,7 @@
     import Avatar from "../ui/avatar.partial.obs";
     import Badge from "../ui/badge.partial.obs";
     import Button from "../ui/button.partial.obs";
+    import ChannelLock from "../ui/channelLock.partial.obs";
     import ChannelMark from "../ui/channelMark.partial.obs";
     import Icon from "../ui/icon.partial.obs";
     import ListRow from "../ui/listRow.partial.obs";
@@ -491,6 +496,12 @@
         isLavaConfigured: {
             type: Boolean,
             default: false
+        },
+
+        /** Whether each channel is open to anyone who may join, by id; one that is not draws the lock, as the sidebar does. */
+        publicRooms: {
+            type: Object as PropType<Record<string, boolean>>,
+            default: () => ({})
         },
 
         /** Whether Report is offered: a person is reported in the room their card was opened from. */
