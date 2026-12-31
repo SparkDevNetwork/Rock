@@ -1202,11 +1202,6 @@
     background: var(--chat-surface);
 }
 
-/* Only what stands on that ground comes in, as a conversation switched to does. */
-.chat-main-view > * {
-    animation: chat-enter var(--chat-d-view) var(--chat-ease-in);
-}
-
 /* After a join settles, the composer takes the join bar's place, rising in as a message does. */
 .chat-composer.is-entering {
     animation: chat-enter var(--chat-t-msg) var(--chat-ease-in);

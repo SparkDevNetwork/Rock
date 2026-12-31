@@ -19,7 +19,7 @@
 
         <slot />
 
-        <IconButton v-if="!isPhone"
+        <IconButton v-if="closeLabel && !isPhone"
                     icon="x"
                     :label="closeLabel"
                     :tooltip="closeTooltip"
@@ -127,10 +127,10 @@
             default: null
         },
 
-        /** What the X says to a screen reader, and in its tooltip unless that has words of its own. */
+        /** What the X says to a screen reader, and in its tooltip unless that has words of its own; null draws none. */
         closeLabel: {
-            type: String,
-            required: true
+            type: String as PropType<string | null>,
+            default: null
         },
 
         closeTooltip: {

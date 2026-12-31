@@ -9,26 +9,18 @@
          @keydown="onKeydown">
         <!-- The list and its head, out of reach while a preview lies over them in a narrow view. -->
         <div class="chat-fd-under" data-testid="directory-list-pane" :inert="isCovered || undefined">
-            <header class="chat-fd-hdr">
-                <IconButton v-if="isPhone"
-                            class="chat-fd-back"
-                            icon="left"
-                            label="Back to conversations"
-                            data-focus-stop="view-back"
-                            data-testid="directory-back"
-                            @click="emit('back')" />
-                <span class="chat-fd-hdr-ic" aria-hidden="true"><Icon name="hash" /></span>
-                <div class="chat-fd-hdr-title">
-                    <b :id="titleId" data-testid="directory-title">Browse channels</b>
-                    <span class="chat-fd-hdr-sub" data-testid="directory-subtitle">Public channels at {{ church.name }}</span>
-                </div>
-                <IconButton v-if="!isPhone"
-                            icon="x"
-                            label="Close Browse channels"
-                            tooltip="Close"
-                            data-testid="directory-close"
-                            @click="emit('close')" />
-            </header>
+            <PageHeader class="chat-fd-head"
+                        title="Browse channels"
+                        :subtitle="`Public channels at ${church.name}`"
+                        :titleId="titleId"
+                        icon="hash"
+                        :backLabel="isPhone ? 'Back to conversations' : null"
+                        closeLabel="Close Browse channels"
+                        closeTooltip="Close"
+                        place="view"
+                        name="directory"
+                        @back="emit('back')"
+                        @close="emit('close')" />
 
             <div class="chat-fd-col">
                 <div class="chat-fd-tools">
@@ -201,18 +193,14 @@
                  :aria-label="`Preview of ${previewRow.name}`"
                  data-testid="directory-preview"
                  :data-channel-id="previewRow.id">
-            <header v-if="!isSplit" class="chat-fd-hdr" data-testid="directory-preview-head">
-                <IconButton ref="previewBack"
-                            class="chat-fd-back"
-                            icon="left"
-                            label="Back to Browse channels"
-                            data-testid="directory-preview-back"
-                            @click="emit('preview', null)" />
-                <div class="chat-fd-hdr-title">
-                    <b>{{ previewRow.name }}</b>
-                    <span v-if="previewRow.meta.length" class="chat-fd-hdr-sub">{{ previewRow.meta.join(" · ") }}</span>
-                </div>
-            </header>
+            <PageHeader v-if="!isSplit"
+                        :title="previewRow.name"
+                        :subtitle="previewRow.meta.join(' · ') || null"
+                        backLabel="Back to Browse channels"
+                        place="view"
+                        name="directory-preview"
+                        data-testid="directory-preview-head"
+                        @back="emit('preview', null)" />
 
             <div class="chat-fd-pv-top" data-testid="directory-preview-summary">
                 <div class="chat-fd-pv-head">
@@ -269,8 +257,18 @@
     display: contents;
 }
 
-.chat-fd-under > .chat-fd-hdr {
+.chat-fd-under > .chat-fd-head {
     grid-column: 1 / -1;
+}
+
+/*
+    What stands under a head comes in, as a conversation switched to does, whether Browse opens or a
+    preview over its list; the head says the page's name from the first frame.
+*/
+.chat-fd-col,
+.chat-fd-pv-top,
+.chat-fd-pv-feed {
+    animation: chat-enter var(--chat-d-view) var(--chat-ease-in);
 }
 
 .chat-fd-col {
@@ -328,12 +326,11 @@
     background: var(--chat-surface);
 }
 
-/* Over the list, its own screen: the whole view, rising in as a view does. */
+/* Over the list, its own screen on its own solid ground. */
 .chat-fd-preview.is-over {
     position: absolute;
     inset: 0;
     z-index: 1;
-    animation: chat-enter var(--chat-t-base) var(--chat-ease-in);
 }
 
 .chat-fd-pv-top {
@@ -392,64 +389,6 @@
     flex: 1;
     flex-direction: column;
     min-height: 0;
-}
-
-/* The conversation header's own frame, so the rules align across the columns. */
-.chat-fd-hdr {
-    display: flex;
-    flex: none;
-    gap: 12px;
-    align-items: center;
-    height: 64px;
-    padding: 0 12px 0 20px;
-    background: var(--chat-surface);
-    border-bottom: 1px solid var(--chat-line);
-}
-
-.chat-fd.is-phone .chat-fd-hdr {
-    padding-left: 12px;
-}
-
-/* Back's hover disc stands out past the header's gutter, so its glyph lines up with the title's edge. */
-.chat-fd-hdr .chat-fd-back {
-    margin-left: -8px;
-}
-
-.chat-fd-hdr-ic {
-    --chat-ic-size: 19px;
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 38px;
-    height: 38px;
-    color: var(--chat-brand-ink);
-    background: var(--chat-brand-tint);
-    border-radius: var(--chat-r-surface);
-}
-
-.chat-fd-hdr-title {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.25;
-}
-
-.chat-fd-hdr-title b {
-    overflow: hidden;
-    font-size: var(--chat-fs-title);
-    font-weight: 700;
-    letter-spacing: -.01em;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.chat-fd-hdr-sub {
-    overflow: hidden;
-    font-size: var(--chat-fs-ui);
-    color: var(--chat-muted);
-    white-space: nowrap;
-    text-overflow: ellipsis;
 }
 
 .chat-fd-tools {
@@ -746,6 +685,8 @@
     import Icon from "../ui/icon.partial.obs";
     import MatchText from "../ui/matchText.partial.obs";
     import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import { focusQuietly } from "../ui/focusTrap.partial";
+    import PageHeader from "../ui/pageHeader.partial.obs";
     import Pill from "../ui/pill.partial.obs";
     import IconButton from "../ui/iconButton.partial.obs";
     import ListRow from "../ui/listRow.partial.obs";
@@ -754,6 +695,7 @@
     import JoinBar from "./joinBar.partial.obs";
     import { placeSentence } from "../errors.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
+    import { firstDrawn } from "../composables/useFrameFocus.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { useChatSession } from "../chatSession.partial";
     import { DirectoryCampus, DirectoryShow, DirectoryState, JoinState, LeaveState } from "../composables/useRooms.partial";
@@ -869,7 +811,6 @@
     const viewElement = ref<HTMLElement>();
     const searchInput = ref<HTMLInputElement>();
     const scrollElement = ref<HTMLElement>();
-    const previewBack = ref<InstanceType<typeof IconButton>>();
 
     /** The row whose preview lies over the list, which takes focus back as the preview closes. */
     let coveringRowId: string | null = null;
@@ -1220,7 +1161,11 @@
 
         await nextTick();
         if (covered) {
-            previewBack.value?.focus();
+            // The list's own Back is out of reach by now, so the first one drawn is the preview's.
+            const back = firstDrawn(viewElement.value, "[data-focus-stop='view-back']");
+            if (back) {
+                focusQuietly(back);
+            }
         }
         else {
             (rowButtonOf(coveringRowId) ?? searchInput.value)?.focus();

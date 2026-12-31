@@ -165,6 +165,12 @@
     background: var(--chat-surface);
 }
 
+/* What stands under the head comes in, as a conversation switched to does; the head says the page's name from the first frame. */
+.chat-nd-to,
+.chat-nd-body {
+    animation: chat-enter var(--chat-d-view) var(--chat-ease-in);
+}
+
 /* Above the body, so the suggestions it drops over the start block stay on top. */
 .chat-nd-to {
     position: relative;

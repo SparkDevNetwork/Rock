@@ -31,6 +31,7 @@ import ChannelMark from "../../../../../src/Communication/Chat/ChatShell/ui/chan
 import JoinBar from "../../../../../src/Communication/Chat/ChatShell/components/joinBar.partial.obs";
 import ListRow from "../../../../../src/Communication/Chat/ChatShell/ui/listRow.partial.obs";
 import LoadMoreRow from "../../../../../src/Communication/Chat/ChatShell/ui/loadMoreRow.partial.obs";
+import PageHeader from "../../../../../src/Communication/Chat/ChatShell/ui/pageHeader.partial.obs";
 import { DirectoryState, JoinState, LeaveState } from "../../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { DirectoryRow } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { providedSession } from "../sessionShapes";
@@ -258,18 +259,18 @@ describe("the header", () => {
         expect(w.emitted("close")).toBeUndefined();
     });
 
-    // Browse's own rule pulls Back out past the header's gutter; a scoped rule reaches the button
-    // only when the button carries Browse's scope. The test build compiles no scope, so Browse is
-    // given one here.
+    // The page header's own rule pulls Back out past the header's gutter; a scoped rule reaches the
+    // button only when the button carries the header's scope. The test build compiles no scope, so
+    // the header is given one here.
     test("places Back by its own rule, which reaches the button", () => {
-        const scoped = ChannelDirectory as unknown as { __scopeId?: string };
-        scoped.__scopeId = "data-v-fd";
+        const scoped = PageHeader as unknown as { __scopeId?: string };
+        scoped.__scopeId = "data-v-page";
         try {
             const back = mountDirectory({ isPhone: true }).get("[data-testid='directory-back']");
 
             expect(back.element.tagName).toBe("BUTTON");
-            expect(back.classes()).toContain("chat-fd-back");
-            expect(back.attributes()).toHaveProperty("data-v-fd");
+            expect(back.classes()).toContain("chat-page-back");
+            expect(back.attributes()).toHaveProperty("data-v-page");
         }
         finally {
             delete scoped.__scopeId;
@@ -623,7 +624,7 @@ describe("a row", () => {
         // the one shared mark, underlined, never a padded box that splits the word
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs"), "utf8");
         expect(name.get("mark").classes()).toContain("chat-match");
-        expect(source.slice(source.indexOf("<style"), source.indexOf("</style>"))).not.toMatch(/mark/);
+        expect(source.slice(source.indexOf("<style"), source.indexOf("</style>"))).not.toMatch(/(^|[\s,>+~])mark\s*[{,.:>]/m);
     });
 
     test("marks nothing without a search", () => {
@@ -948,6 +949,7 @@ describe("the preview", () => {
         const preview = w.get("[data-testid='directory-preview']");
         expect(preview.classes()).toContain("is-over");
         expect(preview.get("[data-testid='directory-preview-head']").text()).toContain("Local Outreach");
+        expect(preview.find("[data-testid='directory-preview-close']").exists()).toBe(false);
         expect(w.emitted("preview")).toBeUndefined();
     });
 
@@ -1353,10 +1355,12 @@ describe("under reduced motion", () => {
         // It rises by the sheet's rise, which is nothing under reduced motion, so the one
         // enter motion is a fade there and the preview keeps no reduced rule of its own.
         const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs"), "utf8");
-        const rule = /\n\.chat-fd-preview\.is-over\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
+        const rule = /\n\.chat-fd-col,\n\.chat-fd-pv-top,\n\.chat-fd-pv-feed\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
 
         expect(rule).not.toMatch(/--chat-rise:/);
         expect(rule).toMatch(/animation:\s*chat-enter /);
-        expect(rules().some(r => /\.chat-fd-preview/.test(r.selector))).toBe(false);
+        expect(rules().some(r => /\.chat-fd-(preview|pv-)/.test(r.selector))).toBe(false);
+        // Its ground and its head are there from the first frame; only what is under the head comes in.
+        expect(/\n\.chat-fd-preview\.is-over\s*\{([^}]*)\}/.exec(source)?.[1]).not.toMatch(/animation/);
     });
 });
