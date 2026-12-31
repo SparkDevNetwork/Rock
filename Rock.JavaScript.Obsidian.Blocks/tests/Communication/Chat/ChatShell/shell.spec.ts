@@ -10380,6 +10380,40 @@ describe("settings", () => {
         expect(h.prefsCalls).toEqual([{ p_channel_id: channelB, p_changes: { notify_mode: "silent" } }]);
     });
 
+    test("a room set to Off leaves the app icon's number at once and comes back at once, with its unread mark and mention badge as they were", async () => {
+        const waiting = { is_member: true, notify_mode: "all", last_message_id: 12, read_cursor: 10, is_unread: true, all_mention_count: 0 };
+        const h = await startedWith({
+            channels: [
+                { ...waiting, channel_id: channelA, room_kind: "channel", is_unread: false, mention_count: 0 },
+                { ...waiting, channel_id: channelB, room_kind: "channel", mention_count: 2 },
+                { ...waiting, channel_id: channelC, room_kind: "person", mention_count: 0 }
+            ],
+            me: { unread_mentions: [] }
+        });
+        const marksOf = (id: string): unknown[] => {
+            const row = h.shell.channels.rowOf(id);
+            return [row?.is_unread, row?.mention_count];
+        };
+        expect(h.shell.appBadge()).toBe(3);
+
+        // Read before the save is answered: the number follows the choice, not the answer.
+        for (const [id, left] of [[channelB, 1], [channelC, 2]] as const) {
+            const before = marksOf(id);
+            h.prefsAnswer.value = { status: 200, body: { channel: { channel_id: id, notify_mode: "silent", notify_mode_effective: "silent" }, me: {} } };
+            const off = h.shell.prefs.setNotifyMode(id, "silent", false);
+            expect(h.shell.appBadge()).toBe(left);
+            expect(marksOf(id)).toEqual(before);
+            await off;
+            expect(h.shell.appBadge()).toBe(left);
+
+            h.prefsAnswer.value = { status: 200, body: { channel: { channel_id: id, notify_mode: "mentions", notify_mode_effective: "mentions" }, me: {} } };
+            const back = h.shell.prefs.setNotifyMode(id, "mentions", false);
+            expect(h.shell.appBadge()).toBe(3);
+            await back;
+            expect(h.shell.appBadge()).toBe(3);
+        }
+    });
+
     test("the reaction switch is chat_set_prefs with no room", async () => {
         const h = await startedWith({ channels: [], me: { show_profile_details: true, is_open_dm_allowed: false, reaction_push: true, unread_mentions: [] } });
 

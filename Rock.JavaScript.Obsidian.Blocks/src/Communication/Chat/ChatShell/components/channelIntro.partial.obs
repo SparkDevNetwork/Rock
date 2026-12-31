@@ -161,7 +161,7 @@
     const notifySentences: Record<string, string> = {
         all: "You're notified of every post.",
         mentions: "You're notified only when you're mentioned.",
-        silent: "Notifications are off for this channel."
+        silent: "Notifications off for this conversation."
     };
 
     /** The one reason to be unable to post that the join bar already says, so the note leaves it out. */

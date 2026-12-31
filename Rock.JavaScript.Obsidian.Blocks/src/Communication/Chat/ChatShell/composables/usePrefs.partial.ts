@@ -341,7 +341,7 @@ export type Prefs = {
 const notifyWords: Record<NotifyMode, { title: string, toast: string, icon: string }> = {
     all: { title: "All messages", toast: "You'll be notified about every message", icon: "bell" },
     mentions: { title: "Mentions only", toast: "You'll be notified only when mentioned", icon: "bell-at" },
-    silent: { title: "Off", toast: "Notifications off. A mention by name still reaches you.", icon: "bell-off" }
+    silent: { title: "Off", toast: "Notifications off for this conversation.", icon: "bell-off" }
 };
 
 /**
@@ -361,8 +361,8 @@ export type NotifyOption = { value: NotifyMode, title: string, description: stri
 
 /**
  * The three notify modes in the one wording the details and the header's menu share, so the two
- * never disagree: a name breaks Off and @all does not, as the push filter decides. A channel is a
- * channel; a direct message or group is a conversation.
+ * never disagree. Off lets nothing through, a mention by name included, and says so in the toast's own
+ * words. A channel is a channel; a direct message or group is a conversation.
  *
  * @param kind The room's kind.
  * @param hasHighlightWords Whether she keeps highlight words, which then reach her under Mentions only too.
@@ -376,7 +376,7 @@ export function notifyOptionsFor(kind: string | null, hasHighlightWords = false)
     return [
         { value: "all", title: notifyWords.all.title, description: `Every new message in this ${room}.`, icon: notifyWords.all.icon },
         { value: "mentions", title: notifyWords.mentions.title, description: mentions, icon: notifyWords.mentions.icon },
-        { value: "silent", title: notifyWords.silent.title, description: "Nothing, unless someone mentions you by name.", icon: notifyWords.silent.icon }
+        { value: "silent", title: notifyWords.silent.title, description: notifyWords.silent.toast, icon: notifyWords.silent.icon }
     ];
 }
 

@@ -524,7 +524,7 @@ export type ChatShell = {
     /** Whether a thread is the one open in the drawer while the page is visible, for the push worker. */
     isThreadOnScreen: (rootId: number) => boolean;
 
-    /** The app icon's count: each unread conversation between people, and each channel's mentions by name. */
+    /** The app icon's count: each unread conversation between people, and each channel's mentions by name, rooms at Off left out. */
     appBadge: () => number;
 
     /**

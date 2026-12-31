@@ -39,7 +39,7 @@ export type ShellTitleDependencies = {
 
 /** What waits for the person, as the shell joins it to the rest. */
 export type ShellTitle = {
-    /** The app icon's count: each unread conversation between people, and each channel's mentions by name. */
+    /** The app icon's count: each unread conversation between people, and each channel's mentions by name, rooms at Off left out. */
     waiting: () => number;
 
     /** Draws the tab's title for the page as it now is. */
@@ -72,11 +72,11 @@ export function createShellTitle(dependencies: ShellTitleDependencies): ShellTit
     /**
      * What waits in a room, as the phone app's icon counts it: a conversation between people is
      * addressed to them, so it counts once however many messages it holds; a channel counts only
-     * its mentions by name, as a mention push does. One not joined has no reading of theirs to be
-     * behind.
+     * its mentions by name, as a mention push does. A room heard at Off, the level its row carries,
+     * counts nothing. One not joined has no reading of theirs to be behind.
      */
     function waitingIn(row: SidebarRow): number {
-        if (!row.is_member) {
+        if (!row.is_member || row.notify_mode === "silent") {
             return 0;
         }
         return row.room_kind === "channel" ? row.mention_count ?? 0 : row.is_unread ? 1 : 0;
