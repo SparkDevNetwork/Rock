@@ -91,7 +91,7 @@
     z-index: var(--chat-z-modal);
     display: grid;
     place-items: center;
-    padding: 16px 16px calc(16px + var(--chat-page-foot, 0px));
+    padding: calc(16px + var(--chat-page-head)) 16px calc(16px + var(--chat-page-foot, 0px));
     background: var(--chat-scrim);
     animation: chat-fade-in var(--chat-t-base) var(--chat-ease-state);
 }
@@ -102,7 +102,7 @@
 */
 .chat-modal.is-placed-top {
     place-items: start center;
-    padding-top: 64px;
+    padding-top: calc(64px + var(--chat-page-head));
 }
 
 .chat-modal.is-leaving {
@@ -249,7 +249,7 @@
     padding: 20px 24px 24px;
 }
 
-/* On a phone a window is a screen of the chat: it fills the frame, under a head as tall as a conversation's. */
+/* On a phone a window is a screen of the chat: it fills the frame, the desktop window's band as well, under a head as tall as a conversation's. */
 .chat-modal.is-full {
     place-items: stretch;
     padding: 0 0 var(--chat-page-foot, 0px);
@@ -259,6 +259,7 @@
     grid-template: 64px minmax(0, 1fr) / minmax(0, 1fr);
     width: 100%;
     height: 100%;
+    padding-top: var(--chat-page-head);
     background: var(--chat-surface);
     border-radius: 0;
     animation: var(--chat-slide-in-stop, chat-slide-in) var(--chat-t-panel) var(--chat-ease-in);

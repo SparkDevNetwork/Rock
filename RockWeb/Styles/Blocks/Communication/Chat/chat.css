@@ -25,6 +25,9 @@
 
     /* Each surface reaching the bottom pads its own content. */
     --chat-page-foot: 0px;
+
+    /* The desktop app's window has no title bar of its own: its buttons lie over a band this tall at the chat's top. Nothing in a browser. */
+    --chat-page-head: env(titlebar-area-height, 0px);
     --chat-brand-tint: var(--chat-brand-tint-light, #FDECE0);
     --chat-brand-wash: var(--chat-brand-wash-light, #F9EBE6);
     --chat-brand-ring: var(--chat-brand-ring-light, rgba(255, 121, 29, .32));
@@ -857,6 +860,17 @@
 .chat-page {
     position: relative;
     height: var(--chat-page-height, calc(100vh - var(--top-header-height, 80px) - var(--context-slicer-height, 0px)));
+    padding-top: var(--chat-page-head);
+    background: linear-gradient(var(--chat-surface) 0 0) top / 100% var(--chat-page-head) no-repeat;
+}
+
+/* The desktop window is moved by its band, where nothing to press ever stands. */
+.chat-page::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--chat-page-head);
+    content: "";
+    -webkit-app-region: drag;
 }
 
 .full-work-surface:has(.chat-page) {

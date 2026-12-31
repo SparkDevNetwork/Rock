@@ -26,6 +26,7 @@
         <!-- The whole chat's connection state, across the top of the chat once it has loaded, opening by its row. -->
         <Transition name="chat-conn">
             <ConnectionState v-if="isConnectionStrip"
+                             class="chat-frame-strip"
                              :state="shell.state.connection"
                              @retry="shell.connection.retry" />
         </Transition>
@@ -884,6 +885,11 @@
 }
 
 .chat-frame {
+    /*
+        The frame reaches up through the desktop window's band, so a dialog's shade does too, and
+        each column's ground goes on up there as its own shadow, which moves with the column and
+        takes no room.
+    */
     position: relative;
     display: grid;
     flex: 1;
@@ -895,6 +901,8 @@
     */
     grid-template-areas: "side main panel";
     min-height: 0;
+    padding-top: var(--chat-page-head);
+    margin-top: calc(-1 * var(--chat-page-head));
     overflow: hidden;
     background: var(--chat-surface);
     transition: grid-template-columns var(--chat-t-panel) var(--chat-ease-in);
@@ -913,12 +921,19 @@
     }
 }
 
+/* Over the grounds, as it opens between the band and the frame's columns. */
+.chat-frame-strip {
+    z-index: var(--chat-z-over-panel);
+}
+
 .chat-frame-side {
     display: grid;
     grid-area: side;
     grid-template-rows: minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
+    /* The sidebar's colour, a pixel short of the rule at its edge. */
+    box-shadow: -1px calc(-1 * var(--chat-page-head)) 0 var(--chat-sidebar), 0 calc(-1 * var(--chat-page-head)) 0 var(--chat-line);
 }
 
 /* The sidebar draws its own look, so it pads its own foot; this column and the panel pad theirs. */
@@ -931,6 +946,7 @@
     min-height: 0;
     padding-bottom: var(--chat-page-foot, 0px);
     background: var(--chat-surface);
+    box-shadow: 0 calc(-1 * var(--chat-page-head)) 0 var(--chat-surface);
 }
 
 .chat-frame[data-panel-open="true"] {
@@ -949,6 +965,7 @@
 }
 
 .chat-frame > .chat-frame-shade {
+    top: calc(-1 * var(--chat-page-head));
     z-index: var(--chat-z-panel);
     grid-area: main;
 }
@@ -967,7 +984,7 @@
 }
 
 .chat-frame[data-panel-over="true"][data-panel-open="true"] .chat-frame-panel {
-    box-shadow: var(--chat-shadow-pop);
+    box-shadow: 0 calc(-1 * var(--chat-page-head)) 0 var(--chat-surface), var(--chat-shadow-pop);
     transform: none;
 }
 
@@ -1018,6 +1035,7 @@
     padding-bottom: var(--chat-page-foot, 0px);
     overflow: hidden;
     background: var(--chat-surface);
+    box-shadow: 0 calc(-1 * var(--chat-page-head)) 0 var(--chat-surface);
 }
 
 /* Clipped where the browser can, so focus put inside the column as it opens from 0px never scrolls it. */
@@ -1070,7 +1088,7 @@
 .chat-shell[data-phone="true"] .chat-frame-main,
 .chat-shell[data-phone="true"] .chat-frame-panel {
     position: absolute;
-    top: 0;
+    top: var(--chat-page-head);
     right: 0;
     bottom: 0;
     left: 0;
@@ -1093,6 +1111,11 @@
 
 .chat-shell[data-phone="true"] .chat-frame[data-pane="panel"] .chat-frame-panel {
     transform: none;
+}
+
+/* A phone's list has nothing beside it to rule off. */
+.chat-shell[data-phone="true"] .chat-frame-side {
+    box-shadow: 0 calc(-1 * var(--chat-page-head)) 0 var(--chat-sidebar);
 }
 
 /* The pane moves whole, so what it holds is in it from the first frame to the last. */

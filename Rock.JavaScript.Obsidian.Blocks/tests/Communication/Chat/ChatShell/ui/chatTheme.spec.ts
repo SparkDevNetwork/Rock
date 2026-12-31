@@ -1209,7 +1209,7 @@ describe("the components' own styles", () => {
         expect(declarationOf(shellPath, ".chat-main-view", "padding-bottom")).toBe(normalize(foot));
         expect(declarationOf(shellPath, ".chat-frame-panel", "padding-bottom")).toBe(normalize(foot));
         expect(declarationOf(resolve(ui, "sheet.partial.obs"), ".chat-sheet-panel", "padding")).toBe(normalize(`8px 12px calc(14px + env(safe-area-inset-bottom, 0px) + var(--chat-admin-footer, 0px))`));
-        expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal", "padding")).toBe(normalize(`16px 16px calc(16px + ${foot})`));
+        expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal", "padding")).toBe(normalize(`calc(16px + var(--chat-page-head)) 16px calc(16px + ${foot})`));
         expect(declarationOf(resolve(ui, "dialog.partial.obs"), ".chat-modal.is-sheet", "padding")).toBe(normalize(`0 0 ${foot}`));
         expect(declarationOf(resolve(ui, "notice.partial.obs"), ".chat-notices", "bottom")).toBe(normalize(`calc(14px + ${foot})`));
         expect(declarationOf(shellPath, ".chat-notice-place", "--chat-page-foot")).toBe("0px");

@@ -167,6 +167,7 @@
     z-index: var(--chat-z-modal);
     display: grid;
     place-items: center;
+    padding-top: var(--chat-page-head);
     container: chat-welcome / size;
     background: var(--chat-scrim);
     animation: chat-fade-in var(--chat-t-base) var(--chat-ease-state);

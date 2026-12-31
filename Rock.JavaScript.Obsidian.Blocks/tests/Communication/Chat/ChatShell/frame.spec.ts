@@ -3664,7 +3664,7 @@ describe("the panel column", () => {
         expect(waiting).toMatch(/z-index:\s*var\(--chat-z-panel\)/);
         expect(waiting).toMatch(/transform:\s*translateX\(var\(--chat-rise-sheet\)\)/);
         expect(waiting + shown).not.toMatch(/opacity/);
-        expect(shown).toMatch(/box-shadow:\s*var\(--chat-shadow-pop\)/);
+        expect(shown).toMatch(/box-shadow:[^;]*var\(--chat-shadow-pop\)/);
         expect(reducedMotionTokens()).toMatch(/--chat-rise-sheet:\s*0%;/);
     });
 
