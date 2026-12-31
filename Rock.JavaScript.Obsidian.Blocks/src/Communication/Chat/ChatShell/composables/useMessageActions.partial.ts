@@ -41,6 +41,7 @@ import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, Me
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { layNewer, layOnQuote } from "../revisions.partial";
+import { MessageCopy, messageCopy } from "../messageCopy.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
@@ -132,8 +133,8 @@ export type MessageActionsDependencies = {
     /** The platform took an edit, whose words are the ones it was sent with. */
     onEditSaved?: (edit: KeptEdit) => void;
 
-    /** Writes to the clipboard; absent where there is none. */
-    writeText?: (text: string) => Promise<void>;
+    /** Writes words to the clipboard, or a message's copy with its formatting; absent where there is none. */
+    writeText?: (copy: string | MessageCopy) => Promise<void>;
 
     /** The chat page's address as the browser shows it, which a message's link is written on; absent where there is none. */
     pageHref?: () => string;
@@ -258,7 +259,7 @@ export type MessageActions = {
      */
     markUnread: (channelId: string, message: TimelineMessage) => Promise<boolean>;
 
-    /** Copies a message's text to the clipboard, or other words from it, as a link held in it. */
+    /** Copies a message to the clipboard, its links and formatting with it, or other words from it, as a link held in it. */
     copy: (message: TimelineMessage, text?: string) => Promise<void>;
 
     /** Copies words that are on no message; true once the clipboard holds them. */
@@ -723,7 +724,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
 
 /**
  * A message's words as the person reads them, so a mention is its name rather than its token:
- * what a copy writes, and the line a bot's post is listed by.
+ * the line a bot's post is listed by, and what a message being edited is said to say now.
  *
  * @param message The message.
  *
@@ -793,7 +794,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
      * Writes to the clipboard and says it was done, or that copy isn't available where there is
      * no clipboard, no text to write, or the browser refuses one.
      */
-    async function writeToClipboard(text: (() => string) | null, done: ActionNotice): Promise<boolean> {
+    async function writeToClipboard(text: (() => string | MessageCopy) | null, done: ActionNotice): Promise<boolean> {
         if (isStopped) {
             return false;
         }
@@ -1159,7 +1160,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        copy: async (message: TimelineMessage, text: string = messageText(message)): Promise<void> => void await writeToClipboard(() => text, copiedNotice),
+        copy: async (message: TimelineMessage, text?: string): Promise<void> => void await writeToClipboard(() => text ?? messageCopy(message), copiedNotice),
 
         copyWords: words => writeToClipboard(() => words, copiedNotice),
 

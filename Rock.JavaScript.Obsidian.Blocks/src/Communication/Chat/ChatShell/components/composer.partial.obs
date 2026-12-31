@@ -644,7 +644,7 @@
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
     import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
     import { quotingTitle } from "../heldMessage.partial";
-    import { draftWords } from "../composables/useDrafts.partial";
+    import { draftWords } from "../messageCopy.partial";
     import { copyWords } from "../composables/useQueuedEdit.partial";
     import { gifsKey } from "../composables/useGifs.partial";
     import { useChatSession } from "../chatSession.partial";

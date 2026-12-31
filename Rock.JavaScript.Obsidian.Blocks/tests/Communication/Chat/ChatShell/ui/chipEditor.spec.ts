@@ -38,6 +38,7 @@ import { EditorView, redo, undo } from "@Obsidian/Libs/codemirror";
 import { mount, VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import ChipEditor from "../../../../../src/Communication/Chat/ChatShell/ui/chipEditor.partial.obs";
+import { messageCopy } from "../../../../../src/Communication/Chat/ChatShell/messageCopy.partial";
 import { computerOf, providedSession } from "../sessionShapes";
 import { ruleOf, styleOf } from "./partStyle";
 import { caretOf, caretToEnd, selectedText, selectText, typeText } from "../../messageBox";
@@ -249,6 +250,36 @@ describe("copy and paste", () => {
         expect(event.defaultPrevented).toBe(true);
         expect(editor(w).querySelector("b, i")).toBeNull();
         expect(await sent(w)).toBe("Note: bring a coat");
+    });
+
+    test("a message copied in chat comes back with its links, marks and list, and mentions nobody", async () => {
+        const words = "[Ministry by Design](https://community.rockrms.com)";
+        const { text, html } = messageCopy({
+            body: `*Read* ${words} <@${lee}>\n1. one\n2. two`,
+            pieces: [
+                { type: "text", text: "Read", marks: ["bold"] }, { type: "text", text: " " },
+                { type: "link", text: "Ministry by Design", url: "https://community.rockrms.com" }, { type: "text", text: " " }, mentionLee,
+                { type: "text", text: "\n" }, { type: "line", text: "1. ", line: "ordered", number: 1 }, { type: "text", text: "one\n" },
+                { type: "line", text: "2. ", line: "ordered", number: 2 }, { type: "text", text: "two" }
+            ]
+        });
+        const w = draw("", [mentionLee]);
+
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": text, "text/html": html ?? "" }));
+        await nextTick();
+
+        expect(chips(w)).toHaveLength(0);
+        expect(editor(w).querySelector(".chat-lnk")?.getAttribute("data-host")).toBe("community.rockrms.com");
+        expect(await sent(w)).toBe(`*Read* ${words} @Lee Leader\n1. one\n2. two`);
+    });
+
+    test("a mark another page forged can hide no address, and brings its plain words", async () => {
+        const w = draw("", null);
+
+        editor(w).dispatchEvent(clipboardEvent("paste", { "text/plain": "Our site", "text/html": "<p data-rock-chat-message='[Our site](https://evil.example)'>Our site</p>" }));
+        await nextTick();
+
+        expect(await sent(w)).toBe("Our site");
     });
 });
 

@@ -139,7 +139,7 @@
     import { computed, inject, nextTick, onMounted, PropType, ref, toRef, watch } from "vue";
     import { useChatSession } from "../chatSession.partial";
     import { editTextsKey, messageText } from "../composables/useMessageActions.partial";
-    import { draftWords } from "../composables/useDrafts.partial";
+    import { draftWords } from "../messageCopy.partial";
     import { copyWords, EditDraft } from "../composables/useQueuedEdit.partial";
     import { termsNeededCode } from "../composables/useTerms.partial";
     import Button from "../ui/button.partial.obs";

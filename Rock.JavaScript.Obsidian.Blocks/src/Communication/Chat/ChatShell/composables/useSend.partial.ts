@@ -45,7 +45,8 @@ import { layOnQuote } from "../revisions.partial";
 import type { MessageMotion } from "../messageMotion.partial";
 import { ChatSettings } from "./useSession.partial";
 import type { Attachments } from "./useAttachments.partial";
-import { Drafts, draftWords, joined } from "./useDrafts.partial";
+import { Drafts, joined } from "./useDrafts.partial";
+import { draftWords } from "../messageCopy.partial";
 import { Terms, termsNeededCode } from "./useTerms.partial";
 import { KeptEdit, quoteKey } from "./useMessageActions.partial";
 

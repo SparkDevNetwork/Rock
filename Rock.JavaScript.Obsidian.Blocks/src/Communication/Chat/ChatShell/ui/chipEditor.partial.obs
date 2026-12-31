@@ -126,6 +126,7 @@
     import { isAndroid, isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
     import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { clean, pastedCopy } from "../messageCopy.partial";
     import { MentionChip } from "./mentionChip.partial";
     import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, listPasted, markerPairs, OpenRun, ownMarker, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
 
@@ -966,16 +967,17 @@
     }
 
     /**
-     * Paste is plain text only, so markup from a web page never reaches the wire. A token the
-     * editor can name, as a copied chip writes, is drawn as its chip again; one it cannot name
-     * stays the text it is, as the server would leave it.
+     * Paste is plain text only, so markup from a web page never reaches the wire; a message copied
+     * in chat gives its own typed text, which goes in as any typed text does. A token the editor
+     * can name, as a copied chip writes, is drawn as its chip again; one it cannot name stays the
+     * text it is, as the server would leave it.
      */
     function onPaste(event: ClipboardEvent): boolean {
         finishComposition();
         if (props.isDisabled) {
             return true;
         }
-        const text = clean(event.clipboardData?.getData("text/plain") ?? "");
+        const text = pastedCopy(event.clipboardData) ?? clean(event.clipboardData?.getData("text/plain") ?? "");
         if (/^https?:\/\//i.test(text)) {
             const edit = settle();
             const pair = linkAt(edit);
@@ -1134,10 +1136,6 @@
         const made = view.state.field(composed);
         const { text, run } = view.state.field(drawing);
         return resolved(made ? made.edit : { text, from: 0, to: 0 }, made ? made.run : run).text;
-    }
-
-    function clean(text: string): string {
-        return text.replace(/\u00a0/g, " ").replace(/\u200b/g, "");
     }
 
     /** What the element a person types in carries: the host's own attributes, and what the box is and says. */
