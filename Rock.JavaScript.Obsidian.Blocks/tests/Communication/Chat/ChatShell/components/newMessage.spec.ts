@@ -813,7 +813,7 @@ describe("the body", () => {
     });
 
     test("brings in what stands under its head, and never the head, which says the page's name from the first frame", () => {
-        const style = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/newMessage.partial.obs"), "utf8").split("<style")[1];
+        const style = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/newMessage.partial.obs"), "utf8").replace(/\r\n/g, "\n").split("<style")[1];
         const frame = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/frame.partial.obs"), "utf8").split("<style")[1];
 
         expect(style).toMatch(/\n\.chat-nd-to,\n\.chat-nd-body\s*\{\s*animation:\s*chat-enter var\(--chat-d-view\)/);

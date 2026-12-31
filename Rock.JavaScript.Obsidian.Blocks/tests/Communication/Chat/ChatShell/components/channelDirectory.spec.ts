@@ -1354,7 +1354,7 @@ describe("under reduced motion", () => {
     test("a preview laid over the list only fades in", () => {
         // It rises by the sheet's rise, which is nothing under reduced motion, so the one
         // enter motion is a fade there and the preview keeps no reduced rule of its own.
-        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs"), "utf8");
+        const source = readFileSync(join(__dirname, "../../../../../src/Communication/Chat/ChatShell/components/channelDirectory.partial.obs"), "utf8").replace(/\r\n/g, "\n");
         const rule = /\n\.chat-fd-col,\n\.chat-fd-pv-top,\n\.chat-fd-pv-feed\s*\{([^}]*)\}/.exec(source)?.[1] ?? "";
 
         expect(rule).not.toMatch(/--chat-rise:/);
