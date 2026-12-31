@@ -669,7 +669,7 @@ export type Sender = {
      * send leaves no row, since its words go back to that box. A message the person's own AI
      * prepared names the thread it answers and the platform's own send of it.
      */
-    sendPrepared: (channelId: string, body: string, key: string, by?: PreparedSend) => Promise<PreparedSendResult>;
+    sendPrepared: (channelId: string, body: string, key: string, by?: PreparedSend, people?: PersonRow[]) => Promise<PreparedSendResult>;
 
     /**
      * Sends failed rows again, oldest first, each in its turn in its conversation, so they land in
@@ -1267,7 +1267,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             };
         },
 
-        sendPrepared: async (channelId, body, key, by) => {
+        sendPrepared: async (channelId, body, key, by, people) => {
             const localId = sendKey(key);
             if (isClosed || !localId) {
                 return notSent;
@@ -1277,6 +1277,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                 localId, channelId, body,
                 status: "sending", errorCode: null, startedAt: Date.now(),
                 isPrepared: true,
+                ...(people ? { people } : {}),
                 ...(typeof by?.rootId === "number" ? { parentId: by.rootId, isShownInChannel: false } : {})
             });
             dependencies.motion.sent(localId, quoteKey(channelId, by?.rootId ?? undefined));

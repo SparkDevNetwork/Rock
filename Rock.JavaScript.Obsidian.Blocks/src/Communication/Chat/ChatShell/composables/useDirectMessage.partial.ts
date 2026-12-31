@@ -49,7 +49,7 @@ import { createDrafts, Drafts, peoplePlace } from "./useDrafts.partial";
 import { defaultRetryDelay } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { MessageRevisions } from "../revisions.partial";
-import { isFinalRefusal, newLocalId, noKeySentence, PreparedSendResult, SendTry } from "./useSend.partial";
+import { isFinalRefusal, newLocalId, noKeySentence, peopleChangedCode, PreparedSendResult, SendTry } from "./useSend.partial";
 import { PlatformLimits } from "./useSession.partial";
 import { joinNames } from "../stores/channelStore.partial";
 import { termsNeededCode } from "./useTerms.partial";
@@ -133,7 +133,7 @@ export type DirectMessageLookup = {
 /** What the direct messages reach outside themselves. */
 export type DirectMessageDependencies = {
     /** Where the words for each set of people are kept, with the key they were sent under; for the page alone without it. */
-    drafts?: Pick<Drafts, "of" | "write" | "flush" | "attempt" | "attempts" | "startAttempt" | "settle" | "move" | "peopleWritten">;
+    drafts?: Pick<Drafts, "of" | "write" | "flush" | "attempt" | "attempts" | "startAttempt" | "settle" | "move" | "isOwn" | "peopleWritten">;
 
     /** The platform's people search. */
     search: (query: string) => Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }>;
@@ -166,8 +166,8 @@ export type DirectMessageDependencies = {
     /** Whether a row took a send; taken to be so without it. */
     hasQueued?: (localId: string) => boolean;
 
-    /** Posts a message whose conversation is not on screen, leaving no row when it fails. */
-    post: (channelId: string, body: string, localId: string) => Promise<PreparedSendResult>;
+    /** Posts a message whose conversation is not on screen, for these people and nobody else, leaving no row when it fails. */
+    post: (channelId: string, body: string, localId: string, people: PersonRow[]) => Promise<PreparedSendResult>;
 
     /** The first wait before a try and the longest; the history's by default. */
     retryDelay?: () => { baseMs: number, capMs: number };
@@ -275,7 +275,11 @@ export type DirectMessages = {
      */
     conversationShown: (channelId: string, shown: ReadonlyArray<Pick<PersonRow, "person_alias_guid">>, count: number) => Promise<void>;
 
-    /** Moves the words written to people, the ones chosen by default, into the box of the conversation they have. Words sent once without an answer stay, as only their key keeps them from posting twice. */
+    /**
+     * Moves this page's own words to people, the ones chosen by default, into the box of the conversation
+     * they have. Another tab's stay in the box they are written in, and words sent once without an answer
+     * stay too, as only their key keeps them from posting twice.
+     */
     handOver: (channelId: string, people?: ReadonlyArray<Pick<PersonRow, "person_alias_guid">>) => void;
 
     /**
@@ -452,8 +456,8 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
     function handOver(channelId: string, people: ReadonlyArray<Pick<PersonRow, "person_alias_guid">> = state.chosen): void {
         const place = peoplePlace(people);
-        const { text } = drafts.of(place);
-        if (people.length > 0 && text.trim() && !drafts.attempt(place)) {
+        if (people.length > 0 && drafts.isOwn(place) && !drafts.attempt(place)) {
+            const { text } = drafts.of(place);
             dependencies.holdText?.(channelId, text);
             drafts.write(place, "");
             drafts.flush();
@@ -590,15 +594,16 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /**
      * Sends words to a conversation as an ordinary message. Its row is up, and saved with the
      * conversation, before this takes the words out of their people's draft, all in one step; a
-     * reload that still finds both keeps the row. One to a conversation found names its people.
+     * reload that still finds both keeps the row. It names the people it was written to, since
+     * somebody may have been added to their conversation meanwhile. One found is still opening.
      */
-    async function sendInRoom(place: string, localId: string, names: string, channelId: string, body: string, found?: Pick<SendTry, "opening" | "people">): Promise<boolean> {
-        const sending = dependencies.send(channelId, body, { localId, isLast: true, ...found });
+    async function sendInRoom(place: string, localId: string, people: PersonRow[], channelId: string, body: string, opening?: Promise<boolean>): Promise<boolean> {
+        const sending = dependencies.send(channelId, body, { localId, isLast: true, people, opening });
         if (dependencies.hasQueued?.(localId) ?? true) {
             drafts.settle(place, localId);
         }
         else if (drafts.attempt(place)) {
-            tell(names, { code: "door.first_message_failed", severity: "failed" }, "could not be sent. It's kept in New message to them.");
+            tell(namesOf(people), { code: "door.first_message_failed", severity: "failed" }, "could not be sent. It's kept in New message to them.");
         }
         try {
             return await sending;
@@ -611,7 +616,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     /**
      * Opens a first message's conversation in place of its draft and sends it there. The page is
      * read first and the row goes up in the step that shows the room, so no frame is without the words.
-     * One that landed already, or that another tab sent, is in the room, so the room opens all the same.
+     * The conversation is there whatever became of the message in another tab, so the room opens all the same.
      *
      * @returns Whether it was sent, or null when the conversation would not open or the person has left.
      */
@@ -624,7 +629,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         const { place, localId, people, channelId, body } = message;
         const isToSend = isWanted(message);
         void dependencies.openChannel(channelId, people);
-        const sending = isToSend ? sendInRoom(place, localId, namesOf(people), channelId, body) : false;
+        const sending = isToSend ? sendInRoom(place, localId, people, channelId, body) : false;
         end(message);
         if (isOnScreen(message)) {
             state.draft = null;
@@ -637,7 +642,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
     async function postBehind(message: FirstMessage, isLast: boolean): Promise<boolean> {
         const { place, localId, people, channelId, body } = message;
         setPhase(message, "trying");
-        const result = await dependencies.post(channelId, body, localId)
+        const result = await dependencies.post(channelId, body, localId, people)
             .catch((error: unknown): PreparedSendResult => {
                 console.error("Chat error sending a direct message", error);
                 return { ok: false, error: { code: "rpc.transport", severity: "failed" } };
@@ -673,6 +678,11 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         if (!isWanted(message)) {
             return drop(message);
+        }
+        if (result.error.code === peopleChangedCode) {
+            end(message);
+            giveBack({ channelId, people, text: messageForError(result.error) });
+            return false;
         }
         // Another try on its own would pass as they agree, unasked for.
         if (isFinalRefusal(result.error, true) || result.error.code === termsNeededCode) {
@@ -934,6 +944,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         return true;
     }
 
+    function giveBack(message: ReturnedMessage): void {
+        if (!sayReturned(message)) {
+            state.returned = message;
+        }
+    }
+
     async function sendFirst(body: string): Promise<boolean> {
         // People who already have a conversation send to it as an ordinary message, once it is
         // on screen; Rock is asked nothing.
@@ -959,7 +975,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
         drafts.startAttempt(place, { key: localId, body, names: namesOf(people) });
         if (!draft) {
             const opening = openShared(people, found as string);
-            return sendInRoom(place, localId, namesOf(people), found as string, body, { opening, people });
+            return sendInRoom(place, localId, people, found as string, body, opening);
         }
 
         Object.assign(draft, { localId, status: "starting" });
@@ -981,11 +997,7 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
             }
         },
 
-        giveBack: (message: ReturnedMessage): void => {
-            if (!sayReturned(message)) {
-                state.returned = message;
-            }
-        },
+        giveBack,
 
         tellReturned: (): void => {
             if (state.returned) {

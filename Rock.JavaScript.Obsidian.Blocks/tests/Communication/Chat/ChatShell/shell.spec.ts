@@ -4339,6 +4339,53 @@ describe("a direct message's first message", () => {
         await fresh.shell.stop();
     });
 
+    // The same people's conversation was there already, begun by one of them, and somebody was added
+    // while its first page was read.
+    test.each([
+        ["in the conversation it opens", false, false],
+        ["behind New message, once Rock's conversation has arrived", true, false],
+        ["after she has gone elsewhere", false, true]
+    ])("a first message names its people, so one whose conversation holds others by then comes back, sent %s", async (_where, isPending, hasLeft) => {
+        const signInMark = () => ({ owner: person, kept: true });
+        const h = await started({ signInMark, startDirectMessage: async () => ({ code: "ok", channelGuid: created, isPending, message: null, personAliasGuid: null }) });
+        const { host, frame } = mountFrame(h);
+        void frame.openMainView("newdm", [other]);
+        await settle();
+        const changed = "The people in this conversation have changed, so nothing was sent there.";
+        h.sendRefusals.value = [{ status: 409, body: { code: "PT409", message: "rpc.people_changed", hint: changed } }];
+
+        const sending = h.shell.directMessages.sendFirst("Only for you");
+        await settle();
+        if (hasLeft) {
+            h.shell.directMessages.close();
+            await settle();
+        }
+        if (!isPending) {
+            answerHistory(h, created, 20);
+        }
+        else {
+            await new Promise(resolve => setTimeout(resolve, 1100));
+        }
+        await sending;
+        await settle();
+
+        expect(h.sent).toMatchObject([{ channelId: created, args: { p_people: [other.person_alias_guid] } }]);
+        expect(h.shell.sender.pending(created)).toEqual([]);
+        expect(h.shell.drafts.of(quoteKey(created)).text).toBe("");
+        if (hasLeft) {
+            expect(h.shell.state.errors.some(error => error.text?.includes("It's kept in New message to them."))).toBe(true);
+            h.shell.directMessages.begin([other]);
+            await settle();
+        }
+        else {
+            expect(frame.mainView.value).toBe("newdm");
+            expect(h.shell.directMessages.error).toContain(`${changed} What you send now goes only to`);
+        }
+        expect(h.shell.directMessages.boxText).toBe("Only for you");
+        host.unmount();
+        await h.shell.stop();
+    });
+
     // With no connection both lines wait. Somebody is added before they go.
     test.each([false, true])("two lines that waited come back to New message together, a reload between: %s", async isReloaded => {
         const signInMark = () => ({ owner: person, kept: true });

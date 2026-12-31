@@ -1598,8 +1598,8 @@ export function createChatShell(options: ShellOptions): ChatShell {
             }
         },
         hasQueued: sender.hasQueued,
-        post: async (channelId, body, localId) => {
-            const result = await sender.sendPrepared(channelId, body, localId);
+        post: async (channelId, body, localId, people) => {
+            const result = await sender.sendPrepared(channelId, body, localId, undefined, people);
             shellPush.noteSend();
             return result;
         },

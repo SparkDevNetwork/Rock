@@ -1569,8 +1569,8 @@ describe("New message's lookup", () => {
         expect(dm.draft?.people).toEqual([person(3)]);
     });
 
-    // Only a conversation found can have changed since: a new one is Rock's own answer to these people.
-    test.each([[existing, [person(1), person(2)]], [null, undefined]])("a send to a conversation found names its people, and one to a new conversation does not (%s)", async (channelId, people) => {
+    // Rock may answer a first message with a conversation one of them began meanwhile, so either can have changed since.
+    test.each([existing, null])("a send names the people it was written to, in a conversation found and in a new one (%s)", async channelId => {
         const tries: unknown[] = [];
         const { dependencies } = setup({
             findConversation: async () => ({ ok: true, channelId }),
@@ -1585,7 +1585,7 @@ describe("New message's lookup", () => {
 
         expect(await dm.sendFirst("hello")).toBe(true);
 
-        expect(tries).toEqual([people]);
+        expect(tries).toEqual([[person(1), person(2)]]);
     });
 
     const returned = { channelId: existing, people: [person(1), person(2)], text: "The people in this conversation have changed, so nothing was sent there." };
@@ -1780,7 +1780,7 @@ describe("a first message not sent", () => {
 });
 
 /** Two tabs of one person on one device, each hearing the other's writes once it is told of them. */
-function twoTabs(): { here: Drafts, there: Drafts, tell: () => void } {
+function twoTabs(): { here: Drafts, there: Drafts, tell: () => void, reload: () => Drafts } {
     const held = new Map<string, string>();
     const storage = {
         get length() {
@@ -1796,7 +1796,7 @@ function twoTabs(): { here: Drafts, there: Drafts, tell: () => void } {
         storage, tenantId: "t", personAliasGuid: "p", signInMark: () => ({ owner: "p", kept: true }),
         window: { addEventListener: (type, listener) => void (isTold && type === "storage" && listeners.push(listener)), removeEventListener: () => undefined }
     });
-    return { here: tab(true), there: tab(false), tell: () => held.forEach((newValue, key) => listeners.forEach(listener => listener({ key, newValue }))) };
+    return { here: tab(true), there: tab(false), tell: () => held.forEach((newValue, key) => listeners.forEach(listener => listener({ key, newValue }))), reload: () => tab(false) };
 }
 
 // The store holds one text for a set of people, and New message shows that text: as the row it
@@ -1873,6 +1873,62 @@ describe("newer words to the people a first message was not sent to", () => {
         expect(dm.draft?.message).toBeNull();
         expect(dm.boxText).toBe("see you at six");
         expect(dm.error).toBe("Couldn't start the conversation. Try again in a moment.");
+    });
+});
+
+describe("words another tab writes to the people a first message is on its way to", () => {
+    const place = peoplePlace([person(1)]);
+
+    /** This tab's first message is out, and what each tab's words and the room's box hold once it is over. */
+    async function sentWhile(change: (there: Drafts) => void): Promise<{ dm: DirectMessages, there: Drafts, held: string[], calls: string[], tell: () => void }> {
+        const { here, there, tell } = twoTabs();
+        const answer = deferred<DoorResult>();
+        const held: string[] = [];
+        const { calls, dependencies } = setup({ drafts: here, startConversation: () => answer.promise, holdText: (_room, text) => void held.push(text) });
+        const dm = await newDraft(dependencies);
+        const sending = dm.sendFirst("see you");
+        there.of(place);
+        change(there);
+        there.flush();
+        tell();
+
+        answer.resolve({ code: "ok", channelGuid: created, isPending: false, message: null, personAliasGuid: null });
+        await sending;
+        await settle();
+        return { dm, there, held, calls, tell };
+    }
+
+    test.each<[string, (there: Drafts) => void, string, string[]]>([
+        ["deleted here and others begun", there => {
+            there.write(place, "");
+            there.write(place, "tomorrow then,");
+        }, "tomorrow then,", []],
+        ["added to", there => there.write(place, "see you at six,"), "see you at six,", ["see you"]]
+    ])("%s, stay in the box they are written in, whichever way the conversation opens here", async (_how, change, words, posted) => {
+        const { dm, there, held, calls, tell } = await sentWhile(change);
+
+        await dm.conversationShown(created, [person(1)], 1);
+        dm.handOver(created, [person(1)]);
+
+        tell();
+        expect(there.attempt(place)).toBeUndefined();
+        expect(there.of(place).text).toBe(words);
+        expect(held).toEqual([]);
+        expect(sends(calls)).toEqual(posted.map(body => `send ${created} ${body}`));
+    });
+
+    test.each(["written here", "kept from before the page loaded"])("this tab's own, %s, follow into the conversation once it is shown", async how => {
+        const { here, reload } = twoTabs();
+        here.write(place, "see you");
+        here.flush();
+        const held: string[] = [];
+        const drafts = how === "written here" ? here : reload();
+        const { dependencies } = setup({ drafts, findConversation: async () => ({ ok: true, channelId: created }), holdText: (_room, text) => void held.push(text) });
+
+        await createDirectMessages(dependencies).conversationShown(created, [person(1)], 1);
+
+        expect(held).toEqual(["see you"]);
+        expect(drafts.of(place).text).toBe("");
     });
 });
 

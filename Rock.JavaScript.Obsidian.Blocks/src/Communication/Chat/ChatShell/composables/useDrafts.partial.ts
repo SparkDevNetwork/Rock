@@ -157,7 +157,10 @@ export type Drafts = {
     /** Takes one place's words to another, after what waits there. */
     move: (from: string, to: string) => void;
 
-    /** The people words are waiting for, by alias in lower case, each set of them once. */
+    /** Whether a place's words, on the device too, are still as this page wrote them or found them when it loaded. Any others are another tab's, which may still be writing them. */
+    isOwn: (place: string) => boolean;
+
+    /** The people whose waiting words are this page's own, by alias in lower case, each set of them once. */
     peopleWritten: () => string[][];
 
     /** Move words out of the box, keep a separate direct message, or retire one key. */
@@ -303,6 +306,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /** The places holding words, those not opened yet included. Only whether there is one is drawn, so a key typed draws nothing. */
     const written = new Set<string>();
     const hasWords = ref(false);
+
+    /** The words this page last wrote at each place, or found at New message's when it loaded. Another tab's are never among them, so what is no longer the same is not this page's. */
+    const ownWords = new Map<string, string>();
     let isDeviceCounted = false;
     let confirmed = new Set<string>();
 
@@ -343,10 +349,15 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 noteWords(place, "");
             });
             written.clear();
+            ownWords.clear();
             hasWords.value = false;
         }
     }
     checkOwner();
+    for (const key of keysStartingWith(personPrefix + peoplePrefix)) {
+        const place = key.slice(personPrefix.length);
+        ownWords.set(place, read(place).text);
+    }
 
     dependencies.window?.addEventListener("pagehide", writeWaiting);
     // Going to another window or tab writes at once, so a send from there never crosses words waiting here.
@@ -407,6 +418,21 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         return draft;
     }
 
+    function isOwn(place: string): boolean {
+        const { text } = latest(place);
+        return text.trim() !== "" && ownWords.get(place) === text;
+    }
+
+    /** Changes words at a place for this page. They are its own after, unless another's stand among them. */
+    function changeWords(place: string, change: () => void): void {
+        const { text } = draftOf(place);
+        const areOwn = !text.trim() || ownWords.get(place) === text;
+        change();
+        if (areOwn) {
+            ownWords.set(place, draftOf(place).text);
+        }
+    }
+
     function attemptOf(place: string): Attempt | undefined {
         const { attempt } = latest(place);
         return attempt?.to === place && (!dependencies.signInMark || ownsDrafts()) ? attempt : undefined;
@@ -422,7 +448,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             if (text === attempt.body && draft.plan) {
                 draft.plan = { ...draft.plan, at: null };
             }
-            setWords(place, text === attempt.body ? "" : text.startsWith(`${attempt.body}\n\n`) ? text.slice(attempt.body.length + 2) : text, undefined);
+            const rest = text === attempt.body ? "" : text.startsWith(`${attempt.body}\n\n`) ? text.slice(attempt.body.length + 2) : text;
+            changeWords(place, () => setWords(place, rest, undefined));
         }
     }
 
@@ -852,11 +879,9 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         get isKept() {
             return !!storage && ownsDrafts() && unkept.size === 0 && unkeptSends.size === 0;
         },
-        peopleWritten: () => {
-            countDevice();
-            return Array.from(written).filter(place => place.startsWith(peoplePrefix) && place !== peoplePrefix)
-                .map(place => place.slice(peoplePrefix.length).split(","));
-        },
+        isOwn,
+        peopleWritten: () => Array.from(ownWords.keys()).filter(place => place.startsWith(peoplePrefix) && place !== peoplePrefix && isOwn(place))
+            .map(place => place.slice(peoplePrefix.length).split(",")),
         checkOwner,
         unsent: () => {
             countDevice();
@@ -870,7 +895,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         attempts: () => ownsDrafts()
             ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
             : [],
-        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }),
+        startAttempt: (place, attempt) => {
+            ownWords.set(place, attempt.body);
+            setWords(place, attempt.body, { ...attempt, to: place });
+        },
         settle,
         release,
         setPlan: (place, change) => {
@@ -898,7 +926,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             const target = latest(to);
             target.mentions = [...target.mentions, ...mentions];
             // The key goes along, though it counts only with the people it was for.
-            setWords(to, joined(target.text, text), attemptOf(to) ?? attempt);
+            changeWords(to, () => setWords(to, joined(target.text, text), attemptOf(to) ?? attempt));
             setWords(from, "", undefined);
         },
         updateSend: (row, action) => {
@@ -958,6 +986,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 setWords(place, "", undefined);
             }
             else if (draft.text !== text) {
+                ownWords.set(place, text);
                 draft.text = text;
                 noteWords(place, text);
                 // Send normally cleared storage already. A delayed second clear could erase another tab's next draft.
@@ -989,7 +1018,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 draft.later.returned = joined(draft.later.returned ?? "", text);
             }
             else {
-                draft.text = joined(draft.text, text);
+                changeWords(place, () => draft.text = joined(draft.text, text));
                 noteWords(place, draft.text);
             }
             scheduleWrite(place);
