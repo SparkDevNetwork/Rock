@@ -1672,23 +1672,25 @@ button.chat-mn.is-reached:hover {
     them, since the editor's width is what they leave it: the stand-in holds a saved draft between
     places as wide as the controls, so it wraps the draft as the editor will and stands as tall as
     the box holding it. Each draws only what fills it; the composer keeps its controls and states.
+    The air over the box is the composer's own, so the conversation ends at one place in a room, in
+    New message and under the veil, whatever strips each could draw.
 */
 .chat-shell .chat-composer {
     display: flex;
     flex: none;
     flex-direction: column;
     gap: 6px;
-    padding: 0 20px 14px;
+    padding: 6px 20px 14px;
 }
 
 .chat-shell .chat-composer.is-thread {
-    padding: 0 14px 12px;
+    padding: 6px 14px 12px;
 }
 
 /* A phone writes at the 16px title size, so its editor line is its own: a whole 23px line in the editor's 7px padding. */
 .chat-shell .chat-composer.is-phone {
     --chat-editor-line: 37px;
-    padding: 0 10px 10px;
+    padding: 6px 10px 10px;
 }
 
 /* Large message text is larger than the title size, so a phone's line grows with it. */

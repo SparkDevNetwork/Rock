@@ -210,6 +210,11 @@
     align-items: stretch;
 }
 
+/* With no file waiting it takes no line of the composer, nor the gap beside one. */
+.chat-attach.is-strip:empty {
+    display: none;
+}
+
 .chat-attach-strip {
     display: flex;
     flex-wrap: wrap;
