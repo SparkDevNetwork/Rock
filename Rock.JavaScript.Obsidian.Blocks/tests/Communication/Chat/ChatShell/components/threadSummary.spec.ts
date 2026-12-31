@@ -394,3 +394,12 @@ test("the people who helped are named after the faces, which stay", async () => 
     expect(pill.find(".chat-tsum-helped").exists()).toBe(false);
     expect(faces(pill)).toBe(faces(plainPill));
 });
+
+// Someone the reader blocked comes with no name and no photo.
+test("a blocked replier has no face, and their reply is still counted", () => {
+    const blocked = { person_alias_guid: "a0000099-0000-4000-8000-000000000000", nick_name: null, last_name: null, avatar_url: null };
+    const w = draw(root({ reply_count: 3, repliers: [blocked, ...fivePeople.slice(0, 2)] }));
+
+    expect(faces(w)).toMatch(/^A.?B.?$/);
+    expect(w.get("[data-testid='thread-count']").text()).toBe("3 replies");
+});

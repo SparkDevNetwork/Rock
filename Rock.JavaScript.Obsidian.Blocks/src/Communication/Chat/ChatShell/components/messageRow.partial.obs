@@ -227,6 +227,11 @@
     margin-top: var(--chat-cm-person-gap);
 }
 
+/* The same person's next message stands off a thread's pill or the reactions the one before ends in, so it never reads as part of them. */
+.chat-msg.is-community:is(.has-thread, .has-reactions) + .chat-msg.is-community:not(.is-head) {
+    margin-top: 6px;
+}
+
 /* The ring sits inside the row, which runs edge to edge, so the scroller does not clip it. */
 .chat-msg.is-community:focus-visible {
     outline: var(--chat-focus-ring);
@@ -409,12 +414,16 @@ img.chat-sheet-glyph {
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 0 8px;
     line-height: 22px;
     font-size: var(--chat-fs-small);
     font-weight: 500;
     color: var(--chat-muted);
     border-radius: var(--chat-r-full);
+}
+
+/* Only one that can be pressed has a fill, which stands out past its words; any other starts where the message's text does. */
+.chat-help .chat-help-face {
+    padding: 0 8px;
 }
 
 .chat-help:is(:hover, :focus-visible) .chat-help-face {
@@ -1031,6 +1040,16 @@ img.chat-sheet-glyph {
         isSheetOpen.value = true;
     }
 
+    /** A right-click in a narrow window, whose messages act from the sheet too. */
+    function askSheet(target: Element): boolean {
+        if (!isSheetOffered.value) {
+            return false;
+        }
+
+        onHold(target);
+        return true;
+    }
+
     /**
      * A long press on a touch screen is the message's own, so a link or photo under the finger is
      * never lifted to be dragged away; the drag starts in the part that draws it and is cancelled
@@ -1175,7 +1194,7 @@ img.chat-sheet-glyph {
             return;
         }
 
-        const dock: ActionBarDock = { element, props: barProps, handlers: actionHandlers };
+        const dock: ActionBarDock = { element, props: barProps, handlers: actionHandlers, askSheet };
         columnBar.offer(messageId, dock);
         onCleanup(() => columnBar.withdraw(messageId, dock));
     }, { immediate: true, flush: "post" });

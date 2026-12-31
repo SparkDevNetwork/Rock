@@ -1435,3 +1435,104 @@ describe("a GIF in a message", () => {
         expect(wrapper.get("video").attributes("src")).toBe(item.url);
     });
 });
+
+describe("a photo's or a file's own menu", () => {
+    beforeAll(() => {
+        // jsdom has no ResizeObserver, which keeps an open menu in place
+        window.ResizeObserver ??= class {
+            observe(): void { /* nothing is laid out */ }
+            unobserve(): void { /* as above */ }
+            disconnect(): void { /* as above */ }
+        } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => {
+        delete (window as unknown as Record<string, unknown>).ClipboardItem;
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+    });
+
+    async function rightClick(target: Element): Promise<MouseEvent> {
+        const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 });
+        target.dispatchEvent(event);
+        for (let i = 0; i < 6; i++) {
+            await settle();
+            await nextTick();
+        }
+        return event;
+    }
+
+    function menuItems(): HTMLElement[] {
+        return Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role='menuitem']"));
+    }
+
+    const words = (): string[] => menuItems().map(item => item.textContent?.trim() ?? "");
+
+    /** A browser that can hold a picture on its clipboard. */
+    function giveClipboard(write: jest.Mock): void {
+        (window as unknown as Record<string, unknown>).ClipboardItem = class {
+            constructor(readonly held: Record<string, unknown>) { }
+        };
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write } });
+    }
+
+    test("a photo's opens, downloads and copies it, Copy only where the browser can", async () => {
+        const { wrapper } = await mountFiles([image(1)]);
+        await rightClick(wrapper.get("[data-testid='attachment-image']").element);
+        expect(words()).toEqual(["Open photo", "Download"]);
+        wrapper.unmount();
+
+        giveClipboard(jest.fn(async () => undefined));
+
+        const again = await mountFiles([image(1)]);
+        await rightClick(again.wrapper.get("[data-testid='attachment-image']").element);
+        expect(words()).toEqual(["Open photo", "Download", "Copy photo"]);
+
+        menuItems()[0].click();
+        await settle();
+        await nextTick();
+        expect(document.querySelector("[data-testid='attachment-viewer-image']")).not.toBeNull();
+    });
+
+    test("Copy puts the whole photo on the clipboard as a picture, and says how it went", async () => {
+        const write = jest.fn(async (items: Array<{ held: Record<string, Promise<unknown>> }>) => {
+            await items[0].held["image/png"];
+        });
+        giveClipboard(write);
+        const photo = new Blob(["photo"]);
+        const h = harness(fakeCodec(new Map([[photo, { width: 4000, height: 3000 }]])));
+        const onPhotoCopied = h.dependencies.onPhotoCopied = jest.fn();
+        h.dependencies.fetch = jest.fn(async () => ({ ok: true, blob: async () => photo }) as unknown as Response);
+        const { wrapper } = await mountFiles([image(1)], h);
+
+        await rightClick(wrapper.get("[data-testid='attachment-image']").element);
+        menuItems()[2].click();
+        await settle();
+        expect(onPhotoCopied).toHaveBeenLastCalledWith(true);
+
+        h.dependencies.fetch = jest.fn(async () => ({ ok: false }) as Response);
+        await rightClick(wrapper.get("[data-testid='attachment-image']").element);
+        menuItems()[2].click();
+        await settle();
+        expect(onPhotoCopied).toHaveBeenLastCalledWith(false);
+    });
+
+    test("a file a browser shows opens in a tab; one it would only download offers no Open", async () => {
+        const { wrapper } = await mountFiles([file(1, "list.pdf"), { ...file(2, "roster.xlsx"), type: "application/vnd.ms-excel" }]);
+        const cards = wrapper.findAll("[data-testid='attachment-file']");
+
+        const event = await rightClick(cards[0].element);
+        expect(event.defaultPrevented).toBe(true);
+        expect(words()).toEqual(["Open file", "Download"]);
+        expect(menuItems()[0].getAttribute("href")).toContain("/object/sign/chat-attachments/");
+        expect(menuItems()[0].getAttribute("href")).not.toContain("download=");
+
+        await rightClick(cards[1].element);
+        expect(words()).toEqual(["Download"]);
+    });
+
+    test("a file on its way up has none", async () => {
+        const { wrapper } = await mountFiles([file(1, "list.pdf")], harness(), { isPending: true });
+
+        expect((await rightClick(wrapper.get("[data-testid='attachment-file']").element)).defaultPrevented).toBe(false);
+    });
+});

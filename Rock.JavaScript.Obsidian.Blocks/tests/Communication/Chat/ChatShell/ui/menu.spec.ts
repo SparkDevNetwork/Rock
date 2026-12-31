@@ -610,3 +610,54 @@ describe("a menu's note and its way out", () => {
         expect(document.querySelector("[role='menu'] [role='presentation']")?.textContent).toBe("Later ones");
     });
 });
+
+// Asked for on something else, by a right-click or a press held, a menu has no button of its own.
+describe("a menu opened where it was asked for", () => {
+    let wrapper: VueWrapper | null = null;
+    let row: HTMLElement;
+
+    beforeEach(() => {
+        // the window, which a menu is kept inside
+        Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1200 });
+        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
+        row = document.createElement("button");
+        document.body.append(row);
+        row.focus();
+        wrapper = mount(Menu, { props: { label: "Actions for Prayer", items, beside: null }, attachTo: document.body });
+    });
+
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+        document.body.innerHTML = "";
+        delete (document.documentElement as unknown as Record<string, unknown>).clientWidth;
+        delete (document.documentElement as unknown as Record<string, unknown>).clientHeight;
+    });
+
+    async function openAt(point: { x: number, y: number } | null): Promise<void> {
+        void (wrapper!.vm as unknown as { openAt(place: unknown): Promise<void> }).openAt({ owner: row, point });
+        for (let i = 0; i < 20; i++) {
+            await settle();
+        }
+    }
+
+    test("stands under the pointer, focus on its first item, and Escape gives focus back to what it is about", async () => {
+        await openAt({ x: 120, y: 80 });
+
+        expect([menu()!.style.left, menu()!.style.top]).toEqual(["120px", "82px"]);
+        expect(document.activeElement).toBe(menuItems()[0]);
+
+        await press("Escape");
+        expect(menu()).toBeNull();
+        expect(document.activeElement).toBe(row);
+    });
+
+    test("a press on what it is about closes it, since only its button is the menu's own", async () => {
+        await openAt({ x: 120, y: 80 });
+
+        row.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        await settle();
+
+        expect(menu()).toBeNull();
+    });
+});

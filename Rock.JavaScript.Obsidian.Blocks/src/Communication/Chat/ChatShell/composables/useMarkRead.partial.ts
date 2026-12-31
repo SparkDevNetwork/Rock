@@ -924,6 +924,9 @@ export type MarkAll = {
     /** The confirm's Mark all as read: clears the rows at once, then sends the call. */
     confirm: () => Promise<void>;
 
+    /** One conversation's Mark as read, from its row's menu: the same clear and the same call, asked for it alone, with no confirm. */
+    readOne: (channelId: string) => Promise<void>;
+
     /** Hears Shift+Esc anywhere outside a text box. Returns what removes the listener. */
     attach: (targets: PageEventTargets) => () => void;
 };
@@ -997,9 +1000,10 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
     /**
      * Clears the rows and asks the platform to read their rooms. A failure's Try again names the
      * rooms the failed call named, as the reread that follows a failure may not have landed and
-     * until it does the rows still show cleared.
+     * until it does the rows still show cleared. One row asked for alone says nothing once it is
+     * read, since the row itself shows it, and leaves the room open where it is among the unread.
      */
-    async function mark(rows: SidebarRow[]): Promise<void> {
+    async function mark(rows: SidebarRow[], isOne: boolean = false): Promise<void> {
         if (rows.length === 0) {
             return;
         }
@@ -1013,7 +1017,9 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
         }
         // Under Unread on top the room open stays among the unread while it is read; this is the
         // person asking every row to its place, so it goes with the rows the clear below sorts.
-        dependencies.channels.endUnreadHold();
+        if (!isOne || rows.some(row => row.channel_id === view.activeChannelId)) {
+            dependencies.channels.endUnreadHold();
+        }
 
         // The rows clear at once, in one list, each to the newest message it holds; the answer
         // settles each at the room's own newest.
@@ -1035,10 +1041,10 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             const ids = new Set(rows.map(row => row.channel_id));
             dependencies.notify({
                 code: "mark-all-failed",
-                text: "Couldn't mark them as read.",
+                text: isOne ? "Couldn't mark it as read." : "Couldn't mark them as read.",
                 icon: "alert",
                 tone: "failure",
-                action: { label: "Try again", onPress: () => void mark(dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id))) },
+                action: { label: "Try again", onPress: () => void mark(dependencies.channels.listed.filter(row => !row.hidden && ids.has(row.channel_id)), isOne) },
                 // carried so the toast is held while the whole chat's connection state explains it
                 error: result.ok ? undefined : result.error
             });
@@ -1055,6 +1061,9 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             }));
         dependencies.saved(saves, sentAt);
         settleVisit();
+        if (isOne) {
+            return;
+        }
         const count = saves.length;
 
         dependencies.notify({
@@ -1071,6 +1080,11 @@ export function createMarkAll(dependencies: MarkAllDependencies): MarkAll {
             state.isAsking = false;
         },
         confirm,
+        readOne: async (channelId: string): Promise<void> => {
+            if (!dependencies.isConnectionDown()) {
+                await mark(unreadRows().filter(row => row.channel_id === channelId), true);
+            }
+        },
         attach: (targets: PageEventTargets): (() => void) => {
             // Shift+Esc, on every system: Ctrl+Esc is the Windows Start menu. In a text box the key
             // is the box's own.

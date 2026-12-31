@@ -80,6 +80,7 @@
                                          'data-focus-stop': 'member',
                                          'data-person': row.guid,
                                          'data-member': row.guid,
+                                         'data-person-opener': row.isRemoving ? undefined : row.guid,
                                          'data-autofocus': row.guid === phoneFocusGuid ? '' : undefined
                                      }"
                                      :actionsShown="row.isRemoving || isHot(row)"

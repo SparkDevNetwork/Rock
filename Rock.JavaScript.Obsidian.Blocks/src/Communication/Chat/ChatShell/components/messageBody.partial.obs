@@ -36,6 +36,7 @@
                               :class="[`is-${piece.mention}`, { 'is-reached': isReached(piece), 'is-punctuated': !!piece.trail, 'has-point': !!piece.point }]"
                               :data-testid="piece.isPending ? 'piece-mention-pending' : 'piece-mention'"
                               :data-mention="piece.isPending ? undefined : piece.mention"
+                              :data-person-opener="isOpenable(piece) ? piece.guid : undefined"
                               :aria-label="piece.label"
                               :role="piece.point && !isOpenable(piece) ? 'img' : undefined"
                               @click="isOpenable(piece) && onPerson(piece, $event)"><span v-if="piece.mention === 'all'" class="chat-mn-glyph chat-all-mark" aria-hidden="true"><Icon name="users" size="xs" /></span><span v-else

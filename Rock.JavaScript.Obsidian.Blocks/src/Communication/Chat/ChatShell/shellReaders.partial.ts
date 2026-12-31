@@ -53,6 +53,7 @@ export function provideShellReaders(shell: Readonly<Ref<ChatShell>>): void {
         localCopyOf: id => shell.value.attachments.localCopyOf(id),
         links: {
             download: (item, anchor) => shell.value.attachments.links.download(item, anchor),
+            copyPhoto: item => shell.value.attachments.links.copyPhoto(item),
             subscribe: items => shell.value.attachments.links.subscribe(items),
             linkOf: item => shell.value.attachments.links.linkOf(item),
             photoOf: item => shell.value.attachments.links.photoOf(item),

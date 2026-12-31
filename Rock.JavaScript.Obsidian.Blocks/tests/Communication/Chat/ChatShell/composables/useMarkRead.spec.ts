@@ -1102,6 +1102,41 @@ describe("mark all read", () => {
         await done;
     });
 
+    test("one room's own Mark as read is the same call for it alone, with no confirm and nothing said", async () => {
+        const h = harness();
+        const done = h.markAll.readOne(youth);
+
+        expect(h.markAll.state.isAsking).toBe(false);
+        expect(h.calls).toEqual([{ name: "chat_mark_all_read", args: { p_channel_ids: [youth] } }]);
+        h.answer(answered([youth, 30, 30]));
+        await done;
+
+        expect(h.channels.rows.find(row => row.channel_id === youth)?.is_unread).toBe(false);
+        expect(h.channels.rows.find(row => row.channel_id === anna)?.is_unread).toBe(true);
+        expect(h.notices).toEqual([]);
+    });
+
+    test("one room's refusal reads the sidebar again and offers Try again for it alone", async () => {
+        const h = harness();
+        const done = h.markAll.readOne(youth);
+        h.answer({ ok: false, error: { code: "rpc.transport", severity: "degraded" } });
+        await done;
+
+        expect(h.reloads()).toBe(1);
+        expect(h.notices.map(notice => notice.text)).toEqual(["Couldn't mark it as read."]);
+        h.notices[0].action?.onPress();
+        expect(h.calls[1]).toEqual({ name: "chat_mark_all_read", args: { p_channel_ids: [youth] } });
+    });
+
+    test("one room already read, or asked while chat is offline, calls nothing", async () => {
+        const h = harness();
+        await h.markAll.readOne(quiet);
+        h.offline.value = true;
+        await h.markAll.readOne(youth);
+
+        expect(h.calls).toEqual([]);
+    });
+
     test("settles a room the platform read past the newest message this client held, plain at the room's newest", async () => {
         const h = harness();
         h.markAll.ask();

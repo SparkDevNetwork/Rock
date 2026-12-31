@@ -53,6 +53,12 @@ export type PopoverOptions = {
      */
     alsoInside?: () => Element | null | undefined;
 
+    /**
+     * Whether a press on the anchor counts as outside now, as for a menu a right-click opened on a
+     * whole row: the row is what it is about, not a control of its own, so a press there closes it.
+     */
+    isAnchorOutside?: () => boolean;
+
     /** False for a tip, which shows and hides on its own timers and is only placed here. */
     isDismissable?: boolean;
 };
@@ -312,7 +318,7 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
     });
 
     const entry: OpenPopover = {
-        contains: node => !!floating.value?.contains(node) || !!anchor.value?.contains(node) || !!options.alsoInside?.()?.contains(node),
+        contains: node => !!floating.value?.contains(node) || (!options.isAnchorOutside?.() && !!anchor.value?.contains(node)) || !!options.alsoInside?.()?.contains(node),
         close: isFocusReturned => close({ isFocusReturned }),
         takeEscape: () => close({ isFocusReturned: true }),
         onTab,

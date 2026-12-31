@@ -62,7 +62,8 @@
                                 :tooltip="!isInThread && session.isScheduling?.value ? 'Clear the time to add a quote.' : 'Quote'"
                                 :tabindex="tabIndexOf('quote')"
                                 @click="onQuote" />
-                    <Menu icon="dots"
+                    <Menu ref="moreMenu"
+                          icon="dots"
                           label="More actions"
                           :items="menuItems"
                           :anchorAttrs="{ tabindex: tabIndexOf('more'), tooltip: 'More' }"
@@ -239,7 +240,7 @@ img.chat-tool-glyph {
 
     /**
      * How much the bar draws: three quick reactions and the separator, the first alone, or the
-     * tools alone, the widest that fits beside its bubble; a narrow column never draws all three.
+     * tools alone, the widest that fits beside its bubble, or in its column.
      */
     type Form = "full" | "one" | "bare";
 
@@ -321,9 +322,6 @@ img.chat-tool-glyph {
 
     // #region Values
 
-    /** A column this narrow or less keeps one quick reaction. */
-    const narrowColumnPx = 560;
-
     /** The forms, widest first, and how many quick reactions each draws. */
     const forms: Form[] = ["full", "one", "bare"];
     const quickCounts: Record<Form, number> = { full: 3, one: 1, bare: 0 };
@@ -362,6 +360,7 @@ img.chat-tool-glyph {
     const barElement = ref<HTMLElement>();
     const addButton = ref<ComponentPublicInstance>();
     const picker = ref<InstanceType<typeof EmojiPicker>>();
+    const moreMenu = ref<InstanceType<typeof Menu>>();
 
     const isMenuOpen = ref(false);
 
@@ -734,8 +733,8 @@ img.chat-tool-glyph {
     /**
      * Fits the bar to the room around its message, all before the browser paints: a bubble's bar
      * takes the widest form that fits beside the bubble inside its column, measured as drawn; where
-     * none fits it stands over the bubble's top in the column's form. A column of 560px or less,
-     * the thread drawer or a feed squeezed by a panel, keeps one quick reaction at most.
+     * none fits it stands over the bubble's top. There, and on a channel's row, it takes the widest
+     * form that fits across the column, which is all of it in any but the narrowest.
      */
     async function fit(): Promise<void> {
         const box = boxElement.value;
@@ -747,11 +746,10 @@ img.chat-tool-glyph {
 
         const run = ++fitting;
         const bounds = column.getBoundingClientRect();
-        const widest: Form = bounds.width <= narrowColumnPx ? "one" : "full";
+        const across = bounds.width - 2 * boundaryInsetPx - (props.isCommunity ? channelEndInsetPx : 0);
 
         if (props.isCommunity) {
-            await drawForm(widest);
-            if (isFitting(run, box)) {
+            if (await drawWidest(across, run, box) !== "stale") {
                 await pop.place();
             }
             return;
@@ -760,23 +758,35 @@ img.chat-tool-glyph {
         side.value = "beside";
         const anchor = anchorBox()!;
         const room = (props.isOwn ? anchor.left - bounds.left : bounds.right - anchor.right) - boundaryInsetPx - besideGapPx;
-        for (const candidate of forms.slice(forms.indexOf(widest))) {
+        const beside = await drawWidest(room, run, box);
+        if (beside === "none") {
+            if (await drawWidest(across, run, box) === "stale") {
+                return;
+            }
+            side.value = "over";
+        }
+        if (beside !== "stale") {
+            await pop.place();
+        }
+    }
+
+    /**
+     * Draws the widest form no wider than the room, measured as drawn, ending on the narrowest
+     * where none is; "stale" once another fitting has begun, which then has the bar.
+     */
+    async function drawWidest(room: number, run: number, box: HTMLElement): Promise<"fits" | "none" | "stale"> {
+        for (const candidate of forms) {
             await drawForm(candidate);
             if (!isFitting(run, box)) {
-                return;
+                return "stale";
             }
 
             if (box.offsetWidth <= room) {
-                await pop.place();
-                return;
+                return "fits";
             }
         }
 
-        await drawForm(widest);
-        if (isFitting(run, box)) {
-            side.value = "over";
-            await pop.place();
-        }
+        return "none";
     }
 
     /**
@@ -793,6 +803,15 @@ img.chat-tool-glyph {
     // #endregion Functions
 
     // #region Watchers
+
+    // The column moved the box to a message right-clicked: once it is drawn there, its menu opens
+    // where the pointer asked.
+    watch(() => column?.menuAt.value ?? null, place => {
+        if (place && column) {
+            column.menuAt.value = null;
+            void moreMenu.value?.openAt(place);
+        }
+    }, { flush: "post" });
 
     // The column moves the one box from message to message, or takes it off one that can no longer
     // be acted on, deleted or opened in the editor: the arrows start again from the first tool,

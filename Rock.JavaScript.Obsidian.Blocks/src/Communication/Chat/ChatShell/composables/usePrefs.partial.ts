@@ -205,7 +205,7 @@ export type PrefsState = {
 export type RoomChoice =
     | { kind: "notify", mode: NotifyMode, isFromMenu?: boolean }
     | { kind: "star", isStarred?: boolean, isFromMenu?: boolean }
-    | { kind: "hide", isHidden: boolean };
+    | { kind: "hide", isHidden: boolean, isFromMenu?: boolean };
 
 /** What the settings reach outside themselves. */
 export type PrefsDependencies = {
@@ -219,7 +219,7 @@ export type PrefsDependencies = {
     setWelcomed?: () => Promise<boolean>;
 
     /** The sidebar, whose rows show a room's settings. */
-    channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar" | "setUnreadFirst">;
+    channels: Pick<ChannelStore, "rows" | "rowOf" | "applyPrefs" | "setSidebar" | "setUnreadFirst"> & Partial<Pick<ChannelStore, "activeChannelId">>;
 
     /** Shows a toast for a change made from the header: what a notify mode means, or why a change failed. */
     notify: (notice: ActionNotice) => void;
@@ -268,8 +268,8 @@ export type Prefs = {
     /** Stars or unstars a room, unhiding it as it is starred; the star itself shows it, and only a refusal is toasted from the header. */
     setStarred: (channelId: string, isStarred: boolean, isFromMenu: boolean) => Promise<void>;
 
-    /** Hides or shows a room, unstarring it as it is hidden. */
-    setHidden: (channelId: string, isHidden: boolean) => Promise<void>;
+    /** Hides or shows a room, unstarring it as it is hidden; from a menu a refusal is toasted, and so is why the room open now stays. */
+    setHidden: (channelId: string, isHidden: boolean, isFromMenu?: boolean) => Promise<void>;
 
     /** Writes one of the two switches Rock owns, through its door. */
     setPersonSetting: (setting: PersonSettingKey, value: boolean) => Promise<void>;
@@ -698,7 +698,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             }, isFromMenu ? "starred" : null);
         },
 
-        setHidden: async (channelId: string, isHidden: boolean): Promise<void> => {
+        setHidden: async (channelId: string, isHidden: boolean, isFromMenu: boolean = false): Promise<void> => {
             const row = dependencies.channels.rowOf(channelId);
             if (isStopped || !row) {
                 return;
@@ -710,9 +710,17 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
             const notes = room(channelId).notes;
             delete notes.star;
             delete notes.hide;
-            if (isHidden) {
-                // what hiding means is said with the change, since the room stays until another opens
-                notes.hide = { kind: "info", text: `${isUnstarring ? "Hidden, and taken out of Favorites." : "Hidden."} ${leavesListSentence}` };
+            const isOpenHere = dependencies.channels.activeChannelId === channelId;
+            if (isHidden && (!isFromMenu || isOpenHere)) {
+                // what hiding means is said with the change, since the room open stays until another
+                // opens; any other goes from the list as it is hidden, which says it
+                const text = `${isUnstarring ? "Hidden, and taken out of Favorites." : "Hidden."} ${leavesListSentence}`;
+                if (isFromMenu) {
+                    dependencies.notify({ code: "hidden", text, icon: "eye-off" });
+                }
+                else {
+                    notes.hide = { kind: "info", text };
+                }
             }
 
             const was = { is_favorite: row.is_favorite, hidden: row.hidden ?? false };
@@ -726,7 +734,7 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                     delete notes.star;
                     notes.hide = refusalNote(failure, () => prefs.setHidden(channelId, isHidden));
                 }
-            });
+            }, isFromMenu ? "hidden" : null);
         },
 
         setPersonSetting: async (setting: PersonSettingKey, value: boolean): Promise<void> => {
@@ -791,7 +799,8 @@ export function createPrefs(dependencies: PrefsDependencies): Prefs {
                 await prefs.setStarred(channelId, isStarred, isFromMenu);
             }
             else {
-                await prefs.setHidden(channelId, choice.isHidden);
+                // only a row's menu says so, since the details' switch stands beside its own note
+                await prefs.setHidden(channelId, choice.isHidden, choice.isFromMenu === true);
             }
         },
 

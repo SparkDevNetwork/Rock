@@ -560,7 +560,31 @@ export type AttachmentLinks = {
      */
     fresh: (item: AttachmentItem) => Promise<AttachmentLink | null>;
     download: (item: FileItem, anchor?: HTMLAnchorElement) => Promise<void>;
+
+    /** Puts a photo on the clipboard, whole, for pasting elsewhere; how it went is said in a notice. */
+    copyPhoto: (item: FileItem) => Promise<void>;
 };
+
+/**
+ * Whether the browser can hold a picture on the clipboard, which only a secure page may ask.
+ *
+ * @returns True where a photo's Copy can work.
+ */
+export function canCopyPhotos(): boolean {
+    return typeof ClipboardItem !== "undefined" && !!navigator.clipboard?.write;
+}
+
+/**
+ * Whether a browser tab shows a file itself, by its declared type; any other it would only
+ * download. The desktop app opens no files, so there it is never so.
+ *
+ * @param item The file.
+ *
+ * @returns True where Open can work.
+ */
+export function canOpenFile(item: FileItem): boolean {
+    return !window.rockChatDesktop && /^(application\/pdf|text\/plain|video\/.+|audio\/.+)$/.test(item.type);
+}
 
 /** Files for the session: each place's tray and every message's links. */
 export type Attachments = {
@@ -613,6 +637,7 @@ export type AttachmentDependencies = {
     asksTerms?: () => boolean;
     fetch: (url: string, init: RequestInit) => Promise<Response>;
     onDownloadFailed: () => void;
+    onPhotoCopied?: (isCopied: boolean) => void;
     onPostingClosed?: (channelId: string, error: ChatError) => void;
 
     /** Calls a platform function, as every other call does. */
@@ -1266,6 +1291,29 @@ export function createAttachments(dependencies: AttachmentDependencies): Attachm
 
     const waiting = new Set<string>();
     const linkCache: AttachmentLinks = {
+        async copyPhoto(item) {
+            // A clipboard takes a picture as a PNG. It is handed the photo while it is still being
+            // read, since Safari lets only the press itself write.
+            const png = (async (): Promise<Blob> => {
+                const url = (await linkCache.fresh(item))?.url;
+                const response = url ? await dependencies.fetch(url, { method: "GET" }) : null;
+                if (!response?.ok) {
+                    throw new Error("not read");
+                }
+
+                const image = await codec.decode(await response.blob());
+                try {
+                    return await codec.encode(image, image.width, image.height, "image/png", undefined);
+                }
+                finally {
+                    image.close?.();
+                }
+            })();
+            const isCopied = await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => true, () => false);
+            if (!isStopped) {
+                dependencies.onPhotoCopied?.(isCopied);
+            }
+        },
         async download(item, anchor) {
             if (waiting.has(item.id)) {
                 return;

@@ -32,7 +32,9 @@ import { isOwnMessage } from "../feedLayout.partial";
 import type { ChatShell } from "../shell.partial";
 import { CardPlace, ChatError, ChatPerson, ColumnKind, PersonProfile, PersonRow, TimelineMessage } from "../types.partial";
 import { personName } from "../ui/face.partial";
+import type { MenuItem } from "../ui/menu.partial.obs";
 import { ActionNotice, editTextsKey, MessageActionRequest, MessageActionsState, quoteKey, removedNotice } from "./useMessageActions.partial";
+import { PersonProfileResult } from "./useProfile.partial";
 import { ReportSubject } from "./useReports.partial";
 import { shownMembers } from "./useMembers.partial";
 import { RoomChoice } from "./usePrefs.partial";
@@ -105,6 +107,15 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     /** The face of a Members row the card was opened from, which the card's own face lines up with; null from anywhere else. */
     const cardFace = shallowRef<HTMLElement | null>(null);
+
+    /**
+     * Whom the person menu is about: the name, face or chip it was asked on, and their profile as
+     * it is read, which says whether the two may write to each other.
+     */
+    const personAsked = shallowRef<{ opener: HTMLElement, personAliasGuid: string, channelId: string | null, read: Promise<PersonProfileResult> } | null>(null);
+
+    /** Whether the person menu offers Message: at once for anyone the reader might write to, then as their profile says. */
+    const isPersonMessageable = ref(false);
 
     /** Moved on by every change a member row's Message may not outlive; see the sync watcher below. */
     let memberMessageGeneration = 0;
@@ -196,6 +207,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         return question ? leaveSentence(question, dependencies.churchName) : "";
     });
 
+    const personMenuItems = computed((): MenuItem[] => [
+        ...(isPersonMessageable.value ? [{ key: "message", label: "Message", icon: "message" }] : []),
+        { key: "profile", label: "View profile", icon: "id-card" }
+    ]);
+
     // #endregion Computed Values
 
     // #region Event Handlers
@@ -281,9 +297,9 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
     }
 
-    /** The open room's notify mode, star or hide, from its details or its header. */
-    function onRoomChoice(choice: RoomChoice): void {
-        void shell.value.prefs.choose(activeChannelId.value, choice);
+    /** A room's notify mode, star or hide: the open room's from its details or its header, any room's from its row's menu. */
+    function onRoomChoice(channelId: string | null, choice: RoomChoice): void {
+        void shell.value.prefs.choose(channelId, choice);
     }
 
     /** The card's Details: the profile moves into the panel column in full, and the card gives way to it. */
@@ -379,11 +395,52 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
             return;
         }
 
+        await messagePerson(askedShell.profile.readPerson(personAliasGuid, channelId), null);
+    }
+
+    /** A right-click on a name, a face or a mention's chip: whom it names is read as the menu opens. */
+    function onPersonAsked(opener: HTMLElement): void {
+        const personAliasGuid = opener.dataset.personOpener ?? "";
+        const isInPanel = !!panelElement.value?.contains(opener);
+        const channelId = (isInPanel ? panelKind.value === "members" ? shell.value.members.state.channelId : drawnThread.value?.channelId : null) ?? activeChannelId.value;
+        const isSelf = isSamePerson(personAliasGuid);
+        const read = shell.value.profile.readPerson(personAliasGuid, channelId);
+        const asked = { opener, personAliasGuid, channelId, read };
+        personAsked.value = asked;
+        isPersonMessageable.value = !isSelf && shell.value.isNewMessageShown;
+        void read.then(result => {
+            if (result.ok && personAsked.value === asked) {
+                isPersonMessageable.value = result.person.can_message && !result.person.is_inactive;
+            }
+        });
+    }
+
+    /** The person menu's choice: their profile as a press on their name opens it, or the conversation with them. */
+    function onPersonMenu(key: string): void {
+        const asked = personAsked.value;
+        if (key === "profile") {
+            asked?.opener.click();
+        }
+        else if (asked) {
+            void messagePerson(asked.read, asked.opener);
+        }
+    }
+
+    /**
+     * Opens the conversation with someone once their profile is read. A slow answer never replaces
+     * what the person went on to: another conversation, another panel, or the box they are typing in.
+     *
+     * @param read Their profile, on its way.
+     * @param opener What in the conversation asked, whose focus is no sign of going on; null from the panel.
+     */
+    async function messagePerson(read: Promise<PersonProfileResult>, opener: HTMLElement | null): Promise<void> {
+        const askedShell = shell.value;
+        const channelId = activeChannelId.value;
+        const panel = panelKind.value;
         const generation = ++memberMessageGeneration;
         const isHere = askedHere();
-        const result = await askedShell.profile.readPerson(personAliasGuid, channelId);
-        // A slow answer must not replace another conversation or a newer member's Message.
-        if (generation !== memberMessageGeneration || shell.value !== askedShell || activeChannelId.value !== channelId || panelKind.value !== "members") {
+        const result = await read;
+        if (generation !== memberMessageGeneration || shell.value !== askedShell || activeChannelId.value !== channelId || panelKind.value !== panel) {
             return;
         }
 
@@ -395,11 +452,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
         // It opens only for a person still where they asked, nor may it cover the conversation
         // they have gone back to writing in.
-        if (!result.person.can_message || !isHere() || mainElement.value?.contains(document.activeElement)) {
+        if (!result.person.can_message || !isHere() || (document.activeElement !== opener && mainElement.value?.contains(document.activeElement))) {
             return;
         }
 
-        // The row's button goes with the panel, so focus is lost, and moved, only if it is still there.
+        // What asked goes as the conversation or the panel does, so focus is lost, and moved, only if it is still there.
         onCardMessage(result.person, { isOnlyLost: true });
     }
 
@@ -643,6 +700,11 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
         }
     }
 
+    /** Whether an alias is the reader's own, as the page names them. */
+    function isSamePerson(alias: string): boolean {
+        return alias.toLowerCase() === personAliasGuid.value.toLowerCase();
+    }
+
     /** The message open in the editor when it belongs to a conversation, else null. */
     function editingIdIn(channelId: string | null): number | null {
         const editing = shell.value.messageActions.state.editing;
@@ -871,7 +933,7 @@ export function useOverlaysView(dependencies: OverlaysViewDependencies) {
 
     return {
         isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
-        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers,
+        onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers, personMenuItems, onPersonAsked, onPersonMenu,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
         askBlock, blockTitle, blockReturnTarget, onCancelBlock, onConfirmBlock,

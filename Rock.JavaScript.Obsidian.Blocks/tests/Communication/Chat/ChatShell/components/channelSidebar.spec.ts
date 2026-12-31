@@ -2176,3 +2176,200 @@ describe("Compact", () => {
         expect(rule(/^\.is-phone \.chat-sec-btn::before$/)).toMatch(/min-width:\s*44px[\s\S]*min-height:\s*44px/);
     });
 });
+
+// A row's own menu acts on its room without opening it: by a right-click, by the "…" that shows under
+// the pointer or a keyboard's focus, or by a press held where there is no pointer.
+describe("a conversation's own menu", () => {
+    beforeAll(() => {
+        // jsdom has no ResizeObserver, which keeps an open menu beside what it is about
+        window.ResizeObserver ??= class {
+            observe(): void { /* nothing is laid out */ }
+            unobserve(): void { /* as above */ }
+            disconnect(): void { /* as above */ }
+        } as unknown as typeof ResizeObserver;
+    });
+
+    afterEach(() => jest.useRealTimers());
+
+    async function settled(): Promise<void> {
+        for (let i = 0; i < 12; i++) {
+            await nextTick();
+        }
+    }
+
+    function item(words: string): HTMLElement {
+        const found = Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role^='menuitem']")).find(one => one.textContent?.includes(words));
+        if (!found) {
+            throw new Error(`no item says ${words}`);
+        }
+        return found;
+    }
+
+    function itemWords(): string[] {
+        return Array.from(document.querySelectorAll<HTMLElement>("[role='menu'] [role^='menuitem']")).map(one => (one.textContent ?? "").replace(/\s+/g, " ").trim());
+    }
+
+    async function rightClick(w: VueWrapper, room: SidebarRow): Promise<HTMLElement> {
+        const row = rowOf(w, room.channel_id).element as HTMLElement;
+        row.focus();
+        row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 30, clientY: 90 }));
+        await settled();
+        return row;
+    }
+
+    async function choose(words: string): Promise<void> {
+        item(words).click();
+        await settled();
+    }
+
+    test("a right-click opens it on the room, opening and reading nothing", async () => {
+        const w = mountSidebar();
+        const row = await rightClick(w, youth);
+
+        expect(document.querySelector("[role='menu']")?.getAttribute("aria-label")).toBe("Actions for Youth Leaders");
+        expect(itemWords().map(words => words.match(/^[A-Z][a-z]+/)?.[0])).toEqual(["Mark", "Notifications", "Add", "Hide"]);
+        expect(row.classList.contains("is-held") || !!row.closest(".is-held")).toBe(true);
+        for (const event of ["open", "select", "markRead", "choice"]) {
+            expect(w.emitted(event)).toBeUndefined();
+        }
+    });
+
+    test("Mark as read is offered only where the room is unread, and waits while chat is offline", async () => {
+        const w = mountSidebar();
+        await rightClick(w, team);
+        expect(itemWords().some(words => words.startsWith("Mark"))).toBe(false);
+        w.unmount();
+
+        const offline = mountSidebar({ connection: "offline" });
+        await rightClick(offline, youth);
+        await choose("Mark as read");
+        expect(offline.emitted("markRead")).toBeUndefined();
+        offline.unmount();
+
+        const online = mountSidebar();
+        await rightClick(online, youth);
+        await choose("Mark as read");
+        expect(online.emitted("markRead")).toEqual([[youth.channel_id]]);
+    });
+
+    test("a level is chosen beside it, the room's own checked, and both menus close with focus on the row", async () => {
+        const w = mountSidebar();
+        const row = await rightClick(w, team);
+
+        await choose("Notifications");
+        expect(document.querySelectorAll("[role='menu']")).toHaveLength(2);
+        expect(document.querySelector("[role='menuitemradio'][aria-checked='true']")?.textContent).toContain("All");
+
+        await choose("Mentions");
+        expect(w.emitted("choice")).toEqual([[team.channel_id, { kind: "notify", mode: "mentions" }]]);
+        expect(document.querySelector("[role='menu']")).toBeNull();
+        expect(document.activeElement).toBe(row);
+    });
+
+    test("Favorites and Hide are told for the room asked about", async () => {
+        const w = mountSidebar();
+        await rightClick(w, starred);
+        await choose("Remove from favorites");
+        await rightClick(w, team);
+        await choose("Hide");
+
+        expect(w.emitted("choice")).toEqual([
+            [starred.channel_id, { kind: "star" }],
+            [team.channel_id, { kind: "hide", isHidden: true, isFromMenu: true }]
+        ]);
+    });
+
+    test("Escape closes it with focus back on the row", async () => {
+        const w = mountSidebar();
+        const row = await rightClick(w, team);
+
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await settled();
+
+        expect(document.querySelector("[role='menu']")).toBeNull();
+        expect(document.activeElement).toBe(row);
+    });
+
+    test("a room hidden from it gives focus to the row that takes its place", async () => {
+        // the block takes the room from the list as it is told
+        const w: VueWrapper = mountSidebar({ onChoice: () => void w.setProps({ rows: allRows.filter(row => row !== team) }) });
+        await rightClick(w, team);
+        const ids = visibleRowIds(w);
+        const after = ids[ids.indexOf(team.channel_id) + 1];
+
+        await choose("Hide");
+
+        expect((document.activeElement as HTMLElement).dataset.channelId).toBe(after);
+    });
+
+    test("a room not joined has none, so the browser's own menu shows", async () => {
+        const out = row({ channel_id: "c0000011-0000-4000-8000-000000000000", name: "Open Door", is_member: false, is_public: true });
+        const w = mountSidebar({ rows: [...allRows, out] });
+
+        await rightClick(w, out);
+
+        expect(document.querySelector("[role='menu']")).toBeNull();
+    });
+
+    test("the … shows under the pointer, opens and closes the menu, and goes as the pointer leaves", async () => {
+        const w = mountSidebar();
+        expect(w.find("[data-testid='row-more']").exists()).toBe(false);
+
+        const around = rowOf(w, team.channel_id).element.closest(".chat-side-row") as HTMLElement;
+        around.dispatchEvent(new MouseEvent("pointerenter"));
+        await settled();
+        const more = w.get("[data-testid='row-more']");
+        expect(more.attributes("aria-label")).toBe("More for Worship Team");
+
+        await more.trigger("click");
+        await settled();
+        expect(more.attributes("aria-expanded")).toBe("true");
+        around.dispatchEvent(new MouseEvent("pointerleave"));
+        await settled();
+        expect(w.find("[data-testid='row-more']").exists()).toBe(true);
+
+        await more.trigger("click");
+        await settled();
+        expect(document.querySelector("[role='menu']")).toBeNull();
+    });
+
+    test("on a phone a press held on a row opens it as a sheet named for the room, the levels a page of it", async () => {
+        jest.useFakeTimers();
+        const w = mountSidebar({ isPhone: true });
+        const pressed = rowOf(w, team.channel_id);
+
+        await pressed.trigger("pointerdown", { pointerType: "touch", clientX: 10, clientY: 10 });
+        jest.advanceTimersByTime(450);
+        await settled();
+        await pressed.trigger("pointerup", { pointerType: "touch" });
+        await pressed.trigger("click");
+
+        expect(document.querySelector("[role='dialog']")?.textContent).toContain("Worship Team");
+        expect(w.find("[data-testid='row-more']").exists()).toBe(false);
+
+        await choose("Notifications");
+        await choose("Mentions");
+        expect(w.emitted("choice")).toEqual([[team.channel_id, { kind: "notify", mode: "mentions" }]]);
+    });
+});
+
+describe("a draft's pencil", () => {
+    const isWritten = (channelId: string): boolean => channelId === team.channel_id;
+
+    test("marks the room whose box holds words, in sight and in the row's name", () => {
+        const w = mountSidebar({ isWritten });
+
+        expect(w.findAll("[data-testid='row-draft-icon']")).toHaveLength(1);
+        const marked = rowOf(w, team.channel_id);
+        expect(marked.find("[data-testid='row-draft-icon']").exists()).toBe(true);
+        expect(marked.get("[data-testid='row-label-suffix']").text()).toContain("unsent draft");
+    });
+
+    test("is not drawn while that conversation is on screen, and is once a phone shows the list over it", async () => {
+        const w = mountSidebar({ isWritten, activeChannelId: team.channel_id });
+        expect(w.find("[data-testid='row-draft-icon']").exists()).toBe(false);
+
+        await w.setProps({ isActiveHidden: true });
+        expect(w.find("[data-testid='row-draft-icon']").exists()).toBe(true);
+    });
+});

@@ -173,6 +173,9 @@
         run: OpenRun | null;
     };
 
+    /** What starts a query a picker answers: a person's mention, or an emoji's code. */
+    type QueryMark = "@" | ":";
+
     // #endregion Types
 
     const props = defineProps({
@@ -242,6 +245,8 @@
         (e: "upWhenEmpty"): void;
         /** After each change, the @ query at the caret for a mention picker, or null for none. */
         (e: "mentionQuery", query: string | null): void;
+        /** After each change, the ":" query at the caret for an emoji picker, or null for none. */
+        (e: "emojiQuery", query: string | null): void;
         /**
          * A chip was drawn, as a mention piece with the name and photo it shows, so a host that
          * keeps the text can draw the chip again from it.
@@ -251,6 +256,13 @@
     }>();
 
     // #region Values
+
+    /** Each query as it stands before the caret, its words in the first group. */
+    const queryPatterns: Record<QueryMark, RegExp> = {
+        "@": /@([\p{L}\p{N}_]*)$/u,
+        ":": /:([\p{L}\p{N}_+-]{2,})$/u
+    };
+
 
     const host = ref<HTMLElement>();
 
@@ -1082,7 +1094,8 @@
             host.value?.dispatchEvent(new Event("input", { bubbles: true }));
         }
         reportFormats();
-        emit("mentionQuery", mentionQuery());
+        emit("mentionQuery", queryAt("@"));
+        emit("emojiQuery", queryAt(":"));
 
         const making = update.state.field(composed);
         if (!making) {
@@ -1190,6 +1203,7 @@
         emit("formats", [], null);
         // A loaded text never leaves the caret in an @ query, so an open picker goes with the old text.
         emit("mentionQuery", null);
+        emit("emojiQuery", null);
         if (isFocused) {
             view.focus();
         }
@@ -1219,6 +1233,7 @@
         rest();
         emit("formats", [], null);
         emit("mentionQuery", null);
+        emit("emojiQuery", null);
     }
 
     /** Settles the caret of loaded words where the End key would leave it, so typing after a bold word carries it on. */
@@ -1257,20 +1272,35 @@
         const guid = token.slice(2, -1).toLowerCase();
         drawnPhotos.set(guid, photoUrl);
         nameChips(token, new Map([[guid, name]]));
-        const query = mentionQuery();
+        replaceQuery("@", token + " ");
+    }
+
+    /** Puts an emoji in place of the ":" query at the caret, with a space after it; at the caret with no query there. */
+    function insertEmoji(text: string): void {
+        finishComposition();
+        if (view && !props.isDisabled) {
+            replaceQuery(":", text + " ");
+        }
+    }
+
+    /** Writes over the query the caret ends, its mark with it. */
+    function replaceQuery(mark: QueryMark, insert: string): void {
+        const query = queryAt(mark);
         const before = readEdit();
-        change({ ...before, from: query === null ? before.from : before.from - query.length - 1 }, { insert: token + " " });
+        change({ ...before, from: query === null ? before.from : before.from - query.length - 1 }, { insert });
     }
 
     /**
-     * The @ query the caret ends, where a picker should open: an @ at the start of a line or
-     * after a space, then letters, digits or underscores of any script up to the caret. An @ right
-     * after a chip or inside a word, as in an email address, is no query.
+     * The query the caret ends, where a picker should open: its mark at the start of a line or after
+     * a space, then what a name or a code is written in, up to the caret. After an @ that is letters,
+     * digits or underscores of any script, or nothing yet; after a colon at least two of a code's
+     * own characters, so a smile typed as :D or :) opens nothing. A mark right after a chip or
+     * inside a word, as in an email address or a time, is no query.
      */
-    function mentionQuery(): string | null {
+    function queryAt(mark: QueryMark): string | null {
         const { head, empty } = view!.state.selection.main;
         const { from } = view!.state.doc.lineAt(head);
-        const match = empty && view!.state.sliceDoc(from, head).match(/@([\p{L}\p{N}_]*)$/u);
+        const match = empty && view!.state.sliceDoc(from, head).match(queryPatterns[mark]);
         if (!match) {
             return null;
         }
@@ -1542,5 +1572,5 @@
 
     // #endregion Lifecycle Hooks
 
-    defineExpose({ editorElement, finishComposition, getText, setText, focus, enter, insertText, insertMention, applyFormat, setLink });
+    defineExpose({ editorElement, finishComposition, getText, setText, focus, enter, insertText, insertMention, insertEmoji, applyFormat, setLink });
 </script>

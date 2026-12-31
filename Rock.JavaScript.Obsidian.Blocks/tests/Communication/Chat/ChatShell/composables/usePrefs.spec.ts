@@ -3170,3 +3170,38 @@ describe("the welcome guide's mark", () => {
         expect(s.welcomes.count).toBe(2);
     });
 });
+
+describe("Hide from a room's own menu", () => {
+    test("writes the same patch, and says nothing for a room that leaves the list", async () => {
+        const s = setup();
+
+        void s.prefs.choose(team, { kind: "hide", isHidden: true, isFromMenu: true });
+        expect(s.prefCalls.map(c => c.changes)).toEqual([{ is_favorite: false, hidden: true }]);
+        s.prefCalls[0].answer.resolve(written(team, { hidden: true }));
+        await settle();
+
+        expect(s.toasts).toEqual([]);
+        expect(s.prefs.roomOf(team).notes).toEqual({});
+    });
+
+    test("says why the room open now stays", async () => {
+        const s = setup();
+        s.channels.activeChannelId = team;
+
+        void s.prefs.choose(team, { kind: "hide", isHidden: true, isFromMenu: true });
+
+        expect(s.toasts.map(t => t.text)).toEqual(["Hidden. It leaves your list when you open another conversation."]);
+        expect(s.prefs.roomOf(team).notes).toEqual({});
+    });
+
+    test("brings the room back on a refusal, with the server's sentence in a toast", async () => {
+        const s = setup();
+
+        void s.prefs.choose(team, { kind: "hide", isHidden: true, isFromMenu: true });
+        s.prefCalls[0].answer.resolve(refused());
+        await settle();
+
+        expect(rowOf(s, team)?.hidden ?? false).toBe(false);
+        expect(s.toasts.map(t => t.text)).toEqual([readOnlySentence]);
+    });
+});

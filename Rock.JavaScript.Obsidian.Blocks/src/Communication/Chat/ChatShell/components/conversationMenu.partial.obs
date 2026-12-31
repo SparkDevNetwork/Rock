@@ -1,0 +1,172 @@
+<!-- Copyright by the Spark Development Network; Licensed under the Rock Community License -->
+<template>
+    <Menu ref="menu"
+          :label="label"
+          :heading="isPhone ? row?.title : ''"
+          :items="items"
+          placement="bottom-start"
+          :beside="null"
+          @openChange="onOpenChange"
+          @select="onSelect"
+          @more="onMore">
+        <template v-if="isPhone" #pages>
+            <SurfacePage :isOpen="isNotifyOpen" title="Notifications" @back="isNotifyOpen = false">
+                <Menu label="Notify me about" heading="Notify me about" :items="notifyItems" isPage @select="onNotify" />
+            </SurfacePage>
+        </template>
+    </Menu>
+    <Menu v-if="!isPhone"
+          ref="notifyMenu"
+          label="Notify me about"
+          heading="Notify me about"
+          :items="notifyItems"
+          placement="right-start"
+          :beside="notifyItem"
+          @openChange="isNotifyOpen = $event"
+          @select="onNotify" />
+</template>
+
+<script setup lang="ts">
+    import { computed, PropType, ref } from "vue";
+    import { useChatSession } from "../chatSession.partial";
+    import { NotifyMode, notifyOptionsFor, RoomChoice } from "../composables/usePrefs.partial";
+    import { SidebarRow } from "../types.partial";
+    import { MenuPlace } from "../ui/contextMenu.partial";
+    import Menu, { MenuItem } from "../ui/menu.partial.obs";
+    import SurfacePage from "../ui/surfacePage.partial.obs";
+
+    // A conversation's own menu, from its row in the sidebar: what can be done to it without opening
+    // it. The list keeps one for all its rows and opens it on the row asked about. Every choice is
+    // told to the list, whose owners make it, the ones the header, the details and Mark all as read use.
+
+    const props = defineProps({
+        /** The conversation it is about, as the list holds it now; null until it is first opened. */
+        row: {
+            type: Object as PropType<SidebarRow | null>,
+            default: null
+        },
+
+        /** Whether its row is drawn unread, which is when Mark as read is offered. */
+        isUnread: {
+            type: Boolean,
+            default: false
+        }
+    });
+
+    const emit = defineEmits<{
+        /** Mark as read was chosen. */
+        (e: "markRead"): void;
+
+        /** Notifications, Favorite or Hide, for the block to save. */
+        (e: "choice", choice: RoomChoice): void;
+        (e: "openChange", isOpen: boolean): void;
+    }>();
+
+    // #region Values
+
+    const { isPhone, connection, highlightWords } = useChatSession();
+
+    const menu = ref<InstanceType<typeof Menu>>();
+    const notifyMenu = ref<InstanceType<typeof Menu>>();
+
+    /** The Notifications item, which its choices open beside. */
+    const notifyItem = ref<HTMLElement | null>(null);
+
+    /** Whether the notification choices are open: beside the menu, or on a phone the sheet's page. */
+    const isNotifyOpen = ref(false);
+
+    // #endregion Values
+
+    // #region Computed Values
+
+    const label = computed((): string => `Actions for ${props.row?.title ?? "this conversation"}`);
+
+    const notifyOptions = computed(() => notifyOptionsFor(props.row?.room_kind ?? null, (highlightWords?.value.length ?? 0) > 0));
+
+    const notifyItems = computed((): MenuItem[] => notifyOptions.value.map(option => ({
+        key: option.value,
+        label: option.title,
+        icon: option.icon,
+        description: option.description,
+        isChecked: option.value === props.row?.notify_mode
+    })));
+
+    const items = computed((): MenuItem[] => {
+        const row = props.row;
+        if (!row) {
+            return [];
+        }
+
+        return [
+            // it waits while the connection state shows, as Mark all as read does
+            ...(props.isUnread ? [{ key: "read", label: "Mark as read", icon: "check", isDisabled: (connection?.value.cause ?? "ok") !== "ok" }] : []),
+            {
+                key: "notify",
+                label: "Notifications",
+                icon: "bell",
+                value: notifyOptions.value.find(option => option.value === row.notify_mode)?.title,
+                hasMore: true,
+                isOpen: isNotifyOpen.value,
+                isSeparatorBefore: props.isUnread
+            },
+            { key: "star", label: row.is_favorite ? "Remove from favorites" : "Add to favorites", icon: row.is_favorite ? "star-f" : "star" },
+            // a room hidden while it is open stays in the list, where the same item brings it back
+            row.hidden
+                ? { key: "hide", label: "Unhide", icon: "eye-off" }
+                : { key: "hide", label: "Hide", icon: "eye-off", description: "Until there's a new message" }
+        ];
+    });
+
+    // #endregion Computed Values
+
+    // #region Event Handlers
+
+    function onOpenChange(isOpen: boolean): void {
+        if (!isOpen) {
+            isNotifyOpen.value = false;
+        }
+        emit("openChange", isOpen);
+    }
+
+    function onSelect(key: string): void {
+        if (key === "read") {
+            emit("markRead");
+        }
+        else if (key === "star") {
+            emit("choice", { kind: "star" });
+        }
+        else if (key === "hide") {
+            emit("choice", { kind: "hide", isHidden: !props.row?.hidden, isFromMenu: true });
+        }
+    }
+
+    /** Notifications: its choices open beside it, and pressed again go; on a phone the sheet turns to them. */
+    function onMore(_key: string, item: HTMLElement): void {
+        notifyItem.value = item;
+        if (isPhone.value) {
+            isNotifyOpen.value = true;
+        }
+        else if (isNotifyOpen.value) {
+            notifyMenu.value?.close();
+        }
+        else {
+            void notifyMenu.value?.open();
+        }
+    }
+
+    /** A level chosen closes both menus, the choices first, so focus ends where the menu was asked. */
+    function onNotify(mode: string): void {
+        emit("choice", { kind: "notify", mode: mode as NotifyMode });
+        notifyMenu.value?.close();
+        menu.value?.close();
+    }
+
+    // #endregion Event Handlers
+
+    /** Opens it on what asked. */
+    function openAt(place: MenuPlace): Promise<void> | undefined {
+        return menu.value?.openAt(place);
+    }
+
+    defineExpose({ openAt, close: () => menu.value?.close() });
+</script>

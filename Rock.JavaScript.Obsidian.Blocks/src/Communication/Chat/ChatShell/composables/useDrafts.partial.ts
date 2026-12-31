@@ -32,7 +32,7 @@
 // Two tabs of the same person share the device's drafts. Each tab hears the other's writes and
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
 // in the other, and the bound on how many are kept is counted from what the device holds.
-import { reactive, ref } from "vue";
+import { reactive, ref, shallowReactive } from "vue";
 import { DisplayPiece, PendingMessage, PersonRow } from "../types.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
@@ -131,6 +131,9 @@ function savedSend(row: PendingMessage, at: number): SavedSend {
 export type Drafts = {
     /** Whether any place holds words not sent, here or on the device. It moves only as the first words come or the last go. */
     readonly hasWords: boolean;
+
+    /** Whether a conversation's own box holds words not sent, here or on the device; reactive, asked by its row. Its threads' boxes are their own. */
+    isWritten: (channelId: string) => boolean;
 
     /** Whether a reload finds all of it again. Without storage, or with words or a send a full device would not take, it lasts for the page. */
     readonly isKept: boolean;
@@ -314,8 +317,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /** Each place's draft, once asked for or written; each one reactive, so its box follows it. */
     const drafts = new Map<string, ComposerDraft>();
 
-    /** The places holding words, those not opened yet included. Only whether there is one is drawn, so a key typed draws nothing. */
-    const written = new Set<string>();
+    /**
+     * The places holding words, those not opened yet included. A row asks of its own place alone and
+     * the rest only whether there is one, so a key typed draws nothing past the first and the last.
+     */
+    const written = shallowReactive(new Set<string>());
     const hasWords = ref(false);
 
     /** This page's name in the stamps of what it writes, the count that makes each its own, and the stamps found at New message's places as it loaded. */
@@ -919,6 +925,10 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         get hasWords() {
             countDevice();
             return hasWords.value;
+        },
+        isWritten: channelId => {
+            countDevice();
+            return written.has(channelId);
         },
         get isKept() {
             return !!storage && ownsDrafts() && unkept.size === 0 && unkeptSends.size === 0;

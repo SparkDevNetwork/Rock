@@ -227,6 +227,27 @@ const cardLimit = 3;
 /** How many people a page of the full list holds. */
 const reactorsPageSize = 50;
 
+/** The most emoji a ":" query suggests; typing on narrows them. */
+const suggestedAtMost = 12;
+
+/**
+ * The emoji a ":" query suggests: those whose code it begins, as a code is typed, else those with
+ * a word it begins in their name or keywords, each in the catalog's order.
+ *
+ * @param catalog The church's offered emoji; null while they are on their way.
+ * @param query What was typed after the colon.
+ *
+ * @returns The emoji to list, none where nothing matches.
+ */
+export function emojiMatching<T extends EmojiGlyph & Partial<Pick<CatalogEmoji, "keywords">>>(catalog: readonly T[] | null, query: string): T[] {
+    const typed = query.toLowerCase();
+    const all = catalog ?? [];
+    const byCode = all.filter(item => item.code.toLowerCase().startsWith(typed));
+    const found = byCode.length > 0 ? byCode : all.filter(item => [...item.code.split("_"), ...item.label.split(" "), ...(item.keywords ?? [])]
+        .some(word => word.toLowerCase().startsWith(typed)));
+    return found.slice(0, suggestedAtMost);
+}
+
 /**
  * Who a chip's card draws, from what the chip carries and nothing else, so the card is whole the
  * moment it shows: "You" first whenever the chip is the reader's, whether or not they are among

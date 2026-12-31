@@ -1987,3 +1987,26 @@ test("tells the page of every change a person makes, as a plain field does, and 
     expect(heard).toEqual(ways.map(([way]) => [way, true]));
     expect(told).not.toHaveBeenCalled();
 });
+
+describe("a query for an emoji", () => {
+    afterEach(() => wrapper?.unmount());
+
+    const last = (w: VueWrapper): unknown => w.emitted("emojiQuery")?.slice(-1)[0][0];
+
+    test("starts at a colon and two of a code's characters, and the choice takes its place", async () => {
+        const w = draw("nice ", null);
+        typeKeys(w, ":s");
+        expect(last(w)).toBeNull();
+        typeKeys(w, "mi");
+        expect(last(w)).toBe("smi");
+
+        (w.vm as unknown as { insertEmoji(text: string): void }).insertEmoji("😄");
+        expect(await sent(w)).toBe("nice 😄 ");
+    });
+
+    test.each(["at 10:30", "word:smile", ":)", ":D", ": smile", "https://x"])("is not %s", words => {
+        const w = draw("", null);
+        typeKeys(w, words);
+        expect(last(w)).toBeNull();
+    });
+});
