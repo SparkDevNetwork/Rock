@@ -1603,7 +1603,7 @@ describe("the section label", () => {
         ["components/membersPanel.partial.obs", /<h4\b[^>]*data-testid="members-section"/, /^\.chat-mb-sec$/],
         ["ui/menu.partial.obs", /<div v-if="heading"[^>]*>/, /^\.chat-menu-head$/],
         ["components/emojiPicker.partial.obs", /<div\b[^>]*role="presentation">\{\{ drawnSection\.label \}\}/, /^\.chat-picker-label$/],
-        ["components/mentionPicker.partial.obs", /<div v-if="hasPeopleDrawn"[^>]*>/, /^\.chat-mention-head$/],
+        ["components/mentionPicker.partial.obs", /<div v-if="hasHeading"[^>]*>/, /^\.chat-mention-head$/],
         ["components/pageVeil.partial.obs", /<h3\b[^>]*data-testid="veil-heading"/, /^\.chat-veil-heading$/]
     ];
 
