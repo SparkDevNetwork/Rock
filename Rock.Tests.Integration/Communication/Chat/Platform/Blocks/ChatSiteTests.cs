@@ -190,6 +190,7 @@ DELETE FROM [Block] WHERE [Guid] = '{AddChatLeaderboardPage.BlockGuid}';" );
     /// </summary>
     [TestMethod]
     [DataRow( "page", DisplayName = "chat's page is gone" )]
+    [DataRow( "moved", DisplayName = "chat's page stands on another site, whose rules it would follow" )]
     [DataRow( "layout", DisplayName = "chat's layout is gone" )]
     [DataRow( "site", DisplayName = "chat's site is gone" )]
     [DataRow( "theme", DisplayName = "chat's site has another theme, which has no such layout" )]
@@ -565,7 +566,7 @@ DELETE FROM [Layout] WHERE [Guid] = '{AddChatLeaderboardPage.LayoutGuid}';" );
         }
 
         /// <summary>
-        /// Removes one thing the leaderboard stands on, with what the database asks to go before it.
+        /// Removes or moves one thing the leaderboard stands on, with what the database asks to go before it.
         /// </summary>
         public void TakeApart( string part )
         {
@@ -580,13 +581,24 @@ DELETE FROM [Layout] WHERE [Guid] = '{AddChatLeaderboardPage.LayoutGuid}';" );
             {
                 Migration.Sql( $"UPDATE [Site] SET [Theme] = 'Stark' WHERE [Id] = {site};" );
             }
+            else if ( part == "layout" )
+            {
+                // Chat's page takes the site's other layout, so that it still stands on chat's site.
+                Migration.Sql( $@"
+DECLARE @LayoutId int = (SELECT [LayoutId] FROM [Page] WHERE [Guid] = '{AddChatSite.ChatPageGuid}');
+UPDATE [Page] SET [LayoutId] = (SELECT [LayoutId] FROM [Page] WHERE [Guid] = '{AddChatSite.LoginPageGuid}') WHERE [LayoutId] = @LayoutId;
+DELETE FROM [Layout] WHERE [Id] = @LayoutId;" );
+            }
             else
             {
-                // Chat's page moved to a layout elsewhere, so that only the layout or the site is missing.
+                // Chat's pages move to another site, and chat's own may then go.
                 Migration.Sql( $@"
 UPDATE [Page] SET [LayoutId] = {elsewhere}, [SiteId] = (SELECT [SiteId] FROM [Layout] WHERE [Id] = {elsewhere}) WHERE [LayoutId] IN (SELECT [Id] FROM [Layout] WHERE [SiteId] = {site});
-DELETE FROM [Layout] WHERE [SiteId] = {site} AND ( '{part}' = 'site' OR [FileName] = 'Chat' );
-IF '{part}' = 'site' DELETE FROM [Site] WHERE [Id] = {site};" );
+IF '{part}' = 'site'
+BEGIN
+    DELETE FROM [Layout] WHERE [SiteId] = {site};
+    DELETE FROM [Site] WHERE [Id] = {site};
+END" );
             }
         }
 

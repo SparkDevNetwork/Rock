@@ -25,8 +25,8 @@ namespace Rock.Data.Migrations;
 /// It stands under chat's page and has no rules of its own, so whoever may view that page may view this
 /// one, whatever the organization changes there. Like chat's other pages it has no address until chat
 /// is on. A page that is there already is left as it is. Nothing is added to an organization that removed
-/// chat's page, layout or site, or gave the site another theme: the page would have no rules to follow,
-/// or nothing to be drawn on.
+/// chat's page, layout or site, moved the page to another site, or gave chat's site another theme: the
+/// page would have no rules to follow, or another site's, or nothing to be drawn on.
 /// </remarks>
 [SqlMigration( 20261231152015, "21.0" )]
 internal class AddChatLeaderboardPage : Migration
@@ -56,7 +56,7 @@ internal class AddChatLeaderboardPage : Migration
         var isChatsSiteWhole = SqlScalar( $@"
 SELECT 1 FROM [Site] s JOIN [Layout] l ON l.[SiteId] = s.[Id]
 WHERE s.[Guid] = '{AddChatSite.SiteGuid}' AND s.[Theme] = '{AddChatSite.ThemeName}' AND l.[Guid] = '{ChatLayoutGuid}'
-    AND EXISTS (SELECT 1 FROM [Page] WHERE [Guid] = '{AddChatSite.ChatPageGuid}')" ) != null;
+    AND EXISTS (SELECT 1 FROM [Page] p JOIN [Layout] pl ON pl.[Id] = p.[LayoutId] WHERE p.[Guid] = '{AddChatSite.ChatPageGuid}' AND pl.[SiteId] = s.[Id])" ) != null;
 
         if ( !isChatsSiteWhole )
         {
