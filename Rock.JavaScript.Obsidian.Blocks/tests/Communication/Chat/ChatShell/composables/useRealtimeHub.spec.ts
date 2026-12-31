@@ -659,6 +659,34 @@ describe("the personal topic joined again", () => {
         expect(rejoins()).toBe(1);
     });
 
+    // Nothing failed, so nothing else says the list was read well before the page began to hear.
+    test("a first join that is only slow tells the shell once, and one inside a second tells nothing", async () => {
+        const now = jest.spyOn(Date, "now").mockReturnValue(100_000);
+        try {
+            const quick = fakeClient();
+            const heard = hubCounting(quick.client);
+            await heard.hub.start();
+            now.mockReturnValue(101_000);
+            quick.channels[0].status?.("SUBSCRIBED");
+            expect(heard.rejoins()).toBe(0);
+            // long joined, and said again
+            now.mockReturnValue(160_000);
+            quick.channels[0].status?.("SUBSCRIBED");
+            expect(heard.rejoins()).toBe(0);
+
+            const slow = fakeClient();
+            const late = hubCounting(slow.client);
+            await late.hub.start();
+            now.mockReturnValue(161_001);
+            slow.channels[0].status?.("SUBSCRIBED");
+            slow.channels[0].status?.("SUBSCRIBED");
+            expect(late.rejoins()).toBe(1);
+        }
+        finally {
+            now.mockRestore();
+        }
+    });
+
     test("the first join tells nothing, nor does the open channel's rejoin", async () => {
         const f = fakeClient();
         const { hub, rejoins } = hubCounting(f.client);

@@ -8076,6 +8076,29 @@ describe("the live sidebar", () => {
             expect(h.counts.bootstraps).toBe(1);
         });
 
+        // A slow line: the list was read, then a message was sent, and only then was the topic joined.
+        test("a first join that is only slow has the list read once more, which brings what was sent meanwhile", async () => {
+            const h = await listOut();
+            h.heldBootstraps.value?.[0].resolve(fakeResponse(200, snapshot()));
+            await settle();
+            answerHistory(h, channelA, 10);
+            await settle();
+            topicOf(h, channelTopic(tenant, channelA)).status?.("SUBSCRIBED");
+            jest.advanceTimersByTime(3_000);
+            await settle();
+            expect(h.counts.bootstraps).toBe(1);
+
+            personalStatus(h, "SUBSCRIBED");
+            jest.advanceTimersByTime(2_600);
+            await settle();
+            expect(h.counts.bootstraps).toBe(2);
+            h.heldBootstraps.value?.[1].resolve(fakeResponse(200, snapshot()));
+            // as long as another wait could be
+            jest.advanceTimersByTime(5_000);
+            await settle();
+            expect(h.counts.bootstraps).toBe(2);
+        });
+
         test("a rejoin heard after the shell stops, while its last save is still out, waits for nothing and reads nothing", async () => {
             const h = await startedLive();
             jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
@@ -13561,7 +13584,8 @@ describe("a start the platform cannot answer yet", () => {
         expect(h.shell.state.isPersonalJoined).toBe(false);
         expect(h.exchangeTimes).toEqual([0, 750, 210750, 211500]);
         expect(h.statusCalls).toEqual([]);
-        expect(h.channelReads).toEqual([]);
+        // the first join came seconds after the start, so the open room's facts were read once more
+        expect(h.channelReads).toEqual([channelA]);
         await h.shell.stop();
     });
 
