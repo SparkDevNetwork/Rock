@@ -5305,6 +5305,23 @@ describe("following a thread", () => {
         expect(w.text()).toContain("You won't be notified about new replies");
     });
 
+    // The drawer's own thread row answers, as the choice is changed beside it.
+    test("Follow says a conversation at Off notifies nobody, and at once when that changes", async () => {
+        const w = await openDrawer();
+        const rows = (mockShell!.channels as { rows: SidebarRow[] }).rows;
+        const described = (): string => document.getElementById(w.get("[data-testid='frame-panel'] [data-testid='thread-follow']").attributes("aria-describedby") ?? "")?.textContent?.trim() ?? "";
+
+        expect(described()).toBe("Follow to be notified about every reply.");
+
+        rows.splice(0, 1, { ...team, notify_mode: "silent" });
+        await settle();
+        expect(described()).toBe("Notifications off for this channel.");
+
+        rows.splice(0, 1, { ...team, notify_mode: "mentions" });
+        await settle();
+        expect(described()).toBe("Follow to be notified about every reply.");
+    });
+
     test("the drawer is handed its own thread's refusal only", async () => {
         const w = await openDrawer();
 
