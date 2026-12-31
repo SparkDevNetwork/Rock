@@ -62,6 +62,24 @@
     gap: var(--spacing-medium);
   }
 
+  // An empty group keeps its list so items can be dropped into it, but the
+  // list is only shown while a filter or group is being dragged.
+  .filter-group-list-empty {
+    display: none;
+  }
+
+  &.is-filter-dragging .filter-group-list-empty {
+    display: flex;
+    min-height: 48px;
+    border: 1px dashed var(--color-interface-soft);
+    border-radius: var(--rounded-small);
+  }
+
+  .filter-drag-handle {
+    cursor: grab;
+    color: var(--color-interface-medium);
+  }
+
   .filter-item-editor {
     margin-bottom: 0;
 
