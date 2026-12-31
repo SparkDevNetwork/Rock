@@ -77,11 +77,11 @@ function filesState(extra: Partial<FilesState> = {}): FilesState {
 let wrapper: VueWrapper | null = null;
 
 function draw(search: SearchState, given: Record<string, unknown> = {}): VueWrapper {
-    const { connection = "ok", ...props } = given;
+    const { connection = "ok", points = false, ...props } = given;
     wrapper = mount(SearchPanel, {
         props: { search, conversationTitle: "young-adults", searchPeople: async () => [], ...props },
         attachTo: document.body,
-        global: { provide: providedSession({ me: { personAliasGuid: me, name: "Jamie Ellis" }, connection: connection as "ok" | "offline" | "ourSide" }) }
+        global: { provide: providedSession({ points: points as boolean, me: { personAliasGuid: me, name: "Jamie Ellis" }, connection: connection as "ok" | "offline" | "ourSide" }) }
     });
     return wrapper;
 }
@@ -153,6 +153,34 @@ describe("the panel's frame", () => {
 
         await field.trigger("keydown", { key: "Enter" });
         expect(w.emitted("run")).toHaveLength(1);
+    });
+
+    test("words typed and not yet searched for say that Enter searches, by a press as well, before a search and over another's results", async () => {
+        const typed = draw(state({ query: " welcome ", ranQuery: null }));
+        const offer = typed.get("[data-testid='search-run']");
+        expect(offer.text()).toBe("Press Enter to search for \u201cwelcome\u201d");
+        await offer.trigger("click");
+        expect(typed.emitted("run")).toHaveLength(1);
+        typed.unmount();
+
+        const changed = draw(state({ query: "welcome", rows: [result(1, new Date())] }));
+        expect(changed.find("[data-testid='search-run']").exists()).toBe(true);
+        expect(changed.findAll("[data-testid='search-row']")).toHaveLength(1);
+    });
+
+    test.each([
+        ["the words searched for", { query: "hike " }],
+        ["one letter, which is no search", { query: "h", ranQuery: null }],
+        ["Files, which filters as it is typed", { query: "welcome", subject: "files" as const }]
+    ])("offers no Enter for %s", (_name, given) => {
+        expect(draw(state(given)).find("[data-testid='search-run']").exists()).toBe(false);
+    });
+
+    test("a result draws the point its message gave, as the feed does", () => {
+        const pieces = [{ type: "mention", text: "@Ted", person_alias_guid: "ted", point: 1 }, { type: "text", text: "++" }] as TimelineMessage["pieces"];
+        const w = draw(state({ rows: [result(1, new Date(), {}, { body: "<@ted>++", pieces })] }), { points: true });
+
+        expect(w.get("[data-testid='search-row'] .chat-mn").attributes("aria-label")).toBe("@Ted plus one point");
     });
 
     test("says what the field holds under it", () => {

@@ -37,6 +37,12 @@
                                  @run="onFieldRun" />
                 </slot>
 
+                <!-- The platform matches whole words, so typing alone asks nothing: this says what does, and does it. -->
+                <button v-if="unrunQuery" type="button" class="chat-sp-run" data-testid="search-run" @click="onFieldRun">
+                    <Icon name="search" size="sm" />
+                    <span>{{ isPhone ? "Search for" : "Press Enter to search for" }} “{{ unrunQuery }}”</span>
+                </button>
+
                 <Segmented v-if="!isAll"
                            :options="subjectOptions"
                            :modelValue="search.subject"
@@ -285,6 +291,29 @@
     padding-top: 0;
 }
 
+/* The way to run the words typed, a row on the field's own edges, its words cut short where they run past it. */
+.chat-sp-run {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 10px;
+    font: inherit;
+    font-size: var(--chat-fs-ui);
+    line-height: 20px;
+    color: var(--chat-text-2);
+    text-align: left;
+    background: var(--chat-hover);
+    border: 0;
+    border-radius: var(--chat-r-control);
+}
+
+.chat-sp-run > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
 /* The one new layout: the chips in a row, 8px apart, under the field. */
 .chat-sp-chips {
     display: flex;
@@ -453,7 +482,7 @@
     import { timeLabel } from "../feedLayout.partial";
     import { messageDisplay, spokenText } from "../heldMessage.partial";
     import { ChatError, ChatPerson, DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
-    import { FilesState, FileType, SearchDate, SearchState, SearchSubject } from "../composables/useSearch.partial";
+    import { FilesState, FileType, SearchDate, SearchState, SearchSubject, searchQueryMin } from "../composables/useSearch.partial";
     import { attachmentViewsKey, formatFileSize, isStoredPreview, photoSource, useFileDownloads } from "../composables/useAttachments.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
@@ -688,6 +717,12 @@
     const typeItems = computed((): MenuItem[] => typeChoices.map(choice => ({ key: choice.key, label: choice.label, isChecked: choice.key === files.value.type })));
 
     const typeWords = computed((): string => files.value.type === "any" ? "Type" : typeChoices.find(choice => choice.key === files.value.type)?.label ?? "Type");
+
+    /** The words typed and not searched for yet, once they are long enough to be; empty for none, and for Files, which filters as they are typed. */
+    const unrunQuery = computed((): string => {
+        const typed = props.search.query.trim();
+        return isFiles.value || typed.length < searchQueryMin || typed === props.search.ranQuery ? "" : typed;
+    });
 
     /** The failure of the list shown, or null. */
     const failure = computed((): ChatError | null => isFiles.value ? files.value.error : props.search.error);
