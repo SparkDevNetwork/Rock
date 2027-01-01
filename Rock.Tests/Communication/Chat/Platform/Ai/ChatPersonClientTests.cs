@@ -261,7 +261,7 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
                 {
                     _script.Exchange( "t" ).EndBy( limit );
 
-                    await Assert.ThrowsExceptionAsync<OperationCanceledException>( () => _client.CallAsync( ChatSessionFixture.Adult(), "chat_shows_details", new JObject(), limit.Token, false ) );
+                    await Assert.ThrowsExactlyAsync<OperationCanceledException>( () => _client.CallAsync( ChatSessionFixture.Adult(), "chat_shows_details", new JObject(), limit.Token, false ) );
                 }
             }
             finally
