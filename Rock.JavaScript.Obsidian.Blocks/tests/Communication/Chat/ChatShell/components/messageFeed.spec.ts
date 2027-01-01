@@ -4711,6 +4711,34 @@ describe("Mark unread in the open conversation", () => {
                 expect(lineBefore(wrapper)).toBe("5");
             });
 
+            test.each([
+                ["an empty channel, never read", null, 0, "4"],
+                ["an empty channel, read to its start", 0, 0, "4"],
+                ["a channel never read, with nothing unread in what was there before her", null, 3, "4"]
+            ])("draws it above the first message of %s", async (_, readCursor, held, before) => {
+                const timelines = createTimelines({
+                    motion: createMessageMotion(),
+                    mask: platformMask,
+                    limits: () => ({ history_page_size: 50 }),
+                    fetchPage: async () => ({
+                        messages: held ? [message(held, anna, at(11, 31))] : [],
+                        read_cursor: readCursor,
+                        unread_count: 0,
+                        first_unread_id: null,
+                        has_more: false
+                    })
+                });
+                await timelines.loadNewest("c1");
+                const wrapper = draw({ timeline: timelines.state("c1"), readCursor });
+                await nextTick();
+                setTab("hidden");
+                timelines.applyEvent("c1", "message.created", message(4, anna, at(11, 32)));
+                await nextTick();
+                setTab("visible");
+                await nextTick();
+                expect(lineBefore(wrapper)).toBe(before);
+            });
+
             test("draws it for what the page holds at the return, though its reading of the server's clock runs behind", async () => {
                 const now = jest.spyOn(Date, "now").mockReturnValue(new Date(at(12, 0)).getTime() - 900);
                 try {

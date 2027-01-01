@@ -1727,10 +1727,12 @@
             return;
         }
 
-        away.newestId = missed[missed.length - 1].id;
         last.value = lastWord();
-        // a send raised it past what the position may have been told of yet
-        pastId.value = Math.max(visitPosition(back.readCursor) ?? 0, pastId.value ?? 0) || null;
+        // A send raised it past what the position may have been told of yet. With nothing read, as
+        // in a channel that was empty, and nothing unread, reading stopped at what was held.
+        pastId.value = Math.max(visitPosition(back.readCursor) ?? 0, pastId.value ?? 0)
+            || (props.timeline.firstUnreadId === null ? away.newestId : null);
+        away.newestId = missed[missed.length - 1].id;
         isMarkedRead.value = false;
         seenLineId.value = null;
     }
