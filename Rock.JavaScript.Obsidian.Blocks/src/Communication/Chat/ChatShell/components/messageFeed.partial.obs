@@ -1044,12 +1044,12 @@
     const serverNow = useStatusClock();
 
     /**
-     * The page hidden, or come back to: the newest message held as it was hidden and, once back,
-     * the newest held then, when that was by the server's clock, and how far the reader had got.
+     * The page hidden, or come back to: the newest message held as it was hidden (0 in an empty
+     * channel, null before its messages were loaded) and, once back, the newest held then, when that was by the server's clock, and how far the reader had got.
      * Kept while the page is looked at, since what came while it was hidden can be read only after
      * the return.
      */
-    let away: { newestId: number, back: { heldId: number, at: number, readCursor: number | null } | null } | null = null;
+    let away: { newestId: number | null, back: { heldId: number, at: number, readCursor: number | null } | null } | null = null;
 
     /**
      * The message whose New line has been on screen in this visit. The strip is there to bring the
@@ -1722,7 +1722,7 @@
 
         // What the page held at the return came while it was hidden. The clock, good to a second or
         // so, tells only what arrives later.
-        const missed = newsAfter(away.newestId).filter(message => message.id <= back.heldId || Date.parse(message.created_at) <= back.at);
+        const missed = newsAfter(away.newestId ?? 0).filter(message => message.id <= back.heldId || Date.parse(message.created_at) <= back.at);
         if (missed.length === 0) {
             return;
         }
@@ -1740,7 +1740,7 @@
     /** The page was hidden, or is looked at again, which is when what came meanwhile is known. */
     function onPageVisibility(): void {
         if (document.visibilityState === "hidden") {
-            away = { newestId: liveNewestId() ?? 0, back: null };
+            away = { newestId: liveNewestId() ?? (props.timeline.isLoaded ? 0 : null), back: null };
         }
         else if (away && !away.back) {
             away.back = { heldId: liveNewestId() ?? 0, at: serverNow(), readCursor: props.readCursor };
