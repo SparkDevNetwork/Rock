@@ -66,6 +66,7 @@ export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): Ch
         peopleKeptOutByPageCount: null,
         publicAddressUrl: "/admin/global-attributes",
         renewUrl: "https://spark.example/renew",
+        reportEmailProblem: null,
         syncJobUrl: "/admin/jobs/1",
         ...more
     };
@@ -142,6 +143,7 @@ export const causes: Record<string, Partial<ChatConfigurationInitializationBox>>
     ended: { state: "Ended" },
     ends: { configuration: settings({ attention: attention({ endsOnText: "January 14" }) }) },
     noAdministrator: { administrators: people([]) },
+    reportEmailProblem: { configuration: settings({ attention: attention({ reportEmailProblem: "Only one Chat Administrator can be emailed about chat reports, and nobody is emailed about a report on that person. Add another one." }) }) },
     keptOutByPage: { configuration: settings({ attention: attention({ peopleKeptOutByPageCount: 291 }) }) },
     syncLate: { configuration: settings({ attention: attention({ isSyncLate: true, lastSyncedText: "yesterday at 9:15 PM" }) }) },
     databaseTooOld: { configuration: settings({ attention: attention({ isDatabaseTooOld: true }) }) },
@@ -188,6 +190,7 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
                 isEventsJobFailing: true,
                 isEventsJobOff: true,
                 missedEmailProblem: "Rock could not reach the chat platform at 9:41 AM.",
+                reportEmailProblem: "No Chat Administrator can be emailed about chat reports.",
                 peopleKeptOutByPageCount: 291,
                 isPublicAddressMissing: true
             })

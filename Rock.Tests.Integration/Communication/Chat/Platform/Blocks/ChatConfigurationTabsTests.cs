@@ -28,7 +28,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Blocks;
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
-using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Model;
@@ -554,6 +553,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var administrator = ChatConfigurationSaveTests.CreateBlock( rockContext ).RequestContext.CurrentPerson;
                 var now = DateTimeOffset.UtcNow;
 
+                // Two, since a report about the only one would reach nobody.
+                int AddAdministrator( string name )
+                {
+                    var personId = scene.AddChatPerson( name );
+                    scene.MakeChatAdministrator( personId );
+                    SetEmail( rockContext, personId, name + "@example.org" );
+                    return personId;
+                }
+
+                AddAdministrator( "LooksAfterIt" );
+                var second = AddAdministrator( "LooksAfterItToo" );
+                Authorization.Clear();
+
                 // What is broken, how, and how it is mended.
                 var causes = new List<(string Warning, Action Break, Action Mend)>
                 {
@@ -569,6 +581,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     (nameof( ChatConfigurationAttentionBag.IsEventsJobFailing ), () => SetEventsJobRuns( rockContext, 0, null, -11 ), () => SetEventsJobRuns( rockContext, null, null, null )),
                     (nameof( ChatConfigurationAttentionBag.IsJobEngineOff ), () => SetPulse( rockContext, -20 ), () => SetPulse( rockContext, 0 )),
                     (nameof( ChatConfigurationAttentionBag.MissedEmailProblem ), () => SetTemplate( rockContext, false ), () => SetTemplate( rockContext, true )),
+                    (nameof( ChatConfigurationAttentionBag.ReportEmailProblem ), () => SetEmail( rockContext, second, null ), () => SetEmail( rockContext, second, "second@example.org" )),
                     (nameof( ChatConfigurationAttentionBag.IsPublicAddressMissing ), () => SetPublicAddress( string.Empty ), () => SetPublicAddress( "https://rock.example.org/" )),
                     (nameof( ChatConfigurationAttentionBag.IsDatabaseTooOld ), () => SetLevel( rockContext, 120 ), () => SetLevel( rockContext, level ))
                 };
@@ -578,9 +591,6 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     s.AppliedSyncCopy = new ChatSyncCopy { BeganAt = now };
                     s.IsMissedEmailEnabled = true;
                 } );
-
-                // Without one the list is never empty.
-                scene.MakeChatAdministrator( scene.AddChatPerson( "Looks after it" ) );
 
                 string Warnings()
                 {
@@ -714,33 +724,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 SetEventsJobRuns( rockContext, lastRun, lastSuccess, failedAt );
 
                 Assert.AreEqual( isFailing, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsEventsJobFailing );
-                Assert.AreEqual( isFailing, ChatAttention.EventsJobFailure( new RockContext() ) != null, "the sync job says what the page says" );
+                Assert.AreEqual( isFailing, ChatAttention.EventsJobFailure( new RockContext() )?.Contains( "keeps failing" ) == true, "the sync job says what the page says" );
             }
         }
 
-        /// <summary>
-        /// The job succeeds between two offers of a report that has nobody to go to, so its last run says
-        /// nothing of it. The page and the sync job, which emails, still do until the offers end.
-        /// </summary>
-        [TestMethod]
-        [IsolatedTestDatabase]
-        [DataRow( -61, true )]
-        [DataRow( -80, false )]
-        public void AReportWithNobodyToGoToIsSaidBetweenItsOffers( int offeredAt, bool isSaid )
+        private static void SetEmail( RockContext rockContext, int personId, string email )
         {
-            using ( new ChatDoorScene() )
-            using ( var rockContext = new RockContext() )
-            {
-                SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" );
-                SetEventsJobRuns( rockContext, 0, 0, offeredAt );
-                var jobId = new ServiceJobService( rockContext ).Get( Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ).Id;
-                new ServiceJobHistoryService( rockContext ).Queryable().Single( h => h.ServiceJobId == jobId ).StatusMessage
-                    = new ChatPlatformEventHelper.RunReport { Problem = ChatPlatformEventHelper.NobodyToAlert }.Describe();
-                rockContext.SaveChanges();
-
-                Assert.AreEqual( isSaid, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsEventsJobFailing );
-                Assert.AreEqual( isSaid ? ChatPlatformEventHelper.NobodyToAlert : null, ChatAttention.EventsJobFailure( rockContext ) );
-            }
+            rockContext.Database.ExecuteSqlCommand( "UPDATE [Person] SET [Email] = @p1, [IsEmailActive] = 1, [EmailPreference] = 0 WHERE [Id] = @p0", personId, email ?? string.Empty );
         }
 
         private static void SetEventsJobRuns( RockContext rockContext, int? lastRun, int? lastSuccess, int? failedAt )

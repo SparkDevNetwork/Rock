@@ -130,7 +130,8 @@ describe("what needs attention", () => {
         const all = scenes.find(scene => scene.name === "config-20-everything-needs-attention")!;
         const wrapper = await draw(all.config);
 
-        expect(keys(wrapper)).toEqual(Object.keys(causes).filter(cause => cause !== "ended"));
+        // Where nobody is an administrator, that is said, and not also that none can be emailed.
+        expect(keys(wrapper)).toEqual(Object.keys(causes).filter(cause => cause !== "ended" && cause !== "reportEmailProblem"));
         expect(wrapper.get(".chat-configuration-attention").text()).toContain("12 things need attention");
         expect(wrapper.findAll(".chat-configuration-attention ul > li")).toHaveLength(12);
         expect(wrapper.find(".chat-configuration-attention button, .chat-configuration-attention [style]").exists()).toBe(false);

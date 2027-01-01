@@ -186,26 +186,18 @@ namespace Rock.Jobs
                 return true;
             }
 
-            try
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
-                using ( var rockContext = RockApp.Current.CreateRockContext() )
-                {
-                    // Newest first, without this run, which has no end yet.
-                    var runs = new ServiceJobHistoryService( rockContext ).GetServiceJobHistory( job.Id, RockDateTime.Now.AddDays( -1 ) )
-                        .Where( h => h.StopDateTime.HasValue )
-                        .Select( h => new { h.Status, h.StatusMessage } )
-                        .ToList();
+                // Newest first, without this run, which has no end yet.
+                var runs = new ServiceJobHistoryService( rockContext ).GetServiceJobHistory( job.Id, RockDateTime.Now.AddDays( -1 ) )
+                    .Where( h => h.StopDateTime.HasValue )
+                    .Select( h => new { h.Status, h.StatusMessage } )
+                    .ToList();
 
-                    if ( runs.TakeWhile( r => !HasWorked( r.Status, r.StatusMessage ) ).Any( r => r.StatusMessage?.Contains( EmailedSentence ) == true ) )
-                    {
-                        return false;
-                    }
+                if ( runs.TakeWhile( r => !HasWorked( r.Status, r.StatusMessage ) ).Any( r => r.StatusMessage?.Contains( EmailedSentence ) == true ) )
+                {
+                    return false;
                 }
-            }
-            catch ( Exception exception )
-            {
-                // Told once too often rather than not at all.
-                ExceptionLogService.LogException( exception );
             }
 
             job.LastStatusMessage = Join( job.LastStatusMessage, EmailedSentence );

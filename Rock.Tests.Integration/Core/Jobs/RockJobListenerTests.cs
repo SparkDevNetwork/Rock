@@ -325,6 +325,35 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( 1, await Emails( Warn ), "it had worked in between" );
         }
 
+        /// <summary>
+        /// A job that cannot say whether its failure is worth an email is emailed about, as every job was.
+        /// </summary>
+        [TestMethod]
+        public async Task AJobThatCannotAnswerIsEmailedAboutAndItsRunIsSaved()
+        {
+            actualEmails.Clear();
+            await RunJob( new Dictionary<string, string>(), JobNotificationStatus.Error, typeof( JobThatCannotAnswer ) );
+
+            Assert.AreEqual( 1, actualEmails.Count );
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                Assert.AreEqual( "Warning", new ServiceJobService( rockContext ).Get( testJobId ).LastStatus );
+            }
+        }
+
+        public class JobThatCannotAnswer : RockJob
+        {
+            public override void Execute()
+            {
+                throw new RockJobWarningException( "made up warning" );
+            }
+
+            internal override bool IsFailureEmailed( ServiceJob job )
+            {
+                throw new InvalidOperationException( "made up" );
+            }
+        }
+
         private void MakeTestJobHistoryOlder( TimeSpan age )
         {
             using ( var rockContext = RockApp.Current.CreateRockContext() )

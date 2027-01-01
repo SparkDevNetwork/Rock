@@ -100,6 +100,12 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public string RenewUrl { get; set; }
 
         /// <summary>
+        /// Gets or sets why a report may reach nobody by email, or null when at least two people can be
+        /// emailed. It says nothing of whether there is a report.
+        /// </summary>
+        public string ReportEmailProblem { get; set; }
+
+        /// <summary>
         /// Gets or sets where the Chat Platform Sync job is edited.
         /// </summary>
         public string SyncJobUrl { get; set; }

@@ -1255,15 +1255,16 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// A report that nobody may be emailed about waits and is said once, with nothing of the report in
-        /// it. It goes as soon as somebody may have it.
+        /// A report that nobody may be emailed about waits, and the run reads as one that was offered
+        /// nothing, since the only Chat Administrator may read it and the report be about them. It goes as
+        /// soon as somebody may have it.
         /// </summary>
         [TestMethod]
         [DataRow( "refused" )]
         [DataRow( "subject" )]
         [DataRow( "no address" )]
         [DataRow( "no administrator" )]
-        public void Alert_ThatNobodyMayReceive_WaitsAndIsSaid( string why )
+        public void Alert_ThatNobodyMayReceive_WaitsWithoutAWord( string why )
         {
             var ids = new[] { Guid.NewGuid(), Guid.NewGuid() };
             var claim = Claim( ids.Select( id => Event( id, ReportedPayload(), kind: "chat.reported" ) ).ToArray() );
@@ -1281,10 +1282,10 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             var first = world.Run();
 
             Assert.AreEqual( 0, world.Sent.Count );
-            Assert.IsTrue( first.IsFailure );
-            Assert.AreEqual( 2, first.Failed );
             Assert.AreEqual( 0, world.Platform.AckedIds().Length, "nobody will ever hear of it" );
-            Assert.AreEqual( "A chat report is waiting, and no Chat Administrator may be emailed about it. Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.", first.Problem );
+            Assert.IsFalse( first.IsFailure );
+            Assert.AreEqual( new World().Run().Describe(), first.Describe(), "the job's page tells of a report" );
+            Assert.AreEqual( 0, ( ( RecordingLogger ) world.Logger ).Lines.Count, "so does Rock's log" );
 
             world.AddChatAdministrators( Pete );
             world.MayReadCases = ( person, rockContext ) => true;
@@ -1294,6 +1295,27 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
             Assert.AreEqual( 2, world.SentTo( "pete@example.org" ) );
             Assert.IsNull( second.Problem );
             Assert.AreEqual( 2, world.Platform.AckedIds().Length );
+        }
+
+        /// <summary>
+        /// A switched off email is said by every run, so that it never means there is a report.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void Alert_SwitchedOff_IsSaidWithOrWithoutAReport( bool isReport )
+        {
+            var world = new World();
+            world.AddChatAdministrators( Ann );
+            world.CaseTemplate.IsActive = false;
+            world.Platform.CaseAnswer = CaseAnswer( subject: Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( isReport ? Claim( Event( Guid.NewGuid(), ReportedPayload(), kind: "chat.reported" ) ) : Claim() );
+
+            var report = world.Run();
+
+            Assert.AreEqual( "The Chat Report Needs Review system communication is missing or inactive.", report.Problem );
+            Assert.IsFalse( report.IsFailure );
+            Assert.AreEqual( 0, world.Sent.Count );
         }
 
         /// <summary>

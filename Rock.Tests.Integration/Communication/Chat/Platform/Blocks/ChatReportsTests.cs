@@ -405,6 +405,62 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// The only Chat Administrator may get the sync's email and open the jobs and Chat Configuration. A
+        /// report about them waits, and all of these say, whenever they are asked, what they say with no
+        /// report at all. What they do say follows from who could be emailed.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void NothingTellsTheOnlyChatAdministratorOfAReportAboutThem( bool isRefusedByThePage )
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var only = scene.AddChatAdministrator( "AlertOnly" );
+                var someone = scene.Fixture.AddPerson( "AlertSomeone" );
+                scene.SetEmail( only, "only@example.org" );
+                if ( isRefusedByThePage )
+                {
+                    scene.Deny( scene.DetailBlock, Authorization.VIEW, only );
+                }
+
+                (string Job, bool IsFailure, string Sync, string Page, bool IsFailing, int Emails) Said( int? reported )
+                {
+                    if ( reported.HasValue )
+                    {
+                        scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( reported.Value ), scene.Channel ) };
+                        scene.Platform.Claims.Enqueue( new JArray( new JObject
+                        {
+                            ["event_id"] = Guid.NewGuid().ToString(),
+                            ["kind"] = "chat.reported",
+                            ["payload"] = new JObject { ["case_id"] = 1, ["subject_kind"] = "message" },
+                            ["attempts"] = 1
+                        } ).ToString( Formatting.None ) );
+                    }
+
+                    var emails = scene.RunAlerts( out var report ).Count;
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var page = ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext );
+                        return (report.Describe(), report.IsFailure, ChatAttention.EventsJobFailure( rockContext ), page.ReportEmailProblem, page.IsEventsJobFailing, emails);
+                    }
+                }
+
+                var none = Said( null );
+                Assert.AreEqual( isRefusedByThePage ? ChatPlatformEventHelper.NobodyToAlert : null, none.Sync );
+                Assert.AreEqual( isRefusedByThePage ? ChatPlatformEventHelper.NobodyToAlert : ChatPlatformEventHelper.OneToAlert, none.Page );
+                Assert.IsFalse( none.IsFailure );
+
+                Assert.AreEqual( none, Said( only ), "a report about them shows" );
+
+                var other = Said( someone );
+                Assert.AreEqual( (none.IsFailure, none.Sync, none.Page, none.IsFailing), (other.IsFailure, other.Sync, other.Page, other.IsFailing) );
+                Assert.AreEqual( isRefusedByThePage ? 0 : 1, other.Emails, "only their own email tells of a report on somebody else" );
+            }
+        }
+
         #endregion The alert
 
         #region What the case page shows
@@ -1216,6 +1272,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             /// </summary>
             public List<RockEmailMessage> RunAlerts()
             {
+                return RunAlerts( out _ );
+            }
+
+            public List<RockEmailMessage> RunAlerts( out ChatPlatformEventHelper.RunReport report )
+            {
                 var sent = new List<RockEmailMessage>();
 
                 using ( var rockContext = new RockContext() )
@@ -1232,7 +1293,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         }
                     };
 
-                    ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( ChatPlatformConfigurationService.Read() ), options );
+                    report = ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( ChatPlatformConfigurationService.Read() ), options );
                 }
 
                 return sent;

@@ -83,11 +83,16 @@ namespace Rock.Communication.Chat.Platform.Events
         private const string PointsKind = "chat.points";
 
         /// <summary>
-        /// What is said while a report waits that nobody may be emailed about. It tells nothing of the
-        /// report, since whoever reads it may be who the report is about.
+        /// What is said where no Chat Administrator could be emailed about any report. It follows from who
+        /// they are and never from a report, as does <see cref="OneToAlert"/>: whoever reads it may be who
+        /// a report is about.
         /// </summary>
-        internal const string NobodyToAlert = "A chat report is waiting, and no Chat Administrator may be emailed about it. "
-            + "Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.";
+        internal const string NobodyToAlert = "No Chat Administrator can be emailed about chat reports. Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.";
+
+        /// <summary>
+        /// What is said where only one could, whether or not there is a report.
+        /// </summary>
+        internal const string OneToAlert = "Only one Chat Administrator can be emailed about chat reports, and nobody is emailed about a report on that person. Add another one.";
 
         /// <summary>
         /// The type of the block that shows a case, Chat Report Detail.
@@ -286,7 +291,8 @@ namespace Rock.Communication.Chat.Platform.Events
         internal sealed class RunReport
         {
             /// <summary>
-            /// Events claimed, repeats included.
+            /// Events claimed, repeats included. A report with nobody to go to is not, since a count that
+            /// fits no email could tell the only Chat Administrator of a report about them.
             /// </summary>
             public int Claimed { get; set; }
 
@@ -443,7 +449,12 @@ namespace Rock.Communication.Chat.Platform.Events
             /// <summary>
             /// Delivery failed; left to come back after the lease.
             /// </summary>
-            Failed
+            Failed,
+
+            /// <summary>
+            /// Nobody may have it now; left to come back after the lease, and neither counted nor logged.
+            /// </summary>
+            Waiting
         }
 
         /// <summary>
@@ -838,6 +849,12 @@ namespace Rock.Communication.Chat.Platform.Events
             var caseTemplateGuid = Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED.AsGuid();
             var caseTemplate = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == caseTemplateGuid );
 
+            // Said by every run, since said only with a report it would tell of one.
+            if ( caseTemplate?.IsActive != true )
+            {
+                report.AddProblem( "The Chat Report Needs Review system communication is missing or inactive." );
+            }
+
             var receivePoints = PreparePoints( rockContext, client, options, report );
             var kinds = new[] { MissedMessagesKind, ReportedKind, PointsKind };
             var handledThisRun = new HashSet<Guid>();
@@ -925,6 +942,10 @@ namespace Rock.Communication.Chat.Platform.Events
 
                         case EventOutcome.Unhandled:
                             report.Unhandled++;
+                            continue;
+
+                        case EventOutcome.Waiting:
+                            report.Claimed--;
                             continue;
 
                         default:
@@ -1869,17 +1890,10 @@ namespace Rock.Communication.Chat.Platform.Events
 
             if ( template == null || template.IsActive != true )
             {
-                report.AddProblem( "The Chat Report Needs Review system communication is missing or inactive." );
                 return EventOutcome.NotSent;
             }
 
-            var administratorsGuid = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
-            var administratorsId = rockContext.Set<Group>().Where( g => g.Guid == administratorsGuid ).Select( g => ( int? ) g.Id ).FirstOrDefault();
-            var candidates = rockContext.Set<GroupMember>()
-                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active )
-                .Select( m => m.PersonId )
-                .Distinct()
-                .ToList();
+            var candidates = ChatAdministratorIds( rockContext );
 
             // Nobody is alerted to a case about themselves, under any alias of theirs: its
             // subject, nor anyone whose words the message holds, a bot's hidden poster included.
@@ -1917,7 +1931,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     continue;
                 }
 
-                if ( WhyNotSent( rockContext, person ) != null || !options.MayReadCases( person, rockContext ) )
+                if ( !MayBeAlerted( rockContext, person, options.MayReadCases ) )
                 {
                     continue;
                 }
@@ -1955,14 +1969,41 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.Sent;
             }
 
-            // It waits for somebody who may receive it, or until the case is handled.
-            options.Logger.LogWarning( "A chat report alert has nobody to go to and comes back after its lease: {EventId}.", platformEvent.EventId );
-            if ( report.Problem?.Contains( NobodyToAlert ) != true )
-            {
-                report.AddProblem( NobodyToAlert );
-            }
+            // It waits, without a word, for somebody who may receive it or until the case is handled.
+            return EventOutcome.Waiting;
+        }
 
-            return EventOutcome.Failed;
+        /// <summary>
+        /// How many Chat Administrators could be emailed about a report on somebody else, which no report
+        /// has any part in.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>None, one, or two for any more.</returns>
+        internal static int CountWhoMayBeAlerted( RockContext rockContext )
+        {
+            var ids = ChatAdministratorIds( rockContext );
+
+            return rockContext.Set<Person>().Where( p => ids.Contains( p.Id ) ).ToList()
+                .Where( p => MayBeAlerted( rockContext, p, MayReadCasesOnTheirPage ) )
+                .Take( 2 )
+                .Count();
+        }
+
+        private static List<int> ChatAdministratorIds( RockContext rockContext )
+        {
+            var administratorsGuid = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
+            var administratorsId = rockContext.Set<Group>().Where( g => g.Guid == administratorsGuid ).Select( g => ( int? ) g.Id ).FirstOrDefault();
+
+            return rockContext.Set<GroupMember>()
+                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active )
+                .Select( m => m.PersonId )
+                .Distinct()
+                .ToList();
+        }
+
+        private static bool MayBeAlerted( RockContext rockContext, Person person, Func<Person, RockContext, bool> mayReadCases )
+        {
+            return WhyNotSent( rockContext, person ) == null && mayReadCases( person, rockContext );
         }
 
         /// <summary>

@@ -147,6 +147,9 @@ export function toAttentionItems(
             url: null
         });
     }
+    else if (attention?.reportEmailProblem) {
+        items.push({ key: "reportEmailProblem", text: attention.reportEmailProblem, action: null, url: null });
+    }
 
     if (attention?.peopleKeptOutByPageCount) {
         const people = attention.peopleKeptOutByPageCount === 1 ? "1 person" : `${asFormattedString(attention.peopleKeptOutByPageCount)} people`;

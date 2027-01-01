@@ -395,7 +395,17 @@ namespace Rock.Jobs
 
                 if ( job.NotificationStatus == JobNotificationStatus.Error )
                 {
-                    sendMessage = rockJobInstance?.IsFailureEmailed( job ) ?? true;
+                    // Asked of the job itself. One that cannot answer is emailed about, as ever, since an
+                    // exception escaping this listener would stop the job until Rock restarts.
+                    try
+                    {
+                        sendMessage = rockJobInstance?.IsFailureEmailed( job ) ?? true;
+                    }
+                    catch ( Exception ex )
+                    {
+                        sendMessage = true;
+                        ExceptionLogService.LogException( new Exception( $"Unable to ask the '{job.Name}' job (ID: {job.Id}) whether its failure is emailed.", ex ), null );
+                    }
                 }
 
                 Logger.LogDebug(

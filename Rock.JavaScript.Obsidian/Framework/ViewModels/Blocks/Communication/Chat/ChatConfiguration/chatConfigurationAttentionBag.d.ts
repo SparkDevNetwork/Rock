@@ -74,6 +74,12 @@ export type ChatConfigurationAttentionBag = {
     /** Gets or sets where the subscription is renewed. */
     renewUrl?: string | null;
 
+    /**
+     * Gets or sets why a report may reach nobody by email, or null when at least two people can be
+     * emailed. It says nothing of whether there is a report.
+     */
+    reportEmailProblem?: string | null;
+
     /** Gets or sets where the Chat Platform Sync job is edited. */
     syncJobUrl?: string | null;
 };
