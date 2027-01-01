@@ -1474,7 +1474,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 return;
             }
             if (row.people) {
-                drafts.keepFor(row.channelId, row.people);
+                drafts.keepFor(row);
             }
             if (row.errorCode === "authz.leaders_only" && row.attachments) {
                 attachments.restore(place, row.attachments);

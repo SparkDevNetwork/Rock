@@ -2058,6 +2058,32 @@ describe("in two tabs of one person", () => {
         expect(there.sender.pending(channel)).toEqual([]);
     });
 
+    test("one waiting its turn does not go once the other tab deleted it", async () => {
+        const first = deferred<SendResult>();
+        const { here, there } = await pair([offline, offline, first, stored(52)], []);
+        await here.sender.send(channel, "First");
+        await here.sender.send(channel, "Not after all");
+        const ids = here.sender.pending(channel).map(row => row.localId);
+        const trying = here.sender.retryAll(ids);
+        there.sender.discard(ids[1]);
+        first.resolve(stored(51));
+        await trying;
+        expect(here.sent).toEqual(["First", "Not after all", "First"]);
+        expect([here, there].map(tab => tab.sender.pending(channel))).toEqual([[], []]);
+    });
+
+    test("one with a file says in the other tab where the file is, and a new page that it has to be attached again", async () => {
+        const { here, there, items } = await pair([offline], []);
+        await here.sender.send(channel, "See this", undefined, undefined, undefined, [{ id: 7, name: "a.png" } as unknown as AttachmentItem]);
+        expect(there.sender.pending(channel)).toMatchObject([{ reason: { alone: "The file is in another tab. Try again there, or remove this and attach it again." } }]);
+        const page = createDrafts({
+            storage: { length: items.size, key: at => Array.from(items.keys())[at] ?? null, getItem: key => items.get(key) ?? null, setItem: () => undefined, removeItem: () => undefined },
+            tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true })
+        });
+        const { sender } = await setup([], { drafts: page });
+        expect(sender.pending(channel)).toMatchObject([{ reason: { alone: "A file didn't finish uploading. Remove it and attach it again." } }]);
+    });
+
     test("one refused for good as the other tab tries it again says why in both", async () => {
         const { here, there } = await pair([offline], [refusal]);
         await here.sender.send(channel, "A listed word");
@@ -2080,7 +2106,8 @@ describe("in two tabs of one person", () => {
         const { here, there, clear } = await pair([offline, stored(51)], []);
         await here.sender.send(channel, "Still mine");
         clear();
-        expect(here.drafts.isKept).toBe(false);
+        // put back at once
+        expect(here.drafts.isKept).toBe(true);
         expect(there.sender.pending(channel)).toHaveLength(1);
         expect(await here.sender.retryAll([here.sender.pending(channel)[0].localId])).toBe(true);
     });

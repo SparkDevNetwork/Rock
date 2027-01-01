@@ -133,7 +133,7 @@ export type DirectMessageLookup = {
 /** What the direct messages reach outside themselves. */
 export type DirectMessageDependencies = {
     /** Where the words for each set of people are kept, with the key they were sent under; for the page alone without it. */
-    drafts?: Pick<Drafts, "of" | "write" | "flush" | "attempt" | "attempts" | "startAttempt" | "settle" | "move" | "isOwn" | "peopleWritten">;
+    drafts?: Pick<Drafts, "of" | "refresh" | "write" | "flush" | "attempt" | "attempts" | "startAttempt" | "settle" | "move" | "isOwn" | "peopleWritten">;
 
     /** The platform's people search. */
     search: (query: string) => Promise<{ ok: true, people: PersonRow[] } | { ok: false, error: ChatError }>;
@@ -1116,9 +1116,12 @@ export function createDirectMessages(dependencies: DirectMessageDependencies): D
 
         retry: async (): Promise<boolean> => {
             const { draft } = state;
-            // Asked of the device first: another tab's newer words may not have been heard of here yet.
-            const isHeld = draft?.status === "failed" && drafts.attempt(peoplePlace(draft.people)) && draft.message;
-            return isHeld ? sendFirst(draft.body) : false;
+            if (draft?.status !== "failed") {
+                return false;
+            }
+            // Another tab's newer words may not have been heard of here yet.
+            drafts.refresh(peoplePlace(draft.people));
+            return drafts.attempt(peoplePlace(draft.people)) && draft.message ? sendFirst(draft.body) : false;
         },
 
         discard: (): void => {

@@ -719,10 +719,10 @@ export function createSender(dependencies: SenderDependencies): Sender {
     const rows = reactive<PendingMessage[]>([]) as PendingMessage[];
     // Every key this session sent under, kept for the session, so any copy of one of its messages settles its send.
     const sentKeys = new Set<string>();
-    dependencies.drafts?.unsent().forEach(restore);
+    dependencies.drafts?.unsent().forEach(saved => restore(saved));
 
-    /** Puts up a message the device holds that did not go, from this page's load or another tab. */
-    function restore(saved: SavedSend): void {
+    /** Puts up a message the device holds that did not go, from before this page or from another tab still open. */
+    function restore(saved: SavedSend, isInOtherTab = false): void {
         const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest } = saved;
         const row: PendingMessage = {
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people,
@@ -736,7 +736,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             // A caption must never travel alone in place of the message the person submitted.
             row.errorCode = attachmentMissingCode;
             row.refusal = { code: attachmentMissingCode, severity: "failed" };
-            row.reason = finalWords("A file didn't finish uploading. Remove it and attach it again.");
+            row.reason = finalWords(isInOtherTab
+                ? "The file is in another tab. Try again there, or remove this and attach it again."
+                : "A file didn't finish uploading. Remove it and attach it again.");
         }
         rows.push(row);
         sentKeys.add(localId);
@@ -933,7 +935,9 @@ export function createSender(dependencies: SenderDependencies): Sender {
             return run();
         };
         const ahead = lines.get(row.channelId);
-        const done = ahead ? ahead.then(start, start) : start();
+        // another tab may have deleted it while it waited
+        const startWaiting = async (): Promise<T | null> => dropIfGone(row) ? null : start();
+        const done = ahead ? ahead.then(startWaiting, startWaiting) : start();
         lines.set(row.channelId, done);
         try {
             return await done;
@@ -1079,7 +1083,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             }
             if (result.error.code === peopleChangedCode && row.people) {
                 // What she wrote meanwhile was for the same people: she has yet to be told of the others.
-                dependencies.drafts?.keepFor(row.channelId, row.people);
+                dependencies.drafts?.keepFor(row);
                 dependencies.media?.keepFor(row.channelId, row.people);
             }
             // Another tab sent or deleted it meanwhile, so nothing here is left to say or give back.
@@ -1406,7 +1410,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
                     dependencies.drafts?.updateSend({ ...saved, status: "failed", errorCode: null }, "remove");
                 }
                 else if (saved.isFailed) {
-                    restore(saved);
+                    restore(saved, true);
                 }
             }
         },

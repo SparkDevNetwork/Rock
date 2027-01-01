@@ -178,12 +178,13 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilA
     }
 
     async function schedule(channel: string): Promise<void> {
-        // pressed again in another tab, an unanswered request goes under its own id
-        drafts?.joinLater(channel);
         const draft = drafts?.of(channel);
-        const later = draft?.later;
+        const { text: pressed = "", later: picked } = draft ?? {};
+        // pressed again in another tab, an unanswered request goes under its own id
+        drafts?.refresh(channel);
+        const later = draft?.later?.asked?.body === pressed ? draft.later : picked;
         const chosen = choice(channel);
-        if (stopped || !drafts || !draft || !later?.sendAt || chosen.saving || !draft.text.trim()) {
+        if (stopped || !drafts || !draft || !later?.sendAt || chosen.saving || !pressed.trim()) {
             return;
         }
 
@@ -194,7 +195,7 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilA
         }
 
         const isRepeat = !!later.asked;
-        const asked = later.asked ?? { id: newLocalId(), body: draft.text };
+        const asked = later.asked ?? { id: newLocalId(), body: pressed };
         if (!asked.id) {
             choices.set(channel, { error: "This browser can't schedule messages." });
             return;
