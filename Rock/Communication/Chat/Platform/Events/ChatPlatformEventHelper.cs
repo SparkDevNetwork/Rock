@@ -83,6 +83,13 @@ namespace Rock.Communication.Chat.Platform.Events
         private const string PointsKind = "chat.points";
 
         /// <summary>
+        /// What is said while a report waits that nobody may be emailed about. It tells nothing of the
+        /// report, since whoever reads it may be who the report is about.
+        /// </summary>
+        internal const string NobodyToAlert = "A chat report is waiting, and no Chat Administrator may be emailed about it. "
+            + "Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.";
+
+        /// <summary>
         /// The type of the block that shows a case, Chat Report Detail.
         /// </summary>
         private static readonly Guid _caseBlockType = new Guid( "9C2742D3-6C2C-4F29-9253-8DB9F17A6A74" );
@@ -1948,8 +1955,14 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.Sent;
             }
 
-            options.Logger.LogInformation( "A chat report alert was not sent: no Chat Administrator may receive it. {EventId}", platformEvent.EventId );
-            return EventOutcome.NotSent;
+            // It waits for somebody who may receive it, or until the case is handled.
+            options.Logger.LogWarning( "A chat report alert has nobody to go to and comes back after its lease: {EventId}.", platformEvent.EventId );
+            if ( report.Problem?.Contains( NobodyToAlert ) != true )
+            {
+                report.AddProblem( NobodyToAlert );
+            }
+
+            return EventOutcome.Failed;
         }
 
         /// <summary>

@@ -67,6 +67,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
         private static readonly TimeSpan EventsJobIsFailingAfter = TimeSpan.FromMinutes( 10 );
 
         /// <summary>
+        /// How far back a run of the events job counts that met a report nobody may be emailed about. The
+        /// platform offers such a report every few minutes and later every hour, and the runs in between
+        /// succeed.
+        /// </summary>
+        private static readonly TimeSpan WaitingReportIsOfferedWithin = TimeSpan.FromMinutes( 75 );
+
+        /// <summary>
         /// Reads everything that needs attention.
         /// </summary>
         /// <param name="configuration">The organization's chat settings.</param>
@@ -99,7 +106,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 SyncJobUrl = UrlOf( syncJob, person ),
 
                 IsEventsJobOff = eventsJob?.IsActive != true,
-                IsEventsJobFailing = IsFailing( eventsJob, now, rockContext ),
+                IsEventsJobFailing = EventsJobFailure( eventsJob, now, rockContext ) != null,
                 EventsJobUrl = UrlOf( eventsJob, person ),
                 MissedEmailProblem = configuration.IsMissedEmailEnabled
                     ? ChatPlatformEventHelper.MissedEmailTemplateProblem( new SystemCommunicationService( rockContext ).Get( templateGuid ) )
@@ -148,14 +155,27 @@ namespace Rock.Communication.Chat.Platform.Configuration
         }
 
         /// <summary>
-        /// Says that the events job fails, or null where it does not.
+        /// Says what is wrong with the events job's work, or null where nothing is.
         /// </summary>
         /// <param name="rockContext">The context read in.</param>
         /// <returns>One sentence, or null.</returns>
         internal static string EventsJobFailure( RockContext rockContext )
         {
-            return IsFailing( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now, rockContext )
-                ? "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why."
+            return EventsJobFailure( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now, rockContext );
+        }
+
+        private static string EventsJobFailure( ServiceJob eventsJob, DateTime now, RockContext rockContext )
+        {
+            if ( IsFailing( eventsJob, now, rockContext ) )
+            {
+                return "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why.";
+            }
+
+            return eventsJob?.IsActive == true
+                && new ServiceJobHistoryService( rockContext )
+                    .GetServiceJobHistory( eventsJob.Id, now - WaitingReportIsOfferedWithin )
+                    .Any( h => h.StatusMessage.Contains( ChatPlatformEventHelper.NobodyToAlert ) )
+                ? ChatPlatformEventHelper.NobodyToAlert
                 : null;
         }
 

@@ -1255,6 +1255,48 @@ namespace Rock.Tests.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// A report that nobody may be emailed about waits and is said once, with nothing of the report in
+        /// it. It goes as soon as somebody may have it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "refused" )]
+        [DataRow( "subject" )]
+        [DataRow( "no address" )]
+        [DataRow( "no administrator" )]
+        public void Alert_ThatNobodyMayReceive_WaitsAndIsSaid( string why )
+        {
+            var ids = new[] { Guid.NewGuid(), Guid.NewGuid() };
+            var claim = Claim( ids.Select( id => Event( id, ReportedPayload(), kind: "chat.reported" ) ).ToArray() );
+            var world = new World { MayReadCases = ( person, rockContext ) => why != "refused" };
+            var ann = world.RockContext.Set<Person>().Single( p => p.Email == "ann@example.org" );
+            if ( why != "no administrator" )
+            {
+                world.AddChatAdministrators( Ann );
+            }
+
+            ann.Email = why == "no address" ? null : ann.Email;
+            world.Platform.CaseAnswer = CaseAnswer( subject: why == "subject" ? Ann : Ted, channel: SmallGroupLeaders );
+            world.Platform.ClaimsInTurn( claim );
+
+            var first = world.Run();
+
+            Assert.AreEqual( 0, world.Sent.Count );
+            Assert.IsTrue( first.IsFailure );
+            Assert.AreEqual( 2, first.Failed );
+            Assert.AreEqual( 0, world.Platform.AckedIds().Length, "nobody will ever hear of it" );
+            Assert.AreEqual( "A chat report is waiting, and no Chat Administrator may be emailed about it. Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.", first.Problem );
+
+            world.AddChatAdministrators( Pete );
+            world.MayReadCases = ( person, rockContext ) => true;
+            world.Platform.ClaimsInTurn( claim );
+            var second = world.Run();
+
+            Assert.AreEqual( 2, world.SentTo( "pete@example.org" ) );
+            Assert.IsNull( second.Problem );
+            Assert.AreEqual( 2, world.Platform.AckedIds().Length );
+        }
+
+        /// <summary>
         /// A case that could not be read is not acknowledged, so the alert comes back after the lease.
         /// </summary>
         [TestMethod]

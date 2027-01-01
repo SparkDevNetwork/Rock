@@ -28,6 +28,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rock.Blocks;
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
+using Rock.Communication.Chat.Platform.Events;
 using Rock.Communication.Chat.Platform.Shipped;
 using Rock.Data;
 using Rock.Model;
@@ -714,6 +715,31 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 Assert.AreEqual( isFailing, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsEventsJobFailing );
                 Assert.AreEqual( isFailing, ChatAttention.EventsJobFailure( new RockContext() ) != null, "the sync job says what the page says" );
+            }
+        }
+
+        /// <summary>
+        /// The job succeeds between two offers of a report that has nobody to go to, so its last run says
+        /// nothing of it. The page and the sync job, which emails, still do until the offers end.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        [DataRow( -61, true )]
+        [DataRow( -80, false )]
+        public void AReportWithNobodyToGoToIsSaidBetweenItsOffers( int offeredAt, bool isSaid )
+        {
+            using ( new ChatDoorScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" );
+                SetEventsJobRuns( rockContext, 0, 0, offeredAt );
+                var jobId = new ServiceJobService( rockContext ).Get( Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ).Id;
+                new ServiceJobHistoryService( rockContext ).Queryable().Single( h => h.ServiceJobId == jobId ).StatusMessage
+                    = new ChatPlatformEventHelper.RunReport { Problem = ChatPlatformEventHelper.NobodyToAlert }.Describe();
+                rockContext.SaveChanges();
+
+                Assert.AreEqual( isSaid, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsEventsJobFailing );
+                Assert.AreEqual( isSaid ? ChatPlatformEventHelper.NobodyToAlert : null, ChatAttention.EventsJobFailure( rockContext ) );
             }
         }
 
