@@ -342,18 +342,28 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
         sidebarJournal?.push({ channelId, last, withdrawnId });
     }
 
-    // A page can reveal a post the room never signalled. Read the masked, merged timeline
-    // once, after the entire page or catch-up, and journal only its newest visible post.
-    function noteTimeline(channelId: string, withdrawnId?: number): void {
+    // A page can reveal a post the room never signalled, and that the one its row stands on is gone,
+    // which a channel's row is told by nothing else. Read the masked, merged timeline once, after the
+    // entire page or catch-up, and journal only its newest visible post. The row walks back only
+    // through a run that holds the withdrawn post. What it walks back to may be one Rock posted in
+    // the reader's name, which is news to them and which no page tells from one they typed, so only
+    // one sent from here passes for typed; any other stays unread until the position passes it.
+    function noteTimeline(channelId: string): void {
         const timeline = timelines.state(channelId);
         if (!timeline.isLoaded || timeline.isBehind) {
             return;
         }
         const messages = timeline.messages;
+        const stoodOn = channels.rowOf(channelId)?.last_message_id ?? null;
+        const withdrawnId = stoodOn !== null && timelines.revisions.withdrawnSince(stoodOn, 0) && messages.some(message => message.id === stoodOn)
+            ? stoodOn
+            : undefined;
         for (let i = messages.length - 1; i >= 0; i--) {
             const message = messages[i];
             if (isChannelPost(message)) {
-                notePost(channelId, { id: message.id, at: message.created_at, isOwn: isOwnMessage(message, personAliasGuid) }, withdrawnId);
+                const isOwn = isOwnMessage(message, personAliasGuid);
+                const byRock = withdrawnId !== undefined && isOwn && !(message.client_key && sender.hasQueued(message.client_key));
+                notePost(channelId, { id: message.id, at: message.created_at, isOwn, byRock }, withdrawnId);
                 return;
             }
         }
@@ -363,11 +373,10 @@ export function createShellLive(dependencies: ShellLiveDependencies): ShellLive 
     }
 
     // A local delete answer and a broadcast both reach the holders after the timeline
-    // has applied the change. Walk back only through a run containing the withdrawn post.
+    // has applied the change.
     timelines.revisions.register(message => blocks.mask(message), (channelId, id, _update, withdrawn) => {
-        if (withdrawn && channels.rowOf(channelId)?.last_message_id === id
-            && timelines.state(channelId).messages.some(message => message.id === id)) {
-            noteTimeline(channelId, id);
+        if (withdrawn && channels.rowOf(channelId)?.last_message_id === id) {
+            noteTimeline(channelId);
         }
     },
     // the sidebar holds no words, and its own read is what tells it a room went
