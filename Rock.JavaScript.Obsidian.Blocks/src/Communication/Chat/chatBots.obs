@@ -10,7 +10,7 @@
          :data-motion="motion"
          :data-panel-open="isPanelShown ? 'true' : 'false'"
          :data-phone="isPhone ? 'true' : 'false'"
-         :data-pane="isPhone ? pane : undefined"
+         :data-pane="isPhone ? shownPane : undefined"
          :data-panel-over="isPanelOver ? 'true' : undefined"
          data-testid="chat-bots">
         <!-- Over every pane, as a phone shows one at a time, so what was refused is in view wherever the reader went. -->
@@ -498,6 +498,9 @@
      */
     const shownBot = computed((): ChatBot | null => detail.value?.bot ?? bots.value.find(one => one.idKey === selectedIdKey.value) ?? null);
 
+    /** The pane a phone shows: with no bots there is no list to show, so the one that says so takes its place. */
+    const shownPane = computed((): PhonePane => bots.value.length === 0 ? "bot" : pane.value);
+
     /** The open bot's draft. */
     const draft = computed((): BotDraft => {
         const idKey = detail.value?.bot.idKey;
@@ -818,24 +821,33 @@
             drafts.startAttempt(place, { ...sent, names: "" });
         }
         postingIdKeys.value = [...postingIdKeys.value, idKey];
-        const answer = await reading.write(idKey, request(idKey)).finally(() => {
+        let answer: BotAnswer<T>;
+        try {
+            answer = await reading.write(idKey, request(idKey));
+            if (answer.isOk) {
+                drafts.settle(place, sent.key);
+                sayNotSent(idKey, null);
+            }
+            else {
+                const canAskAgain = isSchedule && (answer.isUnsure || isRepeat);
+                if (!canAskAgain && !answer.isUnsure) {
+                    drafts.release(place, sent.key);
+                }
+                sayNotSent(idKey, canAskAgain
+                    ? answer.isUnsure ? null : { lead: "", reason: answer.reason }
+                    : { lead: answer.isUnsure ? "" : isSchedule ? "Not scheduled." : null, reason: answer.reason });
+            }
+        }
+        finally {
+            // Only once the words are dealt with: until then they would read as a post whose answer never came.
             postingIdKeys.value = postingIdKeys.value.filter(one => one !== idKey);
             outHere.delete(sent.key);
-        });
+        }
+
         if (!answer.isOk) {
-            const canAskAgain = isSchedule && (answer.isUnsure || isRepeat);
-            if (!canAskAgain && !answer.isUnsure) {
-                drafts.release(place, sent.key);
-            }
-            sayNotSent(idKey, canAskAgain
-                ? answer.isUnsure ? null : { lead: "", reason: answer.reason }
-                : { lead: answer.isUnsure ? "" : isSchedule ? "Not scheduled." : null, reason: answer.reason });
             await readNewest(idKey);
             return null;
         }
-
-        drafts.settle(place, sent.key);
-        sayNotSent(idKey, null);
         return { idKey, value: answer.value };
     }
 
