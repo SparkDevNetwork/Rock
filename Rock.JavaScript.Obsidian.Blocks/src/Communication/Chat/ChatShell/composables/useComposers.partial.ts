@@ -25,7 +25,7 @@ import { computed, Ref, watch } from "vue";
 import { MentionPickerSource } from "../components/mentionPicker.partial.obs";
 import type { ChatShell } from "../shell.partial";
 import { DisplayPiece, PendingMessage, SidebarRow } from "../types.partial";
-import { AttachmentTray, canAttach } from "./useAttachments.partial";
+import { AttachmentTray, canAttach, takeFiles } from "./useAttachments.partial";
 import { ComposerDraft } from "./useDrafts.partial";
 import { quoteKey } from "./useMessageActions.partial";
 import { PanelKind } from "./usePanelsView.partial";
@@ -241,9 +241,7 @@ export function useComposers(dependencies: ComposersDependencies) {
         }
 
         event.preventDefault();
-        if (!shell.value.scheduled.choice(activeChannelId.value ?? "").at) {
-            conversationTray.value.add(Array.from(files));
-        }
+        takeFiles(conversationTray.value, Array.from(files), !!shell.value.scheduled.choice(activeChannelId.value ?? "").at);
     }
 
     /** The reply composer's send: to the thread alone unless its switch also sends it to the conversation. */
