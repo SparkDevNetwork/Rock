@@ -337,7 +337,7 @@ export function wordsBack(rows: PendingMessage[], edits: KeptEdit[], notes: stri
 
 /** What the platform's send answers. */
 export type SendResult =
-    | { ok: true, id: number, createdAt: string, notice?: string | null, pieces?: DisplayPiece[] | null, blocks?: MessageBlock[] | null, attachments?: AttachmentItem[] | null }
+    | { ok: true, id: number, createdAt: string, isDeleted?: boolean, notice?: string | null, pieces?: DisplayPiece[] | null, blocks?: MessageBlock[] | null, attachments?: AttachmentItem[] | null }
     | { ok: false, error: ChatError };
 
 /**
@@ -1140,6 +1140,14 @@ export function createSender(dependencies: SenderDependencies): Sender {
                     copy.notice = result.notice;
                 }
             }
+            return;
+        }
+
+        // Deleted elsewhere since a first try whose answer was lost: nobody is shown it any more,
+        // so its row goes and no message takes its place.
+        if (result.isDeleted) {
+            dependencies.onStored?.(row);
+            landed({ id: result.id, client_key: row.localId });
             return;
         }
 

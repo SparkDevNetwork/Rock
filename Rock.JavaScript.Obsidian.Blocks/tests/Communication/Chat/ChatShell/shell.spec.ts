@@ -4923,6 +4923,87 @@ describe("unsent messages on this device", () => {
         await fresh.shell.stop();
     });
 
+    // The first try was posted and its answer lost, and the person deleted the message on another
+    // device before they pressed Try again here. Its words are gone for everybody, this page too.
+    test.each([
+        ["deleted since", "2026-10-06T10:01:00Z", []],
+        ["standing", null, ["Red folder"]]
+    ])("Try again of a message that was posted after all, %s, settles its row and shows what is left of it", async (_how, deletedAt, shown) => {
+        const h = await started({ signInMark });
+        h.sendRefusals.value = [
+            { status: 503, body: { message: "upstream" } },
+            { status: 200, body: { id: 901, created_at: "2026-10-06T10:00:00Z", deleted_at: deletedAt, notice: null, pieces: null, blocks: null, attachments: null } }
+        ];
+        await h.shell.send("Red folder");
+        const [row] = h.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ status: "failed", body: "Red folder" });
+        h.shell.channels.setSidebar([{ channel_id: channelA, name: channelA, room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10 } as SidebarRow]);
+
+        expect(await h.shell.sender.retryAll([row.localId])).toBe(true);
+        await settle();
+
+        expect(h.sent.map(one => one.args.p_client_key)).toEqual([row.localId, row.localId]);
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        expect(h.shell.timelines.state(channelA).messages.filter(m => m.id === 901).map(m => m.body)).toEqual(shown);
+        // nor does the room's row in the list take a message that is gone for its newest
+        expect(h.shell.channels.rowOf(channelA)?.last_message_id).toBe(deletedAt ? 10 : 901);
+        await h.shell.stop();
+    });
+
+    // A page read before the delete can still be on its way as the answer comes, or come first and
+    // settle the row by itself. The words it carries are gone either way.
+    test.each(["before", "after"])("a page read before the delete and landing %s the answer of Try again leaves none of its words", async when => {
+        const h = await started({ signInMark });
+        const live = topicOf(h, channelTopic(tenant, channelA));
+        live.status?.("SUBSCRIBED");
+        await settle();
+        for (let call = h.history[channelA]?.shift(); call; call = h.history[channelA].shift()) {
+            call.resolve(fakeResponse(200, { ...page(10), rev: 5 }));
+            await settle();
+        }
+        h.sendRefusals.value = [
+            { status: 503, body: { message: "upstream" } },
+            { status: 200, body: { id: 901, created_at: "2026-10-06T10:00:00Z", deleted_at: "2026-10-06T10:01:00Z", notice: null, pieces: null, blocks: null, attachments: null } }
+        ];
+        await h.shell.send("Red folder");
+        const [row] = h.shell.sender.pending(channelA);
+        live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        live.status?.("SUBSCRIBED");
+        await settle();
+        const held = h.history[channelA].splice(0);
+        expect(held).toHaveLength(1);
+        const release = async (): Promise<void> => {
+            const posted = { ...page(901).messages[0], id: 901, person_alias_guid: person, is_own: true, body: "Red folder", client_key: row.localId, created_at: "2026-10-06T10:00:00Z" };
+            held[0].resolve(fakeResponse(200, { ...page(901), messages: [posted], rev: 6 }));
+            await settle();
+            for (let call = h.history[channelA].shift(); call; call = h.history[channelA].shift()) {
+                call.resolve(fakeResponse(200, { ...page(901), messages: [posted], rev: 6 }));
+                await settle();
+            }
+        };
+
+        h.heldSends.value = [];
+        const trying = h.shell.sender.retryAll([row.localId]);
+        await settle();
+        if (when === "before") {
+            await release();
+            expect(h.shell.timelines.state(channelA).messages.filter(m => m.id === 901).map(m => m.body)).toEqual(["Red folder"]);
+        }
+        h.heldSends.value.forEach(answer => answer.resolve());
+        await trying;
+        if (when === "after") {
+            await release();
+        }
+        await settle();
+
+        expect(h.sent).toHaveLength(2);
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        const shown = h.shell.timelines.state(channelA).messages.filter(m => m.id === 901);
+        expect(shown.length).toBeGreaterThan(0);
+        expect(shown.map(m => [m.body, !!m.deleted_at])).toEqual(shown.map(() => [null, true]));
+        await h.shell.stop();
+    });
+
     test("a throw applying the answer makes the row retryable under its original key", async () => {
         const h = await started({ signInMark });
         const problem = new Error("apply answer");
