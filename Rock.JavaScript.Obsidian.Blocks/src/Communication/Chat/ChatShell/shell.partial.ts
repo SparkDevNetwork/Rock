@@ -52,7 +52,7 @@ import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
 import { createMentions, Mentions, MentionsDependencies } from "./composables/useMentions.partial";
 import { createSearch, Search } from "./composables/useSearch.partial";
-import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, Rooms } from "./composables/useRooms.partial";
+import { ChannelFactsResult, createRooms, DirectoryPageResult, DirectoryRequest, factsRow, Rooms, startedRow } from "./composables/useRooms.partial";
 import { createNameBadges, NameBadges } from "./composables/useNameBadges.partial";
 import { createProfile, PersonProfileResult, Profile, ProfileDependencies } from "./composables/useProfile.partial";
 import { createMembers, MemberDoors, Members } from "./composables/useMembers.partial";
@@ -62,7 +62,7 @@ import { createGifs, Gifs } from "./composables/useGifs.partial";
 import { createPresence, Presence } from "./composables/usePresence.partial";
 import { createPageReveal, createRoomOpener, forgetRememberedRooms, OpenOutcome, PageReveal, readRememberedChannel, readRememberedDensity, readRememberedKind, readRememberedStatus, readRememberedStatusShown, rememberedChannelKey, writeRememberedDensity, writeRememberedStatus, writeRememberedStatusShown } from "./pageLoad.partial";
 import { ChannelStore, createChannelStore, ReadSave } from "./stores/channelStore.partial";
-import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PendingMessage, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, TimelineMessage } from "./types.partial";
+import { AppSignOut, ChannelFacts, ChatError, DirectoryPage, DisplayPiece, FindDmAnswer, HistoryPage, MarkReadResult, PendingMessage, PeopleSearchAnswer, PersonProfile, PersonRow, ReactionFavorite, RoomKind, SendAnswer, SidebarRow, TimelineMessage } from "./types.partial";
 import { aiSendArgs, aiSendCall } from "./aiCalls.partial";
 import { revOf } from "./revisions.partial";
 import { AiSession, createShellAi, ShellAi } from "./shellAi.partial";
@@ -505,6 +505,18 @@ export type ChatShell = {
         /** Copies all of them, and lets them go once the clipboard holds them. */
         copy: () => Promise<void>;
         drop: () => void;
+    };
+
+    /** What the list of conversations says of the person's messages that were not sent. */
+    unsent: {
+        /** Whether a row's conversation holds one. */
+        isIn: (channelId: string) => boolean;
+
+        /** The rows the list draws: the conversations listed, and first a stand-in for each one that holds such a message and is not among them. */
+        readonly listed: SidebarRow[];
+
+        /** Whom a stand-in's message is for where they have no conversation, so it opens New message; null for any other row. */
+        peopleOf: (channelId: string) => PersonRow[] | null;
     };
 
     /** A pointer or key press anywhere in the page, the first of which lets it play sounds. */
@@ -1348,7 +1360,9 @@ export function createChatShell(options: ShellOptions): ChatShell {
         tenantId,
         personAliasGuid,
         signInMark: options.signInMark ?? null,
-        window: options.pageTargets.window
+        window: options.pageTargets.window,
+        onKeptFor: (channelId, people) => attachments.keepFor(channelId, people),
+        onUnsent: (place, sends) => sender.follow(place, sends)
     });
 
     /** A send's answer as the sender takes it, its post noted where the room's feed shows it. */
@@ -1459,7 +1473,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 return;
             }
             if (row.people) {
-                drafts.keepFor(row.channelId, row.people);
+                drafts.keepFor(row);
             }
             if (row.errorCode === "authz.leaders_only" && row.attachments) {
                 attachments.restore(place, row.attachments);
@@ -1613,6 +1627,41 @@ export function createChatShell(options: ShellOptions): ChatShell {
         mask: message => blocks.mask(message),
         revisions: timelines.revisions
     });
+
+    // The platform lists a conversation once a message is written in it, and leaves out one the
+    // person hid, so a message not sent there would show nowhere. A room lost to the person, or one
+    // they are out of, gives its words back in a notice instead.
+    const listed = computed((): SidebarRow[] => {
+        if (sender.notSentIn.size === 0 && directMessages.notSent.length === 0) {
+            return channels.listed;
+        }
+
+        const held = new Set(channels.listed.map(row => row.channel_id));
+        const told = new Set([...state.lostRooms, ...unplaced.value.rows.map(row => row.channelId)]);
+        const standIns = [...sender.notSentIn].filter(channelId => !held.has(channelId) && !told.has(channelId)).flatMap((channelId): SidebarRow[] => {
+            const row = channels.rowOf(channelId);
+            if (row?.hidden) {
+                return [row];
+            }
+            const failed = sender.pending(channelId);
+            const people = failed.find(one => one.people)?.people;
+            // a room kept over a reload is asked about as the list lands, so its facts follow
+            const facts = rooms.factsOf(channelId);
+            const last = failed[failed.length - 1];
+            const own = people ? startedRow(channelId, people) : facts && { ...factsRow(facts), ...(facts.name?.trim() ? { title: facts.name } : {}) };
+            return own ? [standInOf(own, draftWords(last.body, last.mentions ?? []))] : [];
+        });
+        const unstarted = directMessages.notSent.map(({ place, people }) => {
+            const { text, mentions } = drafts.of(place);
+            return standInOf(startedRow(place, people), draftWords(text, mentions));
+        });
+        return standIns.length + unstarted.length > 0 ? [...standIns, ...unstarted, ...channels.listed] : channels.listed;
+    });
+
+    /** A row for a conversation the platform does not list, with the words that did not go where its last message would be. */
+    function standInOf(row: SidebarRow, words: string): SidebarRow {
+        return { ...row, is_stand_in: true, preview_line: words.trim() ? `You: ${words.replace(/\s+/g, " ").trim()}` : "" };
+    }
 
     // From the shell's creation, which is the block's mount: the skeleton is drawn and the ceiling runs
     // from here. It draws the look of the room opened last, as nothing else is known yet.
@@ -2200,6 +2249,14 @@ export function createChatShell(options: ShellOptions): ChatShell {
                 }
             },
             drop: () => dropWords()
+        },
+
+        unsent: {
+            isIn: channelId => sender.notSentIn.has(channelId) || directMessages.notSent.some(({ place }) => place === channelId),
+            get listed() {
+                return listed.value;
+            },
+            peopleOf: channelId => directMessages.notSent.find(({ place }) => place === channelId)?.people ?? null
         },
 
         dismissAppSignOut: (): void => {

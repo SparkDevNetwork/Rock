@@ -589,14 +589,15 @@ describe("a send refused for good", () => {
         expect(sender.pending(channel)).toEqual([]);
     });
 
-    // Chat turned off as Send is pressed ends the page, and with it the row that held the words.
+    // Chat turned off as Send is pressed ends the page, and with it the row that held the words. Any
+    // other refusal is of the words, which the next page shows with why and never offers to send.
     test.each([
         ["rpc.chat_off", "failed", 1],
         ["rpc.chat_ended", "failed", 1],
         ["auth.expired", "session", 1],
         ["rpc.bad_body", "failed", 0],
         ["authz.not_member", "permission", 0]
-    ] as const)("%s (%s) leaves the words to a new page %i times", async (code, severity, times) => {
+    ] as const)("%s (%s) leaves the words to a new page to send %i times", async (code, severity, times) => {
         const items = new Map<string, string>();
         const storage: DraftStorage = {
             get length() {
@@ -615,8 +616,16 @@ describe("a send refused for good", () => {
 
         const drafts = page();
         const { sender: next } = await setup([], { drafts, newLocalId });
-        const offered = [drafts.of(quoteKey(channel)).text, ...next.pending(channel).map(row => row.body)];
+        const rows = next.pending(channel);
+        const offered = [drafts.of(quoteKey(channel)).text, ...rows.filter(row => !row.refusal).map(row => row.body)];
         expect(offered.filter(text => text === "see you at six")).toHaveLength(times);
+        expect(rows).toMatchObject([{ body: "see you at six", status: "failed" }]);
+        if (!times) {
+            expect(rows[0]).toMatchObject({ refusal: { code }, errorCode: code, reason: { alone: "No.", canRetry: false } });
+            expect(await next.retryAll([rows[0].localId])).toBe(false);
+            next.discard(rows[0].localId);
+            expect(page().unsent()).toEqual([]);
+        }
         next.stop();
     });
 
@@ -1952,6 +1961,171 @@ describe("one message at a time in each conversation", () => {
     });
 });
 
+describe("in two tabs of one person", () => {
+    const offline = { ok: false as const, error: { code: "rpc.transport", severity: "failed" as const } };
+    const stored = (id: number): SendResult => ({ ok: true, id, createdAt: "2026-07-28T00:00:00Z" });
+    const refusal = { ok: false as const, error: { code: "rpc.bad_body", severity: "failed" as const, text: "That word is off here." } };
+
+    /** Two tabs on one device, each hearing at once of what the other wrote there. */
+    async function pair(here: Array<SendResult | Deferred<SendResult>>, there: Array<SendResult | Deferred<SendResult>>) {
+        const items = new Map<string, string>();
+        const heard: Array<(event: unknown) => void> = [];
+        const tab = async (index: number, answers: Array<SendResult | Deferred<SendResult>>) => {
+            const tell = (key: string | null, newValue: string | null): void => heard.forEach((listener, other) => other !== index && listener({ key, newValue }));
+            const drafts = createDrafts({
+                storage: {
+                    get length() { return items.size; },
+                    key: at => Array.from(items.keys())[at] ?? null,
+                    getItem: key => items.get(key) ?? null,
+                    setItem: (key, value) => {
+                        items.set(key, value);
+                        tell(key, value);
+                    },
+                    removeItem: key => {
+                        if (items.delete(key)) {
+                            tell(key, null);
+                        }
+                    }
+                },
+                tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true }),
+                window: { addEventListener: (type, listener) => void (type === "storage" && (heard[index] = listener)), removeEventListener: () => undefined },
+                onUnsent: (place, sends) => made.sender.follow(place, sends)
+            });
+            const made = await setup(answers, { drafts, newLocalId });
+            return { ...made, drafts };
+        };
+        const tabs = [await tab(0, here), await tab(1, there)];
+        const clear = (): void => {
+            items.clear();
+            heard.forEach(listener => listener({ key: null, newValue: null }));
+        };
+        return { here: tabs[0], there: tabs[1], items, heard, clear };
+    }
+
+    test("a message that fails in one shows in both, and goes from both once either sends it", async () => {
+        const { here, there } = await pair([offline], [stored(51)]);
+        await here.sender.send(channel, "On the bad line");
+        expect(there.sender.pending(channel)).toMatchObject([{ body: "On the bad line", status: "failed" }]);
+        expect(there.sender.notSentIn.has(channel)).toBe(true);
+
+        expect(await there.sender.retryAll([there.sender.pending(channel)[0].localId])).toBe(true);
+
+        expect(there.sent).toEqual(["On the bad line"]);
+        expect([here, there].map(tab => tab.sender.pending(channel).length)).toEqual([0, 0]);
+        expect([here, there].map(tab => tab.sender.notSentIn.has(channel))).toEqual([false, false]);
+    });
+
+    test("one still on its way in the other is not shown as failed", async () => {
+        const answer = deferred<SendResult>();
+        const { here, there } = await pair([answer], []);
+        const sending = here.sender.send(channel, "Hello");
+        expect(there.sender.pending(channel)).toEqual([]);
+        answer.resolve(stored(51));
+        await sending;
+        expect(there.sender.pending(channel)).toEqual([]);
+    });
+
+    test("one deleted in one goes from the other", async () => {
+        const { here, there } = await pair([offline], []);
+        await here.sender.send(channel, "Not after all");
+        there.sender.discard(there.sender.pending(channel)[0].localId);
+        expect(here.sender.pending(channel)).toEqual([]);
+        expect(here.sender.notSentIn.has(channel)).toBe(false);
+    });
+
+    test("Try again sends nothing deleted in the other tab, before this one has heard of it", async () => {
+        const { here, there, heard } = await pair([offline], []);
+        await here.sender.send(channel, "Not after all");
+        const { localId } = here.sender.pending(channel)[0];
+        heard[0] = () => undefined;
+        there.sender.discard(localId);
+
+        expect(await here.sender.retryAll([localId])).toBe(false);
+        expect(here.sent).toEqual(["Not after all"]);
+        expect(here.sender.pending(channel)).toEqual([]);
+    });
+
+    test("one deleted in the other tab while it was tried again does not come back as it fails", async () => {
+        const answer = deferred<SendResult>();
+        const { here, there } = await pair([offline, answer], []);
+        await here.sender.send(channel, "Not after all");
+        const { localId } = here.sender.pending(channel)[0];
+        const trying = here.sender.retryAll([localId]);
+        there.sender.discard(localId);
+        answer.resolve(offline);
+        await trying;
+        expect(here.sender.pending(channel)).toEqual([]);
+        expect(there.sender.pending(channel)).toEqual([]);
+    });
+
+    test("one waiting its turn does not go once the other tab deleted it", async () => {
+        const first = deferred<SendResult>();
+        const { here, there } = await pair([offline, offline, first, stored(52)], []);
+        await here.sender.send(channel, "First");
+        await here.sender.send(channel, "Not after all");
+        const ids = here.sender.pending(channel).map(row => row.localId);
+        const trying = here.sender.retryAll(ids);
+        there.sender.discard(ids[1]);
+        first.resolve(stored(51));
+        await trying;
+        expect(here.sent).toEqual(["First", "Not after all", "First"]);
+        expect([here, there].map(tab => tab.sender.pending(channel))).toEqual([[], []]);
+    });
+
+    test("one waiting its turn goes though the browser no longer lets its storage be read", async () => {
+        const first = deferred<SendResult>();
+        const { here, items } = await pair([first, stored(52)], []);
+        const sending = [here.sender.send(channel, "First"), here.sender.send(channel, "Second")];
+        const get = jest.spyOn(items, "get").mockImplementation(() => {
+            throw new Error("Blocked");
+        });
+        first.resolve(stored(51));
+        await Promise.all(sending);
+        get.mockRestore();
+        expect(here.sent).toEqual(["First", "Second"]);
+    });
+
+    test("one with a file says in the other tab where the file is, and a new page that it has to be attached again", async () => {
+        const { here, there, items } = await pair([offline], []);
+        await here.sender.send(channel, "See this", undefined, undefined, undefined, [{ id: 7, name: "a.png" } as unknown as AttachmentItem]);
+        expect(there.sender.pending(channel)).toMatchObject([{ reason: { alone: "The file is in another tab. Try again there, or remove this and attach it again." } }]);
+        const page = createDrafts({
+            storage: { length: items.size, key: at => Array.from(items.keys())[at] ?? null, getItem: key => items.get(key) ?? null, setItem: () => undefined, removeItem: () => undefined },
+            tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true })
+        });
+        const { sender } = await setup([], { drafts: page });
+        expect(sender.pending(channel)).toMatchObject([{ reason: { alone: "A file didn't finish uploading. Remove it and attach it again." } }]);
+    });
+
+    test("one refused for good as the other tab tries it again says why in both", async () => {
+        const { here, there } = await pair([offline], [refusal]);
+        await here.sender.send(channel, "A listed word");
+        await there.sender.retryAll([there.sender.pending(channel)[0].localId]);
+        expect([here, there].map(tab => tab.sender.pending(channel)[0].reason?.alone)).toEqual([refusal.error.text, refusal.error.text]);
+    });
+
+    test("one that landed though its answer was lost goes from both", async () => {
+        const answer = deferred<SendResult>();
+        const { here, there } = await pair([answer], []);
+        const sending = here.sender.send(channel, "Hello");
+        const [saved] = here.drafts.unsent();
+        there.sender.landed({ id: 51, client_key: saved.localId });
+        answer.resolve(offline);
+        await sending;
+        expect([here, there].map(tab => tab.sender.pending(channel).length)).toEqual([0, 0]);
+    });
+
+    test("storage emptied under them deletes no words: the rows stay and can go", async () => {
+        const { here, there, clear } = await pair([offline, stored(51)], []);
+        await here.sender.send(channel, "Still mine");
+        clear();
+        // put back at once
+        expect(here.drafts.isKept).toBe(true);
+        expect(there.sender.pending(channel)).toHaveLength(1);
+        expect(await here.sender.retryAll([here.sender.pending(channel)[0].localId])).toBe(true);
+    });
+});
+
 // A failure is news once, when its try ends: the strip that holds that message then says it, and
 // none says it again as the person moves between places.
 describe("lastFailure", () => {
@@ -2518,6 +2692,33 @@ describe("a row written after one that names its people", () => {
         await sender.send(channel, "Three");
 
         expect(asked).toEqual([["One", [ben]], ["Two", [ben]], ["Three", undefined]]);
+    });
+
+    // The row is on the device, so a send from another tab of the same person asks there.
+    test.each(["in its conversation", "in a thread of it"])("names them too when it is sent from another tab, %s", async where => {
+        const held = new Map<string, string>();
+        const storage: DraftStorage = {
+            get length() { return held.size; },
+            key: index => Array.from(held.keys())[index] ?? null,
+            getItem: key => held.get(key) ?? null,
+            setItem: (key, value) => void held.set(key, value),
+            removeItem: key => void held.delete(key)
+        };
+        const page = (): Drafts => createDrafts({ storage, tenantId: "tenant", personAliasGuid: me, signInMark: () => ({ owner: me, kept: true }) });
+        const asked: unknown[] = [];
+        const other = await setup([], { drafts: page(), newLocalId, send: async (...args) => {
+            asked.push(args[7]);
+            return stored(2);
+        } });
+        expect(other.sender.peopleFor(channel)).toBeUndefined();
+        const { sender } = await setup([lost], { drafts: page() });
+        await sender.send(channel, "One", { localId: "b0000000-0000-4000-8000-000000000001", isLast: true, people: [ben] });
+
+        // what a time is asked for with, which cannot name people
+        expect(other.sender.peopleFor(channel)).toEqual([ben]);
+        await other.sender.send(channel, "Two", undefined, where === "in a thread of it" ? { parentId: 7, isShownInChannel: false } : undefined);
+
+        expect(asked).toEqual([[ben]]);
     });
 
     test("names nobody in another conversation", async () => {

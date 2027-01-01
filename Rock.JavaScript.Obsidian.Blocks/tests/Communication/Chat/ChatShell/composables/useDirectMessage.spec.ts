@@ -1929,6 +1929,7 @@ describe("words another tab writes to the people a first message is on its way t
 
         tell();
         expect(there.attempt(place)).toBeUndefined();
+        there.refresh(place);
         expect(there.of(place).text).toBe(words);
         expect(held).toEqual([]);
         expect(sends(calls)).toEqual(posted.map(body => `send ${created} ${body}`));
@@ -1947,10 +1948,8 @@ describe("words another tab writes to the people a first message is on its way t
         there.flush();
         expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, true]);
 
-        // words that come back unsent behind another tab's are taken by neither
+        // words that come back unsent behind another tab's are on the device at once, and taken by neither
         here.append(place, "at six");
-        expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, true]);
-        here.flush();
         expect([here.isOwn(place), there.isOwn(place)]).toEqual([false, false]);
         expect(reload().isOwn(place)).toBe(true);
 
@@ -1964,6 +1963,9 @@ describe("words another tab writes to the people a first message is on its way t
         here.write(place, "see you");
         here.flush();
         held.forEach((value, key) => {
+            if (!key.endsWith(place)) {
+                return;
+            }
             const { stamp, ...old } = JSON.parse(value);
             expect(stamp).toEqual(expect.any(String));
             held.set(key, JSON.stringify(old));

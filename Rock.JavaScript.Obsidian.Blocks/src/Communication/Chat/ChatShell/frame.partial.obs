@@ -57,7 +57,7 @@
                  :aria-hidden="isSidebarHidden ? 'true' : undefined"
                  :inert="isSidebarHidden || undefined"
                  :style="isSidebarGone ? goneStyle : undefined">
-                <ChannelSidebar :rows="shell.channels.listed"
+                <ChannelSidebar :rows="shell.unsent.listed"
                                 :activeChannelId="shell.state.activeChannelId"
                                 :isActiveHeld="shell.isReadHeld(shell.state.activeChannelId)"
                                 :isActiveHidden="shell.state.hiddenPanes.conversation"
@@ -81,8 +81,9 @@
                                 :isCompact="shell.prefs.state.sidebar.sidebar_density === 'compact'"
                                 :searchPeople="shell.directMessages.search"
                                 :isWritten="shell.drafts.isWritten"
+                                :isNotSent="shell.unsent.isIn"
                                 @activity="onListPanel('activity')"
-                                @select="onSelect"
+                                @select="onRow"
                                 @status="onStatusChoice"
                                 @newMessage="openMainView('newdm')"
                                 @browse="openMainView('directory')"
@@ -272,6 +273,14 @@
                               @emojiChosen="onEmojiChosen"
                               @overLimit="onOverLimit"
                               @animationend="onComposerAnimationEnd">
+                        <template v-if="repliesOutOfSight.length" #strip>
+                            <InlineNotice class="chat-composer-note" data-testid="replies-not-sent"
+                                          :note="{ kind: 'error', text: repliesNotSent }">
+                                <template #end>
+                                    <Button kind="ghost" size="sm" data-testid="replies-not-sent-open" @click="onOpenThread({ rootId: repliesOutOfSight[0].parentId!, messageId: null })">Open thread</Button>
+                                </template>
+                            </InlineNotice>
+                        </template>
                         <template v-if="line" #scheduleNotice>
                             <InlineNotice class="chat-composer-note" data-testid="scheduled-line"
                                           :note="{ kind: line.kind, text: line.lead + line.when + line.tail, icon: line.kind === 'info' ? 'clock' : 'alert' }">
@@ -1890,7 +1899,7 @@
     };
 
     const {
-        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
+        conversationTray, threadTray, conversationDraft, threadDraft, openingDraft, isAttachOffered, conversationSends, conversationFailure, repliesOutOfSight, threadSends, threadFailure, threadComposerKey, conversationTyping, threadTyping,
         onMentionQuery, onComposerFocus, onDraftText, onDraftAlsoSent, onDraftMention, onConversationDragOver, onConversationDrop,
         onSendReply, onEmojiPickerOpen, onEmojiChosen, onRetry, onRetryFailed, onDiscardFailed, mentionSourceFor
     } = useComposers({ shell, activeChannelId, activeRow, isJoinBarShown, isBoxTaken: () => aiPlace.value === "conversation", refuseFiles: refuseAiFiles, drawnThread, panelKind, isPanelHidden, conversationQuoteKey, threadQuoteKey });
@@ -1937,6 +1946,11 @@
             unavailable: scheduleBlock(!!tray?.files.length, !!tray?.gif, !!conversationQuote.value)
         };
     });
+    const repliesNotSent = computed((): string => {
+        const count = repliesOutOfSight.value.length;
+        return count > 1 ? `${count} thread replies weren't sent` : "Your thread reply wasn't sent";
+    });
+
     const line = computed(() => {
         const state = shell.value.scheduled.state;
         return scheduledLine(state.rows, activeChannelId.value ?? "", scheduleNow(), scheduleChoice.value.at);
@@ -2087,6 +2101,15 @@
         if (activeChannelId.value) {
             void shell.value.rooms.join(activeChannelId.value);
         }
+    }
+
+    /**
+     * A row of the list was pressed: its conversation opens, or for people with none, whose first
+     * message was not sent, New message with them chosen and the words in its box.
+     */
+    function onRow(channelId: string): void {
+        const people = shell.value.unsent.peopleOf(channelId);
+        void (people ? openMainView("newdm", people) : onSelect(channelId));
     }
 
     /**

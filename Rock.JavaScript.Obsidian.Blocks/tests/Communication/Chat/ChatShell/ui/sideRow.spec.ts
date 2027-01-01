@@ -44,6 +44,7 @@ function selectorsOf(path: string): string[] {
 const slots = {
     face: "<span data-testid='face'>A</span>",
     marks: "<span data-testid='mark'>m</span>",
+    state: "<span data-testid='state'>s</span>",
     end: "<span data-testid='end'>2</span>",
     default: "<span data-testid='words'>, unread</span>"
 };
@@ -74,7 +75,7 @@ describe("the sidebar row", () => {
         expect(sub.get("[data-testid='row-preview']").text()).toBe("See you Sunday");
         expect(sub.get(".chat-row-end [data-testid='end']").exists()).toBe(true);
 
-        const order = ["face", "row-name", "mark", "row-time", "row-preview", "end", "words"].map(id => wrapper!.get(`[data-testid='${id}']`).element);
+        const order = ["face", "row-name", "mark", "state", "row-time", "row-preview", "end", "words"].map(id => wrapper!.get(`[data-testid='${id}']`).element);
         for (let i = 1; i < order.length; i++) {
             expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         }
@@ -90,6 +91,11 @@ describe("the sidebar row", () => {
         expect(wrapper.get("[data-testid='row-preview']").text()).toBe("");
     });
 
+    // a first message not sent has no time, and its mark ends where the times below it do
+    test("keeps no gap for a time it does not have", () => {
+        expect(ruleOf(styleOf("sideRow.partial.obs"), ".chat-row-time:empty")).toMatch(/display:\s*none/);
+    });
+
     test("draws one line, its name and marks, with its end only when given one", () => {
         wrapper = mount(SideRow, { props: { name: "Worship Team", isOneLine: true }, slots });
 
@@ -100,7 +106,9 @@ describe("the sidebar row", () => {
         const title = wrapper.get(".chat-row-title");
         expect(title.element.children[0].getAttribute("data-testid")).toBe("row-name");
         expect(title.find("[data-testid='mark']").exists()).toBe(true);
-        expect(wrapper.get(".chat-row-title + .chat-row-end [data-testid='end']").exists()).toBe(true);
+        // what needs the reader is at the row's right edge, not beside the name
+        expect(wrapper.get(".chat-row-title + [data-testid='state'] + .chat-row-end [data-testid='end']").exists()).toBe(true);
+        expect(ruleOf(styleOf("sideRow.partial.obs"), ".chat-row.is-cs .chat-row-end:empty")).toMatch(/display:\s*none/);
 
         wrapper.unmount();
         wrapper = mount(SideRow, { props: { name: "Browse channels", isOneLine: true } });

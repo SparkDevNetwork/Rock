@@ -462,6 +462,17 @@ export function startedRow(channelId: string, people: ChatPerson[], facts?: Chan
 }
 
 /**
+ * A row for a room the sidebar holds none for, from what chat_get_channel answered about it.
+ *
+ * @param facts The room's facts.
+ *
+ * @returns The row.
+ */
+export function factsRow(facts: ChannelFacts): SidebarRow {
+    return facts.channel_type === "dm" ? startedRow(facts.channel_id, facts.people, facts) : previewRow(facts);
+}
+
+/**
  * Creates the rooms.
  *
  * @param dependencies What the rooms reach outside themselves.
@@ -666,7 +677,7 @@ export function createRooms(dependencies: RoomsDependencies): Rooms {
         const isPreview = channels.previewChannelId === channelId;
         const isDirect = result.facts.channel_type === "dm";
         if (dependencies.activeChannelId() === channelId && (isPreview || (!held && (!result.facts.is_member || isDirect)))) {
-            channels.setPreview(isDirect ? startedRow(channelId, result.facts.people, result.facts) : previewRow(result.facts));
+            channels.setPreview(factsRow(result.facts));
         }
         membershipRead(channelId);
     }

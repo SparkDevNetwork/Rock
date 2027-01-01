@@ -31,9 +31,13 @@
 //
 // Two tabs of the same person share the device's drafts. Each tab hears the other's writes and
 // shows them in any box not being typed in, so a draft sent in one is never left to send again
-// in the other, and the bound on how many are kept is counted from what the device holds.
+// in the other. Every change is made to what the device holds that moment, heard of or not, so neither
+// tab's words are lost; what a full device would not take is made again, over what it holds by then.
+// The messages that did not go are the device's too, those refused for good among them: one that fails
+// in a tab shows in every tab, and one sent or deleted in a tab goes from every tab.
 import { reactive, ref, shallowReactive } from "vue";
 import { DisplayPiece, PendingMessage, PersonRow } from "../types.partial";
+import { closedGateOf } from "../errors.partial";
 import { mentionKey, tokenPattern } from "../messageCopy.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
@@ -72,8 +76,8 @@ export type ComposerDraft = {
 /** The channel a bot's words were written for, and the time chosen for them on the organization's clock. */
 export type DraftPlan = { channelId: string | null, at: string | null };
 
-/** One send of a New message's words: its key, the words it stands for, the place of the people it was to, and their names. */
-export type Attempt = { key: string, body: string, to: string, names: string };
+/** One send of a New message's words: its key, the words it stands for, the place of the people it was to, their names, and the people themselves, for a list that has no row for them. */
+export type Attempt = { key: string, body: string, to: string, names: string, people?: PersonRow[] };
 
 /** The part of the browser's storage drafts use, every call of which may throw. */
 export type DraftStorage = {
@@ -102,6 +106,12 @@ export type DraftsDependencies = {
     window?: { addEventListener: (type: string, listener: (event: unknown) => void) => void, removeEventListener: (type: string, listener: (event: unknown) => void) => void };
 
     now?: () => number;
+
+    /** Another tab's message was refused because others had joined: what this tab holds for that conversation beside its words is for these people. */
+    onKeptFor?: (channelId: string, people: PersonRow[]) => void;
+
+    /** Another tab changed what the device holds of a place: the messages there that have not gone, all of them. */
+    onUnsent?: (place: string, sends: SavedSend[]) => void;
 };
 
 /**
@@ -112,20 +122,37 @@ export type DraftsDependencies = {
  */
 type Writer = "here" | "kept" | "returned";
 
-/** Only the person's own words and the fields needed to retry them. */
-type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest"> & {
+/** Only the person's own words, the fields needed to retry them, and what a refusal for good said. */
+export type SavedSend = Pick<PendingMessage, "localId" | "channelId" | "body" | "parentId" | "isShownInChannel" | "quotedMessageId" | "quoteKind" | "mentions" | "people" | "isGuest" | "refusal" | "anchorAt"> & {
     at: number;
     hadMedia: boolean;
+
+    /** Its last try failed. Without it the send may still be on its way in another tab. */
+    isFailed?: boolean;
+
+    /** Whether it was refused because others had joined, which the person's other tabs hear of before it goes. Said from the start, so a full device has room for the answer. */
+    isPeopleChanged?: boolean;
 };
 
 type SendAction = "submit" | "keep" | "remove";
+
+/** What naming people again needs of them, and drawing them. */
+function savedPeople(people: PersonRow[]): PersonRow[] {
+    return people.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
+}
 
 /** Keep the retry arguments, never the quote preview, file links or a GIF's token. */
 function savedSend(row: PendingMessage, at: number): SavedSend {
     const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, isGuest } = row;
     const mentions = row.mentions?.map(({ type, text, all, person_alias_guid }) => ({ type, text, all, person_alias_guid }));
-    const people = row.people?.map(({ person_alias_guid, nick_name, last_name, avatar_url }) => ({ person_alias_guid, nick_name, last_name, avatar_url }));
-    return { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
+    const people = row.people && savedPeople(row.people);
+    const saved = { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest, at, hadMedia: !!row.attachments?.length };
+    if (row.status !== "failed") {
+        return saved;
+    }
+    // An ended session or a closed chat refused the page, not the words, which the next page may send.
+    const refusal = row.refusal && row.refusal.severity !== "session" && closedGateOf(row.refusal.code) === null ? row.refusal : undefined;
+    return { ...saved, isFailed: true, refusal, anchorAt: refusal && row.anchorAt };
 }
 
 /** The drafts a shell holds. */
@@ -145,7 +172,7 @@ export type Drafts = {
     /** The unanswered send of a place's words as they are now, on the device where it keeps them, whichever tab made or ended it. */
     attempt: (place: string) => Attempt | undefined;
 
-    /** The unanswered sends whose words are still as they were sent. */
+    /** The unanswered sends to people whose words still wait, changed since or not. */
     attempts: () => Attempt[];
 
     /** Puts a send's key with its place's words, at once, before it leaves. */
@@ -175,14 +202,17 @@ export type Drafts = {
     /** The people whose waiting words are this page's own, by alias in lower case, each set of them once. */
     peopleWritten: () => string[][];
 
-    /** Move words out of the box, keep a separate direct message, or retire one key. */
+    /** Move words out of the box, keep a separate direct message or how one failed, or retire one key. */
     updateSend: (row: PendingMessage, action: SendAction) => void;
 
-    /** Whether a send is still this tab's to end: false once another tab took it off the device. */
+    /** Whether a send still waits: false once another tab sent or deleted it, which took it off the device. */
     holdsSend: (row: PendingMessage) => boolean;
 
-    /** What stands in a conversation's boxes was written for these people, and stays theirs until it is sent or deleted. */
-    keepFor: (channelId: string, people: PersonRow[]) => void;
+    /** What stands in the boxes of a refused message's conversation was written for its people, and stays theirs until it is sent or deleted. */
+    keepFor: (row: PendingMessage) => void;
+
+    /** The people that what waits on the device for a conversation is for, whichever tab wrote it, or undefined where nothing there names any. */
+    peopleWaiting: (channelId: string, parentId?: number) => PersonRow[] | undefined;
 
     /** Forget drafts no longer owned by the current login. */
     checkOwner: () => void;
@@ -193,8 +223,8 @@ export type Drafts = {
     /** Keep the choice with the draft before a request can leave the page. */
     setLater: (place: string, later: ComposerDraft["later"]) => void;
 
-    /** Takes as its own the request another tab has out for the same words, which a storage event may still be bringing. */
-    joinLater: (place: string) => void;
+    /** Shows a place as the device has it now, which a storage event may still be bringing. */
+    refresh: (place: string) => void;
 
     /** Resolve only the request still held here and on this device. */
     finishLater(place: string, id: string, outcome: "accepted" | "refused" | "stop"): void;
@@ -221,7 +251,7 @@ export type Drafts = {
     stop: () => void;
 };
 
-/** A draft as the device keeps it. */
+/** A place's record, as the device keeps it. */
 type StoredDraft = Omit<ComposerDraft, "isAlsoSent"> & {
     unsent?: SavedSend[];
 
@@ -230,6 +260,24 @@ type StoredDraft = Omit<ComposerDraft, "isAlsoSent"> & {
 
     /** When it was last written, in milliseconds. */
     at: number;
+};
+
+/** One change to a place's record, made to whatever stands there, and whose words it leaves. None said, whoever's they were. */
+type Edit = (record: StoredDraft) => Writer | void;
+
+/** A place's box in this page. */
+type DraftBox = {
+    /** What it shows; reactive, so the box follows it. */
+    draft: ComposerDraft;
+
+    /** The record this page last knew the device to hold. */
+    seen: StoredDraft;
+
+    /** The words typing began from, until what was typed is written. */
+    from?: string;
+
+    /** The changes the device would not take, made again over what it holds at the next write. */
+    edits: Edit[];
 };
 
 // #endregion Types
@@ -245,6 +293,9 @@ const keptAtMost = 50;
 
 /** Every draft's storage key starts with this, so a sign-out can find them all. */
 const draftPrefix = "rock-chat:draft:";
+
+/** The key of a person's mark starts with this, which no page of an earlier version clears as a draft it does not know. */
+const markPrefix = "rock-chat:draft-mark:";
 
 /** A New message's place starts with this, so it is never taken for a conversation's. */
 const peoplePrefix = "people:";
@@ -266,8 +317,8 @@ function isSamePlan(one: DraftPlan | undefined, other: DraftPlan | undefined): b
  * Where a box's words go once the device's are taken: theirs, with words there. An empty place on
  * the device holds none, so the box keeps its channel, and its time unless that went with words.
  */
-function planAfter(draft: ComposerDraft, saved: Pick<ComposerDraft, "text" | "plan"> | null): DraftPlan | undefined {
-    if (saved?.text.trim()) {
+function planAfter(draft: ComposerDraft, saved: StoredDraft): DraftPlan | undefined {
+    if (saved.text.trim() || saved.plan) {
         return saved.plan;
     }
 
@@ -285,8 +336,37 @@ export function peoplePlace(people: ReadonlyArray<Pick<PersonRow, "person_alias_
     return peoplePrefix + people.map(person => person.person_alias_guid.toLowerCase()).sort().join(",");
 }
 
+function noRecord(): StoredDraft {
+    return { text: "", mentions: [], at: 0 };
+}
+
+/** The chips of both, each person's once, as the first has it. */
+function named(ours: DisplayPiece[], theirs: DisplayPiece[]): DisplayPiece[] {
+    const keys = new Set(ours.map(mentionKey));
+    return [...ours, ...theirs.filter(piece => !keys.has(mentionKey(piece)))];
+}
+
 export function joined(...parts: string[]): string {
     return parts.filter(part => part.trim() !== "").join("\n\n");
+}
+
+/** What words say past others they began with, or all of them where they began otherwise. */
+function beyond(text: string, start: string): string {
+    return text === start ? "" : start.trim() && text.startsWith(`${start}\n\n`) ? text.slice(start.length + 2) : text;
+}
+
+/** This tab's words and another's written since the two last agreed, every word of both and each once. */
+function together(ours: string, theirs: string, agreed: string): string {
+    if (ours === agreed) {
+        return theirs;
+    }
+    const more = beyond(theirs, agreed);
+    // From the same words, one that only typed on holds the other's. From nothing, words that begin alike are still two.
+    const holds = (one: string, other: string): boolean => one === other || one.startsWith(agreed.trim() ? other : `${other}\n\n`);
+    if (!ours.trim() || holds(more, ours)) {
+        return more;
+    }
+    return holds(ours, more) ? ours : joined(ours, more);
 }
 
 /**
@@ -304,10 +384,12 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const tenantPrefix = `${draftPrefix}${dependencies.tenantId.toLowerCase()}:`;
     const person = dependencies.personAliasGuid.toLowerCase();
     const personPrefix = `${tenantPrefix}${person}:`;
+    /** Written with the first draft, so a page can tell a draft deleted in another tab from storage emptied under them both. It goes with the person's drafts. */
+    const markKey = markPrefix + person;
     const ownsDrafts = (): boolean => dependencies.signInMark?.()?.owner === person;
 
-    /** Each place's draft, once asked for or written; each one reactive, so its box follows it. */
-    const drafts = new Map<string, ComposerDraft>();
+    /** Each place's box, once asked for or written. */
+    const boxes = new Map<string, DraftBox>();
 
     /**
      * The places holding words, those not opened yet included. A row asks of its own place alone and
@@ -326,48 +408,21 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     /** Where each unanswered send's words were, by its key, so a message landing is matched without reading the device. */
     const attemptPlaces = new Map<string, string>();
 
-    /** The places changed since the last write to the device. */
-    const waiting = new Map<string, Writer>();
+    /** The refusals for people who had joined that this tab made or was told of, by the send's key. */
+    const peopleChanges = new Set<string>();
 
-    /** The places whose words a full device would not take, each tried again at the next write. */
-    const unkept = new Set<string>();
-
-    /** The sends it would not take, by key, until each has gone or been deleted. */
-    const unkeptSends = new Set<string>();
-
-    /** The sends that ended while a full device would not take their removal, so its older record brings none back here. */
-    const ended = new Set<string>();
+    /** The mark the device's storage had when last looked at. Another there, or none, says it was emptied since. */
+    let storageMark = "";
 
     let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
-    function checkOwner(): void {
-        const owner = dependencies.signInMark?.()?.owner;
-        if (storage) {
-            const keep = owner && `${tenantPrefix}${owner}:`;
-            keysStartingWith(draftPrefix).filter(key => !keep || !key.startsWith(keep)).forEach(remove);
-        }
-        if (dependencies.signInMark && owner !== person) {
-            waiting.clear();
-            unkept.clear();
-            unkeptSends.clear();
-            drafts.forEach((draft, place) => {
-                draft.text = "";
-                draft.mentions = [];
-                draft.later = undefined;
-                draft.attempt = undefined;
-                draft.people = undefined;
-                draft.plan = undefined;
-                noteWords(place, "");
-            });
-            written.clear();
-            found.clear();
-            hasWords.value = false;
-        }
-    }
     checkOwner();
-    for (const key of keysStartingWith(personPrefix + peoplePrefix)) {
-        const place = key.slice(personPrefix.length);
-        found.set(place, stampAt(place));
+    noteEmptied();
+    for (const place of devicePlaces(peoplePrefix)) {
+        const record = storedAt(place);
+        if (record) {
+            found.set(place, stampOf(record));
+        }
     }
 
     dependencies.window?.addEventListener("pagehide", writeWaiting);
@@ -376,6 +431,24 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     dependencies.window?.addEventListener("storage", onStorage);
 
     // #region Functions
+
+    function checkOwner(): void {
+        const owner = dependencies.signInMark?.()?.owner;
+        if (storage) {
+            const keep = owner && `${tenantPrefix}${owner}:`;
+            keysStartingWith(draftPrefix).filter(key => !keep || !key.startsWith(keep)).forEach(remove);
+            keysStartingWith(markPrefix).filter(key => !owner || key !== markPrefix + owner).forEach(remove);
+        }
+        if (dependencies.signInMark && owner !== person) {
+            boxes.forEach(box => {
+                Object.assign(box, { seen: noRecord(), from: undefined, edits: [] });
+                Object.assign(box.draft, { text: "", mentions: [], later: undefined, attempt: undefined, people: undefined, plan: undefined });
+            });
+            written.clear();
+            found.clear();
+            hasWords.value = false;
+        }
+    }
 
     /** Every change of a place's words comes here. */
     function noteWords(place: string, text: string): void {
@@ -399,13 +472,13 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
 
         isDeviceCounted = true;
-        storedDrafts().forEach((draft, key) => {
-            const place = key.slice(personPrefix.length);
-            noteAttempt(draft.attempt);
-            if (!drafts.has(place)) {
-                noteWords(place, draft.text);
+        for (const place of devicePlaces()) {
+            const record = storedAt(place);
+            noteAttempt(record?.attempt);
+            if (!boxes.has(place)) {
+                noteWords(place, record?.text ?? "");
             }
-        });
+        }
     }
 
     function noteAttempt(attempt: Attempt | undefined): void {
@@ -414,19 +487,262 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
     }
 
-    /** A place's draft with what the device says of it now, which a storage event may still be bringing. Words changed here since are newer. */
-    function latest(place: string): ComposerDraft {
-        const draft = draftOf(place);
-        if (storage && !unkept.has(place)) {
-            const saved = read(place);
-            draft.attempt = saved.attempt;
-            draft.people = saved.people;
-            if (!waiting.has(place)) {
-                Object.assign(draft, { plan: planAfter(draft, saved), text: saved.text, mentions: saved.mentions, later: saved.later });
-                noteWords(place, draft.text);
+    function boxOf(place: string): DraftBox {
+        let box = boxes.get(place);
+        if (!box) {
+            box = { draft: reactive({ text: "", mentions: [], isAlsoSent: false }), seen: storedAt(place) ?? noRecord(), edits: [] };
+            boxes.set(place, box);
+            show(place, box, box.seen);
+        }
+        return box;
+    }
+
+    /** Draws a place's record in its box, touching only what changed. */
+    function show(place: string, { draft }: DraftBox, record: StoredDraft): void {
+        const { text, later, attempt, people } = record;
+        const next = { plan: planAfter(draft, record), text, mentions: named(draft.mentions, record.mentions), later, attempt, people };
+        for (const [part, value] of Object.entries(next)) {
+            if (JSON.stringify(draft[part as keyof ComposerDraft]) !== JSON.stringify(value)) {
+                Object.assign(draft, { [part]: value });
             }
         }
-        return draft;
+        noteAttempt(attempt);
+        noteWords(place, text);
+        if (later?.asked && confirmed.has(later.asked.id)) {
+            finishLater(place, later.asked.id, "accepted");
+        }
+    }
+
+    /** The changes made here that the device has not got: those it had no room for, and what was typed since. */
+    function editsOf(place: string): Edit[] {
+        const box = boxes.get(place);
+        if (!box || box.from === undefined) {
+            return box?.edits ?? [];
+        }
+        const { from, draft } = box;
+        const typed = { ...draft };
+        return [...box.edits, record => type(record, from, typed)];
+    }
+
+    /** A place's record with this page's changes made to it, over what the device holds this moment, whether or not that was heard of. */
+    function latest(place: string, ...more: Edit[]): StoredDraft {
+        noteEmptied();
+        return edited(place, [...editsOf(place), ...more]);
+    }
+
+    function edited(place: string, edits: Edit[]): StoredDraft {
+        const record = canStore() ? storedAt(place) ?? noRecord() : { ...boxes.get(place)?.seen ?? noRecord() };
+        for (const edit of edits) {
+            const stamp = record.text.trim() ? stampOf(record) : "";
+            const writer = edit(record) ?? "kept";
+            if (!record.text.trim()) {
+                Object.assign(record, { attempt: undefined, people: undefined });
+            }
+            else if (stamp && (writer === "kept" || writer === "returned" && isOwnStamp(place, stamp))) {
+                record.stamp = stamp;
+            }
+            else {
+                record.stamp = `${stamp && writer === "returned" ? "nobody:" : ""}${page}${++writes}`;
+            }
+        }
+        record.unsent = record.unsent?.length ? record.unsent : undefined;
+        // a chip deleted from the box is not kept
+        record.mentions = named(boxes.get(place)?.draft.mentions ?? [], record.mentions).filter(piece => isNamedIn(record, piece));
+        return record;
+    }
+
+    /** The one way a place changes: on its latest record, which is then written and shown. */
+    function change(place: string, ...more: Edit[]): void {
+        const box = boxOf(place);
+        const record = latest(place, ...more);
+        const edits = [...editsOf(place), ...more];
+        box.from = undefined;
+        if (canStore()) {
+            put(place, box, record, edits);
+        }
+        else if (storage) {
+            box.edits = edits;
+        }
+        else {
+            box.seen = record;
+        }
+        show(place, box, record);
+    }
+
+    /** Writes a record. What a full device would not take waits with its box, to be made again over what the device holds then. */
+    function put(place: string, box: DraftBox, record: StoredDraft, edits: Edit[]): void {
+        const held = storedAt(place);
+        box.edits = [];
+        if (!store(place, record, held)) {
+            const isHeld = ({ localId }: SavedSend): boolean => !!held?.unsent?.some(send => send.localId === localId);
+            const added = record.unsent?.filter(send => !isHeld(send)) ?? [];
+            const rest = { ...record, unsent: record.unsent?.filter(isHeld) };
+            // Whether the record there offers words sent, deleted or meant for elsewhere. Offered twice they can be
+            // deleted, and gone they cannot be had back, so one that holds another message stays.
+            const isStale = !!held && !rest.unsent?.length && (added.length > 0 || !!held.unsent?.length || !record.text.trim()
+                || held.attempt?.key !== record.attempt?.key || held.later?.asked?.id !== record.later?.asked?.id || !isSamePlan(held.plan, record.plan));
+            if (added.length && store(place, rest, held)) {
+                box.edits = [restored({ ...noRecord(), unsent: added })];
+            }
+            else if (record.people && held?.text.trim() && !held.people) {
+                // Words for some people alone are there with their people, or not at all.
+                store(place, { ...noRecord(), unsent: rest.unsent }, held);
+                box.edits = [restored({ ...record, unsent: added })];
+            }
+            else if (isStale) {
+                // Some browsers count the old record against the new one until it is gone.
+                remove(personPrefix + place);
+                box.edits = store(place, record, null) ? [] : [restored(store(place, rest, null) ? { ...noRecord(), unsent: added } : record)];
+            }
+            else {
+                box.edits = edits;
+            }
+        }
+        box.seen = box.edits.length ? storedAt(place) ?? noRecord() : record;
+        // What did not fit may, now that there is room.
+        if (Array.from(boxes.values()).some(other => other.edits.length) && JSON.stringify(storedAt(place)).length < JSON.stringify(held).length) {
+            writeWaiting();
+        }
+    }
+
+    /** Writes one place's record, or removes one that holds nothing. False where the device would not take it. */
+    function store(place: string, record: StoredDraft, held: StoredDraft | null): boolean {
+        const key = personPrefix + place;
+        if (!record.text.trim() && !record.unsent?.length) {
+            if (held) {
+                remove(key);
+            }
+            return true;
+        }
+        if (held && JSON.stringify({ ...noRecord(), ...record, at: 0 }) === JSON.stringify({ ...noRecord(), ...held, at: 0 })) {
+            return true;
+        }
+        record.at = now();
+        try {
+            storage?.setItem(key, JSON.stringify(record));
+        }
+        catch {
+            return false;
+        }
+        if (!storageMark) {
+            markStorage();
+        }
+        if (!held) {
+            // The oldest go first once there are too many, but never one with a message that was not sent.
+            const kept = devicePlaces().flatMap(other => {
+                const { at, unsent } = storedAt(other) ?? {};
+                return at === undefined ? [] : [{ other, at, hasUnsent: !!unsent?.length }];
+            });
+            kept.filter(({ hasUnsent }) => !hasUnsent).sort((a, b) => a.at - b.at).slice(0, Math.max(0, kept.length - keptAtMost))
+                .forEach(({ other }) => remove(personPrefix + other));
+        }
+        return true;
+    }
+
+    /**
+     * Storage emptied under an open page deletes nothing the page has: each box puts back at once what it last
+     * knew to be there. The mark it leaves names those places, whose words another page may have sent by the
+     * time this one looks, so each comes back from one page alone.
+     */
+    function noteEmptied(): void {
+        if (!canStore()) {
+            return;
+        }
+        const mark = storage?.getItem(markKey) ?? "";
+        const earlier = storageMark;
+        storageMark = mark;
+        const back = mark.split(" ").slice(1);
+        const missed = earlier && mark !== earlier ? Array.from(boxes).filter(([place]) => !back.includes(place)) : [];
+        if (missed.length) {
+            missed.forEach(([, box]) => box.edits = [restored(box.seen), ...box.edits]);
+            markStorage([...back, ...missed.map(([place]) => place)]);
+            writeWaiting();
+        }
+    }
+
+    function markStorage(back: string[] = []): void {
+        const mark = [Math.random().toString(36).slice(2), ...back].join(" ");
+        try {
+            storage?.setItem(markKey, mark);
+            storageMark = mark;
+        }
+        catch {
+            // Intentionally ignored: a full device gets its mark with a later write.
+        }
+    }
+
+    // #region Edits
+
+    /** Takes a box's words from what they were to what they are now, beside whatever another tab wrote since. */
+    function type(record: StoredDraft, from: string, { text: to, plan, later, people }: Pick<ComposerDraft, "text" | "plan" | "later" | "people">): Writer | void {
+        const { text, attempt, later: theirs } = record;
+        if (to === from) {
+            return text === to ? "here" : "kept";
+        }
+        // the people they were written for go with the words, though another tab cleared the box meanwhile
+        record.people ??= to.trim() ? people : undefined;
+        if (!text.trim() || !isSamePlan(record.plan, plan)) {
+            // A send stands for words going where it went, never for the same ones going elsewhere.
+            Object.assign(record, { text: to, plan, later: later?.asked ? undefined : later, attempt: undefined });
+            return "here";
+        }
+        if (theirs?.asked) {
+            // a request is for the words it was asked with alone
+            record.later = { ...theirs, returned: joined(beyond(beyond(to, theirs.asked.body), from), theirs.returned ?? "") };
+            return;
+        }
+        // a first message on its way stays at the head, where its answer takes it out
+        record.text = attempt ? together(text, to, from) : together(to, text, from);
+        record.attempt = to.trim() ? attempt : undefined;
+        return record.text === text ? "kept" : record.text === to ? "here" : "returned";
+    }
+
+    /** Takes sent words off the head of those waiting, which stand behind a request that is out. */
+    function takeOut(record: StoredDraft, body: string): void {
+        if (record.later?.asked) {
+            record.later = { ...record.later, returned: beyond(record.later.returned ?? "", body) };
+        }
+        else {
+            record.text = beyond(record.text, body);
+        }
+    }
+
+    /** A request goes out for the words it was asked with, and any others wait behind it. */
+    function ask(record: StoredDraft, later: DraftSchedule & { asked: object }): void {
+        takeOut(record, later.asked.body);
+        const rest = record.later?.asked ? record.later.returned ?? "" : record.text;
+        Object.assign(record, { text: later.asked.body, later: { ...later, returned: joined(later.returned ?? "", rest) } });
+    }
+
+    /** Puts back a record the device lost, or never had room for. */
+    function restored(mine: StoredDraft): Edit {
+        return record => {
+            const writer = type(record, "", mine);
+            const { later } = mine;
+            if (later?.asked && !record.later?.asked) {
+                ask(record, later);
+            }
+            else if (later?.returned && record.later?.asked) {
+                record.later = { ...record.later, returned: together(record.later.returned ?? "", later.returned, "") };
+            }
+            record.attempt ??= mine.attempt;
+            record.people ??= mine.people;
+            record.unsent = [...record.unsent ?? [], ...(mine.unsent ?? []).filter(({ localId }) => !record.unsent?.some(send => send.localId === localId))];
+            return writer;
+        };
+    }
+
+    // #endregion Edits
+
+    /** Whether the device can be asked: it has storage, which the browser lets be read, and the sign-in is this person's. */
+    function canStore(): boolean {
+        try {
+            storage?.getItem(markKey);
+            return !!storage && ownsDrafts();
+        }
+        catch {
+            return false;
+        }
     }
 
     /** The stamp of a place's words. A draft from before there were any has the time it was written. */
@@ -434,24 +750,13 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         return draft.stamp ?? String(draft.at);
     }
 
-    /** The stamp of the words the device holds for a place now, or none. */
-    function stampAt(place: string): string {
-        const draft = storedAt(place);
-        return draft ? stampOf(draft) : "";
-    }
-
-    /** Asked of the device each time: what another tab wrote may not have been heard of here yet. */
-    function isOwn(place: string): boolean {
-        if (!latest(place).text.trim()) {
-            return false;
-        }
-        // words not on the device yet can only be this page's
-        const isUnwritten = !storage || waiting.get(place) === "here" || waiting.has(place) && !stampAt(place);
-        return isUnwritten || isOwnStamp(place, stampAt(place));
-    }
-
     function isOwnStamp(place: string, stamp: string): boolean {
         return stamp.startsWith(page) || !!stamp && stamp === found.get(place);
+    }
+
+    function isOwn(place: string): boolean {
+        const record = latest(place);
+        return !!record.text.trim() && isOwnStamp(place, stampOf(record));
     }
 
     function attemptOf(place: string): Attempt | undefined {
@@ -460,77 +765,45 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     }
 
     function settle(place: string, key: string): void {
-        const attempt = attemptOf(place);
-        if (attempt?.key === key) {
-            // Words taken to these people while it was on its way were put after it.
-            const draft = latest(place);
-            const { text } = draft;
-            // The time was for the words sent, and the channel stays for the next.
-            if (text === attempt.body && draft.plan) {
-                draft.plan = { ...draft.plan, at: null };
-            }
-            const rest = text === attempt.body ? "" : text.startsWith(`${attempt.body}\n\n`) ? text.slice(attempt.body.length + 2) : text;
-            setWords(place, rest, undefined, "kept");
+        if (attemptOf(place)?.key !== key) {
+            return;
         }
+        change(place, record => {
+            if (record.attempt?.key === key) {
+                // Words taken to these people while it was on its way were put after it.
+                record.text = beyond(record.text, record.attempt.body);
+                // The time was for the words sent, and the channel stays for the next.
+                record.plan = record.plan && !record.text ? { ...record.plan, at: null } : record.plan;
+                record.attempt = undefined;
+            }
+        });
     }
 
     function release(place: string, key: string): void {
         if (attemptOf(place)?.key === key) {
-            setWords(place, latest(place).text, undefined, "kept");
+            change(place, record => void (record.attempt = record.attempt?.key === key ? undefined : record.attempt));
         }
-    }
-
-    /** Changes a place's words and the key they wait under together, on the device at once. */
-    function setWords(place: string, text: string, attempt: Attempt | undefined, writer: Writer): void {
-        const draft = draftOf(place);
-        draft.text = text;
-        draft.attempt = attempt;
-        if (!text.trim()) {
-            draft.people = undefined;
-        }
-        noteAttempt(attempt);
-        noteWords(place, text);
-        noteChange(place, writer);
-        persist(undefined, place);
-    }
-
-    function draftOf(place: string): ComposerDraft {
-        let draft = drafts.get(place);
-        if (!draft) {
-            draft = reactive(read(place));
-            drafts.set(place, draft);
-            noteWords(place, draft.text);
-            confirm(place, draft);
-        }
-
-        return draft;
-    }
-
-    /** A place's draft as the device holds it, or an empty one. */
-    function read(place: string): ComposerDraft {
-        const draft = storedAt(place);
-        return draft
-            ? { text: draft.text, mentions: draft.mentions, later: draft.later, attempt: draft.attempt, people: draft.people, plan: draft.plan, isAlsoSent: false }
-            : { text: "", mentions: [], isAlsoSent: false };
     }
 
     /** What the device holds for a place, or null. One too old is removed as it is read. */
     function storedAt(place: string): StoredDraft | null {
         let value: string | null = null;
         try {
-            value = ownsDrafts() ? storage?.getItem(personPrefix + place) ?? null : null;
+            value = canStore() ? storage?.getItem(personPrefix + place) ?? null : null;
         }
         catch {
             // Intentionally ignored: blocked storage only means the draft is not on this device.
         }
 
-        const draft = value ? parse(value) : null;
-        if (value && (!draft || draft.at < now() - keptForMs)) {
+        const record = value ? parse(value) : null;
+        if (value && (!record || record.at < now() - keptForMs)) {
             remove(personPrefix + place);
             return null;
         }
-
-        return draft;
+        if (record?.unsent) {
+            record.unsent = record.unsent.filter(row => place === quoteKey(row.channelId, row.parentId));
+        }
+        return record;
     }
 
     function isDraftSchedule(later: DraftSchedule): boolean {
@@ -580,8 +853,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
                 && (row.quotedMessageId === undefined || Number.isSafeInteger(row.quotedMessageId))
                 && (row.quoteKind === undefined || row.quoteKind === "reply")
                 && (row.people === undefined || isPeople(row.people))
+                && (row.refusal === undefined || typeof row.refusal?.code === "string" && typeof row.refusal.severity === "string")
+                && (row.anchorAt === undefined || Number.isFinite(row.anchorAt))
                 && row.at >= now() - keptForMs && (!row.mentions || Array.isArray(row.mentions))) : undefined;
-            const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string") ? draft.attempt : undefined;
+            const attempt = draft.attempt && [draft.attempt.key, draft.attempt.body, draft.attempt.to, draft.attempt.names].every(part => typeof part === "string")
+                ? { ...draft.attempt, people: isPeople(draft.attempt.people) ? draft.attempt.people : undefined } : undefined;
             const people = isPeople(draft.people) ? draft.people : undefined;
             const plan = isPlan(draft.plan) ? draft.plan : undefined;
             const stamp = typeof draft.stamp === "string" ? draft.stamp : undefined;
@@ -592,286 +868,107 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
     }
 
-    /** The stamp a place's words are written with, by whoever's they are. */
-    function stampFor(place: string, writer: Writer, stored: StoredDraft | undefined): string {
-        const stamp = stored?.text.trim() ? stampOf(stored) : "";
-        if (stamp && (writer === "kept" || writer === "returned" && isOwnStamp(place, stamp))) {
-            return stamp;
-        }
-        const next = `${page}${++writes}`;
-        return stamp && writer === "returned" ? `nobody:${next}` : next;
-    }
-
-    /** Puts a place's change with those the next write takes. What the person put there stays theirs, and words that came back count over a change that brought none. */
-    function noteChange(place: string, writer: Writer): void {
-        const earlier = waiting.get(place);
-        waiting.set(place, earlier === "here" || earlier && writer === "kept" ? earlier : writer);
-    }
-
-    function scheduleWrite(place: string, writer: Writer): void {
+    function schedule(): void {
         if (!storage) {
             return;
         }
-
-        noteChange(place, writer);
         if (writeTimer !== null) {
             clearTimeout(writeTimer);
         }
         writeTimer = setTimeout(writeWaiting, writeDelayMs);
     }
 
-    /** Writes every changed draft to the device: an empty one is removed, the rest kept within the bounds. */
+    /** Writes every change the device has not got. */
     function writeWaiting(): void {
-        persist();
-    }
-
-    // Change a send and its draft in one storage write. A late confirmation takes only its
-    // key out of the latest saved value, even when another tab has written there since.
-    // Only whoever begins, ends or moves an attempt writes it, or names the words' people; typing
-    // keeps what the device has of both.
-    function persist(change?: { place: string, row: PendingMessage, action: SendAction }, attemptAt?: string): void {
-        if (!change && writeTimer !== null) {
+        if (writeTimer !== null) {
             clearTimeout(writeTimer);
             writeTimer = null;
         }
-
-        if (!storage || (!change && waiting.size === 0) || !ownsDrafts()) {
-            return;
-        }
-
-        const kept = storedDrafts();
-        let isRoomMade = false;
-        // Emptied places go last: words taken from one place to another are at the new one before the old lets go.
-        const isEmptied = (place: string): number => drafts.get(place)?.text.trim() ? 0 : 1;
-        for (const place of change ? [change.place] : Array.from(waiting.keys()).sort((a, b) => isEmptied(a) - isEmptied(b))) {
-            const key = personPrefix + place;
-            const stored = kept.get(key);
-            const writer = waiting.get(place);
-            const draft = writer ? drafts.get(place) : undefined;
-            waiting.delete(place);
-            if (draft && place !== attemptAt && !unkept.has(place)) {
-                // A send another tab began stands for words going where it went, never for the same ones going elsewhere.
-                draft.attempt = isSamePlan(draft.plan, stored?.plan) ? stored?.attempt : undefined;
-                draft.people = draft.text.trim() ? stored?.people : undefined;
+        noteEmptied();
+        boxes.forEach((box, place) => {
+            if (box.from !== undefined || box.edits.length) {
+                change(place);
             }
-            unkept.delete(place);
-            if (change) {
-                unkeptSends.delete(change.row.localId);
-                ended.delete(change.row.localId);
-            }
-            const value: StoredDraft = draft
-                ? { text: draft.text, mentions: mentionsIn(draft), later: draft.later, attempt: draft.attempt, people: draft.people, plan: draft.plan, unsent: stored?.unsent, stamp: stampFor(place, writer ?? "kept", stored), at: now() }
-                : stored ? { ...stored } : { text: "", mentions: [], at: now() };
-
-            if (change?.place === place) {
-                const { row, action } = change;
-                if (action === "remove") {
-                    value.unsent = value.unsent?.filter(send => send.localId !== row.localId);
-                }
-                else {
-                    if (action === "submit" && (draft || value.text === row.body)) {
-                        value.text = "";
-                        value.mentions = [];
-                        value.people = undefined;
-                    }
-                    value.at = now();
-                    value.unsent = [...(value.unsent ?? []), savedSend(row, value.at)];
-                }
-            }
-            if (!value.text.trim() && !value.unsent?.length) {
-                remove(key);
-                isRoomMade = kept.delete(key) || isRoomMade;
-                continue;
-            }
-
-            if (store(key, value)) {
-                kept.set(key, value);
-            }
-            else if (change) {
-                storeWithout(change, value, key, kept, writer ?? "kept");
-            }
-            else {
-                noteChange(place, writer ?? "kept");
-                unkept.add(place);
-                // A request that only fits in memory must not leave its words ready to send
-                // again on reload, nor a bot's words where they went before. Another tab's words or
-                // request stay its own.
-                if (draft?.attempt || draft?.plan || stored && !stored.unsent?.length && !stored.later?.asked && stored.text === draft?.later?.asked?.body) {
-                    remove(key);
-                }
-            }
-        }
-
-        // The oldest go first once there are too many, but never one with a message that was not sent.
-        const byAge = Array.from(kept.entries()).filter(([, draft]) => !draft.unsent?.length).sort((a, b) => a[1].at - b[1].at);
-        for (const [key] of byAge.slice(0, Math.max(0, kept.size - keptAtMost))) {
-            remove(key);
-            kept.delete(key);
-        }
-
-        // What did not fit may, now that a place is gone.
-        if (isRoomMade && unkept.size > 0) {
-            persist();
-        }
+        });
     }
 
-    /** Writes one place's record. False where the device would not take it. */
-    function store(key: string, value: StoredDraft): boolean {
-        try {
-            storage?.setItem(key, JSON.stringify(value));
-            return true;
-        }
-        catch {
-            return false;
-        }
+    /** Whether the words hold a chip, those behind a request among them. */
+    function isNamedIn({ text, later }: Pick<ComposerDraft, "text" | "later">, piece: DisplayPiece): boolean {
+        return Array.from(joined(text, later?.returned ?? "").matchAll(tokenPattern)).some(match => match[1].toLowerCase() === mentionKey(piece));
     }
 
-    /**
-     * A send that began or ended on a full device. Its record there still offers the words as they
-     * were before, so what is left takes its place, or it goes; what does not fit lasts for the page.
-     * A record holding another message that was not sent stays as it is: words offered twice can be
-     * deleted, and words gone cannot be had back.
-     */
-    function storeWithout({ place, row, action }: { place: string, row: PendingMessage, action: SendAction }, value: StoredDraft, key: string, kept: Map<string, StoredDraft>, writer: Writer): void {
-        if (action !== "remove") {
-            unkeptSends.add(row.localId);
-        }
-        const rest = { ...value, unsent: value.unsent?.filter(send => send.localId !== row.localId) };
-        if (!drafts.has(place)) {
-            drafts.set(place, reactive({ text: rest.text, mentions: rest.mentions, later: rest.later, people: rest.people, isAlsoSent: false }));
-            noteWords(place, rest.text);
-        }
-        const isEmpty = !rest.text.trim() && !rest.unsent?.length;
-        if (!isEmpty && store(key, rest)) {
-            kept.set(key, rest);
-            return;
-        }
-        if (rest.unsent?.length) {
-            if (action === "remove") {
-                ended.add(row.localId);
-            }
-            noteChange(place, writer);
-            unkept.add(place);
-            return;
-        }
-        remove(key);
-        kept.delete(key);
-        if (isEmpty) {
-            return;
-        }
-        // Some browsers count the old record against the new one until it is gone.
-        if (store(key, rest)) {
-            kept.set(key, rest);
-            return;
-        }
-        noteChange(place, writer);
-        unkept.add(place);
-    }
-
-    /**
-     * The person's drafts on the device and when each was written, read at each write because
-     * another tab of the person's writes there too, dropping any too old to keep.
-     */
-    function storedDrafts(): Map<string, StoredDraft> {
-        const stored = new Map<string, StoredDraft>();
-        const oldest = now() - keptForMs;
-        for (const key of keysStartingWith(personPrefix)) {
-            let value: StoredDraft | null = null;
-            try {
-                value = parse(storage?.getItem(key) ?? "");
-            }
-            catch {
-                // Intentionally ignored: an unreadable draft is removed below like a stale one.
-            }
-
-            if (!value || value.at < oldest) {
-                remove(key);
-            }
-            else {
-                value.unsent = value.unsent?.filter(row => !ended.has(row.localId) && key === personPrefix + quoteKey(row.channelId, row.parentId));
-                stored.set(key, value);
-            }
-        }
-
-        return stored;
-    }
-
-    /** The chips the text still holds, so a chip deleted from the box is not kept. */
-    function mentionsIn(draft: ComposerDraft): DisplayPiece[] {
-        const tokens = new Set(Array.from(draft.text.matchAll(tokenPattern), match => match[1].toLowerCase()));
-        return draft.mentions.filter(piece => tokens.has(mentionKey(piece)));
-    }
-
-    /**
-     * Another tab wrote the device's storage. A draft of this person's this tab holds takes the
-     * other's text or clears on send unless this tab has an unsaved edit of its own.
-     */
+    /** Another tab wrote the device's storage: its words show in every box not being typed in. */
     function onStorage(event: unknown): void {
         const { key = null, newValue = null } = event as { key?: string | null, newValue?: string | null };
         if (!ownsDrafts() || (key !== null && !key.startsWith(personPrefix))) {
             return;
         }
 
+        // What was written then: a send may have come and gone on the device since.
+        const told = newValue !== null ? parse(newValue) : null;
+        noteAttempt(told?.attempt);
+        const refused = told?.unsent?.find(row => row.isPeopleChanged && !row.refusal && row.people && !peopleChanges.has(row.localId));
         // A null key is the whole storage cleared, every draft with it.
-        const fresh = newValue !== null ? parse(newValue) : null;
-        noteAttempt(fresh?.attempt);
-        const places = key === null ? Array.from(new Set([...drafts.keys(), ...written])) : [key.slice(personPrefix.length)];
-        for (const place of places) {
-            const draft = drafts.get(place);
-            if (waiting.has(place)) {
+        for (const place of key === null ? new Set([...boxes.keys(), ...written]) : [key.slice(personPrefix.length)]) {
+            dependencies.onUnsent?.(place, latest(place).unsent ?? []);
+            // The words as they are now: this tab may have written, or sent them, since the other did.
+            const box = boxes.get(place);
+            const record = edited(place, box?.edits ?? []);
+            if (!box) {
+                noteWords(place, record.text);
+                continue;
+            }
+            box.seen = edited(place, []);
+            if (box.from === undefined) {
+                show(place, box, record);
+            }
+            else if (box.draft.text.trim()) {
                 // words not written yet here stand in the same box
-                if (draft?.text.trim() && fresh?.people) {
-                    draft.people ??= fresh.people;
-                }
-                continue;
+                box.draft.people ??= record.people;
             }
-            noteWords(place, fresh?.text ?? "");
-            if (!draft) {
-                continue;
-            }
-
-            draft.plan = planAfter(draft, fresh);
-            draft.text = fresh?.text ?? "";
-            draft.mentions = fresh?.mentions ?? [];
-            draft.later = fresh?.later;
-            draft.attempt = fresh?.attempt;
-            draft.people = fresh?.people;
-            confirm(place, draft);
+        }
+        if (refused?.people) {
+            peopleChanges.add(refused.localId);
+            dependencies.onKeptFor?.(refused.channelId, refused.people);
+            // the tab it was refused in kept what the device held then, and not what was typed here before this was heard of
+            keepWords(Array.from(boxes.keys()).filter(place => isOfChannel(place, refused.channelId)), refused);
         }
     }
 
-    function confirm(place: string, draft: ComposerDraft): void {
-        const asked = draft.later?.asked;
-        if (asked && confirmed.has(asked.id)) {
-            finishLater(place, asked.id, "accepted");
+    function isOfChannel(place: string, channelId: string): boolean {
+        return place === channelId || place.startsWith(`${channelId}/`);
+    }
+
+    /** The words at these places stay for the people of a message refused, which tells the other tabs of it. */
+    function keepWords(places: string[], { localId, people }: Pick<SavedSend, "localId" | "people">): void {
+        for (const place of places) {
+            change(place, record => {
+                // the first people stand, whoever a later message was for
+                record.people ??= people;
+                record.unsent = record.unsent?.map(row => row.localId === localId && !row.refusal ? { ...row, isPeopleChanged: true } : row);
+            });
         }
+    }
+
+    /** The places holding anything of a conversation and its threads, here or on the device. */
+    function placesOf(channelId: string): string[] {
+        return Array.from(new Set([...devicePlaces(channelId), ...boxes.keys()])).filter(place => isOfChannel(place, channelId));
     }
 
     function finishLater(place: string, id: string, outcome: "accepted" | "refused" | "stop"): void {
-        const draft = drafts.get(place);
-        const later = draft?.later;
-        if (!draft || !later?.asked || later.asked.id !== id) {
+        const shown = boxes.get(place)?.draft;
+        if (shown?.later?.asked?.id !== id) {
             return;
         }
-        // Another tab may have written before its storage event arrives.
-        const stored = storage && read(place);
-        const isStored = stored && stored.later?.asked?.id === id && stored.text === later.asked.body;
-        const returned = later.returned ?? (isStored ? stored.later?.returned : undefined);
-        const isScheduled = outcome === "accepted" && draft.text === later.asked.body;
-        if (isScheduled) {
-            draft.text = returned ?? "";
-            draft.mentions = mentionsIn(draft);
-        }
-        else if (returned) {
-            draft.text = joined(draft.text, returned);
-        }
-        noteWords(place, draft.text);
-        draft.later = isScheduled || outcome === "stop" || !draft.text ? undefined : { sendAt: later.sendAt };
-
-        if (isStored) {
-            scheduleWrite(place, "kept");
-            writeWaiting();
-        }
+        // The time goes with the words it was for. Any put in their place keep it.
+        const isTimeKept = outcome === "refused" || outcome === "accepted" && shown.text !== shown.later.asked.body;
+        change(place, record => {
+            const { later } = record;
+            if (later?.asked && later.asked.id === id) {
+                record.text = joined(outcome === "accepted" ? beyond(record.text, later.asked.body) : record.text, later.returned ?? "");
+                record.later = isTimeKept ? { sendAt: later.sendAt } : undefined;
+            }
+        });
     }
 
     function landed(key: string): void {
@@ -879,6 +976,11 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         if (place !== undefined) {
             settle(place, key);
         }
+    }
+
+    /** The places the person has something at on the device, whichever tab wrote it, by how they begin. */
+    function devicePlaces(prefix = ""): string[] {
+        return ownsDrafts() ? keysStartingWith(personPrefix + prefix).map(key => key.slice(personPrefix.length)) : [];
     }
 
     function keysStartingWith(prefix: string): string[] {
@@ -900,7 +1002,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
 
     function remove(key: string): void {
         // A place not opened here has its words on the device alone.
-        if (key.startsWith(personPrefix) && !drafts.has(key.slice(personPrefix.length))) {
+        if (key.startsWith(personPrefix) && !boxes.has(key.slice(personPrefix.length))) {
             noteWords(key.slice(personPrefix.length), "");
         }
         try {
@@ -923,7 +1025,8 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             return written.has(channelId);
         },
         get isKept() {
-            return !!storage && ownsDrafts() && unkept.size === 0 && unkeptSends.size === 0;
+            const wordsOf = (record: StoredDraft | null): string => JSON.stringify([record?.text, record?.later, record?.attempt, record?.people, record?.plan, record?.unsent?.map(row => row.localId)]);
+            return canStore() && Array.from(boxes).every(([place, { edits }]) => !edits.length || wordsOf(storedAt(place)) === wordsOf(latest(place)));
         },
         isOwn,
         peopleWritten: () => {
@@ -934,140 +1037,157 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         checkOwner,
         unsent: () => {
             countDevice();
-            const sends = ownsDrafts()
-                ? Array.from(storedDrafts().values()).flatMap(draft => draft.unsent ?? []).sort((a, b) => a.at - b.at)
-                : [];
+            // each opened here, so the page knows of them should the storage be emptied
+            const sends = devicePlaces().filter(place => storedAt(place)?.unsent?.length)
+                .flatMap(place => boxOf(place) && latest(place).unsent || []).sort((a, b) => a.at - b.at);
             sends.forEach(({ localId }) => landed(localId));
             return sends;
         },
         attempt: attemptOf,
-        attempts: () => ownsDrafts()
-            ? Array.from(storedDrafts()).flatMap(([key, { attempt, text }]) => attempt?.to.startsWith(peoplePrefix) && attempt.body === text && key === personPrefix + attempt.to ? [attempt] : [])
-            : [],
-        startAttempt: (place, attempt) => setWords(place, attempt.body, { ...attempt, to: place }, "here"),
+        attempts: () => devicePlaces(peoplePrefix).flatMap(place => {
+            const record = storedAt(place);
+            return record?.attempt?.to === place && record.text.trim() ? [record.attempt] : [];
+        }),
+        startAttempt: (place, attempt) => {
+            const { text, plan } = boxOf(place).draft;
+            change(place, record => {
+                record.plan ??= plan;
+                record.text = joined(attempt.body, beyond(beyond(record.text, attempt.body), text));
+                record.attempt = { ...attempt, to: place, ...(attempt.people ? { people: savedPeople(attempt.people) } : {}) };
+                return "here";
+            });
+        },
         settle,
         release,
-        setPlan: (place, change) => {
-            const shown = draftOf(place).plan;
-            const draft = latest(place);
-            // The change was meant for the words in the box, never for these.
-            if (draft.text.trim() && !isSamePlan(draft.plan, shown)) {
-                return;
-            }
-
-            const plan = { channelId: null, at: null, ...draft.plan, ...change };
-            if (!isSamePlan(draft.plan, plan)) {
-                draft.attempt = undefined;
-            }
-            draft.plan = plan;
-            scheduleWrite(place, "kept");
-            writeWaiting();
+        setPlan: (place, part) => {
+            const { plan: shown } = boxOf(place).draft;
+            change(place, record => {
+                // The change was meant for the words in the box, never for these.
+                if (record.text.trim() && !isSamePlan(record.plan, shown)) {
+                    return;
+                }
+                const plan = { channelId: null, at: null, ...shown, ...part };
+                record.attempt = isSamePlan(record.plan, plan) ? record.attempt : undefined;
+                record.plan = plan;
+            });
         },
         landed,
         move: (from, to) => {
-            const { text, mentions, attempt } = latest(from);
+            const { text, mentions } = boxOf(from).draft;
             if (!text.trim()) {
                 return;
             }
-            const target = latest(to);
-            target.mentions = [...target.mentions, ...mentions];
-            // The key goes along, though it counts only with the people it was for.
-            setWords(to, joined(target.text, text), attemptOf(to) ?? attempt, "here");
-            setWords(from, "", undefined, "here");
+            const { attempt } = latest(from);
+            change(to, record => {
+                record.mentions = [...record.mentions, ...mentions];
+                record.text = joined(record.text, text);
+                // The key goes along, though it counts only with the people it was for.
+                record.attempt = record.attempt?.to === to ? record.attempt : attempt;
+                return "here";
+            });
+            change(from, record => {
+                record.text = beyond(record.text, text);
+                record.attempt = undefined;
+            });
         },
         updateSend: (row, action) => {
             if (row.isPrepared || row.quoteKind === "forward") {
                 return;
             }
             const place = quoteKey(row.channelId, row.parentId);
-            persist({ place, row, action });
+            const box = boxOf(place);
+            const { text } = box.draft;
+            const isShown = action === "submit" && text.trim() === row.body.trim();
+            change(place, record => {
+                const earlier = record.unsent?.find(send => send.localId === row.localId);
+                const others = record.unsent ?? [];
+                if (action === "remove") {
+                    record.unsent = others.filter(send => send !== earlier);
+                    return;
+                }
+                if (action === "submit") {
+                    takeOut(record, isShown ? text : row.body);
+                }
+                record.unsent = earlier ? others.map(send => send === earlier ? { ...send, ...savedSend(row, send.at) } : send) : [...others, { ...savedSend(row, now()), ...(row.people ? { isPeopleChanged: false } : {}) }];
+            });
+            if (isShown && box.draft.text) {
+                // The box empties as its words go. What another tab wrote beside them comes to it after.
+                Object.assign(box, { from: "" });
+                box.draft.text = "";
+                schedule();
+            }
         },
-        holdsSend: row => {
-            // Kept in this page alone, or with no device to ask, no other tab has it.
-            if (!storage || !ownsDrafts() || unkeptSends.has(row.localId)) {
-                return true;
-            }
-            try {
-                return !!storage.getItem(personPrefix + quoteKey(row.channelId, row.parentId))?.includes(row.localId);
-            }
-            catch {
-                return true;
-            }
+        holdsSend: row => row.isPrepared || row.quoteKind === "forward" || !canStore()
+            || !!latest(quoteKey(row.channelId, row.parentId)).unsent?.some(({ localId }) => localId === row.localId),
+        keepFor: row => {
+            peopleChanges.add(row.localId);
+            keepWords(placesOf(row.channelId), row);
         },
-        keepFor: (channelId, people) => {
-            countDevice();
-            for (const place of Array.from(written).filter(place => place === channelId || place.startsWith(`${channelId}/`))) {
-                const { text, attempt } = latest(place);
-                // the first people stand, whoever a later message was for
-                draftOf(place).people ??= people;
-                setWords(place, text, attempt, "kept");
-            }
+        peopleWaiting: (channelId, parentId) => {
+            const waits = placesOf(channelId).map(place => ({ place, record: latest(place) }));
+            return waits.find(({ place }) => place === quoteKey(channelId, parentId))?.record.people
+                ?? waits.flatMap(({ record }) => record.unsent ?? []).find(row => row.people && !row.refusal)?.people;
         },
-        of: draftOf,
+        of: place => boxOf(place).draft,
         flush: writeWaiting,
+        refresh: place => change(place),
         finishLater,
         confirmLater: ids => {
             confirmed = ids;
-            drafts.forEach((draft, place) => confirm(place, draft));
+            boxes.forEach(({ draft }, place) => draft.later?.asked && ids.has(draft.later.asked.id) && finishLater(place, draft.later.asked.id, "accepted"));
         },
 
-        setLater: (place, later) => {
-            draftOf(place).later = later;
-            scheduleWrite(place, "kept");
-            writeWaiting();
-        },
-
-        joinLater: place => {
-            const draft = draftOf(place);
-            const saved = storage && !unkept.has(place) ? read(place).later : undefined;
-            if (saved?.asked && saved.asked.body === draft.text) {
-                draft.later = saved;
+        setLater: (place, later) => change(place, record => {
+            if (later?.asked) {
+                ask(record, later);
             }
-        },
+            // a request another tab has out stays its own
+            else if (!record.later?.asked) {
+                record.later = later;
+            }
+        }),
 
         write: (place: string, text: string): void => {
-            const draft = draftOf(place);
+            const box = boxOf(place);
+            const { draft } = box;
+            if (draft.text === text) {
+                return;
+            }
+            box.from ??= draft.text;
+            draft.text = text;
+            noteWords(place, text);
             if (!text.trim() && (draft.attempt || draft.people)) {
                 // Deleted, for every tab before its next post.
-                setWords(place, "", undefined, "here");
+                change(place);
             }
-            else if (draft.text !== text) {
-                draft.text = text;
-                noteWords(place, text);
-                // Send normally cleared storage already. A delayed second clear could erase another tab's next draft.
-                if (text || waiting.has(place) || read(place).text) {
-                    scheduleWrite(place, "here");
-                }
+            else {
+                schedule();
             }
         },
 
         addMention: (place: string, piece: DisplayPiece): void => {
-            const draft = draftOf(place);
-            const key = mentionKey(piece);
-            const index = draft.mentions.findIndex(m => mentionKey(m) === key);
-            if (index < 0) {
-                draft.mentions.push(piece);
+            const { draft } = boxOf(place);
+            const earlier = draft.mentions.find(one => mentionKey(one) === mentionKey(piece));
+            if (earlier?.text !== piece.text || earlier.avatar_url !== piece.avatar_url) {
+                draft.mentions = named([piece], draft.mentions);
             }
-            else if (draft.mentions[index].text !== piece.text || draft.mentions[index].avatar_url !== piece.avatar_url) {
-                draft.mentions[index] = piece;
+            if (isNamedIn(draft, piece)) {
+                change(place);
             }
         },
 
         setAlsoSent: (place: string, isAlsoSent: boolean): void => {
-            draftOf(place).isAlsoSent = isAlsoSent;
+            boxOf(place).draft.isAlsoSent = isAlsoSent;
         },
 
-        append: (place: string, text: string): void => {
-            const draft = draftOf(place);
-            if (draft.later?.asked) {
-                draft.later.returned = joined(draft.later.returned ?? "", text);
+        append: (place: string, text: string): void => change(place, record => {
+            if (record.later?.asked) {
+                record.later = { ...record.later, returned: joined(record.later.returned ?? "", text) };
+                return;
             }
-            else {
-                draft.text = joined(draft.text, text);
-                noteWords(place, draft.text);
-            }
-            scheduleWrite(place, "returned");
-        },
+            record.text = joined(record.text, text);
+            return "returned";
+        }),
 
         stop: (): void => {
             writeWaiting();

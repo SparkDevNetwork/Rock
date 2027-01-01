@@ -75,7 +75,7 @@
                 <span v-if="view.isSendingShown && !isStateAtTime" class="chat-cm-state"><Icon name="clock" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sending…</span></span>
                 <span v-else-if="view.state === 'sent' && !isStateAtTime" class="chat-cm-state is-sent"><Icon name="check" size="xs" /><span class="chat-cm-state-words" data-testid="message-state">Sent</span></span>
                 <span v-else-if="view.state === 'failed'" class="chat-cm-state is-failed">
-                    <FailedMarker :canRetry="view.canRetryFailed" :reason="view.failedReason" :isReasonShown="!!view.refusalNote" @retry="on.retry" @discard="on.discard" />
+                    <FailedMarker :canRetry="view.canRetryFailed" :canCopy="view.canCopyFailed" :reason="view.failedReason" :isReasonShown="!!view.refusalNote" @retry="on.retry" @copy="on.copyFailed" @discard="on.discard" />
                 </span>
                 <!-- A row with no head has no name line, so the words ride at the text's end, as (edited) does. -->
                 <span v-if="isPinShown && !view.isHead" class="chat-cm-gap">{{ " " }}</span><span v-if="isPinShown && !view.isHead" class="chat-cm-pin" data-testid="pinned-tag" aria-hidden="true"><Icon name="pushpin" size="xs" /><span class="chat-cm-pin-words">Pinned</span></span>

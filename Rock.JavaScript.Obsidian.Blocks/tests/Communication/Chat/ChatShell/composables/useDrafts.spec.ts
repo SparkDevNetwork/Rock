@@ -33,6 +33,9 @@ const youth = "c0000002-0000-4000-8000-000000000000";
 
 const day = 24 * 60 * 60 * 1000;
 
+/** Whether a key is a draft's. The person's own, with no place after it, is the mark that tells storage emptied from a draft deleted. */
+const isDraft = (key: string): boolean => /^rock-chat:draft:[^:]+:[^:]+:/.test(key);
+
 /** The device's storage as a browser keeps it, with every call counted. */
 function memoryStorage(): DraftStorage & { items: Map<string, string>, writes: number } {
     const items = new Map<string, string>();
@@ -45,7 +48,7 @@ function memoryStorage(): DraftStorage & { items: Map<string, string>, writes: n
         key: (index: number): string | null => Array.from(items.keys())[index] ?? null,
         getItem: (key: string): string | null => items.get(key) ?? null,
         setItem: (key: string, value: string): void => {
-            storage.writes++;
+            storage.writes += isDraft(key) ? 1 : 0;
             items.set(key, value);
         },
         removeItem: (key: string): void => {
@@ -58,6 +61,11 @@ function memoryStorage(): DraftStorage & { items: Map<string, string>, writes: n
 /** Only Rock changes which person's sign-in the browser carries. */
 function mark(isSet = true, owner = jordan) {
     return () => isSet ? { owner: owner.toLowerCase(), kept: true } : null;
+}
+
+/** How many drafts a device holds. */
+function draftCount(storage: { items: Map<string, string> }): number {
+    return Array.from(storage.items.keys()).filter(isDraft).length;
 }
 
 function storedKey(place: string, person = jordan): string {
@@ -165,7 +173,9 @@ describe("a draft on the device", () => {
         first.write(team, `Thanks <@${anna}>`);
         first.stop();
 
-        const read = jest.spyOn(storage, "getItem");
+        const read = jest.fn();
+        const getItem = storage.getItem;
+        storage.getItem = key => (isDraft(key) && read(key), getItem(key));
         const next = drafts(storage);
         expect(read).not.toHaveBeenCalled();
 
@@ -236,7 +246,7 @@ describe("a draft on the device", () => {
         d.write(team, "newest");
         jest.advanceTimersByTime(300);
 
-        const kept = Array.from(storage.items.keys()).filter(key => key.startsWith("rock-chat:draft:"));
+        const kept = Array.from(storage.items.keys()).filter(isDraft);
         expect(kept).toHaveLength(50);
         expect(kept).toContain(storedKey(team));
         expect(kept).not.toContain(storedKey("room-0"));
@@ -368,8 +378,8 @@ describe("another person signed in on this device", () => {
 });
 
 describe("in two tabs of the same person", () => {
-    /** The page's window, whose storage events a test sends as another tab's writes arrive. */
-    function page(): { addEventListener: jest.Mock, removeEventListener: jest.Mock, send: (key: string | null, newValue: string | null) => void } {
+    /** The page's window, through which a test writes as another tab does: to the device, and then the event. */
+    function page(items?: Map<string, string>): { addEventListener: jest.Mock, removeEventListener: jest.Mock, send: (key: string | null, newValue: string | null) => void } {
         const listeners = new Map<string, Set<(event: unknown) => void>>();
         return {
             addEventListener: jest.fn((type: string, listener: (event: unknown) => void) => {
@@ -381,7 +391,18 @@ describe("in two tabs of the same person", () => {
             removeEventListener: jest.fn((type: string, listener: (event: unknown) => void) => {
                 listeners.get(type)?.delete(listener);
             }),
-            send: (key, newValue) => listeners.get("storage")?.forEach(listener => listener({ key, newValue }))
+            send: (key, newValue) => {
+                if (key !== null && newValue !== null) {
+                    items?.set(key, newValue);
+                }
+                else if (key !== null) {
+                    items?.delete(key);
+                }
+                else {
+                    items?.clear();
+                }
+                listeners.get("storage")?.forEach(listener => listener({ key, newValue }));
+            }
         };
     }
 
@@ -392,7 +413,7 @@ describe("in two tabs of the same person", () => {
     test("words in a place not opened here count, as the device and the other tab leave them", () => {
         const storage = memoryStorage();
         storage.items.set(storedKey(`${youth}:42`), JSON.stringify({ text: "hello", mentions: [], at: now }));
-        const window = page();
+        const window = page(storage.items);
         const d = tab(storage, window);
         expect(d.hasWords).toBe(true);
 
@@ -447,7 +468,7 @@ describe("in two tabs of the same person", () => {
 
     test("a draft the other tab changes is shown here while its box is not focused", () => {
         const storage = memoryStorage();
-        const window = page();
+        const window = page(storage.items);
         const d = tab(storage, window);
         expect(d.of(team).text).toBe("");
 
@@ -461,7 +482,7 @@ describe("in two tabs of the same person", () => {
     test("a draft the other tab sent is dropped here, so it is never sent twice", () => {
         const storage = memoryStorage();
         storage.items.set(storedKey(team), JSON.stringify({ text: "hello", mentions: [], at: now }));
-        const window = page();
+        const window = page(storage.items);
         const d = tab(storage, window);
         expect(d.of(team).text).toBe("hello");
 
@@ -471,9 +492,9 @@ describe("in two tabs of the same person", () => {
         expect(d.of(team).text).toBe("");
     });
 
-    test("the box being typed in keeps its text, and its next write wins", () => {
+    test("the box being typed in keeps its text, and its next write keeps the other tab's words after it", () => {
         const storage = memoryStorage();
-        const window = page();
+        const window = page(storage.items);
         const d = tab(storage, window);
         d.write(team, "typing here");
 
@@ -481,12 +502,13 @@ describe("in two tabs of the same person", () => {
         expect(d.of(team).text).toBe("typing here");
 
         jest.advanceTimersByTime(300);
-        expect(JSON.parse(storage.items.get(storedKey(team)) ?? "null")?.text).toBe("typing here");
+        expect(JSON.parse(storage.items.get(storedKey(team)) ?? "null")?.text).toBe("typing here\n\nfrom the other tab");
+        expect(d.of(team).text).toBe("typing here\n\nfrom the other tab");
     });
 
     test("once typing is saved, the other tab's changes show again", () => {
         const storage = memoryStorage();
-        const window = page();
+        const window = page(storage.items);
         const d = tab(storage, window);
         expect(d.of(team).text).toBe("");
         d.write(team, "saved here");
@@ -499,7 +521,7 @@ describe("in two tabs of the same person", () => {
 
     test("another person's or another place's keys change nothing here", () => {
         const storage = memoryStorage();
-        const window = page();
+        const window = page(storage.items);
         const d = tab(storage, window);
         d.write(team, "mine");
 
@@ -523,7 +545,7 @@ describe("in two tabs of the same person", () => {
         d.write(youth, "second");
         jest.advanceTimersByTime(300);
 
-        const kept = Array.from(storage.items.keys()).filter(key => key.startsWith("rock-chat:draft:"));
+        const kept = Array.from(storage.items.keys()).filter(isDraft);
         expect(kept).toHaveLength(50);
         expect(kept).toContain(storedKey(youth));
         expect(kept).not.toContain(storedKey(team));
@@ -538,6 +560,443 @@ describe("in two tabs of the same person", () => {
 
         expect(window.removeEventListener).toHaveBeenCalledWith("storage", expect.any(Function));
     });
+});
+
+// Each tab hears of the other's write a moment after it, so for that moment it holds the place as it
+// was. What it writes then goes with what is on the device, never over it.
+describe("in two tabs, before either has heard what the other wrote", () => {
+    const ben = { person_alias_guid: anna, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+    const row = (body: string, extra: object = {}) => ({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body, status: "sending" as const, errorCode: null, ...extra });
+
+    /** Whether the device takes no more. */
+    let full = false;
+
+    /** Two tabs on one device, whose storage events wait until the test lets them come. */
+    function pair(stored: object | null = null) {
+        const storage = memoryStorage();
+        if (stored) {
+            storage.items.set(storedKey(team), JSON.stringify({ mentions: [], at: now, ...stored }));
+        }
+        const late: Array<() => void> = [];
+        const onKeptFor = [jest.fn(), jest.fn()];
+        const listeners: Array<(event: unknown) => void> = [];
+        const tabs = [0, 1].map(index => createDrafts({
+            storage: {
+                get length() {
+                    return storage.length;
+                },
+                key: storage.key,
+                getItem: storage.getItem,
+                setItem: (key, value) => {
+                    if (full) {
+                        throw new Error("QuotaExceededError");
+                    }
+                    storage.setItem(key, value);
+                    late.push(() => listeners[1 - index]({ key, newValue: value }));
+                },
+                removeItem: key => {
+                    if (storage.items.has(key)) {
+                        storage.removeItem(key);
+                        late.push(() => listeners[1 - index]({ key, newValue: null }));
+                    }
+                }
+            },
+            tenantId: tenant, personAliasGuid: jordan, signInMark: mark(), now: () => now, onKeptFor: onKeptFor[index],
+            window: { addEventListener: (type, listener) => void (type === "storage" && (listeners[index] = listener)), removeEventListener: () => undefined }
+        }));
+        tabs.forEach(tab => tab.of(team));
+        /** The events come, and what they lead to with them. */
+        const hear = (): void => {
+            while (late.length) {
+                late.shift()?.();
+            }
+        };
+        const kept = (): { text: string, people?: unknown, later?: { returned?: string }, unsent?: Array<{ body: string }> } | null => JSON.parse(storage.items.get(storedKey(team)) ?? "null");
+        return { here: tabs[0], there: tabs[1], hear, kept, onKeptFor };
+    }
+
+    test("a message that comes back goes after the words the other tab wrote", () => {
+        const { here, there, hear, kept } = pair();
+        there.write(team, "from there");
+        there.flush();
+
+        here.append(team, "came back");
+        here.flush();
+        hear();
+
+        expect(kept()?.text).toBe("from there\n\ncame back");
+        expect([here, there].map(tab => tab.of(team).text)).toEqual(["from there\n\ncame back", "from there\n\ncame back"]);
+    });
+
+    test("a message that comes back in one is not written over by the typing in the other", () => {
+        const { here, there, hear, kept } = pair({ text: "half" });
+        here.write(team, "half a thought");
+        there.append(team, "came back");
+        there.flush();
+
+        jest.advanceTimersByTime(300);
+        hear();
+
+        expect(kept()?.text).toBe("half a thought\n\ncame back");
+        expect([here, there].map(tab => tab.of(team).text)).toEqual(Array(2).fill("half a thought\n\ncame back"));
+
+        here.write(team, "half a thought\n\ncame back, and on");
+        here.flush();
+        expect(kept()?.text).toBe("half a thought\n\ncame back, and on");
+    });
+
+    test("words typed in both are both kept, and one that only goes on from the other is not doubled", () => {
+        const both = pair();
+        both.there.write(team, "from there");
+        both.here.write(team, "from here");
+        both.there.flush();
+        both.here.flush();
+        expect(both.kept()?.text).toBe("from here\n\nfrom there");
+
+        const on = pair({ text: "See" });
+        on.there.write(team, "See you");
+        on.here.write(team, "See you at six");
+        on.there.flush();
+        on.here.flush();
+        expect(on.kept()?.text).toBe("See you at six");
+    });
+
+    test("a send takes only its own words, and leaves the other tab's in both boxes", () => {
+        const { here, there, hear, kept } = pair({ text: "One" });
+        here.write(team, "One more");
+        there.append(team, "came back");
+        there.flush();
+
+        here.updateSend(row("One more"), "submit");
+        // as the box empties, and again as it says so
+        here.write(team, "");
+        here.write(team, "");
+        jest.advanceTimersByTime(300);
+        hear();
+
+        expect(kept()).toMatchObject({ text: "came back", unsent: [{ body: "One more" }] });
+        expect([here, there].map(tab => tab.of(team).text)).toEqual(["came back", "came back"]);
+    });
+
+    test("words deleted here stay deleted, and the other tab's come to the box", () => {
+        const { here, there, kept } = pair({ text: "Mine" });
+        there.append(team, "came back");
+        there.flush();
+        here.write(team, "");
+        here.flush();
+
+        expect(kept()?.text).toBe("came back");
+        expect(here.of(team).text).toBe("came back");
+
+        here.write(team, "");
+        here.flush();
+        expect(kept()).toBeNull();
+    });
+
+    test("words put with others that are for some people alone are for them alone", () => {
+        const { here, there, kept } = pair();
+        there.append(team, "came back");
+        there.keepFor(row("Only for you", { people: [ben] }));
+
+        here.write(team, "and this");
+        here.flush();
+
+        expect(kept()).toMatchObject({ text: "and this\n\ncame back", people: [ben] });
+        expect(here.of(team).people).toEqual([ben]);
+    });
+
+    test("words written while the other tab asks for a time wait behind the request, never in it", () => {
+        const { here, there, hear, kept } = pair({ text: "At six" });
+        const id = "00000000-0000-4000-8000-000000000001";
+        there.setLater(team, { sendAt: "2027-01-01T12:00:00Z", asked: { id, body: "At six" } });
+        here.write(team, "At six sharp");
+        here.flush();
+        hear();
+
+        expect(kept()).toMatchObject({ text: "At six", later: { asked: { id, body: "At six" }, returned: "At six sharp" } });
+        there.finishLater(team, id, "accepted");
+        hear();
+        expect([here, there].map(tab => tab.of(team).text)).toEqual(["At six sharp", "At six sharp"]);
+    });
+
+    test("a time asked for here keeps the words the other tab wrote behind it", () => {
+        const { here, there, kept } = pair({ text: "At six" });
+        const id = "00000000-0000-4000-8000-000000000001";
+        there.append(team, "came back");
+        there.flush();
+        here.setLater(team, { sendAt: "2027-01-01T12:00:00Z", asked: { id, body: "At six" } });
+
+        expect(kept()).toMatchObject({ text: "At six", later: { asked: { id, body: "At six" }, returned: "came back" } });
+        here.finishLater(team, id, "accepted");
+        expect(kept()?.text).toBe("came back");
+    });
+
+    test("the people a waiting message names are read off the device, for its conversation and its threads alone", () => {
+        const { here, there } = pair();
+        expect(here.peopleWaiting(team)).toBeUndefined();
+
+        there.updateSend(row("Only for you", { people: [ben] }), "keep");
+
+        expect(here.peopleWaiting(team)).toEqual([ben]);
+        expect(here.peopleWaiting(team, 40)).toEqual([ben]);
+        expect(here.peopleWaiting(youth)).toBeUndefined();
+
+        there.updateSend(row("Only for you", { people: [ben] }), "remove");
+        expect(here.peopleWaiting(team)).toBeUndefined();
+    });
+
+    test("a message refused for good names nobody for the words after it", () => {
+        const { here, there, hear } = pair();
+        const refused = { people: [ben], status: "failed", refusal: { code: "rpc.bad_body", severity: "failed" } };
+        there.updateSend(row("Only for you", refused), "keep");
+        there.keepFor(row("Only for you", { people: [ben] }));
+        expect(here.peopleWaiting(team)).toBeUndefined();
+
+        here.write(team, "for everyone");
+        hear();
+        here.flush();
+        expect(here.of(team).people).toBeUndefined();
+    });
+
+    test("a full device that cannot note a failure still holds the message", () => {
+        const { here, there } = pair();
+        here.updateSend(row("Keep me"), "submit");
+        full = true;
+        here.updateSend(row("Keep me", { status: "failed" }), "keep");
+        full = false;
+        expect(there.unsent()).toMatchObject([{ body: "Keep me" }]);
+        expect(here.isKept).toBe(true);
+    });
+
+    test("a message refused because others had joined keeps what the other tab holds for its people, once", () => {
+        const { here, there, hear, kept, onKeptFor } = pair();
+        there.updateSend(row("Only for you", { people: [ben] }), "keep");
+        hear();
+        here.write(team, "and this");
+
+        there.keepFor(row("Only for you", { people: [ben] }));
+        there.updateSend(row("Only for you", { people: [ben] }), "remove");
+        hear();
+
+        expect(onKeptFor[0].mock.calls).toEqual([[team, [ben]]]);
+        expect(onKeptFor[1]).not.toHaveBeenCalled();
+        expect(kept()).toMatchObject({ text: "and this", people: [ben] });
+        expect(here.peopleWaiting(team)).toEqual([ben]);
+    });
+});
+
+// What a tab has not heard of is on the device all the same, so each change is made to what stands there.
+describe("a change is made to what the device holds", () => {
+    const ben = { person_alias_guid: anna, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+    const row = (body: string, extra: object = {}) => ({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body, status: "sending" as const, errorCode: null, ...extra });
+    const sendAt = "2027-01-01T12:00:00Z";
+    const asked = { id: "00000000-0000-4000-8000-000000000001", body: "Tomorrow" };
+
+    test("words another tab saved are kept for the people of a message refused since, before this one heard of them", () => {
+        const storage = memoryStorage();
+        const [here, there] = [drafts(storage), drafts(storage)];
+        [here, there].forEach(tab => tab.of(team));
+        here.updateSend(row("Only for you", { people: [ben] }), "keep");
+        there.write(team, "and this");
+        there.flush();
+
+        here.keepFor(row("Only for you", { people: [ben] }));
+        here.updateSend(row("Only for you", { people: [ben] }), "remove");
+
+        expect(drafts(storage).of(team)).toMatchObject({ text: "and this", people: [ben] });
+        expect(drafts(storage).peopleWaiting(team)).toEqual([ben]);
+    });
+
+    test("so are they on a device with no room for the names until the message has gone", () => {
+        const storage = memoryStorage();
+        const [here, there] = [drafts(storage), drafts(storage)];
+        [here, there].forEach(tab => tab.of(team));
+        here.updateSend(row("Only for you", { people: [ben] }), "keep");
+        there.write(team, "and this");
+        there.flush();
+        const size = (): number => Array.from(storage.items.values()).reduce((sum, value) => sum + value.length, 0);
+        const room = size();
+        const write = storage.setItem;
+        storage.setItem = (key, value) => {
+            if (size() - (storage.items.get(key)?.length ?? 0) + value.length > room) {
+                throw new Error("Full");
+            }
+            write(key, value);
+        };
+
+        here.keepFor(row("Only for you", { people: [ben] }));
+        here.updateSend(row("Only for you", { people: [ben] }), "remove");
+
+        expect(drafts(storage).of(team)).toMatchObject({ text: "and this", people: [ben] });
+        expect(here.isKept).toBe(true);
+    });
+
+    test("a first message takes only its own words, though the key was asked for before another tab's were heard of", () => {
+        const storage = memoryStorage();
+        const place = peoplePlace([ben]);
+        const here = drafts(storage);
+        here.write(place, "first");
+        here.flush();
+        const there = drafts(storage);
+        there.append(place, "came back");
+        there.flush();
+
+        expect(here.attempt(place)).toBeUndefined();
+        here.startAttempt(place, { key: "k1", body: "first", names: "Ben", people: [ben] });
+        expect(drafts(storage).of(place).text).toBe("first\n\ncame back");
+        here.settle(place, "k1");
+
+        expect(drafts(storage).of(place).text).toBe("came back");
+        expect(here.of(place).text).toBe("came back");
+    });
+
+    test("words sent from the box leave another tab's request, and what waits behind it, as they are", () => {
+        const storage = memoryStorage();
+        const here = drafts(storage);
+        here.write(team, asked.body);
+        here.flush();
+        const there = drafts(storage);
+        there.write(team, "At six");
+
+        here.setLater(team, { sendAt, asked });
+        here.append(team, "came back");
+        here.flush();
+        there.updateSend(row("At six"), "submit");
+        there.write(team, "");
+        there.flush();
+        here.finishLater(team, asked.id, "accepted");
+
+        const fresh = drafts(storage);
+        expect(fresh.of(team).text).toBe("came back");
+        expect(fresh.of(team).later).toBeUndefined();
+        expect(fresh.unsent()).toMatchObject([{ body: "At six" }]);
+        expect(here.of(team).text).toBe("came back");
+    });
+
+    test.each([["a message on its way", false], ["a message on its way and words typed", true]])("storage emptied unheard deletes nothing: %s", (_what, isTyping) => {
+        const storage = memoryStorage();
+        const d = drafts(storage);
+        d.write(team, "On the way");
+        d.updateSend(row("On the way"), "submit");
+        d.write(team, isTyping ? "Next" : "");
+        d.flush();
+        storage.items.clear();
+
+        expect(d.holdsSend(row("On the way"))).toBe(true);
+        d.updateSend(row("On the way", { status: "failed" }), "keep");
+
+        const fresh = drafts(storage);
+        expect(fresh.unsent()).toMatchObject([{ body: "On the way", isFailed: true }]);
+        expect(fresh.of(team).text).toBe(isTyping ? "Next" : "");
+        // and one ended in another tab is still told from it
+        fresh.updateSend(row("On the way"), "remove");
+        expect(d.holdsSend(row("On the way"))).toBe(false);
+    });
+});
+
+// Words written for chosen people are on the device with those people, or not there at all.
+describe("words for chosen people never lose them", () => {
+    const ben = { person_alias_guid: anna, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+    const row = (body: string, extra: object = {}) => ({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body, status: "sending" as const, errorCode: null, people: [ben], ...extra });
+
+    /** Two tabs on one device, which hear of each other's writes at hear(), and which takes nothing more from fill() on. */
+    function pair() {
+        const storage = memoryStorage();
+        const listeners: Array<(event: unknown) => void> = [];
+        const told: Array<{ from: number, key: string, newValue: string | null }> = [];
+        let room = Infinity;
+        const size = (): number => Array.from(storage.items.values()).reduce((sum, value) => sum + value.length, 0);
+        const tab = (index: number): ReturnType<typeof createDrafts> => createDrafts({
+            tenantId: tenant, personAliasGuid: jordan, signInMark: mark(), now: () => now,
+            storage: {
+                get length() { return storage.length; }, key: storage.key, getItem: storage.getItem,
+                setItem: (key, value) => {
+                    const held = storage.items.get(key)?.length ?? 0;
+                    if (value.length > held && size() - held + value.length > room) {
+                        throw new Error("Full");
+                    }
+                    storage.items.set(key, value);
+                    told.push({ from: index, key, newValue: value });
+                },
+                removeItem: key => {
+                    if (storage.items.delete(key)) {
+                        told.push({ from: index, key, newValue: null });
+                    }
+                }
+            },
+            window: { addEventListener: (type, listener) => void (type === "storage" && (listeners[index] = listener)), removeEventListener: () => undefined }
+        });
+        const [here, there] = [tab(0), tab(1)];
+        const hear = (): void => told.splice(0).forEach(({ from, key, newValue }) => listeners[1 - from]({ key, newValue }));
+        return { here, there, storage, hear, fill: () => void (room = size()) };
+    }
+
+    /** Every draft a new page finds that names nobody. */
+    const unnamed = (storage: DraftStorage, places: string[]): string[] => {
+        const page = drafts(storage);
+        return places.filter(place => page.of(place).text.trim() && !page.of(place).people);
+    };
+
+    test("typed in another tab as the message before them is refused on a full device", () => {
+        const { here, there, storage, hear, fill } = pair();
+        here.updateSend(row("Only for you"), "keep");
+        hear();
+        fill();
+        there.write(team, "and this");
+        here.keepFor(row("Only for you"));
+        here.updateSend(row("Only for you"), "remove");
+        hear();
+        expect(there.of(team).people).toEqual([ben]);
+        there.flush();
+        expect(unnamed(storage, [team])).toEqual([]);
+        expect(there.of(team).text).toBe("and this");
+    });
+
+    test("standing in six boxes as the message is refused on a full device, which says what it does not keep", () => {
+        const { here, storage, hear, fill } = pair();
+        const places = [team, 40, 41, 42, 43, 44].map(id => typeof id === "string" ? id : `${team}/${id}`);
+        places.forEach(place => here.write(place, `for Ben in ${place}`));
+        here.flush();
+        here.updateSend(row("Only for you"), "keep");
+        hear();
+        fill();
+        here.keepFor(row("Only for you"));
+        here.updateSend(row("Only for you"), "remove");
+        expect(unnamed(storage, places)).toEqual([]);
+        expect(places.map(place => here.of(place).text)).toEqual(places.map(place => `for Ben in ${place}`));
+        expect(here.isKept).toBe(false);
+    });
+
+    test("edited in a tab as another deletes them", () => {
+        const { here, there, storage, hear } = pair();
+        here.write(team, "and this");
+        here.flush();
+        here.updateSend(row("Only for you"), "keep");
+        here.keepFor(row("Only for you"));
+        here.updateSend(row("Only for you"), "remove");
+        hear();
+        there.write(team, "and this too");
+        here.write(team, "");
+        hear();
+        there.flush();
+        expect(drafts(storage).of(team)).toMatchObject({ text: "and this too", people: [ben] });
+    });
+});
+
+test("a page of an earlier version, which clears every key it does not know, brings nothing sent there back", () => {
+    const storage = memoryStorage();
+    const d = drafts(storage);
+    d.write(team, "Sent over there");
+    d.flush();
+
+    // as it loaded, and then sent the words
+    Array.from(storage.items.keys()).filter(key => key.startsWith("rock-chat:draft:") && !key.startsWith(storedKey(""))).forEach(key => storage.items.delete(key));
+    storage.items.delete(storedKey(team));
+    d.flush();
+    d.append(youth, "elsewhere");
+
+    expect(d.holdsSend({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body: "x", status: "failed", errorCode: null })).toBe(false);
+    expect(drafts(storage).of(team).text).toBe("");
 });
 
 describe("a send kept beside the draft", () => {
@@ -707,7 +1166,7 @@ describe("a send kept beside the draft", () => {
         }
         expect(drafts(storage).unsent().map(send => send.body)).toEqual([row.body]);
         expect(storage.items.has(storedKey("room-0"))).toBe(false);
-        expect(storage.items.size).toBe(50);
+        expect(draftCount(storage)).toBe(50);
     });
 
     test("words moved on a device with no room for both copies are kept once the first is gone", () => {
@@ -828,14 +1287,14 @@ test("the room draft keeps its choice and words together only for this sign-in",
     const first = createDrafts(options);
     first.write(team, "private words");
     first.stop();
-    expect(storage.items.size).toBe(1);
+    expect(draftCount(storage)).toBe(1);
     const drafts = createDrafts(options);
     expect(drafts.of(team).text).toBe("private words");
     const later = { sendAt: "2027-01-03T09:00:00.000Z" };
     drafts.setLater(team, later);
     drafts.write(team, "changed private words");
     drafts.stop();
-    expect(storage.items.size).toBe(1);
+    expect(draftCount(storage)).toBe(1);
     expect(createDrafts(options).of(team)).toMatchObject({ text: "changed private words", later });
     expect(createDrafts({ ...options, signInMark: mark(false) }).of(team).later).toBeUndefined();
     expect(storage.items.size).toBe(0);
