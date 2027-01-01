@@ -477,6 +477,35 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
             }
         }
 
+        /// <summary>
+        /// A copy for testing that says it is the Rock that moved would close the live organization's
+        /// chat and shut its Rock out, so it is refused before the platform hears of it.
+        /// </summary>
+        [TestMethod]
+        [DataRow( DeploymentEnvironment.Staging )]
+        [DataRow( DeploymentEnvironment.Demo )]
+        public void ARockMarkedAsACopyForTestingMayNotSayThatItMoved( DeploymentEnvironment mark )
+        {
+            using ( var scene = new Scene() )
+            {
+                scene.Run();
+                scene.Platform.RockGoesOn();
+                scene.Run();
+                scene.MarkAs( mark );
+                var asked = scene.Platform.Requests.Count();
+
+                var pressed = scene.Press( ChatLifecycle.ConfirmMovedAsync );
+
+                Assert.IsFalse( pressed.IsSuccess );
+                StringAssert.Contains( pressed.Message, "copy for testing" );
+                Assert.AreEqual( asked, scene.Platform.Requests.Count(), "the platform was asked something" );
+                Assert.IsTrue( Saved().IsPaused, "and it stays paused" );
+
+                scene.MarkAs( DeploymentEnvironment.Production );
+                Assert.AreEqual( ChatState.Opening, scene.Press( ChatLifecycle.ConfirmMovedAsync ).State, "without the mark it goes on" );
+            }
+        }
+
         [TestMethod]
         public void ARestoreClosesChatOnThePlatformWithoutBeingAsked()
         {
@@ -897,6 +926,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
 
             private readonly IDisposable _routes = ChatSyncProjectionFixture.KeepRouteTable();
 
+            private readonly DeploymentEnvironment _mark = RockApp.Current.InitializationSettings.DeploymentEnvironment;
+
             public Scene( bool isSetUp = true )
             {
                 TypeId = Fixture.SharedGroupTypeId;
@@ -954,6 +985,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
 
             public int Leaver { get; }
 
+            /// <summary>
+            /// Marks this Rock as its web.config does at the start.
+            /// </summary>
+            public void MarkAs( DeploymentEnvironment mark )
+            {
+                typeof( InitializationSettings ).GetProperty( nameof( InitializationSettings.DeploymentEnvironment ) ).SetValue( _app.InitializationSettings, mark );
+            }
+
             public int Count( string path )
             {
                 return Platform.Requests.Count( r => r.Path == path );
@@ -1002,6 +1041,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Configuration
             public void Dispose()
             {
                 RockApp.Current = _app;
+                MarkAs( _mark );
                 Override.Dispose();
                 SleepAll();
                 Fixture.Dispose();

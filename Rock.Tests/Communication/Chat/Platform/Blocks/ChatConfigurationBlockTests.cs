@@ -58,6 +58,23 @@ namespace Rock.Tests.Communication.Chat.Platform.Blocks
             _scope.Dispose();
         }
 
+        /// <summary>
+        /// An action no screen calls still answers a request made by hand, so none is left that starts a
+        /// sync or says how one went: the platform's refused rows name people.
+        /// </summary>
+        [TestMethod]
+        public void NoBlockAnswersARequestForASyncOrForHowOneWent()
+        {
+            var actions = typeof( Rock.Blocks.Group.GroupTypeDetail ).Assembly.GetTypes()
+                .SelectMany( t => t.GetMethods() )
+                .Where( m => m.GetCustomAttributes( typeof( Rock.Blocks.BlockActionAttribute ), true ).Any() )
+                .Where( m => m.Name.IndexOf( "SyncNow", StringComparison.OrdinalIgnoreCase ) >= 0 )
+                .Select( m => m.DeclaringType.Name + "." + m.Name )
+                .ToList();
+
+            Assert.AreEqual( 0, actions.Count, string.Join( ", ", actions ) );
+        }
+
         #region What the browser is sent
 
         [TestMethod]

@@ -797,12 +797,13 @@ describe("the desktop app", () => {
         await settle();
 
         const button = w.get("[data-testid='sign-out-ask']");
-        expect(button.attributes("aria-label")).toBe("Sign out of every desktop app");
+        expect(button.attributes("aria-label")).toBe("Sign out of Rock everywhere");
+        expect(w.get("[data-testid='sign-out-apps']").text()).toContain("Signs you out of Rock everywhere, your browsers included");
         (button.element as HTMLElement).focus();
         await button.trigger("click");
         await settle();
-        const dialog = w.findAll("[role='dialog']").find(one => one.text().includes("Sign out your desktop apps?"))!;
-        expect(dialog.text()).toContain("You'll be signed out of Rock Chat on every computer, this one too.");
+        const dialog = w.findAll("[role='dialog']").find(one => one.text().includes("Sign out of Rock everywhere?"))!;
+        expect(dialog.text()).toContain("You'll be signed out on every computer and phone, in your apps and your browsers, this computer too.");
         expect(plain(document.activeElement?.textContent ?? "")).toBe("Cancel");
 
         // Escape answers no, and the window stays
@@ -828,7 +829,7 @@ describe("the desktop app", () => {
         await settle();
 
         const note = w.get("[data-testid='sign-out-apps'] [data-testid='switch-note']");
-        expect(plain(note.text())).toBe("Couldn't sign out your desktop apps. Try again");
+        expect(plain(note.text())).toBe("Couldn't sign you out of Rock everywhere. Try again");
         await note.get("[data-testid='note-retry']").trigger("click");
         expect(w.emitted("signOutApps")).toHaveLength(1);
 
@@ -844,8 +845,8 @@ describe("the desktop app", () => {
         expect(w.find("[data-testid='sign-out-failed']").exists()).toBe(false);
 
         await w.setProps({ appSignOut: "failed" });
-        expect(plain(w.get("[data-testid='sign-out-failed']").text())).toBe("Couldn't sign out your desktop apps. Try again");
-        expect(said("assertive")).toBe("Couldn't sign out your desktop apps.");
+        expect(plain(w.get("[data-testid='sign-out-failed']").text())).toBe("Couldn't sign you out of Rock everywhere. Try again");
+        expect(said("assertive")).toBe("Couldn't sign you out of Rock everywhere.");
 
         await openSection(w, "desktop");
         expect(w.find("[data-testid='sign-out-failed']").exists()).toBe(false);

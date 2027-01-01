@@ -760,24 +760,44 @@ namespace Rock.Tests.Communication.Chat.Platform.Session
             Assert.IsNull( desktop.LastMultiFactorAuthenticationDateTime );
         }
 
+        /// <summary>
+        /// A browser left signed in on a lost computer would sign the app in again, so it goes with
+        /// the app, the one that asks as well. What is not a sign-in of theirs stays.
+        /// </summary>
         [TestMethod]
-        public void EndDesktopSignInsLeavesBrowsersAndOtherPeopleAlone()
+        public void EndingThePersonsSignInsTakesTheirAppsAndBrowsersAndNothingElse()
         {
             var context = ChatSessionFixture.CreateRockContextMock().Object;
-            var own = new PersonSession { PersonAlias = _browser.PersonAlias };
-            var other = new PersonSession { PersonAlias = new PersonAlias { PersonId = 9 } };
-            ChatDesktopSignInHelper.ApplyGrant( own, _browser, Guid.NewGuid() );
-            ChatDesktopSignInHelper.ApplyGrant( other, _browser, Guid.NewGuid() );
+            PersonSession Add( PersonSessionCreationSource source, PersonAlias alias )
+            {
+                var session = new PersonSession { CreationSource = source, PersonAlias = alias };
+                context.Set<PersonSession>().Add( session );
+                return session;
+            }
+
+            var otherAlias = new PersonAlias { PersonId = 9 };
+            var app = Add( PersonSessionCreationSource.Component, _browser.PersonAlias );
+            var otherApp = Add( PersonSessionCreationSource.Component, otherAlias );
+            ChatDesktopSignInHelper.ApplyGrant( app, _browser, Guid.NewGuid() );
+            ChatDesktopSignInHelper.ApplyGrant( otherApp, _browser, Guid.NewGuid() );
             context.Set<PersonSession>().Add( _browser );
-            context.Set<PersonSession>().Add( own );
-            context.Set<PersonSession>().Add( other );
+            var oldBrowser = Add( PersonSessionCreationSource.Legacy, new PersonAlias { PersonId = 3 } );
+            var others = new[]
+            {
+                otherApp,
+                Add( PersonSessionCreationSource.Component, otherAlias ),
+                Add( PersonSessionCreationSource.Legacy, otherAlias ),
+                Add( PersonSessionCreationSource.ApiKey, _browser.PersonAlias ),
+                Add( PersonSessionCreationSource.Impersonation, _browser.PersonAlias )
+            };
             context.SaveChanges();
 
             ChatDesktopSignInHelper.EndSignIns( context, 3 );
 
-            Assert.IsFalse( own.IsActive );
-            Assert.IsTrue( _browser.IsActive );
-            Assert.IsTrue( other.IsActive );
+            Assert.IsFalse( app.IsActive );
+            Assert.IsFalse( _browser.IsActive, "the browser that approved the app" );
+            Assert.IsFalse( oldBrowser.IsActive, "a browser signed in before Rock kept sessions, by another alias of theirs" );
+            Assert.IsTrue( others.All( s => s.IsActive ), "another person's, an integration's key, and an administrator acting as them" );
         }
 
         [TestMethod]

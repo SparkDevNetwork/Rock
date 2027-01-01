@@ -558,16 +558,14 @@ namespace Rock.Blocks.Communication.Chat
         /// </summary>
         /// <param name="subjectAlias">The alias the case is about.</param>
         /// <param name="caseId">The case, to come back to.</param>
-        /// <returns>The address, or null where Rock has no such list, or for a bot, which is never a member of chat to ban.</returns>
+        /// <returns>The address, or null where Rock has no such list or page, where the viewer may not manage that list, or for a bot, which is never a member of chat to ban.</returns>
         private string BanListUrl( Guid subjectAlias, long caseId )
         {
-            var banListGuid = Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid();
-            var groupId = new GroupService( RockContext ).Queryable()
-                .Where( g => g.Guid == banListGuid )
-                .Select( g => ( int? ) g.Id )
-                .FirstOrDefault();
+            var banList = new GroupService( RockContext ).Get( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() );
+            var viewer = RequestContext.CurrentPerson;
+            var mayBan = banList != null && ( banList.IsAuthorized( Authorization.MANAGE_MEMBERS, viewer ) || banList.IsAuthorized( Authorization.EDIT, viewer ) );
 
-            if ( !groupId.HasValue )
+            if ( !mayBan || PageCache.Get( Rock.SystemGuid.Page.CHAT_BAN.AsGuid() ) == null )
             {
                 return null;
             }
@@ -575,7 +573,7 @@ namespace Rock.Blocks.Communication.Chat
             var parameters = new Dictionary<string, string>
             {
                 ["GroupMemberId"] = "0",
-                ["GroupId"] = Rock.Utility.IdHasher.Instance.GetHash( groupId.Value )
+                ["GroupId"] = Rock.Utility.IdHasher.Instance.GetHash( banList.Id )
             };
 
             // Someone Rock no longer has opens the screen with nobody chosen, as a plain add does.
@@ -599,7 +597,7 @@ namespace Rock.Blocks.Communication.Chat
                 parameters["returnUrl"] = caseUrl;
             }
 
-            return new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, parameters ).BuildUrl();
+            return new Rock.Web.PageReference( Rock.SystemGuid.Page.CHAT_BAN, parameters ).BuildUrl();
         }
 
         #endregion Methods

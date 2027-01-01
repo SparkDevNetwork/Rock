@@ -123,7 +123,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         internal static string CannotEnableReason()
         {
-            if ( RockApp.Current.InitializationSettings.DeploymentEnvironment != DeploymentEnvironment.Production )
+            if ( IsMarkedForTesting() )
             {
                 return "This Rock is marked as a copy for testing, so chat cannot be enabled on it.";
             }
@@ -131,6 +131,15 @@ namespace Rock.Communication.Chat.Platform.Configuration
             return ChatAddress.PublicRoot() == null
                 ? "Rock has no public web address, so chat could not be opened. Set it in Global Attributes first."
                 : null;
+        }
+
+        /// <summary>
+        /// Whether this Rock's web.config marks it as a copy for testing. Such a Rock never takes chat,
+        /// neither for the first time nor from the Rock that runs it.
+        /// </summary>
+        private static bool IsMarkedForTesting()
+        {
+            return RockApp.Current.InitializationSettings.DeploymentEnvironment != DeploymentEnvironment.Production;
         }
 
         /// <summary>
@@ -384,6 +393,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
             if ( !MayManage( by ) )
             {
                 return Refuse( NotAdministratorMessage );
+            }
+
+            // Before anything is asked of the platform, which would close the live organization's chat and
+            // stop listening to its Rock.
+            if ( IsMarkedForTesting() )
+            {
+                return Refuse( "This Rock is marked as a copy for testing, so chat cannot be turned on from it. Your live chat is not affected." );
             }
 
             var identity = ChatPlatformConfigurationService.ReadDatabaseIdentity();

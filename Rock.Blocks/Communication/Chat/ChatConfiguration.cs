@@ -167,7 +167,7 @@ namespace Rock.Blocks.Communication.Chat
         #region Block Actions
 
         /// <summary>
-        /// Lets a Rock administrator end a person's desktop logins without ending their browser sessions.
+        /// Lets a Rock administrator end a person's sign-ins, on their desktop apps and browsers alike.
         /// </summary>
         [BlockAction]
         public BlockActionResult EndDesktopSignIns( Guid personGuid )

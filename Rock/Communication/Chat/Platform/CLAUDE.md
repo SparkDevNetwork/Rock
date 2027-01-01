@@ -46,9 +46,9 @@ The blocks live in `Rock.Blocks/Communication/Chat`, the bags in
 `Rock.JavaScript.Obsidian.Blocks/src/Communication/Chat`, each following the convention the root
 file already states.
 
-Sync Now is the exception on the client. It is one button shared by the Chat Configuration block and
-upstream's Group Type Detail block, and each block folder is its own TypeScript project that may not
-import from another, so the button and its behaviour live with the framework's internal controls in
+Sync Now is the exception on the client, and no block shows it or answers for it any more. It was one
+button shared by the Chat Configuration block and upstream's Group Type Detail block, and each block
+folder is its own TypeScript project that may not import from another, so the button and its behaviour live with the framework's internal controls in
 `Rock.JavaScript.Obsidian/Framework/Controls/Internal`. A press asks Rock to run the Chat Platform
 Sync job now, exactly as the Jobs Administration page does, and follows that run in the job's own
 history; it never runs the sync itself.

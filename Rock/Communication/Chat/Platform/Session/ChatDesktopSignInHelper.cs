@@ -29,6 +29,7 @@ using Microsoft.Extensions.Logging;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Data;
 using Rock.Enums.Net;
+using Rock.Enums.Security;
 using Rock.Logging;
 using Rock.Model;
 using Rock.Net;
@@ -437,12 +438,23 @@ namespace Rock.Communication.Chat.Platform.Session
         }
 
         /// <summary>
-        /// End only desktop sessions, including those using another login for this person.
+        /// Ends every sign-in of a person, by whichever login: their desktop apps, their browsers and
+        /// any other app signed in to Rock, the one that asks included.
         /// </summary>
+        /// <param name="context">The context to save in.</param>
+        /// <param name="personId">The person.</param>
+        /// <remarks>
+        /// A browser left signed in on a lost computer signs the desktop app in again with two clicks,
+        /// so the app's sign-ins never end alone. Rock tells a browser's sign-in from a phone app's by
+        /// nothing it stores, so both end. The one that asks ends as well, as Rock ends every session of
+        /// a login it deletes. An integration's key, an email link, and an administrator who acts as
+        /// this person are no sign-ins of theirs, and stay.
+        /// </remarks>
         internal static void EndSignIns( RockContext context, int personId )
         {
             var sessions = new PersonSessionService( context ).Queryable()
-                .Where( s => s.PersonAlias.PersonId == personId && s.IsActive && s.AdditionalSettingsJson == DesktopSettings );
+                .Where( s => s.PersonAlias.PersonId == personId && s.IsActive
+                    && ( s.CreationSource == PersonSessionCreationSource.Component || s.CreationSource == PersonSessionCreationSource.Legacy ) );
             foreach ( var session in sessions.ToList() )
             {
                 session.IsActive = false;

@@ -10210,13 +10210,13 @@ describe("settings", () => {
             expect(refusal()).toBeNull();
             state.appSignOut = "failed";
             await settle();
-            expect(refusal()?.textContent).toContain("Couldn't sign out your desktop apps.");
+            expect(refusal()?.textContent).toContain("Couldn't sign you out of Rock everywhere.");
 
             // one voice: the window says it while it is open, the toast while it is not
             await openSettings(w);
             expect(refusal()).toBeNull();
             await openSection("desktop");
-            expect(document.querySelector("[data-testid='sign-out-apps'] [data-testid='switch-note']")?.textContent).toContain("Couldn't sign out your desktop apps.");
+            expect(document.querySelector("[data-testid='sign-out-apps'] [data-testid='switch-note']")?.textContent).toContain("Couldn't sign you out of Rock everywhere.");
             document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
             await fadeOut();
 

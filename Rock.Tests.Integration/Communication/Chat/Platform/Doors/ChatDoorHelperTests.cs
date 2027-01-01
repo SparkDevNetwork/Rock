@@ -504,15 +504,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         {
             var ada = scene.AddChatPerson( "Ada" );
             var bo = scene.AddChatPerson( "Bo", isOpenDmAllowed: true );
-            var made = new[] { "Older", "Newer" }.Select( _ =>
-            {
-                var conversation = scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
-                scene.Fixture.AddMember( conversation, ada );
-                scene.Fixture.AddMember( conversation, bo );
-                return conversation;
-            } ).ToList();
+            var made = new[] { "Older", "Newer" }.Select( _ => Conversation( scene, (ada, null), (bo, null) ) ).ToList();
 
             return (ada, bo, made[0], made[1]);
+        }
+
+        /// <summary>
+        /// A conversation saved with its people at once, as chat makes one: whoever comes in later is
+        /// announced in it.
+        /// </summary>
+        private static Guid Conversation( ChatDoorScene scene, params (int PersonId, Action<GroupMember> Edit)[] people )
+        {
+            var type = GroupTypeCache.Get( scene.Fixture.DirectMessageGroupTypeId );
+
+            return scene.Fixture.AddChannel( type.Id, "Chat Direct Message", conversation =>
+            {
+                foreach ( var (personId, edit) in people )
+                {
+                    var member = new GroupMember { Group = conversation, GroupTypeId = type.Id, PersonId = personId, GroupRoleId = type.DefaultGroupRoleId.Value, GroupMemberStatus = GroupMemberStatus.Active };
+                    edit?.Invoke( member );
+                    conversation.Members.Add( member );
+                }
+            } );
         }
 
         [TestMethod]
@@ -1521,18 +1534,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var cy = scene.AddChatPerson( "Cy" );
                 var di = scene.AddChatPerson( "Di" );
 
-                var withBo = scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
-                scene.Fixture.AddMember( withBo, sender );
-                scene.Fixture.AddMember( withBo, bo, m => { m.IsChatBanned = true; m.GroupMemberStatus = GroupMemberStatus.Inactive; } );
-
-                var withCy = scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
-                scene.Fixture.AddMember( withCy, sender );
-                scene.Fixture.AddMember( withCy, cy, m => { m.IsChatBanned = true; m.IsArchived = true; } );
+                Conversation( scene, (sender, null), (bo, m => { m.IsChatBanned = true; m.GroupMemberStatus = GroupMemberStatus.Inactive; }) );
+                Conversation( scene, (sender, null), (cy, m => { m.IsChatBanned = true; m.IsArchived = true; }) );
 
                 // The sender's own ban counts the same way.
-                var withDi = scene.Fixture.AddChannel( scene.Fixture.DirectMessageGroupTypeId, "Chat Direct Message" );
-                scene.Fixture.AddMember( withDi, sender, m => { m.IsChatBanned = true; m.GroupMemberStatus = GroupMemberStatus.Inactive; } );
-                scene.Fixture.AddMember( withDi, di );
+                Conversation( scene, (sender, m => { m.IsChatBanned = true; m.GroupMemberStatus = GroupMemberStatus.Inactive; }), (di, null) );
 
                 foreach ( var person in new[] { bo, cy, di } )
                 {

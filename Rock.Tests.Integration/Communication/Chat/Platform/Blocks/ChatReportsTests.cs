@@ -762,18 +762,61 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 // Built as Rock builds any page link: a page with routes and no route table, as here, is
                 // an address without its id, so the page is judged by the same builder, not by its id.
-                var expected = new Rock.Web.PageReference( Rock.SystemGuid.Page.GROUP_MEMBER_DETAIL_GROUP_VIEWER, new Dictionary<string, string>
+                var expected = new Rock.Web.PageReference( Rock.SystemGuid.Page.CHAT_BAN, new Dictionary<string, string>
                 {
                     ["GroupMemberId"] = "0",
                     ["GroupId"] = banListKey,
                     ["PersonId"] = Rock.Utility.IdHasher.Instance.GetHash( someone ),
                     ["returnUrl"] = caseUrl
                 } ).BuildUrl();
-                Assert.AreEqual( expected, url, "Rock's new member screen" );
+                Assert.AreEqual( expected, url, "the page chat administrators may open" );
                 Assert.AreEqual( "0", query["GroupMemberId"], "a new member" );
                 StringAssert.Contains( url, banListKey, "of the Chat Ban List" );
                 Assert.AreEqual( Rock.Utility.IdHasher.Instance.GetHash( someone ), query["PersonId"], "with the case's person chosen" );
                 Assert.AreEqual( caseUrl, query["returnUrl"], "and Save or Cancel comes back to the case" );
+            }
+        }
+
+        /// <summary>
+        /// An organization may keep its Chat Ban List to others than its Chat Administrators, and then
+        /// the case offers them no button that would only refuse them.
+        /// </summary>
+        [TestMethod]
+        public void ACaseOffersNoBanToAModeratorWhoMayNotManageTheBanList()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                var rule = new Auth
+                {
+                    EntityTypeId = EntityTypeCache.GetId<Rock.Model.Group>().Value,
+                    EntityId = GroupCache.GetId( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() ).Value,
+                    Order = -1,
+                    Action = Authorization.MANAGE_MEMBERS,
+                    AllowOrDeny = "D",
+                    SpecialRole = SpecialRole.AllUsers
+                };
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var rules = new AuthService( rockContext );
+                    rules.Add( rule );
+                    rockContext.SaveChanges();
+                    Authorization.Clear();
+
+                    try
+                    {
+                        Assert.IsNull( ( ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content ).BanListUrl );
+                    }
+                    finally
+                    {
+                        rules.Delete( rule );
+                        rockContext.SaveChanges();
+                        Authorization.Clear();
+                    }
+                }
             }
         }
 

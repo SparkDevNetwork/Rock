@@ -1697,6 +1697,28 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
         }
 
         /// <summary>
+        /// A workflow the job engine runs has no request, and still lets nobody read along unseen.
+        /// </summary>
+        [TestMethod]
+        public void SomebodyAWorkflowAddsToAConversationIsAnnounced()
+        {
+            using ( var scene = new Doors.ChatDoorScene() )
+            {
+                var ada = scene.AddGrownUp( "Ada" );
+                var others = new[] { "Bo", "Cy" }.Select( n => scene.Alias( scene.AddGrownUp( n ) ) ).ToArray();
+                var group = scene.Start( ada, others ).ChannelGuid.Value;
+                var dee = scene.AddChatPerson( "Dee" );
+                scene.WaitForPushes();
+
+                RunAddPersonToGroup( scene.Fixture, group, dee );
+                scene.WaitForPushes();
+
+                Assert.IsTrue( SpinWait.SpinUntil( () => scene.Platform.Lines.Any(), Doors.ChatDoorScene.PushWait ), "nobody was told" );
+                Assert.AreEqual( scene.Name( dee ) + " was added.", scene.Platform.Lines.Single().Body );
+            }
+        }
+
+        /// <summary>
         /// Runs a workflow of one Group Member Add action through the workflow engine, as a
         /// workflow the job engine starts would run, and takes the workflow type away after.
         /// </summary>

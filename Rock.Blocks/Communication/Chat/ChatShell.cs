@@ -190,7 +190,7 @@ namespace Rock.Blocks.Communication.Chat
         #region Block Actions
 
         /// <summary>
-        /// Ends the signed-in person's desktop logins on every device.
+        /// Ends the signed-in person's sign-ins on every device, desktop apps and browsers alike.
         /// </summary>
         /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>

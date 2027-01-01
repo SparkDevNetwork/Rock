@@ -25,7 +25,6 @@ using Rock;
 using Rock.Attribute;
 using Rock.Communication.Chat;
 using Rock.Communication.Chat.Platform.Configuration;
-using Rock.Communication.Chat.Platform.Sync;
 using Rock.Constants;
 using Rock.Data;
 using Rock.Model;
@@ -164,23 +163,6 @@ namespace Rock.Blocks.Group
         private static bool IsChatSettingsEnabled( ChatPlatformConfiguration chatPlatformConfiguration )
         {
             return chatPlatformConfiguration.IsChatSectionShown( ChatHelper.IsChatEnabled );
-        }
-
-        /// <summary>
-        /// Whether the current person may press Sync Now for the group type on this page, which is
-        /// whether they may edit it.
-        /// </summary>
-        /// <returns>True when they may.</returns>
-        /// <remarks>
-        /// Read from the cache rather than loaded, because the screen asks on every status check while
-        /// it waits for a run. A new group type has no cached entry, so it is refused as before.
-        /// </remarks>
-        private bool IsAuthorizedToSyncChat()
-        {
-            var groupType = GroupTypeCache.Get( PageParameter( PageParameterKey.GroupTypeId ), !PageCache.Layout.Site.DisablePredictableIds );
-
-            return groupType != null
-                && groupType.IsAuthorized( Authorization.EDIT, RequestContext.CurrentPerson );
         }
 
         /// <summary>
@@ -1920,30 +1902,6 @@ namespace Rock.Blocks.Group
                 .GetChatEnabledGroupCount( groupType.Id );
 
             return ActionOk( count );
-        }
-
-        /// <summary>
-        /// Asks Rock to run the chat platform sync now, so a saved change to this group type's chat
-        /// settings reaches chat without waiting for the schedule. The sync restates the whole church,
-        /// not this group type alone. Returns at once; the screen then checks on the run with
-        /// <see cref="GetSyncNowStatus(int)"/>.
-        /// </summary>
-        /// <returns>Where the press has got to, or a refusal.</returns>
-        [BlockAction]
-        public BlockActionResult RequestSyncNow()
-        {
-            return ChatPlatformSyncHelper.RequestSyncNow( RockContext, IsAuthorizedToSyncChat() );
-        }
-
-        /// <summary>
-        /// Reports where a Sync Now press has got to.
-        /// </summary>
-        /// <param name="runMarker">The marker the press returned.</param>
-        /// <returns>Where the press has got to, or a refusal.</returns>
-        [BlockAction]
-        public BlockActionResult GetSyncNowStatus( int runMarker )
-        {
-            return ChatPlatformSyncHelper.GetSyncNowStatus( RockContext, IsAuthorizedToSyncChat(), runMarker );
         }
 
         /// <summary>
