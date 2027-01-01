@@ -32,6 +32,7 @@ using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Model;
 
 namespace Rock.Jobs
 {
@@ -63,6 +64,9 @@ namespace Rock.Jobs
 
         // Sync Now reads a run whose result begins this way as the schedule's, which sent nothing.
         internal const string BackoffSkipPrefix = "Nothing was submitted. The chat platform asked for a backoff until ";
+
+        // Said by the run Rock emails about, and how a later run knows from the job's history that it did.
+        private const string EmailedSentence = "Rock emails about this once, and again after each day it lasts.";
 
         // Generous, because a timeout costs no more than one cycle. An estimate.
         internal const int ProjectionTimeoutSeconds = 300;
@@ -131,11 +135,13 @@ namespace Rock.Jobs
             }
 
             RunResult outcome;
+            string eventsJobFailure;
             using ( var rockContext = new RockContext() )
             {
                 try
                 {
                     outcome = Run( rockContext, configuration, isManualRun );
+                    eventsJobFailure = ChatAttention.EventsJobFailure( rockContext );
                 }
                 finally
                 {
@@ -145,13 +151,68 @@ namespace Rock.Jobs
                 }
             }
 
-            Result = Join( outcome.Message, scheduleWarning );
+            Finish( outcome, scheduleWarning, eventsJobFailure, isManualRun );
+        }
 
-            if ( outcome.IsFailure )
+        /// <summary>
+        /// Says what the run did, and fails where it failed. The events job would email every minute, so the
+        /// scheduled sync fails for it. Any other run answers for its own work and only mentions it.
+        /// </summary>
+        /// <param name="outcome">What the run has to say for itself.</param>
+        /// <param name="scheduleWarning">What is worth saying about the schedule, or null.</param>
+        /// <param name="eventsJobFailure">What is wrong with the events job, or null.</param>
+        /// <param name="isManualRun">Whether a person or a change started this run rather than the schedule.</param>
+        internal void Finish( RunResult outcome, string scheduleWarning, string eventsJobFailure, bool isManualRun )
+        {
+            Result = Join( Join( outcome.Message, scheduleWarning ), eventsJobFailure );
+
+            if ( outcome.IsFailure || ( eventsJobFailure != null && !isManualRun ) )
             {
                 // Thrown because the scheduler records a failure only from an exception.
                 throw new RockJobWarningException( Result );
             }
+        }
+
+        /// <summary>
+        /// Rock emails when the sync begins to fail, and not again until it has worked or a day has passed:
+        /// a copy that is waited for is tried again within seconds, and a long outage is many failed runs.
+        /// </summary>
+        /// <inheritdoc />
+        internal override bool IsFailureEmailed( ServiceJob job )
+        {
+            // Nobody is emailed, so a later address must not find it told already.
+            if ( job.NotificationEmails.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                // Newest first, without this run, which has no end yet.
+                var runs = new ServiceJobHistoryService( rockContext ).GetServiceJobHistory( job.Id, RockDateTime.Now.AddDays( -1 ) )
+                    .Where( h => h.StopDateTime.HasValue )
+                    .Select( h => new { h.Status, h.StatusMessage } )
+                    .ToList();
+
+                if ( runs.TakeWhile( r => !HasWorked( r.Status, r.StatusMessage ) ).Any( r => r.StatusMessage?.Contains( EmailedSentence ) == true ) )
+                {
+                    return false;
+                }
+            }
+
+            job.LastStatusMessage = Join( job.LastStatusMessage, EmailedSentence );
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a run found all well. One that waited out a backoff sent nothing, and one that mentions
+        /// the events job leaves that as it was.
+        /// </summary>
+        private static bool HasWorked( string status, string message )
+        {
+            return status == "Success"
+                && message?.StartsWith( BackoffSkipPrefix, StringComparison.Ordinal ) != true
+                && !ChatAttention.IsEventsJobFailureIn( message );
         }
 
         /// <summary>
@@ -319,6 +380,7 @@ namespace Rock.Jobs
             try
             {
                 result = SendCopy( rockContext, configuration, isManualRun, handler, wait );
+                FailWhereNoneIsApplied( result );
                 failure = result.IsFailure ? result.Message : null;
 
                 return result;
@@ -336,6 +398,41 @@ namespace Rock.Jobs
                     return true;
                 } );
             }
+        }
+
+        /// <summary>
+        /// Fails a run that found the copy before it still not applied, once chat's picture of the
+        /// organization is old. One copy may take its time. Where one waits behind another for hours, the
+        /// platform takes them and does nothing with them, and every run would call that a success.
+        /// </summary>
+        /// <param name="result">What the run has to say for itself so far.</param>
+        private static void FailWhereNoneIsApplied( RunResult result )
+        {
+            if ( result.IsFailure || result.EarlierCopy == null )
+            {
+                return;
+            }
+
+            var saved = Keep( () =>
+            {
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    return ChatPlatformConfigurationService.ReadSaved( rockContext );
+                }
+            } );
+
+            var appliedAt = saved?.AppliedSyncCopy?.BeganAt;
+            if ( saved == null || appliedAt >= result.EarlierCopy.BeganAt || !ChatAttention.IsAppliedCopyLate( saved ) )
+            {
+                return;
+            }
+
+            result.IsFailure = true;
+            result.Message = Join(
+                appliedAt.HasValue
+                    ? string.Format( CultureInfo.InvariantCulture, "The chat platform takes the copies of this organization and has applied none since {0:yyyy-MM-dd HH:mm}Z.", appliedAt.Value.UtcDateTime )
+                    : "The chat platform takes the copies of this organization and has never applied one.",
+                result.Message );
         }
 
         /// <summary>
@@ -394,6 +491,7 @@ namespace Rock.Jobs
                         // A newer one would take its place and begin the platform's work again.
                         return new RunResult
                         {
+                            EarlierCopy = covering.Copy,
                             Message = "Submission " + covering.Copy.SubmissionId + ", sent by an earlier run, is not yet applied and holds every change that waits for it, so no newer one was sent."
                         };
                     }
@@ -507,6 +605,7 @@ namespace Rock.Jobs
                 return SendAgeList( client, rockContext, configuration.TenantId, seenApplied, isApplied, new RunResult
                 {
                     IsFailure = resolved.IsFailure,
+                    EarlierCopy = previousCopy,
                     Message = Describe( submissionId, rowCounts, resolved.Message )
                 }, projection.LeftOutWarning );
             }
@@ -790,6 +889,11 @@ namespace Rock.Jobs
             /// or none was known to be applied.
             /// </summary>
             public Guid? ListedAfter { get; set; }
+
+            /// <summary>
+            /// The copy an earlier run sent last, or null where there was none or this run does not tell.
+            /// </summary>
+            public ChatSyncCopy EarlierCopy { get; set; }
         }
 
         /// <summary>

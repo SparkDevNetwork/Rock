@@ -61,6 +61,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
         private static readonly TimeSpan JobEngineIsOffAfter = TimeSpan.FromMinutes( 10 );
 
         /// <summary>
+        /// How long the events job, which runs every minute, may fail before it is said. One failed run
+        /// is made good by the next.
+        /// </summary>
+        private static readonly TimeSpan EventsJobIsFailingAfter = TimeSpan.FromMinutes( 10 );
+
+        private const string EventsJobKeepsFailing = "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why.";
+
+        /// <summary>
         /// Reads everything that needs attention.
         /// </summary>
         /// <param name="configuration">The organization's chat settings.</param>
@@ -87,14 +95,14 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 EndsOnText = untilEnd > TimeSpan.Zero && untilEnd < EndIsNearWithin ? ToDayText( ToRockTime( configuration.ServiceEndsAt.Value ), now ) : null,
                 RenewUrl = UrlOf( SystemGuid.Page.SPARK_CONNECTED_SERVICES, person ),
 
-                IsSyncLate = configuration.SyncFailure != null
-                    || configuration.SyncRequiredSince < DateTimeOffset.UtcNow - RequiredSyncIsLateAfter
-                    || lastSyncedAt < DateTimeOffset.UtcNow - SyncIsLateAfter,
+                IsSyncLate = configuration.SyncFailure != null || IsAppliedCopyLate( configuration ),
                 LastSyncedText = lastSyncedAt.HasValue ? ToTimeText( ToRockTime( lastSyncedAt.Value ), now ) : null,
                 IsSyncJobOff = syncJob?.IsActive != true,
                 SyncJobUrl = UrlOf( syncJob, person ),
 
                 IsEventsJobOff = eventsJob?.IsActive != true,
+                IsEventsJobFailing = IsFailing( eventsJob, now, rockContext ),
+                ReportEmailProblem = ChatPlatformEventHelper.MayAnybodyBeAlerted( rockContext ) ? null : ChatPlatformEventHelper.NobodyToAlert,
                 EventsJobUrl = UrlOf( eventsJob, person ),
                 MissedEmailProblem = configuration.IsMissedEmailEnabled
                     ? ChatPlatformEventHelper.MissedEmailTemplateProblem( new SystemCommunicationService( rockContext ).Get( templateGuid ) )
@@ -123,11 +131,64 @@ namespace Rock.Communication.Chat.Platform.Configuration
         {
             var administrators = SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
 
-            return attention.IsSyncLate || attention.IsSyncJobOff || attention.IsEventsJobOff || attention.IsJobEngineOff
-                || attention.IsDatabaseTooOld || attention.IsPublicAddressMissing || attention.MissedEmailProblem != null
+            return attention.IsSyncLate || attention.IsSyncJobOff || attention.IsEventsJobOff || attention.IsEventsJobFailing || attention.IsJobEngineOff
+                || attention.IsDatabaseTooOld || attention.IsPublicAddressMissing || attention.MissedEmailProblem != null || attention.ReportEmailProblem != null
                 || attention.PeopleKeptOutByPageCount != null
                 || ChatAddress.Read( configuration, rockContext ).IsNullOrWhiteSpace()
                 || !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == administrators && m.GroupMemberStatus == GroupMemberStatus.Active );
+        }
+
+        /// <summary>
+        /// Whether the newest full copy the platform applied is older than it should be, or a change has
+        /// waited for one too long.
+        /// </summary>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <returns>True where chat shows an old picture of the organization.</returns>
+        internal static bool IsAppliedCopyLate( ChatPlatformConfiguration configuration )
+        {
+            return configuration.SyncRequiredSince < DateTimeOffset.UtcNow - RequiredSyncIsLateAfter
+                || configuration.AppliedSyncCopy?.BeganAt < DateTimeOffset.UtcNow - SyncIsLateAfter;
+        }
+
+        /// <summary>
+        /// Says what keeps the events job's emails from going out, or null where nothing does.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>One sentence, or null.</returns>
+        internal static string EventsJobFailure( RockContext rockContext )
+        {
+            return IsFailing( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now, rockContext ) ? EventsJobKeepsFailing
+                : !ChatPlatformEventHelper.MayAnybodyBeAlerted( rockContext ) ? ChatPlatformEventHelper.NobodyToAlert
+                : null;
+        }
+
+        /// <summary>
+        /// Whether a run of the sync job said that something is wrong with the events job's work.
+        /// </summary>
+        /// <param name="message">What the run said.</param>
+        /// <returns>True where it did.</returns>
+        internal static bool IsEventsJobFailureIn( string message )
+        {
+            return message?.Contains( EventsJobKeepsFailing ) == true || message?.Contains( ChatPlatformEventHelper.NobodyToAlert ) == true;
+        }
+
+        /// <summary>
+        /// Whether the events job runs and has only failed for a while. Its last status does not say, since
+        /// that reads "Running" during every run, and its last success may be from before chat was turned
+        /// off, so its history has to show a failure at the beginning of that while.
+        /// </summary>
+        private static bool IsFailing( ServiceJob eventsJob, DateTime now, RockContext rockContext )
+        {
+            var since = now - EventsJobIsFailingAfter;
+
+            if ( eventsJob?.IsActive != true || !( eventsJob.LastRunDateTime > since ) || eventsJob.LastSuccessfulRunDateTime > since )
+            {
+                return false;
+            }
+
+            return new ServiceJobHistoryService( rockContext )
+                .GetServiceJobHistory( eventsJob.Id, since - EventsJobIsFailingAfter, since )
+                .Any( h => h.Status != "Success" );
         }
 
         /// <summary>

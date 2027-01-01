@@ -55,6 +55,7 @@ export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): Ch
         endsOnText: null,
         eventsJobUrl: "/admin/jobs/2",
         isDatabaseTooOld: false,
+        isEventsJobFailing: false,
         isEventsJobOff: false,
         isJobEngineOff: false,
         isPublicAddressMissing: false,
@@ -65,6 +66,7 @@ export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): Ch
         peopleKeptOutByPageCount: null,
         publicAddressUrl: "/admin/global-attributes",
         renewUrl: "https://spark.example/renew",
+        reportEmailProblem: null,
         syncJobUrl: "/admin/jobs/1",
         ...more
     };
@@ -141,12 +143,14 @@ export const causes: Record<string, Partial<ChatConfigurationInitializationBox>>
     ended: { state: "Ended" },
     ends: { configuration: settings({ attention: attention({ endsOnText: "January 14" }) }) },
     noAdministrator: { administrators: people([]) },
+    reportEmailProblem: { configuration: settings({ attention: attention({ reportEmailProblem: "No Chat Administrator can be emailed about chat reports." }) }) },
     keptOutByPage: { configuration: settings({ attention: attention({ peopleKeptOutByPageCount: 291 }) }) },
     syncLate: { configuration: settings({ attention: attention({ isSyncLate: true, lastSyncedText: "yesterday at 9:15 PM" }) }) },
     databaseTooOld: { configuration: settings({ attention: attention({ isDatabaseTooOld: true }) }) },
     jobEngineOff: { configuration: settings({ attention: attention({ isJobEngineOff: true }) }) },
     syncJobOff: { configuration: settings({ attention: attention({ isSyncJobOff: true }) }) },
     eventsJobOff: { configuration: settings({ attention: attention({ isEventsJobOff: true }) }) },
+    eventsJobFailing: { configuration: settings({ attention: attention({ isEventsJobFailing: true }) }) },
     missedEmailProblem: { configuration: settings({ attention: attention({ missedEmailProblem: "Rock could not reach the chat platform at 9:41 AM." }) }) },
     noAddress: { configuration: settings({ chatAddress: null }) },
     publicAddressMissing: { configuration: settings({ attention: attention({ isPublicAddressMissing: true }) }) }
@@ -183,8 +187,10 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
                 isDatabaseTooOld: true,
                 isJobEngineOff: true,
                 isSyncJobOff: true,
+                isEventsJobFailing: true,
                 isEventsJobOff: true,
                 missedEmailProblem: "Rock could not reach the chat platform at 9:41 AM.",
+                reportEmailProblem: "No Chat Administrator can be emailed about chat reports.",
                 peopleKeptOutByPageCount: 291,
                 isPublicAddressMissing: true
             })

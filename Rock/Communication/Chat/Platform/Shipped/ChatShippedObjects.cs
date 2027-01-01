@@ -89,6 +89,8 @@ namespace Rock.Communication.Chat.Platform.Shipped
             SystemGuid.Page.CHAT_BOTS.AsGuid()
         };
 
+        private static readonly Guid _syncJob = SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB.AsGuid();
+
         private static readonly Guid _configurationPage = ConfigurationPageGuid.AsGuid();
 
         private static readonly Guid _assistant = ChatAiAccess.AppAgentGuid.AsGuid();
@@ -136,6 +138,11 @@ namespace Rock.Communication.Chat.Platform.Shipped
 
                 foreach ( var job in ShippedJobs( context ).Where( IsChatsOwn ) )
                 {
+                    if ( job.Guid == _syncJob && !woken.Contains( job.Guid ) && job.NotificationEmails.IsNullOrWhiteSpace() )
+                    {
+                        job.NotificationEmails = FirstAdministratorEmail( context );
+                    }
+
                     if ( before.Remove( job.Guid ) || !woken.Contains( job.Guid ) )
                     {
                         job.IsActive = true;
@@ -315,6 +322,24 @@ namespace Rock.Communication.Chat.Platform.Shipped
         private static List<ServiceJob> ShippedJobs( RockContext context )
         {
             return new ServiceJobService( context ).Queryable().Where( j => _jobs.Keys.Contains( j.Guid ) ).ToList();
+        }
+
+        /// <summary>
+        /// Who is emailed when the sync fails, which Rock does only for an address on the job. The sync
+        /// speaks for the events job too, since that one would email every minute.
+        /// </summary>
+        /// <param name="context">The context to read in.</param>
+        /// <returns>The address of the Chat Administrator there longest who has one, or null.</returns>
+        private static string FirstAdministratorEmail( RockContext context )
+        {
+            var administrators = SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
+
+            return new GroupMemberService( context ).Queryable()
+                .Where( m => m.Group.Guid == administrators && m.GroupMemberStatus == GroupMemberStatus.Active
+                    && m.Person.IsEmailActive && m.Person.Email != null && m.Person.Email != "" )
+                .OrderBy( m => m.Id )
+                .Select( m => m.Person.Email )
+                .FirstOrDefault();
         }
 
         private static bool IsChatsOwn( ServiceJob job )

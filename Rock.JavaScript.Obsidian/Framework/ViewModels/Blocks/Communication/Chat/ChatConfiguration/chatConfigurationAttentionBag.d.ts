@@ -35,6 +35,9 @@ export type ChatConfigurationAttentionBag = {
     /** Gets or sets whether the database's compatibility level is below the one the sync needs. */
     isDatabaseTooOld: boolean;
 
+    /** Gets or sets whether the Chat Platform Events job runs and has not succeeded for a while. */
+    isEventsJobFailing: boolean;
+
     /** Gets or sets whether the Chat Platform Events job is missing or inactive. */
     isEventsJobOff: boolean;
 
@@ -70,6 +73,11 @@ export type ChatConfigurationAttentionBag = {
 
     /** Gets or sets where the subscription is renewed. */
     renewUrl?: string | null;
+
+    /**
+     * Gets or sets why nobody can be emailed about reports, or null when somebody can. It says nothing of whether there is a report.
+     */
+    reportEmailProblem?: string | null;
 
     /** Gets or sets where the Chat Platform Sync job is edited. */
     syncJobUrl?: string | null;

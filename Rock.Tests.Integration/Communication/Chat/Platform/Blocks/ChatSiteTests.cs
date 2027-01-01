@@ -74,6 +74,21 @@ WHERE s.[Guid] = '{AddChatSite.SiteGuid}' AND s.[Theme] = 'RockChatFullWindow' A
         Assert.AreEqual( before, scene.Everything(), "there is nothing to correct" );
     }
 
+    /// <summary>
+    /// The first text and the update of it were written with another word, so a new Rock kept the first.
+    /// </summary>
+    [TestMethod]
+    public void OnANewRockTheAssistantLooksBeforeItAsksAndGivesTheLatestWord()
+    {
+        using var scene = new Scene();
+        var instructions = scene.Instructions();
+
+        StringAssert.StartsWith( instructions, "# Who you are" );
+        StringAssert.Contains( instructions, "their own chat at their organization." );
+        StringAssert.Contains( instructions, "# Look first" );
+        StringAssert.Contains( instructions, "The latest word counts." );
+    }
+
     [TestMethod]
     [DataRow( AddChatSite.ChatPageGuid, "/chat", DisplayName = "chat" )]
     [DataRow( AddChatLeaderboardPage.PageGuid, "/chat/leaderboard", DisplayName = "the leaderboard" )]
@@ -605,6 +620,11 @@ END" );
         public string PagesAndLayouts()
         {
             return Rows( "SELECT [Guid], [ParentPageId], [LayoutId] FROM [Page] ORDER BY [Id]" ) + Rows( "SELECT [Guid], [SiteId], [FileName] FROM [Layout] ORDER BY [Id]" );
+        }
+
+        public string Instructions()
+        {
+            return ( string ) Migration.SqlScalar( $"SELECT [Instructions] FROM [AIAgent] WHERE [Guid] = '{AgentGuid}'" );
         }
 
         public int Count( string from )

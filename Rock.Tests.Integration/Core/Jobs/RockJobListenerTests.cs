@@ -287,9 +287,107 @@ namespace Rock.Tests.Integration.Core.Jobs
             Assert.AreEqual( expectedExceptionsCount, actualExceptionsCount );
         }
 
-        private async Task RunJob( Dictionary<string, string> jobDataMapDictionary, JobNotificationStatus jobNotificationStatus = JobNotificationStatus.None )
+        /// <summary>
+        /// The chat sync is tried again within seconds after a failure. Rock emails when it begins to fail,
+        /// and again once it has worked in between or a day has passed. Only the job's history is asked, so
+        /// a restart of Rock changes nothing.
+        /// </summary>
+        [TestMethod]
+        public async Task TheChatSyncIsEmailedAboutWhenItBeginsToFailAndThenOnceADay()
         {
-            var job = GetAddTestJob( jobDataMapDictionary, jobNotificationStatus );
+            async Task<int> Emails( Action execute )
+            {
+                actualEmails.Clear();
+                ChatSyncStandIn.Run = execute;
+                await RunJob( new Dictionary<string, string>(), JobNotificationStatus.Error, typeof( ChatSyncStandIn ) );
+                return actualEmails.Count;
+            }
+
+            void Warn() => throw new RockJobWarningException( "made up warning" );
+            void Crash() => throw new Exception( "made up crash" );
+
+            Assert.AreEqual( 1, await Emails( Crash ) );
+            actualEmails.TryPeek( out var email );
+            Assert.Contains( "made up crash", email );
+            Assert.AreEqual( 0, await Emails( Crash ) );
+            Assert.AreEqual( 0, await Emails( Warn ), "another failure of the same stretch" );
+
+            Assert.AreEqual( 0, await Emails( () => ChatSyncStandIn.Says = ChatPlatformSync.BackoffSkipPrefix + "later." ) );
+            Assert.AreEqual( 0, await Emails( Warn ), "a run that waited has not worked" );
+
+            MakeTestJobHistoryOlder( TimeSpan.FromHours( 23 ) );
+            Assert.AreEqual( 0, await Emails( Warn ) );
+            MakeTestJobHistoryOlder( TimeSpan.FromHours( 2 ) );
+            Assert.AreEqual( 1, await Emails( Warn ), "a day has passed" );
+            Assert.AreEqual( 0, await Emails( Warn ) );
+
+            Assert.AreEqual( 0, await Emails( () => ChatSyncStandIn.Says = "All is well." ) );
+            Assert.AreEqual( 1, await Emails( Warn ), "it had worked in between" );
+        }
+
+        /// <summary>
+        /// A job that cannot say whether its failure is worth an email is emailed about, as every job was.
+        /// </summary>
+        [TestMethod]
+        public async Task AJobThatCannotAnswerIsEmailedAboutAndItsRunIsSaved()
+        {
+            actualEmails.Clear();
+            await RunJob( new Dictionary<string, string>(), JobNotificationStatus.Error, typeof( JobThatCannotAnswer ) );
+
+            Assert.AreEqual( 1, actualEmails.Count );
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                Assert.AreEqual( "Warning", new ServiceJobService( rockContext ).Get( testJobId ).LastStatus );
+            }
+        }
+
+        public class JobThatCannotAnswer : RockJob
+        {
+            public override void Execute()
+            {
+                throw new RockJobWarningException( "made up warning" );
+            }
+
+            internal override bool IsFailureEmailed( ServiceJob job )
+            {
+                throw new InvalidOperationException( "made up" );
+            }
+        }
+
+        private void MakeTestJobHistoryOlder( TimeSpan age )
+        {
+            using ( var rockContext = RockApp.Current.CreateRockContext() )
+            {
+                foreach ( var run in new ServiceJobHistoryService( rockContext ).Queryable().Where( h => h.ServiceJobId == testJobId ).ToList() )
+                {
+                    run.StartDateTime -= age;
+                    run.StopDateTime -= age;
+                }
+
+                rockContext.SaveChanges();
+            }
+        }
+
+        /// <summary>
+        /// The chat sync job with a run that a test makes up.
+        /// </summary>
+        public class ChatSyncStandIn : ChatPlatformSync
+        {
+            public static Action Run { get; set; }
+
+            public static string Says { get; set; }
+
+            public override void Execute()
+            {
+                Says = null;
+                Run();
+                Result = Says;
+            }
+        }
+
+        private async Task RunJob( Dictionary<string, string> jobDataMapDictionary, JobNotificationStatus jobNotificationStatus = JobNotificationStatus.None, Type jobType = null )
+        {
+            var job = GetAddTestJob( jobDataMapDictionary, jobNotificationStatus, jobType );
 
             using ( var rockContext = RockApp.Current.CreateRockContext() )
             {
@@ -368,9 +466,10 @@ namespace Rock.Tests.Integration.Core.Jobs
             };
         }
 
-        public ServiceJob GetAddTestJob( Dictionary<string, string> jobDataMapDictionary, JobNotificationStatus jobNotificationStatus = JobNotificationStatus.None )
+        public ServiceJob GetAddTestJob( Dictionary<string, string> jobDataMapDictionary, JobNotificationStatus jobNotificationStatus = JobNotificationStatus.None, Type jobType = null )
         {
-            ServiceJobService.UpdateAttributesIfNeeded( typeof( RockJobListenerTestJob ) );
+            jobType = jobType ?? typeof( RockJobListenerTestJob );
+            ServiceJobService.UpdateAttributesIfNeeded( jobType );
 
             var testJob = new ServiceJob
             {
@@ -378,8 +477,8 @@ namespace Rock.Tests.Integration.Core.Jobs
                 IsActive = true,
                 Name = "Test Job",
                 Description = "This job is used for testing RockJobListener",
-                Class = typeof( RockJobListenerTestJob ).FullName,
-                Assembly = typeof( RockJobListenerTestJob ).Assembly.FullName,
+                Class = jobType.FullName,
+                Assembly = jobType.Assembly.FullName,
                 CronExpression = "0 0 1 * * ?",
                 NotificationStatus = jobNotificationStatus,
                 Guid = TestJobGuidString.AsGuid(),

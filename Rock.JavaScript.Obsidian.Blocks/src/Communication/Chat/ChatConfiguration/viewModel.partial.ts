@@ -147,6 +147,9 @@ export function toAttentionItems(
             url: null
         });
     }
+    else if (attention?.reportEmailProblem) {
+        items.push({ key: "reportEmailProblem", text: attention.reportEmailProblem, action: null, url: null });
+    }
 
     if (attention?.peopleKeptOutByPageCount) {
         const people = attention.peopleKeptOutByPageCount === 1 ? "1 person" : `${asFormattedString(attention.peopleKeptOutByPageCount)} people`;
@@ -181,6 +184,10 @@ export function toAttentionItems(
 
     if (attention?.isEventsJobOff) {
         addLinked("eventsJobOff", "The Chat Platform Events job is turned off or missing. Nobody is emailed about reports or missed messages.", "View Job", attention.eventsJobUrl);
+    }
+
+    if (attention?.isEventsJobFailing) {
+        addLinked("eventsJobFailing", "The Chat Platform Events job keeps failing. Emails about reports and missed messages may not go out.", "View Job", attention.eventsJobUrl);
     }
 
     if (attention?.missedEmailProblem) {

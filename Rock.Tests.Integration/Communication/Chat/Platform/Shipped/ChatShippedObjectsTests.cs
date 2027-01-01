@@ -116,6 +116,33 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Shipped
             } );
         }
 
+        /// <summary>
+        /// Rock emails a job's failure only to an address on the job, and nobody thinks of typing one in.
+        /// </summary>
+        [TestMethod]
+        [DataRow( null, "first@example.org" )]
+        [DataRow( "ours@example.org", "ours@example.org" )]
+        public void AChatAdministratorIsEmailedWhenTheSyncFailsUnlessStaffChoseWhom( string before, string expected )
+        {
+            InATransaction( scene =>
+            {
+                scene.Job( SyncJob ).NotificationEmails = before;
+                scene.MakeOnlyChatAdministrators( null, "first@example.org", "second@example.org" );
+
+                scene.TurnOn();
+                Assert.AreEqual( expected, scene.Job( SyncJob ).NotificationEmails );
+                Assert.AreEqual( JobNotificationStatus.Error, scene.Job( SyncJob ).NotificationStatus );
+                Assert.IsTrue( scene.Job( EventsJob ).NotificationEmails.IsNullOrWhiteSpace(), "it runs every minute, and would email as often" );
+
+                scene.Job( SyncJob ).NotificationEmails = string.Empty;
+                scene.Context.SaveChanges();
+                ChatShippedObjects.Reconcile( scene.Context );
+                scene.TurnOff();
+                scene.TurnOn();
+                Assert.AreEqual( string.Empty, scene.Job( SyncJob ).NotificationEmails, "taken away by staff it stays away" );
+            } );
+        }
+
         [TestMethod]
         public void WhatStaffChangedStaysChanged()
         {
@@ -931,6 +958,29 @@ SELECT @p0, a.[Id], 0, 'View', 'D', 0, g.[Id], NEWID() FROM [AIAgent] a, [Group]
                     stored.IsDoorOpen = false;
                 } );
                 ChatShippedObjects.Sleep( Context );
+            }
+
+            /// <summary>
+            /// Makes one new person for each address the only active Chat Administrators, in that order.
+            /// </summary>
+            public void MakeOnlyChatAdministrators( params string[] emails )
+            {
+                var administrators = new GroupService( Context ).Get( SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid() );
+                var roleId = new GroupTypeRoleService( Context ).Queryable().Where( r => r.GroupTypeId == administrators.GroupTypeId ).Select( r => r.Id ).First();
+                var service = new GroupMemberService( Context );
+
+                foreach ( var member in service.Queryable( true ).Where( m => m.GroupId == administrators.Id ).ToList() )
+                {
+                    member.GroupMemberStatus = GroupMemberStatus.Inactive;
+                }
+
+                foreach ( var email in emails )
+                {
+                    var person = new Person { FirstName = "Looks", LastName = "After chat", Email = email, IsEmailActive = true };
+                    PersonService.SaveNewPerson( person, Context );
+                    service.Add( new GroupMember { GroupId = administrators.Id, GroupTypeId = administrators.GroupTypeId, PersonId = person.Id, GroupRoleId = roleId, GroupMemberStatus = GroupMemberStatus.Active } );
+                    Context.SaveChanges();
+                }
             }
 
             public ServiceJob Job( Guid guid )

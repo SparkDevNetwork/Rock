@@ -43,6 +43,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool IsDatabaseTooOld { get; set; }
 
         /// <summary>
+        /// Gets or sets whether the Chat Platform Events job runs and has not succeeded for a while.
+        /// </summary>
+        public bool IsEventsJobFailing { get; set; }
+
+        /// <summary>
         /// Gets or sets whether the Chat Platform Events job is missing or inactive.
         /// </summary>
         public bool IsEventsJobOff { get; set; }
@@ -93,6 +98,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         /// Gets or sets where the subscription is renewed.
         /// </summary>
         public string RenewUrl { get; set; }
+
+        /// <summary>
+        /// Gets or sets why nobody can be emailed about reports, or null when somebody can. It says nothing of whether there is a report.
+        /// </summary>
+        public string ReportEmailProblem { get; set; }
 
         /// <summary>
         /// Gets or sets where the Chat Platform Sync job is edited.

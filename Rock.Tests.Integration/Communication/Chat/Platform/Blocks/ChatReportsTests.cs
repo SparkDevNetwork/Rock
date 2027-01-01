@@ -369,6 +369,98 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// A rule on the page or on the block that shows the case shuts somebody out of it, and then out
+        /// of its alert too.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void TheAlertReachesNobodyShutOutByTheCasePageOrItsBlock( bool isByThePage )
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var refused = scene.AddChatAdministrator( "AlertRefused" );
+                var moderator = scene.AddChatAdministrator( "AlertLetIn" );
+                scene.SetEmail( refused, "refused@example.org" );
+                scene.SetEmail( moderator, "moderator@example.org" );
+                scene.Deny( isByThePage ? ( Rock.Security.ISecured ) scene.DetailBlock.Page : scene.DetailBlock, Authorization.VIEW, refused );
+
+                var someone = scene.Fixture.AddPerson( "AlertReported" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                scene.Platform.Claims.Enqueue( new JArray( new JObject
+                {
+                    ["event_id"] = Guid.NewGuid().ToString(),
+                    ["kind"] = "chat.reported",
+                    ["payload"] = new JObject { ["case_id"] = 1, ["subject_kind"] = "message" },
+                    ["attempts"] = 1
+                } ).ToString( Formatting.None ) );
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( refused ).GetCase( 1 ).StatusCode, "the case page refuses them" );
+                Assert.AreEqual( HttpStatusCode.OK, scene.CreateDetail( moderator ).GetCase( 1 ).StatusCode );
+
+                var addresses = scene.RunAlerts().SelectMany( m => m.GetRecipients().Select( r => r.To ) ).ToList();
+
+                CollectionAssert.AreEqual( new[] { "moderator@example.org" }, addresses );
+            }
+        }
+
+        /// <summary>
+        /// The only Chat Administrator may get the sync's email and open the jobs and Chat Configuration. A
+        /// report about them waits, and all of these say, whenever they are asked, what they say with no
+        /// report at all. What they do say follows from who could be emailed.
+        /// </summary>
+        [TestMethod]
+        [IsolatedTestDatabase]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void NothingTellsTheOnlyChatAdministratorOfAReportAboutThem( bool isRefusedByThePage )
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var only = scene.AddChatAdministrator( "AlertOnly" );
+                var someone = scene.Fixture.AddPerson( "AlertSomeone" );
+                scene.SetEmail( only, "only@example.org" );
+                if ( isRefusedByThePage )
+                {
+                    scene.Deny( scene.DetailBlock, Authorization.VIEW, only );
+                }
+
+                (string Job, bool IsFailure, string Sync, string Page, bool IsFailing, int Emails) Said( int? reported )
+                {
+                    if ( reported.HasValue )
+                    {
+                        scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( reported.Value ), scene.Channel ) };
+                        scene.Platform.Claims.Enqueue( new JArray( new JObject
+                        {
+                            ["event_id"] = Guid.NewGuid().ToString(),
+                            ["kind"] = "chat.reported",
+                            ["payload"] = new JObject { ["case_id"] = 1, ["subject_kind"] = "message" },
+                            ["attempts"] = 1
+                        } ).ToString( Formatting.None ) );
+                    }
+
+                    var emails = scene.RunAlerts( out var report ).Count;
+                    using ( var rockContext = new RockContext() )
+                    {
+                        var page = ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext );
+                        return (report.Describe(), report.IsFailure, ChatAttention.EventsJobFailure( rockContext ), page.ReportEmailProblem, page.IsEventsJobFailing, emails);
+                    }
+                }
+
+                var none = Said( null );
+                Assert.AreEqual( isRefusedByThePage ? ChatPlatformEventHelper.NobodyToAlert : null, none.Sync );
+                Assert.AreEqual( none.Sync, none.Page, "one is an ordinary setup and no warning" );
+                Assert.IsFalse( none.IsFailure );
+
+                Assert.AreEqual( none, Said( only ), "a report about them shows" );
+
+                var other = Said( someone );
+                Assert.AreEqual( (none.IsFailure, none.Sync, none.Page, none.IsFailing), (other.IsFailure, other.Sync, other.Page, other.IsFailing) );
+                Assert.AreEqual( isRefusedByThePage ? 0 : 1, other.Emails, "only their own email tells of a report on somebody else" );
+            }
+        }
+
         #endregion The alert
 
         #region What the case page shows
@@ -1059,6 +1151,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             /// </summary>
             public void Allow( Rock.Security.ISecured entity, string action, int personId )
             {
+                AddRule( entity, action, personId, "A" );
+            }
+
+            /// <summary>
+            /// Refuses one person an action on an entity before any other rule is asked, until disposed.
+            /// </summary>
+            public void Deny( Rock.Security.ISecured entity, string action, int personId )
+            {
+                AddRule( entity, action, personId, "D" );
+            }
+
+            private void AddRule( Rock.Security.ISecured entity, string action, int personId, string allowOrDeny )
+            {
                 using ( var rockContext = new RockContext() )
                 {
                     Authorization.AllowPerson( entity, action, new PersonService( rockContext ).Get( personId ), rockContext );
@@ -1069,6 +1174,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         .Where( a => a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.PersonAliasId.HasValue && aliasIds.Contains( a.PersonAliasId.Value ) )
                         .Select( a => a.Id ) );
                     _grantedAliasIds.AddRange( aliasIds );
+
+                    foreach ( var rule in new AuthService( rockContext ).Queryable().Where( a => _authIds.Contains( a.Id ) && a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.Action == action && aliasIds.Contains( a.PersonAliasId.Value ) ) )
+                    {
+                        rule.AllowOrDeny = allowOrDeny;
+                    }
+
+                    rockContext.SaveChanges();
                 }
 
                 Authorization.Clear();
@@ -1160,6 +1272,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             /// </summary>
             public List<RockEmailMessage> RunAlerts()
             {
+                return RunAlerts( out _ );
+            }
+
+            public List<RockEmailMessage> RunAlerts( out ChatPlatformEventHelper.RunReport report )
+            {
                 var sent = new List<RockEmailMessage>();
 
                 using ( var rockContext = new RockContext() )
@@ -1176,7 +1293,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         }
                     };
 
-                    ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( ChatPlatformConfigurationService.Read() ), options );
+                    report = ChatPlatformEventHelper.Run( rockContext, ChatPlatformSyncHelper.TransportFor( ChatPlatformConfigurationService.Read() ), options );
                 }
 
                 return sent;

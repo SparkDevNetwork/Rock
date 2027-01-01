@@ -83,6 +83,17 @@ namespace Rock.Communication.Chat.Platform.Events
         private const string PointsKind = "chat.points";
 
         /// <summary>
+        /// What is said where no Chat Administrator could be emailed about any report. It follows from who
+        /// they are and never from a report: whoever reads it may be who a report is about.
+        /// </summary>
+        internal const string NobodyToAlert = "No Chat Administrator can be emailed about chat reports. Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.";
+
+        /// <summary>
+        /// The type of the block that shows a case, Chat Report Detail.
+        /// </summary>
+        private static readonly Guid _caseBlockType = new Guid( "9C2742D3-6C2C-4F29-9253-8DB9F17A6A74" );
+
+        /// <summary>
         /// How many pages one run claims at most. Four pages of the platform's largest claim is
         /// two hundred events a minute, far past the missed emails of any church we know of, so a
         /// backlog clears in a few runs. An estimate.
@@ -174,12 +185,10 @@ namespace Rock.Communication.Chat.Platform.Events
             public Func<long, string> ReadCasePageUrl { get; set; } = ReadCasePageAddress;
 
             /// <summary>
-            /// Whether a person may open the case pages, as those pages themselves ask: the alert
-            /// goes to nobody the case page would refuse. Rock's page security unless a test
-            /// replaces it.
+            /// Whether a person may read a case on its page: the alert goes to nobody the page or the
+            /// block on it would refuse. Rock's own security unless a test replaces it.
             /// </summary>
-            public Func<Person, RockContext, bool> MayReadCases { get; set; } = ( person, rockContext ) =>
-                ChatSessionHelper.MayOpenStaffPage( PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() ), person, rockContext );
+            public Func<Person, RockContext, bool> MayReadCases { get; set; } = MayReadCasesOnTheirPage;
 
             /// <summary>
             /// The zone times are shown in, the organization's.
@@ -276,7 +285,8 @@ namespace Rock.Communication.Chat.Platform.Events
         internal sealed class RunReport
         {
             /// <summary>
-            /// Events claimed, repeats included.
+            /// Events claimed, repeats included. A report with nobody to go to is not, since a count that
+            /// fits no email could tell the only Chat Administrator of a report about them.
             /// </summary>
             public int Claimed { get; set; }
 
@@ -433,7 +443,12 @@ namespace Rock.Communication.Chat.Platform.Events
             /// <summary>
             /// Delivery failed; left to come back after the lease.
             /// </summary>
-            Failed
+            Failed,
+
+            /// <summary>
+            /// Nobody may have it now; left to come back after the lease, and neither counted nor logged.
+            /// </summary>
+            Waiting
         }
 
         /// <summary>
@@ -742,6 +757,23 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
+        /// Whether a person may open the case page and the block on it. The block has rules of its own, and
+        /// it is the one that shows a case.
+        /// </summary>
+        /// <param name="person">The person.</param>
+        /// <param name="rockContext">The context the ban is read in.</param>
+        /// <returns>True where neither refuses them.</returns>
+        private static bool MayReadCasesOnTheirPage( Person person, RockContext rockContext )
+        {
+            var page = PageCache.Get( SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() );
+            var block = page?.Blocks.FirstOrDefault( b => b.PageId == page.Id && b.BlockType.Guid == _caseBlockType );
+
+            return block != null
+                && page.IsAuthorized( Rock.Security.Authorization.VIEW, person )
+                && ChatSessionHelper.MayOpenStaffPage( block, person, rockContext );
+        }
+
+        /// <summary>
         /// The public address of one case's page, so an alert's link opens that case.
         /// </summary>
         /// <param name="caseId">The case the link opens.</param>
@@ -810,6 +842,12 @@ namespace Rock.Communication.Chat.Platform.Events
 
             var caseTemplateGuid = Rock.SystemGuid.SystemCommunication.CHAT_CASE_OPENED.AsGuid();
             var caseTemplate = rockContext.Set<SystemCommunication>().FirstOrDefault( c => c.Guid == caseTemplateGuid );
+
+            // Said by every run, since said only with a report it would tell of one.
+            if ( caseTemplate?.IsActive != true )
+            {
+                report.AddProblem( "The Chat Report Needs Review system communication is missing or inactive." );
+            }
 
             var receivePoints = PreparePoints( rockContext, client, options, report );
             var kinds = new[] { MissedMessagesKind, ReportedKind, PointsKind };
@@ -898,6 +936,10 @@ namespace Rock.Communication.Chat.Platform.Events
 
                         case EventOutcome.Unhandled:
                             report.Unhandled++;
+                            continue;
+
+                        case EventOutcome.Waiting:
+                            report.Claimed--;
                             continue;
 
                         default:
@@ -1842,17 +1884,10 @@ namespace Rock.Communication.Chat.Platform.Events
 
             if ( template == null || template.IsActive != true )
             {
-                report.AddProblem( "The Chat Report Needs Review system communication is missing or inactive." );
                 return EventOutcome.NotSent;
             }
 
-            var administratorsGuid = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
-            var administratorsId = rockContext.Set<Group>().Where( g => g.Guid == administratorsGuid ).Select( g => ( int? ) g.Id ).FirstOrDefault();
-            var candidates = rockContext.Set<GroupMember>()
-                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active )
-                .Select( m => m.PersonId )
-                .Distinct()
-                .ToList();
+            var candidates = ChatAdministratorIds( rockContext );
 
             // Nobody is alerted to a case about themselves, under any alias of theirs: its
             // subject, nor anyone whose words the message holds, a bot's hidden poster included.
@@ -1890,7 +1925,7 @@ namespace Rock.Communication.Chat.Platform.Events
                     continue;
                 }
 
-                if ( WhyNotSent( rockContext, person ) != null || !options.MayReadCases( person, rockContext ) )
+                if ( !MayBeAlerted( rockContext, person, options.MayReadCases ) )
                 {
                     continue;
                 }
@@ -1928,8 +1963,39 @@ namespace Rock.Communication.Chat.Platform.Events
                 return EventOutcome.Sent;
             }
 
-            options.Logger.LogInformation( "A chat report alert was not sent: no Chat Administrator may receive it. {EventId}", platformEvent.EventId );
-            return EventOutcome.NotSent;
+            // It waits, without a word, for somebody who may receive it or until the case is handled.
+            return EventOutcome.Waiting;
+        }
+
+        /// <summary>
+        /// Whether any Chat Administrator could be emailed about a report on somebody else, which no report
+        /// has any part in.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>True where at least one could.</returns>
+        internal static bool MayAnybodyBeAlerted( RockContext rockContext )
+        {
+            var ids = ChatAdministratorIds( rockContext );
+
+            return rockContext.Set<Person>().Where( p => ids.Contains( p.Id ) ).ToList()
+                .Any( p => MayBeAlerted( rockContext, p, MayReadCasesOnTheirPage ) );
+        }
+
+        private static List<int> ChatAdministratorIds( RockContext rockContext )
+        {
+            var administratorsGuid = Rock.SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
+            var administratorsId = rockContext.Set<Group>().Where( g => g.Guid == administratorsGuid ).Select( g => ( int? ) g.Id ).FirstOrDefault();
+
+            return rockContext.Set<GroupMember>()
+                .Where( m => m.GroupId == administratorsId && m.GroupMemberStatus == GroupMemberStatus.Active )
+                .Select( m => m.PersonId )
+                .Distinct()
+                .ToList();
+        }
+
+        private static bool MayBeAlerted( RockContext rockContext, Person person, Func<Person, RockContext, bool> mayReadCases )
+        {
+            return WhyNotSent( rockContext, person ) == null && mayReadCases( person, rockContext );
         }
 
         /// <summary>
