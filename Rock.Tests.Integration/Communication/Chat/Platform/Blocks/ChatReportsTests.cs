@@ -778,6 +778,49 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
+        /// An organization may keep its Chat Ban List to others than its Chat Administrators, and then
+        /// the case offers them no button that would only refuse them.
+        /// </summary>
+        [TestMethod]
+        public void ACaseOffersNoBanToAModeratorWhoMayNotManageTheBanList()
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var moderator = scene.AddChatAdministrator( "Moderator" );
+                var someone = scene.Fixture.AddPerson( "ReportedMember" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                var rule = new Auth
+                {
+                    EntityTypeId = EntityTypeCache.GetId<Rock.Model.Group>().Value,
+                    EntityId = GroupCache.GetId( Rock.SystemGuid.Group.GROUP_CHAT_BAN_LIST.AsGuid() ).Value,
+                    Order = -1,
+                    Action = Authorization.MANAGE_MEMBERS,
+                    AllowOrDeny = "D",
+                    SpecialRole = SpecialRole.AllUsers
+                };
+
+                using ( var rockContext = new RockContext() )
+                {
+                    var rules = new AuthService( rockContext );
+                    rules.Add( rule );
+                    rockContext.SaveChanges();
+                    Authorization.Clear();
+
+                    try
+                    {
+                        Assert.IsNull( ( ( ChatReportCaseBag ) scene.CreateDetail( moderator ).GetCase( 1 ).Content ).BanListUrl );
+                    }
+                    finally
+                    {
+                        rules.Delete( rule );
+                        rockContext.SaveChanges();
+                        Authorization.Clear();
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// A case on a bot's post draws the bot as chat does: its face carries the first letters of
         /// its name's first and last words, as chat's face does, not Rock's one letter for a person
         /// with no first name; its messages are tagged a bot's; it has no connection status, which
