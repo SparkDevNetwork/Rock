@@ -83,6 +83,11 @@ namespace Rock.Communication.Chat.Platform.Events
         private const string PointsKind = "chat.points";
 
         /// <summary>
+        /// The type of the block that shows a case, Chat Report Detail.
+        /// </summary>
+        private static readonly Guid _caseBlockType = new Guid( "9C2742D3-6C2C-4F29-9253-8DB9F17A6A74" );
+
+        /// <summary>
         /// How many pages one run claims at most. Four pages of the platform's largest claim is
         /// two hundred events a minute, far past the missed emails of any church we know of, so a
         /// backlog clears in a few runs. An estimate.
@@ -174,12 +179,10 @@ namespace Rock.Communication.Chat.Platform.Events
             public Func<long, string> ReadCasePageUrl { get; set; } = ReadCasePageAddress;
 
             /// <summary>
-            /// Whether a person may open the case pages, as those pages themselves ask: the alert
-            /// goes to nobody the case page would refuse. Rock's page security unless a test
-            /// replaces it.
+            /// Whether a person may read a case on its page: the alert goes to nobody the page or the
+            /// block on it would refuse. Rock's own security unless a test replaces it.
             /// </summary>
-            public Func<Person, RockContext, bool> MayReadCases { get; set; } = ( person, rockContext ) =>
-                ChatSessionHelper.MayOpenStaffPage( PageCache.Get( Rock.SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() ), person, rockContext );
+            public Func<Person, RockContext, bool> MayReadCases { get; set; } = MayReadCasesOnTheirPage;
 
             /// <summary>
             /// The zone times are shown in, the organization's.
@@ -739,6 +742,23 @@ namespace Rock.Communication.Chat.Platform.Events
             return template == null ? "The Chat Missed Messages system communication is missing."
                 : template.IsActive != true ? "The Chat Missed Messages system communication is inactive."
                 : null;
+        }
+
+        /// <summary>
+        /// Whether a person may open the case page and the block on it. The block has rules of its own, and
+        /// it is the one that shows a case.
+        /// </summary>
+        /// <param name="person">The person.</param>
+        /// <param name="rockContext">The context the ban is read in.</param>
+        /// <returns>True where neither refuses them.</returns>
+        private static bool MayReadCasesOnTheirPage( Person person, RockContext rockContext )
+        {
+            var page = PageCache.Get( SystemGuid.Page.CHAT_REPORT_DETAIL.AsGuid() );
+            var block = page?.Blocks.FirstOrDefault( b => b.PageId == page.Id && b.BlockType.Guid == _caseBlockType );
+
+            return block != null
+                && page.IsAuthorized( Rock.Security.Authorization.VIEW, person )
+                && ChatSessionHelper.MayOpenStaffPage( block, person, rockContext );
         }
 
         /// <summary>

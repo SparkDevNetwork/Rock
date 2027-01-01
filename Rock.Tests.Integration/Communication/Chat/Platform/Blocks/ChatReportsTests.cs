@@ -369,6 +369,42 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             }
         }
 
+        /// <summary>
+        /// A rule on the page or on the block that shows the case shuts somebody out of it, and then out
+        /// of its alert too.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void TheAlertReachesNobodyShutOutByTheCasePageOrItsBlock( bool isByThePage )
+        {
+            using ( var scene = new ReportsScene() )
+            {
+                var refused = scene.AddChatAdministrator( "AlertRefused" );
+                var moderator = scene.AddChatAdministrator( "AlertLetIn" );
+                scene.SetEmail( refused, "refused@example.org" );
+                scene.SetEmail( moderator, "moderator@example.org" );
+                scene.Deny( isByThePage ? ( Rock.Security.ISecured ) scene.DetailBlock.Page : scene.DetailBlock, Authorization.VIEW, refused );
+
+                var someone = scene.Fixture.AddPerson( "AlertReported" );
+                scene.Platform.Cases = new[] { Case( 1, scene.Fixture.PrimaryAliasGuid( someone ), scene.Channel ) };
+                scene.Platform.Claims.Enqueue( new JArray( new JObject
+                {
+                    ["event_id"] = Guid.NewGuid().ToString(),
+                    ["kind"] = "chat.reported",
+                    ["payload"] = new JObject { ["case_id"] = 1, ["subject_kind"] = "message" },
+                    ["attempts"] = 1
+                } ).ToString( Formatting.None ) );
+
+                Assert.AreEqual( HttpStatusCode.Forbidden, scene.CreateDetail( refused ).GetCase( 1 ).StatusCode, "the case page refuses them" );
+                Assert.AreEqual( HttpStatusCode.OK, scene.CreateDetail( moderator ).GetCase( 1 ).StatusCode );
+
+                var addresses = scene.RunAlerts().SelectMany( m => m.GetRecipients().Select( r => r.To ) ).ToList();
+
+                CollectionAssert.AreEqual( new[] { "moderator@example.org" }, addresses );
+            }
+        }
+
         #endregion The alert
 
         #region What the case page shows
@@ -1059,6 +1095,19 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
             /// </summary>
             public void Allow( Rock.Security.ISecured entity, string action, int personId )
             {
+                AddRule( entity, action, personId, "A" );
+            }
+
+            /// <summary>
+            /// Refuses one person an action on an entity before any other rule is asked, until disposed.
+            /// </summary>
+            public void Deny( Rock.Security.ISecured entity, string action, int personId )
+            {
+                AddRule( entity, action, personId, "D" );
+            }
+
+            private void AddRule( Rock.Security.ISecured entity, string action, int personId, string allowOrDeny )
+            {
                 using ( var rockContext = new RockContext() )
                 {
                     Authorization.AllowPerson( entity, action, new PersonService( rockContext ).Get( personId ), rockContext );
@@ -1069,6 +1118,13 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                         .Where( a => a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.PersonAliasId.HasValue && aliasIds.Contains( a.PersonAliasId.Value ) )
                         .Select( a => a.Id ) );
                     _grantedAliasIds.AddRange( aliasIds );
+
+                    foreach ( var rule in new AuthService( rockContext ).Queryable().Where( a => _authIds.Contains( a.Id ) && a.EntityTypeId == entityTypeId && a.EntityId == entity.Id && a.Action == action && aliasIds.Contains( a.PersonAliasId.Value ) ) )
+                    {
+                        rule.AllowOrDeny = allowOrDeny;
+                    }
+
+                    rockContext.SaveChanges();
                 }
 
                 Authorization.Clear();
