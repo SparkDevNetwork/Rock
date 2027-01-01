@@ -559,9 +559,9 @@ img.chat-tool-glyph {
     }
 
     /**
-     * The toolbar's arrows: Left and Right step between the tools and wrap, Home and End go to
-     * either end. Tab past the bar's ends goes to its place in the row and on from there, as if
-     * the box were drawn in the row.
+     * The toolbar's keys: Left and Right step between the tools and wrap, Home and End go to
+     * either end, and Escape goes back to the message. Tab past the bar's ends goes to its place in
+     * the row and on from there, as if the box were drawn in the row.
      */
     function onKeydown(event: KeyboardEvent): void {
         const elements = toolElements();
@@ -574,6 +574,12 @@ img.chat-tool-glyph {
 
         // The bar is one tab stop, so Tab leaves it from whichever tool holds the stop.
         if (tabPastEnd(event, elements.filter(element => element.tabIndex >= 0), () => guard.value?.focus({ preventScroll: true }))) {
+            return;
+        }
+
+        if (event.key === "Escape") {
+            event.preventDefault();
+            guard.value?.closest<HTMLElement>("[data-message-id]")?.focus({ preventScroll: true });
             return;
         }
 

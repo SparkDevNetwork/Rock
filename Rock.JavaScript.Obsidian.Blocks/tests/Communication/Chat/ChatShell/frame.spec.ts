@@ -6545,6 +6545,32 @@ describe("the message box", () => {
         });
     }
 
+    // The way in was from the message, so Escape is the way back to it, wherever in the bar the arrows led.
+    test("Escape in a message's bar gives the focus back to the message, and closes nothing else", async () => {
+        const w = await mountBlock(1440, true);
+        await openRow(w, dmAnna.channel_id);
+        timelineOf(dmAnna.channel_id).messages.push(storedMessage(7, { channel_id: dmAnna.channel_id }));
+        await settle();
+        focusIsFromKeyboard(true);
+        const row = w.get<HTMLElement>("[data-testid='frame-main'] [data-message-id='7']").element;
+        row.focus();
+        await settle();
+        row.querySelector<HTMLElement>("[data-testid='action-bar-guard']")!.focus();
+        await settle();
+        const press = async (key: string): Promise<KeyboardEvent> => {
+            const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            document.activeElement!.dispatchEvent(event);
+            await settle();
+            return event;
+        };
+
+        await press("ArrowRight");
+        expect(document.activeElement).toBe(document.querySelectorAll("[data-testid='action-bar'] button")[1]);
+
+        expect((await press("Escape")).defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(row);
+    });
+
     async function openWithMessages(w: VueWrapper, ids: number[]): Promise<void> {
         await openRow(w, team.channel_id);
         timelineOf(team.channel_id).messages.push(...ids.map(id => storedMessage(id)));
