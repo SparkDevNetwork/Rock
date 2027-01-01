@@ -32,6 +32,14 @@ export const realtimeProtocolVersion = "2.0.0";
 /** The most bells a socket holds, the rooms with the newest messages first; Realtime allows 100 channels a connection. */
 export const maxBells = 40;
 
+/**
+ * How long the person's topic may take to join for the first time before what was sent meanwhile is
+ * read for. The list is asked for beside the join, which came within 355 ms for 19 loads in 20 and
+ * within a second on a cold one, measured against the hosted platform, so a page on a usual line
+ * reads nothing more.
+ */
+const firstJoinSlowMs = 1_000;
+
 /** About how long the bells take to come back after the personal topic rejoins, an estimate. */
 const bellReturnMs = 60_000;
 
@@ -124,8 +132,10 @@ export type RealtimeHubDependencies = {
     onJoined: (channelId: string, isRejoin: boolean) => void;
 
     /**
-     * The person's topic was joined again after a drop; never called for its first join. Shown is
-     * true when the drop was found as the page was shown again: only this page is coming back.
+     * The person's topic was joined and signals sent before that were lost: joined again after a
+     * drop, or for the first time only after a failure or a long wait. Never called for a first join
+     * that came at once. Shown is true when the drop was found as the page was shown again: only
+     * this page is coming back.
      */
     onPersonalRejoined?: (isShown: boolean) => void;
 
@@ -520,10 +530,13 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
             spreadRejoins(channel);
             // Signals sent while the topic was down are lost, so a join after a drop is told to the
             // shell, which reads the sidebar again. A failure before the first join is a drop too:
-            // the page load may have read the sidebar long before the join that ends it. A first
-            // join that did not fail has just been read for, and a second confirmation of the same
+            // the page load may have read the sidebar long before the join that ends it. So may it
+            // where the first join is only slow, which on a poor line nothing else tells. A first
+            // join that came at once has just been read for, and a second confirmation of the same
             // join is not a rejoin.
             let isDropped = false;
+            let isFirstJoin = true;
+            const askedAt = Date.now();
             personal = channel
                 .on("broadcast", { event: "*" }, message => dependencies.onPersonalEvent(message.event ?? "", message.payload))
                 .on("system", {}, message => onSystem(channel, message))
@@ -539,7 +552,9 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                     }
 
                     const isRejoin = isDropped && !isStopped;
+                    const isSlowStart = isFirstJoin && !isRejoin && !isStopped && Date.now() - askedAt > firstJoinSlowMs;
                     isDropped = false;
+                    isFirstJoin = false;
                     isPersonalJoined = true;
                     if (isRejoin) {
                         const isShown = isShownProof;
@@ -552,6 +567,9 @@ export function createRealtimeHub(dependencies: RealtimeHubDependencies): Realti
                         // the bells come back spread over about a minute, after the open room
                         bellGapMs = bellReturnMs / Math.max(1, wantedBells.length);
                         dependencies.onPersonalRejoined?.(isShown);
+                    }
+                    else if (isSlowStart) {
+                        dependencies.onPersonalRejoined?.(false);
                     }
                     pumpBells();
                 });

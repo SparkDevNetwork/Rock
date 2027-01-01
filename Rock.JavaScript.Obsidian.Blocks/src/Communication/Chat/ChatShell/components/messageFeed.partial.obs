@@ -653,7 +653,7 @@
 </style>
 
 <script setup lang="ts">
-    import { computed, inject, nextTick, onBeforeUnmount, onMounted, PropType, Ref, ref, watch } from "vue";
+    import { computed, inject, nextTick, onBeforeUnmount, onMounted, PropType, Ref, ref, shallowRef, watch } from "vue";
     import { ChatCampusBag } from "@Obsidian/ViewModels/Blocks/Communication/Chat/ChatShell/chatCampusBag";
     import ActionBar from "./actionBar.partial.obs";
     import ChannelIntro from "./channelIntro.partial.obs";
@@ -681,6 +681,7 @@
     import { usePlaceInView, useSeenObserver } from "../composables/useSeenObserver.partial";
     import { MessageActionRequest } from "../composables/useMessageActions.partial";
     import { Typing } from "../composables/usePresence.partial";
+    import { useStatusClock } from "../composables/usePresenceStatus.partial";
     import { ThreadPlace } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { isInConversation, useSentHold, useSlowSend } from "../composables/useSend.partial";
@@ -1030,20 +1031,25 @@
 
     const isMarkedRead = ref(false);
 
+    /** The newest message held as the visit began, which a line for what it opened onto stands no further than. */
+    const last = shallowRef(lastWord());
+
     // Take the visit's position before rows report as seen. Saves leave its line standing.
-    // Sending raises it, Mark unread lowers it, and jumping back to New keeps the old line.
-    // A message since deleted is nobody's last word, so it reads nothing for anybody.
-    const last = [...props.timeline.messages].reverse().find(message => !message.deleted_at);
-    const pastId = ref<number | null>(props.isLandingUnread && props.landOnId !== null && props.readCursor !== null
-        ? Math.min(props.readCursor, props.landOnId - 1)
-        : props.readCursor);
-    if (!props.isLandingUnread && last && isReadByOwnLast({
-        last_message_is_own: isOwnMessage(last, session.me.value.personAliasGuid),
-        last_message_posted_by_rock: props.sidebarRow?.last_message_id === last.id && props.sidebarRow.last_message_posted_by_rock,
-        is_marked_unread: props.isReadHeld || props.sidebarRow?.is_marked_unread
-    })) {
-        pastId.value = last.id;
-    }
+    // Sending raises it, Mark unread lowers it, and jumping back to New keeps the old line. A tab
+    // come back to with something new in it takes it again.
+    const pastId = ref<number | null>(!props.isLandingUnread
+        ? visitPosition(props.readCursor)
+        : props.landOnId !== null && props.readCursor !== null ? Math.min(props.readCursor, props.landOnId - 1) : props.readCursor);
+
+    const serverNow = useStatusClock();
+
+    /**
+     * The page hidden, or come back to: the newest message held as it was hidden and, once back,
+     * the newest held then, when that was by the server's clock, and how far the reader had got.
+     * Kept while the page is looked at, since what came while it was hidden can be read only after
+     * the return.
+     */
+    let away: { newestId: number, back: { heldId: number, at: number, readCursor: number | null } | null } | null = null;
 
     /**
      * The message whose New line has been on screen in this visit. The strip is there to bring the
@@ -1151,9 +1157,9 @@
         const { firstUnreadId, unreadCount, messages } = props.timeline;
         const cursor = pastId.value;
         const isSpent = cursor !== null && firstUnreadId !== null && firstUnreadId <= cursor && messages[0]?.id <= cursor;
-        if (cursor !== null && last && last.id > cursor && (firstUnreadId === null || isSpent)) {
+        if (cursor !== null && last.value && last.value.id > cursor && (firstUnreadId === null || isSpent)) {
             const news = newsAfter(cursor);
-            return { firstUnreadId: news[0]?.id <= last.id ? news[0].id : null, unreadCount: news.length };
+            return { firstUnreadId: news[0]?.id <= last.value.id ? news[0].id : null, unreadCount: news.length };
         }
         const through = props.timeline.unreadThrough;
         const extra = firstUnreadId !== null && through != null && (liveNewestId() ?? 0) > through ? newsAfter(through).length : 0;
@@ -1688,6 +1694,60 @@
         }
     }
 
+    /** The newest message that still stands: one since deleted is nobody's last word, so it reads nothing for anybody. */
+    function lastWord(): TimelineMessage | undefined {
+        return [...props.timeline.messages].reverse().find(message => !message.deleted_at);
+    }
+
+    /** How far the reader had got as a visit begins: their read position, or the newest message where that is their own. */
+    function visitPosition(readCursor: number | null): number | null {
+        const newest = last.value;
+        return newest && isReadByOwnLast({
+            last_message_is_own: isOwnMessage(newest, session.me.value.personAliasGuid),
+            last_message_posted_by_rock: props.sidebarRow?.last_message_id === newest.id && props.sidebarRow.last_message_posted_by_rock,
+            is_marked_unread: props.isReadHeld || props.sidebarRow?.is_marked_unread
+        }) ? newest.id : readCursor;
+    }
+
+    /**
+     * Begins the visit again where something came while the page was hidden, so its New line stands
+     * where reading stopped, as it does for a room opened. A page come back to with nothing new
+     * keeps the line it had, and so does a visit holding a position marked unread.
+     */
+    function beginAgain(): void {
+        const back = away?.back;
+        if (!away || !back || props.isReadHeld) {
+            return;
+        }
+
+        // What the page held at the return came while it was hidden. The clock, good to a second or
+        // so, tells only what arrives later.
+        const missed = newsAfter(away.newestId).filter(message => message.id <= back.heldId || Date.parse(message.created_at) <= back.at);
+        if (missed.length === 0) {
+            return;
+        }
+
+        last.value = lastWord();
+        // A send raised it past what the position may have been told of yet. With nothing read, as
+        // in a channel that was empty, and nothing unread, reading stopped at what was held.
+        pastId.value = Math.max(visitPosition(back.readCursor) ?? 0, pastId.value ?? 0)
+            || (props.timeline.firstUnreadId === null ? away.newestId : null);
+        away.newestId = missed[missed.length - 1].id;
+        isMarkedRead.value = false;
+        seenLineId.value = null;
+    }
+
+    /** The page was hidden, or is looked at again, which is when what came meanwhile is known. */
+    function onPageVisibility(): void {
+        if (document.visibilityState === "hidden") {
+            away = { newestId: liveNewestId() ?? 0, back: null };
+        }
+        else if (away && !away.back) {
+            away.back = { heldId: liveNewestId() ?? 0, at: serverNow(), readCursor: props.readCursor };
+            beginAgain();
+        }
+    }
+
     // #endregion Functions
 
     // #region Watchers
@@ -1739,8 +1799,10 @@
         }
     });
 
-    // In a window far back what arrives live is not drawn: it is counted for Jump to latest.
+    // In a window far back what arrives live is not drawn: it is counted for Jump to latest. What a
+    // catch-up brings after the page is come back to was sent while it was hidden.
     watch(liveNewestId, () => {
+        beginAgain();
         if (isPainted && props.feedWindow) {
             noteArrivals(true);
         }
@@ -1782,6 +1844,7 @@
             return;
         }
 
+        away = null;
         beforeMark = { at: mark.at, pastId: pastId.value, isMarkedRead: isMarkedRead.value, seenLineId: seenLineId.value };
         seenLineId.value = null;
         pastId.value = mark.cursor;
@@ -1815,6 +1878,7 @@
         if (newest !== null) {
             pastId.value = Math.max(pastId.value ?? newest, newest);
         }
+        away = null;
 
         await nextTick();
         reader.toNewest();
@@ -1920,7 +1984,12 @@
         onBeforeUnmount(() => window.clearTimeout(slowTimer));
     }
 
+    // a page opened out of sight is come back to as one hidden since
+    onPageVisibility();
+    document.addEventListener("visibilitychange", onPageVisibility);
+
     onBeforeUnmount(() => {
+        document.removeEventListener("visibilitychange", onPageVisibility);
         actionBar.stop();
     });
 
