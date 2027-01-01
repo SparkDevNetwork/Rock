@@ -99,7 +99,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 SyncJobUrl = UrlOf( syncJob, person ),
 
                 IsEventsJobOff = eventsJob?.IsActive != true,
-                IsEventsJobFailing = IsFailing( eventsJob, now ),
+                IsEventsJobFailing = IsFailing( eventsJob, now, rockContext ),
                 EventsJobUrl = UrlOf( eventsJob, person ),
                 MissedEmailProblem = configuration.IsMissedEmailEnabled
                     ? ChatPlatformEventHelper.MissedEmailTemplateProblem( new SystemCommunicationService( rockContext ).Get( templateGuid ) )
@@ -154,21 +154,28 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// <returns>One sentence, or null.</returns>
         internal static string EventsJobFailure( RockContext rockContext )
         {
-            return IsFailing( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now )
+            return IsFailing( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now, rockContext )
                 ? "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why."
                 : null;
         }
 
         /// <summary>
-        /// Whether the events job runs and has not succeeded for a while. Its last status does not say,
-        /// since that reads "Running" during every run.
+        /// Whether the events job runs and has only failed for a while. Its last status does not say, since
+        /// that reads "Running" during every run, and its last success may be from before chat was turned
+        /// off, so its history has to show a failure at the beginning of that while.
         /// </summary>
-        private static bool IsFailing( ServiceJob eventsJob, DateTime now )
+        private static bool IsFailing( ServiceJob eventsJob, DateTime now, RockContext rockContext )
         {
-            return eventsJob?.IsActive == true
-                && eventsJob.LastRunDateTime.HasValue
-                && ( eventsJob.LastSuccessfulRunDateTime == null
-                    || ( eventsJob.LastSuccessfulRunDateTime < eventsJob.LastRunDateTime && eventsJob.LastSuccessfulRunDateTime < now - EventsJobIsFailingAfter ) );
+            var since = now - EventsJobIsFailingAfter;
+
+            if ( eventsJob?.IsActive != true || !( eventsJob.LastRunDateTime > since ) || eventsJob.LastSuccessfulRunDateTime > since )
+            {
+                return false;
+            }
+
+            return new ServiceJobHistoryService( rockContext )
+                .GetServiceJobHistory( eventsJob.Id, since - EventsJobIsFailingAfter, since )
+                .Any( h => h.Status != "Success" );
         }
 
         /// <summary>

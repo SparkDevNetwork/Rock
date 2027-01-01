@@ -564,8 +564,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     (nameof( ChatConfigurationAttentionBag.PeopleKeptOutByPageCount ), () => Store( rockContext, s => s.PeopleKeptOutByPageCount = 291 ), () => Store( rockContext, s => s.PeopleKeptOutByPageCount = null )),
                     (nameof( ChatConfigurationAttentionBag.IsSyncJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_SYNC_JOB, "[IsActive] = 1" )),
                     (nameof( ChatConfigurationAttentionBag.IsEventsJobOff ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 0" ), () => SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" )),
-                    (nameof( ChatConfigurationAttentionBag.IsEventsJobFailing ), () => SetEventsJobRuns( rockContext, 0, -11 ), () => SetEventsJobRuns( rockContext, 0, 0 )),
-                    (nameof( ChatConfigurationAttentionBag.IsEventsJobFailing ), () => SetEventsJobRuns( rockContext, 0, null ), () => SetEventsJobRuns( rockContext, null, null )),
+                    (nameof( ChatConfigurationAttentionBag.IsEventsJobFailing ), () => SetEventsJobRuns( rockContext, 0, -11, -11 ), () => SetEventsJobRuns( rockContext, 0, 0, -11 )),
+                    (nameof( ChatConfigurationAttentionBag.IsEventsJobFailing ), () => SetEventsJobRuns( rockContext, 0, null, -11 ), () => SetEventsJobRuns( rockContext, null, null, null )),
                     (nameof( ChatConfigurationAttentionBag.IsJobEngineOff ), () => SetPulse( rockContext, -20 ), () => SetPulse( rockContext, 0 )),
                     (nameof( ChatConfigurationAttentionBag.MissedEmailProblem ), () => SetTemplate( rockContext, false ), () => SetTemplate( rockContext, true )),
                     (nameof( ChatConfigurationAttentionBag.IsPublicAddressMissing ), () => SetPublicAddress( string.Empty ), () => SetPublicAddress( "https://rock.example.org/" )),
@@ -692,32 +692,45 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
         }
 
         /// <summary>
-        /// One failed run among good ones is no warning, and a job that stands still has failed at nothing.
+        /// One failed run among good ones is no warning, and neither is the first after chat was turned on,
+        /// whatever became of the job before. A job that stands still has failed at nothing.
         /// </summary>
         [TestMethod]
         [IsolatedTestDatabase]
-        [DataRow( 0, -2, false, DisplayName = "failed for two minutes" )]
-        [DataRow( 0, -11, true, DisplayName = "failed for eleven minutes" )]
-        [DataRow( -600, -600, false, DisplayName = "not run since it worked" )]
-        public void TheEventsJobIsFailingOnceItHasNotWorkedForAWhile( int lastRun, int lastSuccess, bool isFailing )
+        [DataRow( 0, -2, -1, false, DisplayName = "failed for two minutes" )]
+        [DataRow( 0, -12, -11, true, DisplayName = "failed for eleven minutes" )]
+        [DataRow( 0, null, -11, true, DisplayName = "never worked, for eleven minutes" )]
+        [DataRow( -600, -600, null, false, DisplayName = "not run since it worked" )]
+        [DataRow( -600, -700, -610, false, DisplayName = "failed before chat was turned off, not run since" )]
+        [DataRow( 0, -700, -610, false, DisplayName = "failed before chat was turned off, and once since" )]
+        [DataRow( 0, null, 0, false, DisplayName = "failed once, never run before" )]
+        public void TheEventsJobIsFailingOnceItHasNotWorkedForAWhile( int lastRun, int? lastSuccess, int? failedAt, bool isFailing )
         {
             using ( new ChatDoorScene() )
             using ( var rockContext = new RockContext() )
             {
                 SetJob( rockContext, Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB, "[IsActive] = 1" );
-                SetEventsJobRuns( rockContext, lastRun, lastSuccess );
+                SetEventsJobRuns( rockContext, lastRun, lastSuccess, failedAt );
 
                 Assert.AreEqual( isFailing, ChatAttention.Read( ChatPlatformConfigurationService.Read(), null, rockContext ).IsEventsJobFailing );
                 Assert.AreEqual( isFailing, ChatAttention.EventsJobFailure( new RockContext() ) != null, "the sync job says what the page says" );
             }
         }
 
-        private static void SetEventsJobRuns( RockContext rockContext, int? lastRun, int? lastSuccess )
+        private static void SetEventsJobRuns( RockContext rockContext, int? lastRun, int? lastSuccess, int? failedAt )
         {
             var job = new ServiceJobService( rockContext ).Get( Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() );
             var now = RockDateTime.Now;
             job.LastRunDateTime = lastRun.HasValue ? now.AddMinutes( lastRun.Value ) : ( DateTime? ) null;
             job.LastSuccessfulRunDateTime = lastSuccess.HasValue ? now.AddMinutes( lastSuccess.Value ) : ( DateTime? ) null;
+
+            var history = new ServiceJobHistoryService( rockContext );
+            history.DeleteRange( history.Queryable().Where( h => h.ServiceJobId == job.Id ) );
+            if ( failedAt.HasValue )
+            {
+                history.Add( new ServiceJobHistory { ServiceJobId = job.Id, StartDateTime = now.AddMinutes( failedAt.Value ), StopDateTime = now.AddMinutes( failedAt.Value ), Status = "Warning" } );
+            }
+
             rockContext.SaveChanges();
         }
 

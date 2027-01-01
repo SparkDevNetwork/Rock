@@ -804,12 +804,14 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
 
                 var events = new ServiceJobService( rockContext ).Get( Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() );
                 var before = (events.IsActive, events.LastRunDateTime, events.LastSuccessfulRunDateTime);
+                var failed = new ServiceJobHistory { ServiceJobId = events.Id, StartDateTime = RockDateTime.Now.AddMinutes( -11 ), StopDateTime = RockDateTime.Now.AddMinutes( -11 ), Status = "Warning" };
 
                 try
                 {
                     events.IsActive = true;
                     events.LastRunDateTime = RockDateTime.Now;
                     events.LastSuccessfulRunDateTime = RockDateTime.Now.AddHours( -1 );
+                    new ServiceJobHistoryService( rockContext ).Add( failed );
                     rockContext.SaveChanges();
 
                     // It cannot sign, so nothing is sent and both reasons are told.
@@ -822,6 +824,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
                 finally
                 {
                     (events.IsActive, events.LastRunDateTime, events.LastSuccessfulRunDateTime) = before;
+                    new ServiceJobHistoryService( rockContext ).Delete( failed );
                     rockContext.SaveChanges();
                 }
             }
