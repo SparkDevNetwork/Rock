@@ -10515,6 +10515,28 @@ describe("a shell rebuilt by a birthdate save", () => {
         return { w, old };
     }
 
+    test("a birthdate answer lets the whole new session in: link pictures are read from the platform it names, and Activity's new head is measured", async () => {
+        const session = { ...(mockConfig.session as Record<string, unknown>), projectUrl: "https://platform.example/" };
+        mockConfig.channelGuid = team.channel_id;
+        mockConfig.session = { gate: "age_verification_required", personAliasGuid: null };
+        const w = await mountBlock(1200);
+        Object.assign(mockShell!.state as Record<string, unknown>, { phase: "refused", gate: "age_verification_required" });
+        await settle();
+        mockInvoke.mockResolvedValue({ isSuccess: true, statusCode: 200, data: { session } });
+        const prompt = (await import("../../../../src/Communication/Chat/ChatShell/components/birthdatePrompt.partial.obs")).default;
+        w.findComponent(prompt).vm.$emit("save", { year: 1990, month: 1, day: 1 });
+        await settle();
+        await settle();
+
+        const provided = (w.findComponent(ComposerComponent).vm.$ as unknown as { provides: Record<symbol, SessionContext> }).provides[chatSessionKey as symbol];
+        expect(provided.projectUrl).toBe("https://platform.example");
+        const head = document.querySelector(".chat-frame-activity");
+        expect(head).not.toBeNull();
+        const watched = FakeResizeObserver.all.flatMap(observer => [...observer.watched]);
+        expect(watched).toContain(head);
+        expect(watched.filter(element => !element.isConnected)).toEqual([]);
+    });
+
     test("before a session exists the birthdate belongs to the person the Rock page opened for", async () => {
         mockConfig.session = { gate: "age_verification_required", personAliasGuid: null };
         const w = await mountBlock(1200);
