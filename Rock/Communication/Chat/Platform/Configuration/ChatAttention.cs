@@ -66,6 +66,8 @@ namespace Rock.Communication.Chat.Platform.Configuration
         /// </summary>
         private static readonly TimeSpan EventsJobIsFailingAfter = TimeSpan.FromMinutes( 10 );
 
+        private const string EventsJobKeepsFailing = "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why.";
+
         /// <summary>
         /// How far back a run of the events job counts that met a report nobody may be emailed about. The
         /// platform offers such a report every few minutes and later every hour, and the runs in between
@@ -164,11 +166,21 @@ namespace Rock.Communication.Chat.Platform.Configuration
             return EventsJobFailure( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now, rockContext );
         }
 
+        /// <summary>
+        /// Whether a run of the sync job said that something is wrong with the events job's work.
+        /// </summary>
+        /// <param name="message">What the run said.</param>
+        /// <returns>True where it did.</returns>
+        internal static bool IsEventsJobFailureIn( string message )
+        {
+            return message?.Contains( EventsJobKeepsFailing ) == true || message?.Contains( ChatPlatformEventHelper.NobodyToAlert ) == true;
+        }
+
         private static string EventsJobFailure( ServiceJob eventsJob, DateTime now, RockContext rockContext )
         {
             if ( IsFailing( eventsJob, now, rockContext ) )
             {
-                return "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why.";
+                return EventsJobKeepsFailing;
             }
 
             return eventsJob?.IsActive == true

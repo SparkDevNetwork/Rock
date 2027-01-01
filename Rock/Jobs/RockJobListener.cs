@@ -395,7 +395,7 @@ namespace Rock.Jobs
 
                 if ( job.NotificationStatus == JobNotificationStatus.Error )
                 {
-                    sendMessage = true;
+                    sendMessage = rockJobInstance?.IsFailureEmailed( job ) ?? true;
                 }
 
                 Logger.LogDebug(

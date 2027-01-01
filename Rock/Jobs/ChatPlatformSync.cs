@@ -32,6 +32,7 @@ using Rock.Communication.Chat.Platform.Contract;
 using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Data;
+using Rock.Model;
 
 namespace Rock.Jobs
 {
@@ -63,6 +64,9 @@ namespace Rock.Jobs
 
         // Sync Now reads a run whose result begins this way as the schedule's, which sent nothing.
         internal const string BackoffSkipPrefix = "Nothing was submitted. The chat platform asked for a backoff until ";
+
+        // Said by the run Rock emails about, and how a later run knows from the job's history that it did.
+        private const string EmailedSentence = "Rock emails about this once, and again after each day it lasts.";
 
         // Generous, because a timeout costs no more than one cycle. An estimate.
         internal const int ProjectionTimeoutSeconds = 300;
@@ -167,6 +171,56 @@ namespace Rock.Jobs
                 // Thrown because the scheduler records a failure only from an exception.
                 throw new RockJobWarningException( Result );
             }
+        }
+
+        /// <summary>
+        /// Rock emails when the sync begins to fail, and not again until it has worked or a day has passed:
+        /// a copy that is waited for is tried again within seconds, and a long outage is many failed runs.
+        /// </summary>
+        /// <inheritdoc />
+        internal override bool IsFailureEmailed( ServiceJob job )
+        {
+            // Nobody is emailed, so a later address must not find it told already.
+            if ( job.NotificationEmails.IsNullOrWhiteSpace() )
+            {
+                return true;
+            }
+
+            try
+            {
+                using ( var rockContext = RockApp.Current.CreateRockContext() )
+                {
+                    // Newest first, without this run, which has no end yet.
+                    var runs = new ServiceJobHistoryService( rockContext ).GetServiceJobHistory( job.Id, RockDateTime.Now.AddDays( -1 ) )
+                        .Where( h => h.StopDateTime.HasValue )
+                        .Select( h => new { h.Status, h.StatusMessage } )
+                        .ToList();
+
+                    if ( runs.TakeWhile( r => !HasWorked( r.Status, r.StatusMessage ) ).Any( r => r.StatusMessage?.Contains( EmailedSentence ) == true ) )
+                    {
+                        return false;
+                    }
+                }
+            }
+            catch ( Exception exception )
+            {
+                // Told once too often rather than not at all.
+                ExceptionLogService.LogException( exception );
+            }
+
+            job.LastStatusMessage = Join( job.LastStatusMessage, EmailedSentence );
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a run found all well. One that waited out a backoff sent nothing, and one that mentions
+        /// the events job leaves that as it was.
+        /// </summary>
+        private static bool HasWorked( string status, string message )
+        {
+            return status == "Success"
+                && message?.StartsWith( BackoffSkipPrefix, StringComparison.Ordinal ) != true
+                && !ChatAttention.IsEventsJobFailureIn( message );
         }
 
         /// <summary>

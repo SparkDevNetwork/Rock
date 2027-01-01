@@ -117,6 +117,18 @@ namespace Rock.Jobs
         public abstract void Execute();
 
         /// <summary>
+        /// Whether Rock emails about this failed run where the job is set to email on errors. A job that
+        /// runs again soon after a failure can answer that it was told already. Called once the run's status
+        /// is on <paramref name="job"/> and before it is saved.
+        /// </summary>
+        /// <param name="job">The job as it is about to be saved.</param>
+        /// <returns><c>true</c> to send the email.</returns>
+        internal virtual bool IsFailureEmailed( ServiceJob job )
+        {
+            return true;
+        }
+
+        /// <summary>
         /// Initializes from job context.
         /// </summary>
         /// <param name="context">The context.</param>
