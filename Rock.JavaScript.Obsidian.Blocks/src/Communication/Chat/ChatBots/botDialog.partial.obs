@@ -212,8 +212,11 @@
         });
     }
 
+    /** The field is cleared as its file is read, so the same photo can be chosen again. */
     async function onPhotoPicked(event: Event): Promise<void> {
-        const file = (event.target as HTMLInputElement).files?.[0];
+        const input = event.target as HTMLInputElement;
+        const file = input.files?.[0];
+        input.value = "";
         if (!file) {
             return;
         }
