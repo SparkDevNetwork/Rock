@@ -266,7 +266,7 @@ type StoredDraft = Omit<ComposerDraft, "isAlsoSent"> & {
 type Edit = (record: StoredDraft) => Writer | void;
 
 /** A place's box in this page. */
-type Box = {
+type DraftBox = {
     /** What it shows; reactive, so the box follows it. */
     draft: ComposerDraft;
 
@@ -389,7 +389,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     const ownsDrafts = (): boolean => dependencies.signInMark?.()?.owner === person;
 
     /** Each place's box, once asked for or written. */
-    const boxes = new Map<string, Box>();
+    const boxes = new Map<string, DraftBox>();
 
     /**
      * The places holding words, those not opened yet included. A row asks of its own place alone and
@@ -487,7 +487,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
         }
     }
 
-    function boxOf(place: string): Box {
+    function boxOf(place: string): DraftBox {
         let box = boxes.get(place);
         if (!box) {
             box = { draft: reactive({ text: "", mentions: [], isAlsoSent: false }), seen: storedAt(place) ?? noRecord(), edits: [] };
@@ -498,7 +498,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     }
 
     /** Draws a place's record in its box, touching only what changed. */
-    function show(place: string, { draft }: Box, record: StoredDraft): void {
+    function show(place: string, { draft }: DraftBox, record: StoredDraft): void {
         const { text, later, attempt, people } = record;
         const next = { plan: planAfter(draft, record), text, mentions: named(draft.mentions, record.mentions), later, attempt, people };
         for (const [part, value] of Object.entries(next)) {
@@ -570,7 +570,7 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
     }
 
     /** Writes a record. What a full device would not take waits with its box, to be made again over what the device holds then. */
-    function put(place: string, box: Box, record: StoredDraft, edits: Edit[]): void {
+    function put(place: string, box: DraftBox, record: StoredDraft, edits: Edit[]): void {
         const held = storedAt(place);
         box.edits = [];
         if (!store(place, record, held)) {
