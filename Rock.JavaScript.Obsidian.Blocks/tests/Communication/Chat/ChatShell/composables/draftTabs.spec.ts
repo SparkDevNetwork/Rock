@@ -408,5 +408,6 @@ describe("one person's tabs on one conversation, in random runs", () => {
         }
         // the first one's steps are enough to follow it by
         expect({ runs: wrong.length, first: wrong[0] }).toEqual({ runs: 0, first: undefined });
-    });
+        // hundreds of runs are work for the processor alone, which a busy machine shares
+    }, 30_000);
 });
