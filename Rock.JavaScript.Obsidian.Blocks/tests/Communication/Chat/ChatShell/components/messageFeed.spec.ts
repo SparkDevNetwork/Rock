@@ -4739,6 +4739,30 @@ describe("Mark unread in the open conversation", () => {
                 expect(lineBefore(wrapper)).toBe(before);
             });
 
+            test("draws none in a channel never read whose first messages load after the page was hidden", async () => {
+                const timelines = createTimelines({
+                    motion: createMessageMotion(),
+                    mask: platformMask,
+                    limits: () => ({ history_page_size: 50 }),
+                    fetchPage: async () => ({
+                        messages: [message(2, anna, at(11, 30)), message(3, anna, at(11, 31))],
+                        read_cursor: null,
+                        unread_count: 0,
+                        first_unread_id: null,
+                        has_more: false
+                    })
+                });
+                const wrapper = draw({ timeline: timelines.state("c1"), readCursor: null });
+                await nextTick();
+                setTab("hidden");
+                setTab("visible");
+                await timelines.loadNewest("c1");
+                await nextTick();
+                await nextTick();
+                expect(wrapper.findAll("[data-message-id]")).toHaveLength(2);
+                expect(lineBefore(wrapper)).toBeUndefined();
+            });
+
             test("draws it for what the page holds at the return, though its reading of the server's clock runs behind", async () => {
                 const now = jest.spyOn(Date, "now").mockReturnValue(new Date(at(12, 0)).getTime() - 900);
                 try {
