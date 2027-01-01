@@ -136,7 +136,7 @@
     import Icon from "../ui/icon.partial.obs";
     import Tip from "../ui/tip.partial.obs";
     import { useTooltip } from "../ui/tooltip.partial";
-    import { dayLabel, replyCountText, timeLabel } from "../feedLayout.partial";
+    import { dayLabel, replyCountText, timeLabel, useToday } from "../feedLayout.partial";
     import { TimelineMessage } from "../types.partial";
 
     const props = defineProps({
@@ -211,6 +211,8 @@
             photoUrl: person.avatar_url ?? null
         })));
 
+    const today = useToday();
+
     const lastAt = computed((): Date | null => {
         const at = props.message.last_reply_at ? new Date(props.message.last_reply_at) : null;
         return at && !isNaN(at.getTime()) ? at : null;
@@ -222,7 +224,7 @@
             return "";
         }
 
-        const day = dayLabel(lastAt.value, new Date());
+        const day = dayLabel(lastAt.value, today.value);
         if (day === "Today") {
             return timeLabel(lastAt.value);
         }

@@ -133,7 +133,7 @@
                                             :isJustSent="!!row.message?.client_key && justSentKeys.has(row.message.client_key)"
                                             :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
                                             :isFlashing="!!row.message && row.message.id === flashingId"
-                                            :senderNames="senderNames"
+                                            :senderNames="row.pending ? senderNames : undefined"
                                             :areThreadLinksHidden="areThreadLinksHidden"
                                             :isPreviewing="isPreviewing"
                                             :isEditing="!!row.message && row.message.id === editingId"
@@ -684,8 +684,9 @@
     import { useStatusClock } from "../composables/usePresenceStatus.partial";
     import { ThreadPlace } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
-    import { isInConversation, useSentHold, useSlowSend } from "../composables/useSend.partial";
-    import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, newsPast, timeLabel, unreadStripText, useLayoutAgain } from "../feedLayout.partial";
+    import { senderNamesOf } from "../heldMessage.partial";
+    import { isInConversation, useOwnSends, useSentHold, useSlowSend } from "../composables/useSend.partial";
+    import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, newsPast, timeLabel, unreadStripText, useLayoutAgain, useToday } from "../feedLayout.partial";
     import { isReadByOwnLast } from "../stores/channelStore.partial";
     import { rowPeople } from "../ui/face.partial";
     import { ChannelFacts, ChatError, ChatPerson, PendingMessage, SidebarRow, TimelineMessage } from "../types.partial";
@@ -1231,8 +1232,11 @@
     // the typing row's run ending changes where the bubble stands, though no input of the layout moves
     const runEnded = useLayoutAgain(() => laidOut.value.typing?.endsAt ?? null);
 
+    const today = useToday();
+
     const laidOut = computed((): FeedLayoutResult => {
         void runEnded.value;
+        void today.value;
         return layoutFeed({
             messages: drawnMessages.value,
             pending: drawnPending.value,
@@ -1285,20 +1289,8 @@
         landed: () => props.timeline.pagesRead > pagesReadAtOpen
     });
 
-    /**
-     * The name of each person seen sending in this timeline, by alias guid, so a mention typed in
-     * a message not yet stored can show who it names without asking the platform.
-     */
-    const senderNames = computed((): ReadonlyMap<string, string> => {
-        const names = new Map<string, string>();
-        for (const message of heldMessages.value) {
-            if (message.person_alias_guid && message.sender_nick_name) {
-                const name = [message.sender_nick_name, message.sender_last_name].filter(part => !!part).join(" ");
-                names.set(message.person_alias_guid.toLowerCase(), name);
-            }
-        }
-        return names;
-    });
+    /** The names a send not yet stored draws its mentions with. */
+    const senderNames = computed((): ReadonlyMap<string, string> => senderNamesOf(heldMessages.value));
 
     /**
      * The intro stands at the conversation's true start only, so not while older pages remain, and
@@ -1869,8 +1861,8 @@
 
     // The person's own send takes them to it, at the newest end: a send leaves a window far back
     // first. Its answer moves no one: the message it became arrives as any other does.
-    watch(() => channelPending.value.length, async (length, previous) => {
-        if (length < previous || props.feedWindow) {
+    useOwnSends(() => channelPending.value, async () => {
+        if (props.feedWindow) {
             return;
         }
 
@@ -1886,12 +1878,14 @@
 
     // A send that fails grows the feed's foot: one that can still go opens the strip over the
     // composer, which takes its height from the feed, and one refused for good draws its sentence on
-    // the line under it. Either would leave the failed message under the feed's bottom fade, so the
-    // feed brings it into view, at once, with no glide.
+    // the line under it. Either would leave the failed message under the feed's bottom fade, so a
+    // reader at the newest message is kept there, at once, with no glide. One scrolled up stays
+    // where they are: the list and the box say that a message was not sent.
     watch(() => channelPending.value.filter(row => row.status === "failed").length, async (failed, previous) => {
-        if (failed > previous && !props.feedWindow) {
+        if (failed > previous) {
+            reader.read();
             await nextTick();
-            reader.toNewest();
+            reader.follow();
         }
     });
 

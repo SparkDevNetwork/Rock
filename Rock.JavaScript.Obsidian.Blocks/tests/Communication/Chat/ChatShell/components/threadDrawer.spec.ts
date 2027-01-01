@@ -59,7 +59,9 @@ import Skeleton from "../../../../../src/Communication/Chat/ChatShell/ui/skeleto
 import { readFileSync } from "fs";
 import { join } from "path";
 import { unfollowNotice } from "../../../../../src/Communication/Chat/ChatShell/composables/useThreads.partial";
-import { sendFailure } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
+import { createTimelines } from "../../../../../src/Communication/Chat/ChatShell/composables/useHistory.partial";
+import { platformMask } from "../../../../../src/Communication/Chat/ChatShell/heldMessage.partial";
+import { createSender, sendFailure } from "../../../../../src/Communication/Chat/ChatShell/composables/useSend.partial";
 import { TimelineMessage } from "../../../../../src/Communication/Chat/ChatShell/types.partial";
 import { createMessageMotion, messageMotionKey } from "../../../../../src/Communication/Chat/ChatShell/messageMotion.partial";
 import type { Typing } from "../../../../../src/Communication/Chat/ChatShell/composables/usePresence.partial";
@@ -309,6 +311,53 @@ describe("a reader at the newest reply", () => {
         }
         await nextTick();
     }
+
+    // The other tab's sender hands over what failed there; only a reply sent on this page is theirs to follow.
+    test.each([
+        ["their own reply sent on this page takes a reader scrolled up to it", "here", 600],
+        ["one that failed in their other tab leaves a reader scrolled up where they are", "elsewhere", 200]
+    ])("%s", async (_, from, top) => {
+        const timelines = createTimelines({ motion: createMessageMotion(), mask: platformMask, limits: () => ({ history_page_size: 50 }) });
+        const sender = createSender({ send: () => new Promise(() => undefined), timelines, personAliasGuid: me, newLocalId: () => "k1", motion: createMessageMotion() });
+        const w = draw({ isChannel: false });
+        await afterOpen();
+        const sizes = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 };
+        layOut(w, sizes);
+        const scroller = w.get(".chat-panel-body").element;
+        scroller.dispatchEvent(new Event("scroll"));
+        sizes.scrollTop = 200;
+        scroller.dispatchEvent(new Event("scroll"));
+
+        if (from === "here") {
+            void sender.send("c1", "On my way", undefined, { parentId: 40, isShownInChannel: false });
+        }
+        else {
+            sender.follow("c1/40", [{ localId: "k2", channelId: "c1", body: "On my way", parentId: 40, isShownInChannel: false, at: Date.now(), hadMedia: false, isFailed: true }]);
+        }
+        await w.setProps({ pending: sender.pending("c1") });
+        await nextTick();
+        await nextTick();
+
+        expect(w.find("[data-testid='pending-row']").exists()).toBe(true);
+        expect(sizes.scrollTop).toBe(top);
+    });
+
+    test("one reply arriving draws none of the others again", async () => {
+        const drawn: number[] = [];
+        const held = replies(30);
+        const w = draw({ replies: held, isChannel: true });
+        await afterOpen();
+        for (const row of w.findAllComponents(MessageRow)) {
+            const id = (row.props("message") as TimelineMessage).id;
+            const instance = row.vm.$ as unknown as { u: Array<() => void> | null };
+            (instance.u ??= []).push(() => drawn.push(id));
+        }
+
+        await w.setProps({ replies: [...held, message(90, { parent_id: 40, person_alias_guid: ben, sender_nick_name: "Ben", sender_last_name: "Okafor" })] });
+        await nextTick();
+
+        expect(drawn.filter(id => id < 70)).toEqual([]);
+    });
 
     test("keeps the newest reply in view as the reply composer grows past the near-bottom reach", async () => {
         const w = draw({ isChannel: false });

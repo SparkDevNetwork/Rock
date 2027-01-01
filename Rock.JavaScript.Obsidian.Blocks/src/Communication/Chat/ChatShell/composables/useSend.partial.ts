@@ -722,12 +722,13 @@ export function createSender(dependencies: SenderDependencies): Sender {
     dependencies.drafts?.unsent().forEach(saved => restore(saved));
 
     /** Puts up a message the device holds that did not go, from before this page or from another tab still open. */
-    function restore(saved: SavedSend, isInOtherTab = false): void {
+    function restore(saved: SavedSend, isFromOtherTab = false): void {
         const { localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people, isGuest } = saved;
         const row: PendingMessage = {
             localId, channelId, body, parentId, isShownInChannel, quotedMessageId, quoteKind, mentions, people,
             status: "failed", errorCode: null,
-            ...(isGuest ? { isGuest } : {})
+            ...(isGuest ? { isGuest } : {}),
+            ...(isFromOtherTab ? { isFromOtherTab } : {})
         };
         if (saved.refusal) {
             Object.assign(row, refusedAs(saved.refusal), { startedAt: saved.at, anchorAt: saved.anchorAt });
@@ -736,7 +737,7 @@ export function createSender(dependencies: SenderDependencies): Sender {
             // A caption must never travel alone in place of the message the person submitted.
             row.errorCode = attachmentMissingCode;
             row.refusal = { code: attachmentMissingCode, severity: "failed" };
-            row.reason = finalWords(isInOtherTab
+            row.reason = finalWords(isFromOtherTab
                 ? "The file is in another tab. Try again there, or remove this and attach it again."
                 : "A file didn't finish uploading. Remove it and attach it again.");
         }
@@ -1452,6 +1453,22 @@ export function quotePreview(message: TimelineMessage): QuotedMessage {
         ...(message.visibility && message.visibility !== "visible" ? { visibility: message.visibility } : {}),
         ...(message.blocked ? { blocked: true } : {})
     };
+}
+
+/**
+ * Hears of each message the person sends on this page, as its row joins those a view draws, which
+ * says that they are at the view's newest end. A row their other tab handed over says nothing of
+ * where they are in this one.
+ *
+ * @param pending The view's pending rows, read again as they change.
+ * @param onSent Called once for the rows that came together.
+ */
+export function useOwnSends(pending: () => PendingMessage[], onSent: () => void): void {
+    watch(() => pending().filter(row => !row.isFromOtherTab).map(row => row.localId), (keys, previous) => {
+        if (keys.some(key => !previous.includes(key))) {
+            onSent();
+        }
+    });
 }
 
 /**

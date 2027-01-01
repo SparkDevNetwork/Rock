@@ -163,7 +163,7 @@
     import MessageBody from "./messageBody.partial.obs";
     import { placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
-    import { dayLabel, timeLabel } from "../feedLayout.partial";
+    import { dayLabel, timeLabel, useToday } from "../feedLayout.partial";
     import { isGone, messageDisplay, spokenText } from "../heldMessage.partial";
     import { ChatError, DisplayPiece, MentionRow, MessageBlock, RoomKind } from "../types.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
@@ -324,8 +324,10 @@
     /** The mentions drawn, which leaves out one whose message was deleted since. */
     const drawnRows = computed((): MentionRow[] => props.rows.filter(row => !isGone(row.message)));
 
+    const today = useToday();
+
     const days = computed((): DrawnDay[] => {
-        const now = new Date();
+        const now = today.value;
         const drawn: DrawnDay[] = [];
         drawnRows.value.forEach(row => {
             const label = dayOf(row.message.created_at, now);

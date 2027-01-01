@@ -123,7 +123,7 @@
                                 :titlePerson="titlePerson"
                                 :isJustSent="!!row.message?.client_key && justSentKeys.has(row.message.client_key)"
                                 :isSendingSlow="!!row.pending && slowSendKeys.has(row.pending.localId)"
-                                :senderNames="senderNames"
+                                :senderNames="row.pending ? senderNames : undefined"
                                 :isInThread="true"
                                 :threadDay="threadDay"
                                 :threadRoot="item.isReply ? root : null"
@@ -271,7 +271,8 @@
     import { MessageActionRequest } from "../composables/useMessageActions.partial";
     import { Typing } from "../composables/usePresence.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
-    import { useSentHold, useSlowSend } from "../composables/useSend.partial";
+    import { senderNamesOf } from "../heldMessage.partial";
+    import { useOwnSends, useSentHold, useSlowSend } from "../composables/useSend.partial";
     import { notificationsOffText } from "../composables/usePrefs.partial";
     import { FollowError } from "../composables/useThreads.partial";
     import { failureWords, messageForError } from "../errors.partial";
@@ -283,7 +284,7 @@
     import { useNewestEnd } from "../composables/useNewestEnd.partial";
 
     import { useSeenObserver } from "../composables/useSeenObserver.partial";
-    import { FeedItem, FeedLayoutResult, layoutFeed, nextMidnight, replyCountText, useLayoutAgain } from "../feedLayout.partial";
+    import { FeedItem, FeedLayoutResult, layoutFeed, replyCountText, useLayoutAgain, useToday } from "../feedLayout.partial";
     import { useChatSession } from "../chatSession.partial";
     import { ChatError, PendingMessage, TimelineMessage } from "../types.partial";
 
@@ -598,16 +599,16 @@
     /** Who is typing a reply as the drawer draws it: no one until the root is there, so nothing types under the skeleton. */
     const drawnTyping = computed((): Typing | null => props.root ? props.typing : null);
 
-    /** The replies as the feed lays out its messages, someone typing among them as their next row. */
-    // One clock for every row and its actions. Wake for a typing run ending or a new local day.
-    const layoutTick = useLayoutAgain(() => Math.min(nextMidnight(threadDay.value), repliesLaidOut.value?.typing?.endsAt ?? Infinity));
-    const threadDay = computed((): Date => {
-        void layoutTick.value;
-        return new Date();
-    });
+    /** The day every row and its actions read their times by. */
+    const threadDay = useToday();
 
+    // the typing row's run ending changes where the bubble stands, though no input of the layout moves
+    const runEnded = useLayoutAgain(() => repliesLaidOut.value?.typing?.endsAt ?? null);
+
+    /** The replies as the feed lays out its messages, someone typing among them as their next row. */
     const repliesLaidOut = computed((): FeedLayoutResult | null => {
-        void layoutTick.value;
+        void runEnded.value;
+        void threadDay.value;
         return props.root ? layOut(drawnReplies.value, pendingReplies.value, drawnTyping.value) : null;
     });
 
@@ -700,17 +701,8 @@
         return props.hasMore && isPlaced.value ? "row" : null;
     });
 
-    /** Each sender's name this thread holds, so a mention in a reply not stored yet can show who it names. */
-    const senderNames = computed((): ReadonlyMap<string, string> => {
-        const names = new Map<string, string>();
-        for (const message of props.root ? [props.root, ...props.replies] : props.replies) {
-            if (message.person_alias_guid && message.sender_nick_name) {
-                names.set(message.person_alias_guid.toLowerCase(), [message.sender_nick_name, message.sender_last_name].filter(part => !!part).join(" "));
-            }
-        }
-
-        return names;
-    });
+    /** The names a reply not yet stored draws its mentions with. */
+    const senderNames = computed((): ReadonlyMap<string, string> => senderNamesOf(props.root ? [props.root, ...props.replies] : props.replies));
 
     // #endregion Computed Values
 
@@ -874,9 +866,8 @@
     // Older replies go in above without moving what the reader is looking at: the reply on screen,
     // read before they are drawn, stays where it stands, and through what settles above it after,
     // until the person scrolls; a landing's reply already held stays the one held. Newer ones, and
-    // someone starting to type, are followed when the reader is at the bottom, and the reader's own
-    // replies always are.
-    watch([() => drawnReplies.value[0]?.id, newestReplyId, () => pendingReplies.value.length, () => !!drawnTyping.value], async ([firstId, newestId, pendingCount], [oldFirstId, oldNewestId, oldPendingCount]) => {
+    // someone starting to type, are followed when the reader is at the bottom.
+    watch([() => drawnReplies.value[0]?.id, newestReplyId, () => pendingReplies.value.length, () => !!drawnTyping.value], async ([firstId, newestId], [oldFirstId, oldNewestId]) => {
         const element = scroller();
         const isOlderAbove = firstId !== undefined && oldFirstId !== undefined && firstId < oldFirstId && newestId === oldNewestId;
         const keepTop = isOlderAbove && isPlaced.value ? reader.keepTop("data-reply-id") : null;
@@ -893,11 +884,16 @@
         if (isOlderAbove) {
             keepTop?.();
         }
-        else if (pendingCount > oldPendingCount) {
-            reader.toNewest();
-        }
         else {
             reader.follow();
+        }
+    });
+
+    // The person's own reply takes them to it, at the newest end.
+    useOwnSends(() => pendingReplies.value, async () => {
+        await nextTick();
+        if (isPlaced.value) {
+            reader.toNewest();
         }
     });
 

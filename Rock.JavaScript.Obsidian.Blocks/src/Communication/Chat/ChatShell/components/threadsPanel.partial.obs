@@ -195,7 +195,7 @@
     import InlineNotice, { Note } from "../ui/inlineNotice.partial.obs";
     import { newGuid } from "@Obsidian/Utility/guid";
     import MessageBody from "./messageBody.partial.obs";
-    import { dayLabel, replyCountText, timeLabel } from "../feedLayout.partial";
+    import { dayLabel, replyCountText, timeLabel, useToday } from "../feedLayout.partial";
     import { failureNote } from "../composables/saveRule.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { messageDisplay } from "../heldMessage.partial";
@@ -350,6 +350,7 @@
 
     // The reader, whose own root is named You; on a phone a row draws no follow switch.
     const { isPhone, me, connection } = useChatSession();
+    const today = useToday();
     const { announce } = useAnnouncer();
 
     // The list is one tab stop; Up, Down, Home and End move between rows, Right and Left are the row's own.
@@ -460,7 +461,7 @@
             return "";
         }
 
-        const day = dayLabel(date, new Date());
+        const day = dayLabel(date, today.value);
         if (day === "Today") {
             return timeLabel(date);
         }

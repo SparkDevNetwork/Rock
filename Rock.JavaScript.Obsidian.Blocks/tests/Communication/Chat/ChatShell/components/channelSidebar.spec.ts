@@ -177,6 +177,25 @@ afterEach(() => {
     document.body.innerHTML = "";
 });
 
+test("a list left open past midnight gives last night's message its day", async () => {
+    jest.useFakeTimers({ now: new Date(2026, 9, 12, 21, 0), doNotFake: ["queueMicrotask", "nextTick"] });
+    try {
+        const quiet = { ...dmAnna, last_message_at: new Date(2026, 9, 12, 16, 50).toISOString() };
+        const w = mountSidebar({ rows: [quiet] });
+        const text = (): string => rowOf(w, quiet.channel_id).text().replace(/\s+/g, " ");
+        expect(text()).toContain("4:50 PM");
+
+        jest.advanceTimersByTime(3 * 3_600_000);
+        await nextTick();
+
+        expect(text()).toContain("Yesterday");
+        expect(text()).not.toContain("4:50 PM");
+    }
+    finally {
+        jest.useRealTimers();
+    }
+});
+
 describe("the sidebar's top", () => {
     // The Activity inbox, Mentions and the Threads the person follows, opens from the head beside
     // New message, and carries the new-mention dot that used to sit in the conversation's header.
