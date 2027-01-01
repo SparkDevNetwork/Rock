@@ -42,7 +42,6 @@ import ThreadDrawerComponent from "../../../../src/Communication/Chat/ChatShell/
 import ThreadsPanelComponent from "../../../../src/Communication/Chat/ChatShell/components/threadsPanel.partial.obs";
 import { createRooms, LeaveQuestion, RoomsDependencies } from "../../../../src/Communication/Chat/ChatShell/composables/useRooms.partial";
 import { createScheduled } from "../../../../src/Communication/Chat/ChatShell/composables/useScheduled.partial";
-import { LeftPlace, PageUpdateDependencies } from "../../../../src/Communication/Chat/ChatShell/composables/usePageUpdate.partial";
 import { createDrafts } from "../../../../src/Communication/Chat/ChatShell/composables/useDrafts.partial";
 import { createTerms } from "../../../../src/Communication/Chat/ChatShell/composables/useTerms.partial";
 import { createMarkAll } from "../../../../src/Communication/Chat/ChatShell/composables/useMarkRead.partial";
@@ -134,12 +133,6 @@ let mockPaneAtStart: string | null = null;
 
 /** What the block built its last shell with, which carries the frame's views for a mention's jump. */
 let mockShellOptions: ShellOptions | null = null;
-
-/** The room the block asked the shell to open first: a link's, or where the tab was left. */
-const linkedRoom = (): string | null => mockShellOptions?.linkedChannelId?.toLowerCase() ?? null;
-
-/** Where the block says the page may be left at now, as the watch for newer code asks it. */
-let mockLeave: PageUpdateDependencies["leave"] | null = null;
 
 /** The real status store the fake shell's presence holds, made with each shell. */
 let mockStatus: StatusStore | null = null;
@@ -332,8 +325,8 @@ function fakeShell(): Record<string, unknown> {
                 return;
             }
 
-            if (linkedRoom()) {
-                state.activeChannelId = linkedRoom();
+            if (mockConfig.channelGuid) {
+                state.activeChannelId = (mockConfig.channelGuid as string).toLowerCase();
             }
 
             if (state.activeChannelId && mockRefusedRooms.has(state.activeChannelId)) {
@@ -359,7 +352,7 @@ function fakeShell(): Record<string, unknown> {
         reloadChannel: jest.fn(async () => "opened"),
         relink: jest.fn(),
         // the room the page load opens first, known before sign-in: here the link's
-        openingRoom: linkedRoom,
+        openingRoom: () => (mockConfig.channelGuid as string | null)?.toLowerCase() ?? null,
         readPreview: jest.fn(async () => undefined),
         seen: jest.fn(),
         markRead: jest.fn(),
@@ -886,13 +879,6 @@ jest.mock("../../../../src/Communication/Chat/ChatShell/shell.partial", () => ({
     createChatShell: (options: ShellOptions) => {
         mockShellOptions = options;
         return fakeShell();
-    }
-}));
-
-jest.mock("../../../../src/Communication/Chat/ChatShell/composables/usePageUpdate.partial", () => ({
-    ...jest.requireActual("../../../../src/Communication/Chat/ChatShell/composables/usePageUpdate.partial"),
-    usePageUpdate: (dependencies: PageUpdateDependencies) => {
-        mockLeave = dependencies.leave;
     }
 }));
 
@@ -11556,111 +11542,5 @@ describe("a right-click in the conversation", () => {
         await rightClick(nameOf(w));
 
         expect(menuItems().map(item => item.textContent?.trim())).toEqual(["View profile"]);
-    });
-});
-
-// A page left open for days loads itself again for newer code. The block says whether it may, and
-// where the person was, and a page that comes back so opens there.
-describe("the page loading itself again for newer code", () => {
-    const place: Omit<LeftPlace, "touchedAt"> = {
-        personAliasGuid: "a0000001-0000-4000-8000-000000000000",
-        channelId: team.channel_id,
-        rootId: null,
-        messageId: null,
-        panel: null,
-        isListInFront: false
-    };
-
-    afterEach(() => sessionStorage.clear());
-
-    test("may from a conversation at rest, and not without one", async () => {
-        const w = await mountBlock(1200);
-        expect(mockLeave!()).toBeNull();
-        await openRow(w, team.channel_id);
-
-        expect(mockLeave!()).toEqual(place);
-    });
-
-    test("keeps the words in the box, which wait on this computer as for any reload", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        const flushed = jest.spyOn(mockShell!.drafts as { flush: () => void }, "flush");
-
-        expect(mockLeave!()).toEqual(place);
-        expect(flushed).toHaveBeenCalled();
-    });
-
-    test.each<[string, () => void]>([
-        ["a file or an edit not sent", () => (mockShell!.reloadLoses as jest.Mock).mockReturnValue("extras")],
-        ["a message on its way or failed", () => Object.assign(mockShell!.sender as object, { hasPending: true })],
-        ["a direct message on its way", () => Object.assign(mockShell!.directMessages as object, { hasPending: true })],
-        ["a position marked unread", () => Object.assign(mockShell!, { isReadHeld: () => true })],
-        ["the connection lost", () => Object.assign((mockShell!.state as { connection: object }).connection, { cause: "offline" })],
-        ["words typed elsewhere on the page", () => {
-            const field = document.body.appendChild(document.createElement("textarea"));
-            field.value = "A note";
-        }]
-    ])("waits for %s", async (_what, begin) => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        begin();
-
-        expect(mockLeave!()).toBeNull();
-    });
-
-    test("waits for an open dialog and for Browse channels", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        await openSettings(w);
-        expect(mockLeave!()).toBeNull();
-        document.querySelector<HTMLElement>("[data-testid='settings-close']")!.click();
-        await fadeOut();
-        expect(mockLeave!()).toEqual(place);
-
-        await w.get("[data-testid='sidebar-browse']").trigger("click");
-        await settle();
-        expect(mockLeave!()).toBeNull();
-    });
-
-    test("says a list open in the column and a phone's list in front, and comes back to them", async () => {
-        const w = await mountBlock(1200);
-        await openRow(w, team.channel_id);
-        await w.get("[data-testid='sidebar-activity']").trigger("click");
-        await settle();
-        expect(mockLeave!()).toEqual({ ...place, panel: "activity" });
-
-        sessionStorage.setItem("rock-chat:left-place", JSON.stringify({ ...place, panel: "activity" }));
-        const back = await mountBlock(1200);
-        await settle();
-        expect((mockShell!.state as { activeChannelId: string }).activeChannelId).toBe(team.channel_id);
-        expect(back.get("[data-testid='chat-frame']").attributes("data-panel-open")).toBe("true");
-
-        sessionStorage.setItem("rock-chat:left-place", JSON.stringify({ ...place, isListInFront: true }));
-        const phone = await mountBlock(390);
-        await settle();
-        expect((mockShell!.state as { activeChannelId: string }).activeChannelId).toBe(team.channel_id);
-        expect(phone.get("[data-testid='chat-frame']").attributes("data-pane")).toBe("list");
-        expect(mockLeave!()).toEqual({ ...place, isListInFront: true });
-    });
-
-    test("comes back to the message it was at and to its thread, before a link still in the address, and only for the same person", async () => {
-        timelineOf(team.channel_id).messages.push(storedMessage(29), storedMessage(30), storedMessage(31));
-        mockConfig.channelGuid = dmAnna.channel_id;
-        sessionStorage.setItem("rock-chat:left-place", JSON.stringify({ ...place, messageId: 30, touchedAt: 5 }));
-        const w = await mountBlock(1200);
-        await settle();
-        expect(w.findComponent(MessageFeedComponent).props("landOnId")).toBe(30);
-        // nobody touched it, so it does not say they are here
-        expect(mockShellOptions?.lastInputAt).toBe(5);
-
-        sessionStorage.setItem("rock-chat:left-place", JSON.stringify({ ...place, rootId: 30 }));
-        await mountBlock(1200);
-        await settle();
-        expect((mockShell!.threads as Record<string, jest.Mock>).openThread).toHaveBeenCalledWith(team.channel_id, 30);
-
-        sessionStorage.setItem("rock-chat:left-place", JSON.stringify({ ...place, personAliasGuid: "somebody-else" }));
-        await mountBlock(1200);
-        await settle();
-        expect((mockShell!.state as { activeChannelId: string }).activeChannelId).toBe(dmAnna.channel_id);
     });
 });

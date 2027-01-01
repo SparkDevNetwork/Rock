@@ -69,9 +69,6 @@ export type PresenceStatusDependencies = {
     /** Her newest input in her other tabs of chat in this browser, watched, so it must be reactive. */
     ownInputAt: () => number;
 
-    /** When she last did something here, where the page loaded itself again; its load otherwise, which she asked for. */
-    lastInputAt?: number;
-
     /** Tells her other tabs of an input of hers on this page. */
     noteInput: (at: number) => void;
 
@@ -362,7 +359,7 @@ export function createPresenceStatus(dependencies: PresenceStatusDependencies): 
     const serverNow = (): number => Date.now() + offsetMs;
 
     /** When she last did something while the page was visible, its load counting, and when an input last did more than note it. */
-    let inputAt = dependencies.lastInputAt ?? Date.now();
+    let inputAt = Date.now();
     let inputWorkedAt = -Infinity;
 
     /**

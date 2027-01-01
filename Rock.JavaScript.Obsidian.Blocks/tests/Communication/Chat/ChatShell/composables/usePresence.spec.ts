@@ -88,7 +88,7 @@ type Call = { path: string, body: Record<string, unknown>, options: { headers?: 
 const current = { flags: { typing: true }, routes: { region: "us-east-1" }, limits: { typing_first_after_ms: 700, typing_interval_ms: 4000, typing_expiry_ms: 6000 } };
 
 /** A presence with every outside piece stood in for; a test changes what it reads through the handles returned. */
-function build(rawSettings: Record<string, unknown> = {}, lastInputAt?: number) {
+function build(rawSettings: Record<string, unknown> = {}) {
     const calls: Call[] = [];
     // Answered at once with a pass unless a test holds the next answers to settle them by hand.
     const held: { value: Deferred<CallResult>[] | null } = { value: null };
@@ -232,7 +232,7 @@ function build(rawSettings: Record<string, unknown> = {}, lastInputAt?: number) 
         }
     };
 
-    const presence: Presence = createPresence({ ...dependencies, lastInputAt });
+    const presence: Presence = createPresence(dependencies);
 
     /** Fires a page event on whichever of the window or the document listens for it. */
     function fire(type: string, event: unknown = {}): void {
@@ -1922,15 +1922,6 @@ describe("the page's id and each exchange's body", () => {
         h.fire("pointerdown");
         jest.advanceTimersByTime(10_000);
         expect(h.status.exchangeBody("start")?.idle_seconds).toBe(13);
-    });
-
-    test("a page that loaded itself again says how long she has been away, not that she is there", () => {
-        jest.setSystemTime(serverNow);
-        const loadedItself = build({ flags: { typing: true, online: true } }, Date.now() - 7_200_000);
-        expect(loadedItself.presence.status.exchangeBody("start")?.idle_seconds).toBe(7200);
-
-        loadedItself.fire("keydown");
-        expect(loadedItself.presence.status.exchangeBody("start")?.idle_seconds).toBe(0);
     });
 
     test("a scroll is not her input: the feed scrolls itself to the newest message as others post and type, and that scroll arrives as hers would", () => {

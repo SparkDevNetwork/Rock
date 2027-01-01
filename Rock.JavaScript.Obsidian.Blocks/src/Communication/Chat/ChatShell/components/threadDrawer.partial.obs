@@ -939,6 +939,4 @@
     });
 
     // #endregion Lifecycle Hooks
-
-    defineExpose({ isAtNewest: reader.isAtNewest });
 </script>
