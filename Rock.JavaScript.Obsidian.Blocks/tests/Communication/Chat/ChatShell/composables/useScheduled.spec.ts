@@ -102,9 +102,9 @@ test("a lost answer repeats only the frozen create and keeps a correction from a
 });
 
 test.each([
-    ["the same words go under the first tab's id", "hello", 1],
-    ["other words are another message", "hello again", 2]
-])("scheduled in a second tab before it hears of the first tab's unanswered request, %s", async (_what, text, ids) => {
+    ["the same words go under the first tab's id", "hello", 2],
+    ["other words wait for its answer", "hello again", 1]
+])("scheduled in a second tab before it hears of the first tab's unanswered request, %s", async (_what, text, times) => {
     window.localStorage.clear();
     const device = { storage: window.localStorage, signInMark: () => ({ owner: "author", kept: true }), tenantId: "tenant", personAliasGuid: "author" };
     const asked: unknown[] = [];
@@ -122,11 +122,37 @@ test.each([
     await first.schedule("room");
     await second.schedule("room");
 
-    expect(asked).toHaveLength(2);
-    expect(new Set(asked).size).toBe(ids);
+    expect(asked).toHaveLength(times);
+    expect(new Set(asked).size).toBe(1);
     first.stop();
     second.stop();
     tabs.forEach(drafts => drafts.stop());
+    window.localStorage.clear();
+});
+
+test("words scheduled over another tab's request stand behind it, and come to the box with a refusal", async () => {
+    window.localStorage.clear();
+    const device = { storage: window.localStorage, signInMark: () => ({ owner: "author", kept: true }), tenantId: "tenant", personAliasGuid: "author" };
+    const [here, there] = [createDrafts(device), createDrafts(device)];
+    const call = jest.fn(async () => ({ ok: false as const, status: 0, error: { code: "rpc.transport", severity: "failed" as const }, retryAfterSeconds: null }));
+    const [first, second] = [here, there].map(drafts => createScheduled(call, drafts));
+    second.choose("room", at);
+    here.write("room", "hello");
+    first.choose("room", at);
+    await first.schedule("room");
+    const asked = here.of("room").later?.asked;
+    call.mockClear();
+
+    there.write("room", "Other words");
+    await second.schedule("room");
+
+    expect(call).not.toHaveBeenCalled();
+    expect(there.of("room")).toMatchObject({ text: "hello", later: { asked, returned: "Other words" } });
+    there.finishLater("room", asked?.id ?? "", "refused");
+    expect(there.of("room").text).toBe("hello\n\nOther words");
+    first.stop();
+    second.stop();
+    [here, there].forEach(drafts => drafts.stop());
     window.localStorage.clear();
 });
 

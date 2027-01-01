@@ -2072,6 +2072,19 @@ describe("in two tabs of one person", () => {
         expect([here, there].map(tab => tab.sender.pending(channel))).toEqual([[], []]);
     });
 
+    test("one waiting its turn goes though the browser no longer lets its storage be read", async () => {
+        const first = deferred<SendResult>();
+        const { here, items } = await pair([first, stored(52)], []);
+        const sending = [here.sender.send(channel, "First"), here.sender.send(channel, "Second")];
+        const get = jest.spyOn(items, "get").mockImplementation(() => {
+            throw new Error("Blocked");
+        });
+        first.resolve(stored(51));
+        await Promise.all(sending);
+        get.mockRestore();
+        expect(here.sent).toEqual(["First", "Second"]);
+    });
+
     test("one with a file says in the other tab where the file is, and a new page that it has to be attached again", async () => {
         const { here, there, items } = await pair([offline], []);
         await here.sender.send(channel, "See this", undefined, undefined, undefined, [{ id: 7, name: "a.png" } as unknown as AttachmentItem]);

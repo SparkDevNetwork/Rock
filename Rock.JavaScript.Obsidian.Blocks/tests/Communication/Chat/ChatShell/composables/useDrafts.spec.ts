@@ -894,6 +894,111 @@ describe("a change is made to what the device holds", () => {
     });
 });
 
+// Words written for chosen people are on the device with those people, or not there at all.
+describe("words for chosen people never lose them", () => {
+    const ben = { person_alias_guid: anna, nick_name: "Ben", last_name: "Okafor", avatar_url: null };
+    const row = (body: string, extra: object = {}) => ({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body, status: "sending" as const, errorCode: null, people: [ben], ...extra });
+
+    /** Two tabs on one device, which hear of each other's writes at hear(), and which takes nothing more from fill() on. */
+    function pair() {
+        const storage = memoryStorage();
+        const listeners: Array<(event: unknown) => void> = [];
+        const told: Array<{ from: number, key: string, newValue: string | null }> = [];
+        let room = Infinity;
+        const size = (): number => Array.from(storage.items.values()).reduce((sum, value) => sum + value.length, 0);
+        const tab = (index: number): ReturnType<typeof createDrafts> => createDrafts({
+            tenantId: tenant, personAliasGuid: jordan, signInMark: mark(), now: () => now,
+            storage: {
+                get length() { return storage.length; }, key: storage.key, getItem: storage.getItem,
+                setItem: (key, value) => {
+                    const held = storage.items.get(key)?.length ?? 0;
+                    if (value.length > held && size() - held + value.length > room) {
+                        throw new Error("Full");
+                    }
+                    storage.items.set(key, value);
+                    told.push({ from: index, key, newValue: value });
+                },
+                removeItem: key => {
+                    if (storage.items.delete(key)) {
+                        told.push({ from: index, key, newValue: null });
+                    }
+                }
+            },
+            window: { addEventListener: (type, listener) => void (type === "storage" && (listeners[index] = listener)), removeEventListener: () => undefined }
+        });
+        const [here, there] = [tab(0), tab(1)];
+        const hear = (): void => told.splice(0).forEach(({ from, key, newValue }) => listeners[1 - from]({ key, newValue }));
+        return { here, there, storage, hear, fill: () => void (room = size()) };
+    }
+
+    /** Every draft a new page finds that names nobody. */
+    const unnamed = (storage: DraftStorage, places: string[]): string[] => {
+        const page = drafts(storage);
+        return places.filter(place => page.of(place).text.trim() && !page.of(place).people);
+    };
+
+    test("typed in another tab as the message before them is refused on a full device", () => {
+        const { here, there, storage, hear, fill } = pair();
+        here.updateSend(row("Only for you"), "keep");
+        hear();
+        fill();
+        there.write(team, "and this");
+        here.keepFor(row("Only for you"));
+        here.updateSend(row("Only for you"), "remove");
+        hear();
+        expect(there.of(team).people).toEqual([ben]);
+        there.flush();
+        expect(unnamed(storage, [team])).toEqual([]);
+        expect(there.of(team).text).toBe("and this");
+    });
+
+    test("standing in six boxes as the message is refused on a full device, which says what it does not keep", () => {
+        const { here, storage, hear, fill } = pair();
+        const places = [team, 40, 41, 42, 43, 44].map(id => typeof id === "string" ? id : `${team}/${id}`);
+        places.forEach(place => here.write(place, `for Ben in ${place}`));
+        here.flush();
+        here.updateSend(row("Only for you"), "keep");
+        hear();
+        fill();
+        here.keepFor(row("Only for you"));
+        here.updateSend(row("Only for you"), "remove");
+        expect(unnamed(storage, places)).toEqual([]);
+        expect(places.map(place => here.of(place).text)).toEqual(places.map(place => `for Ben in ${place}`));
+        expect(here.isKept).toBe(false);
+    });
+
+    test("edited in a tab as another deletes them", () => {
+        const { here, there, storage, hear } = pair();
+        here.write(team, "and this");
+        here.flush();
+        here.updateSend(row("Only for you"), "keep");
+        here.keepFor(row("Only for you"));
+        here.updateSend(row("Only for you"), "remove");
+        hear();
+        there.write(team, "and this too");
+        here.write(team, "");
+        hear();
+        there.flush();
+        expect(drafts(storage).of(team)).toMatchObject({ text: "and this too", people: [ben] });
+    });
+});
+
+test("a page of an earlier version, which clears every key it does not know, brings nothing sent there back", () => {
+    const storage = memoryStorage();
+    const d = drafts(storage);
+    d.write(team, "Sent over there");
+    d.flush();
+
+    // as it loaded, and then sent the words
+    Array.from(storage.items.keys()).filter(key => key.startsWith("rock-chat:draft:") && !key.startsWith(storedKey(""))).forEach(key => storage.items.delete(key));
+    storage.items.delete(storedKey(team));
+    d.flush();
+    d.append(youth, "elsewhere");
+
+    expect(d.holdsSend({ localId: "d0000000-0000-4000-8000-000000000001", channelId: team, body: "x", status: "failed", errorCode: null })).toBe(false);
+    expect(drafts(storage).of(team).text).toBe("");
+});
+
 describe("a send kept beside the draft", () => {
     const row = {
         localId: "332485ea-bbed-4784-9aaf-a3ce8bcc23d3", channelId: team, body: "On the way",

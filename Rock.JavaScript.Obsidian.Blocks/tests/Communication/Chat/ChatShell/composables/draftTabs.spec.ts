@@ -27,12 +27,26 @@ const room = "c0000001-0000-4000-8000-000000000000";
 const me = "a0000001-0000-4000-8000-000000000000";
 const ben: PersonRow[] = [{ person_alias_guid: "a0000002-0000-4000-8000-000000000000", nick_name: "Ben", last_name: "Okafor", avatar_url: null }];
 const toBen = peoplePlace(ben);
+const thread = `${room}/40`;
+const draftKey = (place: string): string => `rock-chat:draft:tenant:${me}:${place}`;
 
 type Kind = {
     tabs: number;
 
-    /** The most characters the device takes. */
-    room?: number;
+    /** Whether the device takes nothing more from some step on. */
+    isFull?: boolean;
+
+    /** Whether others join at once, so every message meant for Ben alone is refused; and more are written to Ben. */
+    hasJoined?: boolean;
+
+    /** Whether the browser lets a tab be left without telling it, so what was typed there is still to be written. */
+    isLeftUntold?: boolean;
+
+    /** Whether a page of the version before opens on the way, which clears every key it does not know, and sends what the conversation's box holds. */
+    hasOlder?: boolean;
+
+    /** Whether the browser refuses to have the storage read or written for some steps. */
+    isBlocked?: boolean;
 
     /** Whether the device's storage is emptied once on the way, and whether the pages are told. */
     emptied?: "told" | "untold";
@@ -60,13 +74,16 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
     const tabs: Tab[] = [];
     let clock = 0;
     let ids = 0;
+    let capacity = Infinity;
+    let isBlocked = false;
+    const size = (): number => Array.from(items.values()).reduce((sum, value) => sum + value.length, 0);
 
     /** What the platform took, by its key: a repeat under a key is the same message. */
     const placed = new Map<string, string>();
     const typed: string[] = [];
     const deleted = new Set<string>();
 
-    /** Words that may go to Ben alone, and those of a page closed after it said it could not keep them. */
+    /** Words that may go to Ben alone, as every tab can know or, under its number, one alone; and those of a page closed after it said it could not keep them. */
     const forBen = new Set<string>();
     const given = new Set<string>();
 
@@ -87,34 +104,38 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
         await jest.advanceTimersByTimeAsync(ms);
     }
 
-    function take(body: string, key: string, people?: PersonRow[]): void {
+    function take(index: number, body: string, key: string, people?: PersonRow[]): void {
         if (!placed.has(key)) {
             placed.set(key, body);
             if (!people) {
-                strayed.push(...wordsIn(body).filter(word => forBen.has(word)));
+                strayed.push(...wordsIn(body).filter(word => forBen.has(word) || forBen.has(`${index}:${word}`)));
             }
         }
     }
 
     function answer(index: number, isHeard: boolean, body: string, key: string, people?: PersonRow[]): SendResult {
-        const how = pick(5);
+        const how = kind.hasJoined && people ? 1 : pick(5);
         log.push(`${clock} tab ${index} hears ${how} of ${JSON.stringify(body)}`);
         if (how === 0) {
             // it never went, or only its answer was lost
             if (pick(2) && !refused.has(key)) {
-                take(body, key, people);
+                take(index, body, key, people);
             }
             return { ok: false, error: { code: "rpc.transport", severity: "failed" } };
         }
         if ((how === 1 || refused.has(key)) && people && !placed.has(key)) {
             refused.add(key);
             if (isHeard) {
-                // others had joined: what the device holds beside it is for Ben from now, and what was typed in a tab once that tab hears
-                wordsIn(Array.from(items).filter(([name]) => name.endsWith(room)).map(([, value]) => JSON.parse(value).text).join()).forEach(word => forBen.add(word));
-                // words a request took before its tab heard are gone
-                const inBoxes = (): string[] => tabs.map(tab => tab.drafts.of(room)).flatMap(({ text, later }) => later?.asked ? [] : wordsIn(text));
+                // Others had joined: what the device holds beside it is for Ben from now, and what was typed in a tab once that
+                // tab hears. A message the device had no room for, or may not be asked about, is known to its own tab alone.
+                const isShared = !isBlocked && Array.from(items.values()).some(value => value.includes(key));
+                const keep = (words: string[]): void => words.forEach(word => forBen.add(isShared ? word : `${index}:${word}`));
+                // but for the words of a request that is out, which was made before
+                const wordsOf = ({ text, later }: { text?: string, later?: { asked?: object } }): string[] => later?.asked ? [] : wordsIn(text ?? "");
+                keep([room, thread].flatMap(place => wordsOf(JSON.parse(items.get(draftKey(place)) ?? "{}"))));
+                const inBoxes = (): string[] => tabs.filter((_tab, other) => isShared || other === index).flatMap(tab => [room, thread].map(tab.drafts.of)).flatMap(wordsOf);
                 const then = inBoxes();
-                setTimeout(() => inBoxes().filter(word => then.includes(word)).forEach(word => forBen.add(word)), late);
+                setTimeout(() => keep(inBoxes().filter(word => then.includes(word))), late);
             }
             return { ok: false, error: { code: peopleChangedCode, severity: "failed" } };
         }
@@ -122,7 +143,7 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
             refused.add(key);
             return { ok: false, error: { code: "authz.leaders_only", severity: "permission", text: "Leaders post here." } };
         }
-        take(body, key, people);
+        take(index, body, key, people);
         return { ok: true, id: placed.size, createdAt: "2026-12-31T00:00:00Z" };
     }
 
@@ -142,10 +163,15 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
             storage: {
                 get length() { return items.size; },
                 key: at => Array.from(items.keys())[at] ?? null,
-                getItem: key => items.get(key) ?? null,
+                getItem: key => {
+                    if (isBlocked) {
+                        throw new Error("SecurityError");
+                    }
+                    return items.get(key) ?? null;
+                },
                 setItem: (key, value) => {
-                    const others = Array.from(items).reduce((sum, [name, held]) => sum + (name === key ? 0 : held.length), 0);
-                    if (kind.room && value.length > (items.get(key)?.length ?? 0) && others + value.length > kind.room) {
+                    const held = items.get(key)?.length ?? 0;
+                    if (isBlocked || value.length > held && size() - held + value.length > capacity) {
                         throw new Error("QuotaExceededError");
                     }
                     if (items.get(key) !== value) {
@@ -182,7 +208,10 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
             // as the shell gives words back, to New message or to their box
             onHandBack: row => {
                 if (drafts.holdsSend(row)) {
-                    drafts.append(row.errorCode === peopleChangedCode ? toBen : room, row.body);
+                    drafts.append(row.errorCode === peopleChangedCode ? toBen : row.parentId ? thread : room, row.body);
+                    if (row.people && row.errorCode !== peopleChangedCode) {
+                        drafts.keepFor(row);
+                    }
                 }
                 sender.discard(row.localId);
             }
@@ -195,16 +224,18 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
                 listeners[index] = undefined;
             }
         };
-        // what no open page has read goes with the storage, so each has both boxes open
-        [room, toBen].forEach(drafts.of);
+        // what no open page has read goes with the storage, so each has every box open
+        [room, thread, toBen].forEach(drafts.of);
         return tab;
     }
 
     /** Leaves a tab, which writes its words. One that cannot keep them says so, and the person is asked before it closes. */
     function leave({ drafts, sender }: Tab, isClosing: boolean): void {
-        drafts.flush();
+        if (isClosing || !kind.isLeftUntold) {
+            drafts.flush();
+        }
         if (!drafts.isKept) {
-            [drafts.of(room).text, drafts.of(room).later?.returned ?? "", drafts.of(toBen).text, ...sender.pending(room).map(row => row.body)]
+            [drafts.of(room).text, drafts.of(thread).text, drafts.of(room).later?.returned ?? "", drafts.of(toBen).text, ...sender.pending(room).map(row => row.body)]
                 .flatMap(wordsIn).forEach(word => (isClosing ? given : unkept).add(word));
         }
     }
@@ -220,9 +251,10 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
             await wait(200 + pick(400));
         }
         const { drafts, sender } = tabs[active];
-        const { text, later } = drafts.of(room);
-        const act = pick(14);
-        const note = (what: string): void => void log.push(`${clock} tab ${active} ${what} ${JSON.stringify(text)}`);
+        const box = pick(3) ? room : thread;
+        const { text, later, people } = drafts.of(box);
+        const act = kind.hasJoined && !pick(4) ? 8 + pick(2) : pick(14);
+        const note = (what: string): void => void log.push(`${clock} tab ${active} ${what} ${JSON.stringify(text)}${box === thread ? " in the thread" : ""}`);
         if (act === 10) {
             note("closes and opens again with");
             leave(tabs[active], true);
@@ -240,17 +272,20 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
             const word = `w${typed.length + 1}`;
             typed.push(word);
             note(`types ${word} after`);
-            drafts.write(room, text ? `${text}${pick(4) ? " " : "\n\n"}${word}` : word);
+            if (people && text.trim()) {
+                forBen.add(word);
+            }
+            drafts.write(box, text ? `${text}${pick(4) ? " " : "\n\n"}${word}` : word);
         }
         else if (act === 6 && wordsIn(text).length) {
             const word = wordsIn(text).pop() as string;
             deleted.add(word);
             note(`deletes ${word} from`);
-            drafts.write(room, text.replace(new RegExp(`\\s*\\b${word}\\b`), ""));
+            drafts.write(box, text.replace(new RegExp(`\\s*\\b${word}\\b`), ""));
         }
         else if (act < 8 && text.trim()) {
             note("sends");
-            void sender.send(room, text, undefined, undefined, undefined, undefined, undefined, () => drafts.write(room, ""));
+            void sender.send(room, text, undefined, box === thread ? { parentId: 40, isShownInChannel: false } : undefined, undefined, undefined, undefined, () => drafts.write(box, ""));
         }
         else if (act === 8) {
             const word = `w${typed.length + 1}`;
@@ -268,18 +303,48 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
             void sender.send(room, body, { localId: key, isLast: true, people: ben });
             drafts.settle(toBen, key);
         }
-        else if (act === 12 && text.trim() && !sender.peopleFor(room)) {
+        else if (act === 12 && box === room && text.trim() && !sender.peopleFor(room)) {
             const id = newId();
             const isTaken = pick(2) === 0;
+            const by = active;
             note(`schedules, to be ${isTaken ? "taken" : "refused"},`);
-            drafts.setLater(room, { sendAt: "2027-01-01T12:00:00Z", asked: { id, body: text } });
-            setTimeout(() => {
-                if (isTaken) {
-                    take(text, id);
+            // behind another tab's request, as the shell leaves it
+            drafts.refresh(room);
+            if (!drafts.of(room).later?.asked) {
+                drafts.setLater(room, { sendAt: "2027-01-01T12:00:00Z", asked: { id, body: text } });
+                setTimeout(() => {
+                    if (isTaken) {
+                        take(by, text, id);
+                    }
+                    // each page still open asks again until it is told
+                    tabs.forEach(tab => tab.drafts.finishLater(room, id, isTaken ? "accepted" : "refused"));
+                }, 20 + pick(600));
+            }
+        }
+        if (kind.isFull && step === 8) {
+            log.push(`${clock} the device takes nothing more`);
+            capacity = size();
+        }
+        if (kind.isBlocked && (step === 12 || step === 16)) {
+            isBlocked = step === 12;
+            log.push(`${clock} the storage can ${isBlocked ? "not " : ""}be read`);
+        }
+        if (kind.hasOlder && step === 12) {
+            leave(tabs[active], false);
+            Array.from(items.keys()).filter(key => key.startsWith("rock-chat:draft:") && !key.startsWith(draftKey(""))).forEach(key => items.delete(key));
+            const held = JSON.parse(items.get(draftKey(room)) ?? "null");
+            if (held?.text.trim() && !held.later) {
+                log.push(`${clock} an older page sends ${JSON.stringify(held.text)}`);
+                take(active, held.text, newId(), held.people);
+                const rest = held.unsent?.length ? JSON.stringify({ ...held, text: "", people: undefined }) : null;
+                if (rest) {
+                    items.set(draftKey(room), rest);
                 }
-                // each page still open asks again until it is told
-                tabs.forEach(tab => tab.drafts.finishLater(room, id, isTaken ? "accepted" : "refused"));
-            }, 20 + pick(600));
+                else {
+                    items.delete(draftKey(room));
+                }
+                listeners.forEach(listener => listener?.({ key: draftKey(room), newValue: rest }));
+            }
         }
         if (kind.emptied && step === 12) {
             // what a tab has not heard of yet is nowhere else
@@ -296,22 +361,24 @@ async function run(seed: number, kind: Kind): Promise<Outcome> {
         await wait(pick(2) ? pick(20) : 20 + pick(500));
     }
     await wait(5000);
-    tabs.forEach(tab => leave(tab, true));
-    await wait(1000);
-    tabs.forEach(tab => tab.stop());
+    tabs.forEach(tab => {
+        leave(tab, true);
+        tab.stop();
+    });
 
     // what a page opened next finds
     const last = open(0);
     const { text, later } = last.drafts.of(room);
     const rows = last.sender.pending(room).filter(row => !placed.has(row.localId)).map(row => row.body);
-    const boxes = [text, later?.returned ?? "", last.drafts.of(toBen).text];
+    const boxes = [text, later?.returned ?? "", last.drafts.of(thread).text, last.drafts.of(toBen).text];
     last.stop();
     log.push(`left ${JSON.stringify({ boxes, rows, placed: [...placed.values()] })}`);
     const all = [...boxes, ...rows, ...placed.values()].flatMap(wordsIn);
     const count = (word: string): number => all.filter(one => one === word).length;
     return {
         lost: typed.filter(word => !deleted.has(word) && !given.has(word) && !count(word)),
-        doubled: typed.filter(word => !given.has(word) && !unkept.has(word) && count(word) > 1),
+        // typing not yet written goes on from words sent in another tab since, and tabs that cannot read the storage share nothing
+        doubled: kind.isLeftUntold || kind.isBlocked ? [] : typed.filter(word => !given.has(word) && !unkept.has(word) && count(word) > 1),
         strayed, log
     };
 }
@@ -324,7 +391,11 @@ describe("one person's tabs on one conversation, in random runs", () => {
         ["one tab", 100, { tabs: 1 }],
         ["two tabs", 300, { tabs: 2 }],
         ["three tabs", 700, { tabs: 3 }],
-        ["two tabs on a full device", 1000, { tabs: 2, room: 600 }],
+        ["two tabs on a device that fills", 300, { tabs: 2, isFull: true }],
+        ["two tabs on a device that fills while others join", 300, { tabs: 2, isFull: true, hasJoined: true }],
+        ["two tabs left with words still to write", 300, { tabs: 2, isLeftUntold: true }],
+        ["two tabs and a page of the version before", 200, { tabs: 2, hasOlder: true }],
+        ["two tabs whose storage cannot be read for a while", 300, { tabs: 2, isBlocked: true }],
         ["two tabs whose storage is emptied", 200, { tabs: 2, emptied: "told" }],
         ["two tabs not told that their storage is emptied", 200, { tabs: 2, emptied: "untold" }]
     ])("%s: no word is lost, doubled or sent to others than chosen, in %i runs", async (_name, runs, kind) => {

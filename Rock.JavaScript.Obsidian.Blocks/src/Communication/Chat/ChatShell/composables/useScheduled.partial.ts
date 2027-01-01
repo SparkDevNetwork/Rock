@@ -182,7 +182,12 @@ export function createScheduled(call: ShellCall["call"], drafts?: Drafts, untilA
         const { text: pressed = "", later: picked } = draft ?? {};
         // pressed again in another tab, an unanswered request goes under its own id
         drafts?.refresh(channel);
-        const later = draft?.later?.asked?.body === pressed ? draft.later : picked;
+        const isOut = !!draft?.later?.asked;
+        if (isOut && draft?.later?.asked?.body !== pressed) {
+            // the box shows the other tab's request, and these words wait behind it
+            return;
+        }
+        const later = isOut ? draft?.later : picked;
         const chosen = choice(channel);
         if (stopped || !drafts || !draft || !later?.sendAt || chosen.saving || !pressed.trim()) {
             return;
