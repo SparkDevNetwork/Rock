@@ -57,6 +57,12 @@ describe("the sidebar row", () => {
         wrapper = null;
     });
 
+    test("its preview takes its direction from its first letters", () => {
+        wrapper = mount(SideRow, { props: { name: "Dana", preview: "מה שלומך?" }, slots });
+
+        expect(wrapper.get("[data-testid='row-preview']").attributes("dir")).toBe("auto");
+    });
+
     test("draws its face, then its name, marks and time over its preview and end, as one button", () => {
         wrapper = mount(SideRow, { props: { name: "Anna Lee", time: "9:50 AM", preview: "See you Sunday" }, slots });
 

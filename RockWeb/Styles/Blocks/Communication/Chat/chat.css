@@ -1911,19 +1911,25 @@ button.chat-mn.is-reached:hover {
     border-radius: var(--chat-r-inline);
 }
 
+/* Lines kept in one row still each read from their own side. */
+.chat-shell .chat-message-body > [dir=auto] {
+    unicode-bidi: plaintext;
+}
+
 /* A run of quoted lines: one bar in the quote bar's colour, which reads on every bubble, its words in the second text colour. */
 .chat-shell .chat-ed [data-line=quote],
 .chat-shell .chat-body-quote {
-    padding: 0 0 0 10px;
+    padding: 0;
+    padding-inline-start: 10px;
     margin: 2px 0;
     font-size: inherit;
     color: var(--chat-text-2);
-    border-left: 3px solid var(--chat-quote-bar);
+    border-inline-start: 3px solid var(--chat-quote-bar);
 }
 
 /* A list keeps the browser's own markers and numbers, indented clear of the bubble's edge. */
 .chat-shell .chat-body-list {
-    padding-left: 22px;
+    padding-inline-start: 22px;
     margin: 2px 0;
 }
 
@@ -2020,7 +2026,7 @@ button.chat-mn.is-reached:hover {
 .chat-shell .chat-ed [data-line=bullet],
 .chat-shell .chat-ed [data-line=ordered] {
     display: list-item;
-    margin-left: 22px;
+    margin-inline-start: 22px;
     list-style-type: disc;
 }
 

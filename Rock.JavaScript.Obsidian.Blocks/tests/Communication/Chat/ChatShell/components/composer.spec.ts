@@ -658,6 +658,8 @@ describe("the composer's quote strip", () => {
         const strip = wrapper.get("[data-testid='composer-quote']");
         expect(strip.text()).toContain("Quoting Anna Reyes");
         expect(strip.get("[data-testid='composer-quote-preview']").text()).toBe("Morning all");
+        // Words quoted in Hebrew or Arabic read from their own side.
+        expect(strip.get("[data-testid='composer-quote-preview']").attributes("dir")).toBe("auto");
     });
 
     // Reply in direct message quotes a channel message in its author's direct message; the strip

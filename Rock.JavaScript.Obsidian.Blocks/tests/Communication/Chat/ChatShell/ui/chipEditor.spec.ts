@@ -1095,6 +1095,11 @@ describe("drawing the wire text", () => {
         expect([...root.querySelectorAll(".chat-ed-block")].map(el => el.textContent)).toEqual(["cmd"]);
     });
 
+    test("each line of words takes its direction from its first letters as it is typed, and code keeps its own", () => {
+        const w = draw("שלום\nhello\n- مرحبا\n```\ncode\n```", null);
+        expect([...editor(w).children].map(line => line.getAttribute("dir"))).toEqual(["auto", "auto", "auto", null]);
+    });
+
     test("a chip keeps its own style and weight inside emphasis", () => {
         const w = draw("*_<@all>_*", [mentionAll]);
         expect(chips(w)).toHaveLength(1);

@@ -32,7 +32,7 @@
                 <span class="chat-row-time" data-testid="row-time">{{ time }}</span>
             </span>
             <span class="chat-row-sub">
-                <span class="chat-row-prev" data-testid="row-preview">{{ preview }}</span>
+                <span class="chat-row-prev" dir="auto" data-testid="row-preview">{{ preview }}</span>
                 <span class="chat-row-end"><slot name="end"></slot></span>
             </span>
         </span>

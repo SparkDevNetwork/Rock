@@ -354,3 +354,9 @@ describe("a reply in a direct message to a channel message", () => {
         expect(w.find("a").exists()).toBe(false);
     });
 });
+
+test.each([true, false])("the quoted words take their direction from their first letters, in a channel %s", isCommunity => {
+    const w = draw(reply(me, quoted({ body: "מה שלומך?", pieces: null })), { isCommunity });
+
+    expect(w.get("[data-testid='quote-body']").element.closest("[dir]") ?? w.get("[data-testid='quote-body'] [dir]").element).toHaveProperty("dir", "auto");
+});

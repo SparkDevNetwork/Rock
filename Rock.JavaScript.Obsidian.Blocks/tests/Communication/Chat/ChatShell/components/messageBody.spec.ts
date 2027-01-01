@@ -625,7 +625,7 @@ describe("formatted lines", () => {
         const { join } = await import("path");
         const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
 
-        expect(/\.chat-body-quote\s*\{[^}]*border-left:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
+        expect(/\.chat-body-quote\s*\{[^}]*border-inline-start:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
     });
 
     test("a run of bulleted lines is one list, whichever marker was typed", () => {
@@ -1323,4 +1323,25 @@ test("copying a selection through a pill keeps the original spaces and signs", (
     body.unmount();
     expect(setData).toHaveBeenCalledWith("text/plain", "@Ted   ++!");
     expect(event.defaultPrevented).toBe(true);
+});
+
+// A church with a Hebrew or Arabic speaking group writes both ways in one room. The direction is
+// each row's own, so a list or a quote in the other direction keeps its marker at its own start.
+test("each row of words takes its direction from its first letters, and code keeps its own", () => {
+    const body = draw({
+        text: "שלום\n> مرحبا\n- one\n```x```",
+        pieces: [
+            { type: "text", text: "שלום\n" },
+            { type: "line", text: "> ", line: "quote" },
+            { type: "text", text: "مرحبا\n" },
+            { type: "line", text: "- ", line: "bullet" },
+            { type: "text", text: "one\n" },
+            { type: "code_block", text: "x = 1" }
+        ]
+    });
+
+    expect(body.get(".chat-body-text").attributes("dir")).toBe("auto");
+    expect(body.get("blockquote").attributes("dir")).toBe("auto");
+    expect(body.get("ul").attributes("dir")).toBe("auto");
+    expect(body.get("pre").attributes("dir")).toBeUndefined();
 });

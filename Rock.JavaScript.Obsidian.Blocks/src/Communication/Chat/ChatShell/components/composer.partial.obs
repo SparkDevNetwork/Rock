@@ -113,7 +113,7 @@
                 <span class="chat-composer-quote-mark"><Icon name="reply" size="sm" /></span>
                 <span class="chat-composer-quote-main">
                     <b>{{ quoteTitle }}</b>
-                    <span data-testid="composer-quote-preview">{{ quotePreview }}</span>
+                    <span dir="auto" data-testid="composer-quote-preview">{{ quotePreview }}</span>
                 </span>
                 <IconButton icon="x" icon-size="sm" label="Cancel quote" @click="onCancelQuote" />
             </div>

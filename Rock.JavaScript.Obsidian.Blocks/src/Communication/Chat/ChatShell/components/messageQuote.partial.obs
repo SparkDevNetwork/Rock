@@ -13,7 +13,7 @@
             <Avatar :people="[{ name: quotedName, photoUrl: quoted?.sender_avatar_url ?? null }]" :size="16" />
             <b data-testid="quote-name">{{ isQuoteOfReader ? "You" : quotedName }}</b>
             <span v-if="roomName" class="chat-quote-room" data-testid="quote-room">in {{ roomName }}</span>
-            <span class="chat-quote-text" data-testid="quote-body">{{ preview }}</span>
+            <span class="chat-quote-text" dir="auto" data-testid="quote-body">{{ preview }}</span>
         </component>
     </div>
 
@@ -31,7 +31,7 @@
                :aria-label="opensElsewhere ? `${openLabel}: ${preview}` : tag === 'button' ? `Jump to ${whose}: ${preview}` : undefined"
                @click="onJump">
         <span class="chat-quote-label" data-testid="quote-label"><Icon name="reply" size="xs" class="chat-quote-label-ic" />{{ label }}</span>
-        <span class="chat-quote-body" data-testid="quote-body"><span class="chat-quote-clamp">{{ preview }}</span></span>
+        <span class="chat-quote-body" data-testid="quote-body"><span class="chat-quote-clamp" dir="auto">{{ preview }}</span></span>
     </component>
 </template>
 
@@ -49,7 +49,7 @@
     margin: 0;
     font: inherit;
     color: inherit;
-    text-align: left;
+    text-align: start;
     white-space: normal;
     text-decoration: none;
     cursor: pointer;
