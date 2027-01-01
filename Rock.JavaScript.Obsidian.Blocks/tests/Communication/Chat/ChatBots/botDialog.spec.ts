@@ -19,7 +19,7 @@
 // defaults; Edit opens it filled. A bot needs a name; a refusal from the server shows in the dialog.
 import { flushPromises, mount, VueWrapper } from "@vue/test-utils";
 import BotDialog from "../../../../src/Communication/Chat/ChatBots/botDialog.partial.obs";
-import { ChatBot } from "../../../../src/Communication/Chat/ChatBots/types.partial";
+import { BotAnswer, ChatBot } from "../../../../src/Communication/Chat/ChatBots/types.partial";
 
 const chip: ChatBot = { idKey: "b1", name: "Chip", photoUrl: "/chip.png", description: "Rock Solid Church's helper.", isActive: true, canPost: true, canEdit: true, lastPostAt: null, lastPostPreview: null };
 
@@ -225,4 +225,37 @@ describe("the bot dialog", () => {
         await row.trigger("click");
         expect(wrapper.emitted("security")).toEqual([[null]]);
     });
+});
+
+// A browser says nothing when the file chosen is the one its field holds already.
+test.each(["a refused upload", "Remove"])("the same photo can be chosen again after %s", async after => {
+    const upload = jest.fn(async (): Promise<BotAnswer<string>> => ({ isOk: true, value: "f9" }));
+    if (after === "a refused upload") {
+        upload.mockResolvedValueOnce({ isOk: false, reason: "The photo could not be uploaded. Try another one." });
+    }
+    const w = draw({ upload });
+    const input = field(w, "bot-photo-file");
+    const photo = new File(["photo"], "a.png", { type: "image/png" });
+    // what the field holds, as a browser keeps it until the page clears it
+    let held = "";
+    Object.defineProperty(input, "value", { configurable: true, get: () => held, set: (value: string) => held = value });
+    Object.defineProperty(input, "files", { configurable: true, get: () => held ? [photo] : [] });
+    const choose = async (): Promise<void> => {
+        if (held !== photo.name) {
+            held = photo.name;
+            input.dispatchEvent(new Event("change"));
+        }
+        await flushPromises();
+        await new Promise(resolve => setTimeout(resolve, 50));
+    };
+
+    await choose();
+    if (after === "Remove") {
+        await w.get("[data-testid='bot-photo-remove']").trigger("click");
+    }
+    await choose();
+
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(w.find("[data-testid='bot-photo-error']").exists()).toBe(false);
+    expect(w.find("[data-testid='bot-photo-remove']").exists()).toBe(true);
 });

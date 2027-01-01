@@ -1042,6 +1042,15 @@ describe("the message menu", () => {
         expect(entries[5].isDisabled).toBe(true);
     });
 
+    test("offers Copy text only where there are words to copy", () => {
+        const offersCopy = (extra: Partial<TimelineMessage>): boolean => messageMenu(message(42, extra), member).some(entry => entry.key === "copy");
+        const attachments = [{ id: "f1", key: "t/f1", kind: "image" as const, name: "hall.jpg", type: "image/jpeg", size: 1000, width: 800, height: 600 }];
+
+        expect(offersCopy({ body: "The hall", attachments })).toBe(true);
+        expect(offersCopy({ body: null, pieces: null, attachments })).toBe(false);
+        expect(offersCopy({ body: "", pieces: [], attachments })).toBe(false);
+    });
+
     // A message's link sits with Copy text, in the feed and in a thread alike, on anyone's message.
     test("Copy link to message follows Copy text in the message group, with the link glyph", () => {
         const entry = messageMenu(message(42), member).find(e => e.key === "link");

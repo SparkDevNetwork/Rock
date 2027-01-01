@@ -6545,6 +6545,32 @@ describe("the message box", () => {
         });
     }
 
+    // The way in was from the message, so Escape is the way back to it, wherever in the bar the arrows led.
+    test("Escape in a message's bar gives the focus back to the message, and closes nothing else", async () => {
+        const w = await mountBlock(1440, true);
+        await openRow(w, dmAnna.channel_id);
+        timelineOf(dmAnna.channel_id).messages.push(storedMessage(7, { channel_id: dmAnna.channel_id }));
+        await settle();
+        focusIsFromKeyboard(true);
+        const row = w.get<HTMLElement>("[data-testid='frame-main'] [data-message-id='7']").element;
+        row.focus();
+        await settle();
+        row.querySelector<HTMLElement>("[data-testid='action-bar-guard']")!.focus();
+        await settle();
+        const press = async (key: string): Promise<KeyboardEvent> => {
+            const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+            document.activeElement!.dispatchEvent(event);
+            await settle();
+            return event;
+        };
+
+        await press("ArrowRight");
+        expect(document.activeElement).toBe(document.querySelectorAll("[data-testid='action-bar'] button")[1]);
+
+        expect((await press("Escape")).defaultPrevented).toBe(true);
+        expect(document.activeElement).toBe(row);
+    });
+
     async function openWithMessages(w: VueWrapper, ids: number[]): Promise<void> {
         await openRow(w, team.channel_id);
         timelineOf(team.channel_id).messages.push(...ids.map(id => storedMessage(id)));
@@ -10514,6 +10540,28 @@ describe("a shell rebuilt by a birthdate save", () => {
         expect(mockShell).not.toBe(old);
         return { w, old };
     }
+
+    test("a birthdate answer lets the whole new session in: link pictures are read from the platform it names, and Activity's new head is measured", async () => {
+        const session = { ...(mockConfig.session as Record<string, unknown>), projectUrl: "https://platform.example/" };
+        mockConfig.channelGuid = team.channel_id;
+        mockConfig.session = { gate: "age_verification_required", personAliasGuid: null };
+        const w = await mountBlock(1200);
+        Object.assign(mockShell!.state as Record<string, unknown>, { phase: "refused", gate: "age_verification_required" });
+        await settle();
+        mockInvoke.mockResolvedValue({ isSuccess: true, statusCode: 200, data: { session } });
+        const prompt = (await import("../../../../src/Communication/Chat/ChatShell/components/birthdatePrompt.partial.obs")).default;
+        w.findComponent(prompt).vm.$emit("save", { year: 1990, month: 1, day: 1 });
+        await settle();
+        await settle();
+
+        const provided = (w.findComponent(ComposerComponent).vm.$ as unknown as { provides: Record<symbol, SessionContext> }).provides[chatSessionKey as symbol];
+        expect(provided.projectUrl).toBe("https://platform.example");
+        const head = document.querySelector(".chat-frame-activity");
+        expect(head).not.toBeNull();
+        const watched = FakeResizeObserver.all.flatMap(observer => [...observer.watched]);
+        expect(watched).toContain(head);
+        expect(watched.filter(element => !element.isConnected)).toEqual([]);
+    });
 
     test("before a session exists the birthdate belongs to the person the Rock page opened for", async () => {
         mockConfig.session = { gate: "age_verification_required", personAliasGuid: null };

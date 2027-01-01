@@ -19,7 +19,7 @@
 // unread strip and Jump to latest. Pure rules, so both layouts draw the same groups and a test
 // reads them without mounting anything. The clock and the locale are arguments for the same
 // reason; the feed passes the browser's own, and lays out again when a moment the layout names passes.
-import { onScopeDispose, Ref, ref, watchPostEffect } from "vue";
+import { computed, inject, InjectionKey, onScopeDispose, provide, Ref, ref, watchPostEffect } from "vue";
 import { blockedSentence, messageDisplay, rowKey, sendKey } from "./heldMessage.partial";
 import { PendingMessage, TimelineMessage } from "./types.partial";
 
@@ -358,6 +358,40 @@ export function useLayoutAgain(at: () => number | null): Ref<number> {
     return count;
 }
 
+/** The chat's one clock for the day, made by the first part that asks for it and read by every part inside it. */
+const todayKey: InjectionKey<Readonly<Ref<Date>>> = Symbol("chat-today");
+
+/**
+ * The reader's day, which moves at their midnight, so what is named by its day stays true on a
+ * page left open. Whatever draws a day or a time of today reads it in place of the clock.
+ *
+ * @returns A moment of the reader's day.
+ */
+export function useToday(): Readonly<Ref<Date>> {
+    const shared = inject(todayKey, null);
+    if (shared) {
+        return shared;
+    }
+
+    const midnights = useLayoutAgain(() => nextMidnight(today.value));
+    const today = computed((): Date => {
+        void midnights.value;
+        return new Date();
+    });
+
+    // A computer asleep runs no timer, so its midnight is still to come as the page is looked at again.
+    function onLookedAt(): void {
+        if (calendarDaysAgo(today.value, new Date()) !== 0) {
+            midnights.value++;
+        }
+    }
+    document.addEventListener("visibilitychange", onLookedAt);
+    onScopeDispose(() => document.removeEventListener("visibilitychange", onLookedAt));
+
+    provide(todayKey, today);
+    return today;
+}
+
 /**
  * What a folded run of messages by people the reader blocked says: how many, and whether they
  * came from one person or several, never who.
@@ -510,13 +544,19 @@ export function unreadStripText(count: number, since: Date, locale?: string): st
 }
 
 /**
- * Jump to latest's words: the count of what arrived while the reader was scrolled up, if any.
+ * Jump to latest's words: what stands below a reader who is scrolled up. Their own message refused
+ * for good comes first, since nothing else on a phone says so; then the count of what arrived.
  *
  * @param newCount How many messages arrived meanwhile.
+ * @param isRefused Whether a message of theirs was refused for good meanwhile.
  *
- * @returns "Jump to latest" or "3 new messages".
+ * @returns "Jump to latest", "3 new messages" or "Your message wasn't sent".
  */
-export function jumpLabel(newCount: number): string {
+export function jumpLabel(newCount: number, isRefused = false): string {
+    if (isRefused) {
+        return "Your message wasn't sent";
+    }
+
     return newCount > 0 ? newMessagesText(newCount) : "Jump to latest";
 }
 

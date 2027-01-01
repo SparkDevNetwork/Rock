@@ -544,7 +544,7 @@ export function isRepliableInDm(message: TimelineMessage, isOwn: boolean, isChan
 
 /**
  * A message's menu, the one list the hover bar's More and the phone's sheet both draw: Edit for
- * the reader's own, Copy text and Copy link to message; for a reader with DM Access, Forward, and
+ * the reader's own, Copy text where it has words, and Copy link to message; for a reader with DM Access, Forward, and
  * Reply in direct message on another person's channel message (never a bot's), both disabled while chat cannot
  * reach its server; Mark unread on another's message in the feed, and Pin or Unpin for
  * one who may pin there; the server's actions,
@@ -567,7 +567,9 @@ export function messageMenu(message: TimelineMessage, context: MessageMenuContex
         entries.push({ key: "edit", label: "Edit message", icon: "pencil", group: "message", hint: "Up" });
     }
 
-    entries.push({ key: "copy", label: "Copy text", icon: "copy", group: "message" });
+    if (messageCopy(message).text.trim()) {
+        entries.push({ key: "copy", label: "Copy text", icon: "copy", group: "message" });
+    }
     entries.push({ key: "link", label: "Copy link to message", icon: "link", group: "message" });
 
     // Both reach a direct message, so both need DM Access, and both send, so both wait for the connection.
@@ -792,7 +794,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
 
     /**
      * Writes to the clipboard and says it was done, or that copy isn't available where there is
-     * no clipboard, no text to write, or the browser refuses one.
+     * no clipboard, no address to write, or the browser refuses one.
      */
     async function writeToClipboard(text: (() => string | MessageCopy) | null, done: ActionNotice): Promise<boolean> {
         if (isStopped) {

@@ -19,7 +19,7 @@
             <component :is="row.kind === 'code' ? CodeBlock : row.tag ?? 'div'" v-else v-bind="rowAttributes(row)">
                 <piece-wrap v-for="(item, itemIndex) in row.items ?? []" :key="itemIndex" :tags="row.itemTags ?? []" :value="item.value">
                     <template v-for="(piece, pieceIndex) in item.pieces" :key="pieceIndex">
-                        <piece-wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><span v-if="piece.kind === 'link'" class="chat-lnk-pair"><a
+                        <piece-wrap v-if="piece.isWrapped" :tags="piece.wraps ?? []"><span v-if="piece.kind === 'link'" class="chat-lnk-pair" :dir="linkDirection(piece.text)"><a
                               class="chat-lnk"
                               :href="piece.url"
                               target="_blank"
@@ -150,7 +150,7 @@ button.chat-mn {
     import { avatarHue } from "../ui/brand.partial";
     import { useImageReveal, vReveal } from "../ui/imageReveal.partial";
     import { isActionCall } from "../composables/useMessageActions.partial";
-    import { bareHost, drawnAddress, labelHost } from "../formatGrammar.partial";
+    import { bareHost, drawnAddress, labelHost, linkDirection } from "../formatGrammar.partial";
     import { isRoomMention, pointSuffix } from "../heldMessage.partial";
     import { useChatSession } from "../chatSession.partial";
     import { problemReportKey } from "../problemReport.partial";
@@ -971,13 +971,13 @@ button.chat-mn {
         return { kind: "code", text: firstLine, lang: code.lang, items: [{ pieces: parts }] };
     }
 
-    /** What a row's element is given: a code block its text and how it is drawn; any other row its class, test id and a list's start. */
+    /** What a row's element is given: a code block its text and how it is drawn; any other row its class, test id, a list's start, and the direction of its own first letters. */
     function rowAttributes(row: DrawnRow): Record<string, unknown> {
         if (row.kind === "code") {
             return { text: row.text ?? "", lang: row.items ? null : row.lang ?? null, isClipped: props.isCompact, isHeld: !!row.items };
         }
 
-        return { class: row.cssClass, "data-testid": row.testId, start: row.start };
+        return { class: row.cssClass, "data-testid": row.testId, start: row.start, dir: "auto" };
     }
 
     /**

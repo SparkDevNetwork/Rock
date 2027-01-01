@@ -1999,6 +1999,220 @@ describe("a send that fails", () => {
     });
 });
 
+// The person's other tab hands over what failed there, and it is drawn here as a row of this feed.
+// Only a message sent on this page says that the person is at the newest end.
+describe("a message that failed in the person's other tab", () => {
+    const saved = { localId: "other-tab", channelId: "c1", body: "From the other tab", at: now.getTime(), hadMedia: false, isFailed: true };
+
+    function setTab(visibility: "hidden" | "visible"): void {
+        Object.defineProperty(document, "visibilityState", { value: visibility, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+    }
+
+    afterEach(() => setTab("visible"));
+
+    /** The feed over a real sender and real timelines, whose sends wait for the test's answer. */
+    async function opened(): Promise<{ wrapper: VueWrapper, sender: ReturnType<typeof createSender>, arrive: (id: number) => void, fail: (code?: string) => void, scroller: () => HTMLElement, lineBefore: () => string | undefined }> {
+        const motion = createMessageMotion();
+        const timelines = createTimelines({
+            motion,
+            mask: platformMask,
+            limits: () => ({ history_page_size: 50 }),
+            fetchPage: async () => ({ messages: [1, 2, 3].map(id => message(id, anna, at(11, id))), read_cursor: 3, unread_count: 0, first_unread_id: null, has_more: false })
+        });
+        await timelines.loadNewest("c1");
+        let fail: (code: string) => void = () => undefined;
+        const sender = createSender({
+            send: () => new Promise<SendResult>(resolve => fail = code => resolve({ ok: false, error: { code, severity: "failed" } })),
+            timelines,
+            personAliasGuid: me,
+            newLocalId: () => "sent-here",
+            motion
+        });
+        const Host = defineComponent({
+            setup: () => () => h(MessageFeed, { timeline: timelines.state("c1"), pending: sender.pending("c1"), personAliasGuid: me, readCursor: 3 } as never)
+        });
+        const wrapper = mount(Host, { global: { provide: { ...providedSession({ me: { personAliasGuid: me } }), [messageMotionKey as symbol]: motion } } });
+        await flushPromises();
+        return {
+            wrapper,
+            sender,
+            arrive: id => timelines.applyEvent("c1", "message.created", message(id, anna, at(12, id))),
+            fail: (code = "rpc.transport") => fail(code),
+            scroller: () => wrapper.get("[data-testid='message-feed']").element as HTMLElement,
+            lineBefore: () => {
+                const line = wrapper.find("[data-testid='unread-divider']");
+                return line.exists() ? wrapper.findAll("[data-message-id]").find(row => isBefore(line.element, row.element))?.attributes("data-message-id") : undefined;
+            }
+        };
+    }
+
+    test.each(["no failed message", "one that failed before the news", "one that failed after it"])("leaves the New line of a tab come back to where reading stopped, with %s", async when => {
+        const room = await opened();
+        setTab("hidden");
+        if (when.includes("before")) {
+            room.sender.follow("c1", [saved]);
+            await flushPromises();
+        }
+        room.arrive(4);
+        await flushPromises();
+        if (when.includes("after")) {
+            room.sender.follow("c1", [saved]);
+            await flushPromises();
+        }
+        setTab("visible");
+        await flushPromises();
+
+        expect(room.lineBefore()).toBe("4");
+    });
+
+    test("is drawn at the foot and leaves a reader up in the history where they are", async () => {
+        const room = await opened();
+        placeScroll(room.wrapper, 200);
+
+        room.sender.follow("c1", [saved]);
+        await flushPromises();
+
+        expect(room.wrapper.get("[data-testid='pending-row']").text()).toContain("From the other tab");
+        expect(room.scroller().scrollTop).toBe(200);
+    });
+
+    test("a message sent on this page takes the reader to it, and one that then fails leaves them where they have scrolled since", async () => {
+        const room = await opened();
+        placeScroll(room.wrapper, 200);
+
+        void room.sender.send("c1", "Sent here");
+        await flushPromises();
+        expect(room.scroller().scrollTop).toBe(1500);
+
+        placeScroll(room.wrapper, 200);
+        room.fail();
+        await flushPromises();
+        expect(room.wrapper.get("[data-testid='pending-row']").attributes("data-status")).toBe("failed");
+        expect(room.scroller().scrollTop).toBe(200);
+    });
+
+    // The box says nothing of a message refused for good, and on a phone no list is on screen.
+    test("one sent here and refused for good is told where Jump to latest stands to a reader who scrolled up, until they reach it", async () => {
+        const room = await opened();
+        placeScroll(room.wrapper, 200);
+        void room.sender.send("c1", "Sent here");
+        await flushPromises();
+        placeScroll(room.wrapper, 200);
+        const jump = (): DOMWrapper<Element> => room.wrapper.get("[data-testid='jump-latest']");
+        expect(jump().text()).toBe("Jump to latest");
+
+        room.fail("rpc.bad_body");
+        await flushPromises();
+        expect(room.scroller().scrollTop).toBe(200);
+        expect(jump().classes()).toContain("is-on");
+        expect(jump().text()).toBe("Your message wasn't sent");
+
+        // news that lands meanwhile does not hide it
+        room.arrive(4);
+        await flushPromises();
+        expect(jump().text()).toBe("Your message wasn't sent");
+
+        placeScroll(room.wrapper, 1500);
+        await flushPromises();
+        placeScroll(room.wrapper, 200);
+        await flushPromises();
+        expect(jump().text()).toBe("Jump to latest");
+    });
+
+    test.each([
+        ["one that can still go, which the box speaks for", async (room: Awaited<ReturnType<typeof opened>>) => {
+            void room.sender.send("c1", "Sent here");
+            await flushPromises();
+            placeScroll(room.wrapper, 200);
+            room.fail();
+        }],
+        ["one refused in the other tab", async (room: Awaited<ReturnType<typeof opened>>) => {
+            room.sender.follow("c1", [{ ...saved, refusal: { code: "rpc.bad_body", severity: "failed" } }]);
+        }]
+    ])("Jump to latest keeps its words for %s", async (_, happen) => {
+        const room = await opened();
+        placeScroll(room.wrapper, 200);
+
+        await happen(room);
+        await flushPromises();
+
+        expect(room.wrapper.get("[data-testid='pending-row']").attributes("data-status")).toBe("failed");
+        expect(room.wrapper.get("[data-testid='jump-latest']").text()).toBe("Jump to latest");
+    });
+
+    test("a message sent as the last one lands takes the reader to it, though as many wait as before", async () => {
+        const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 0))]), pending: [pendingRow("a")] });
+        await nextTick();
+        placeScroll(wrapper, 200);
+
+        await wrapper.setProps({ pending: [pendingRow("b")] });
+        await nextTick();
+
+        expect((wrapper.get("[data-testid='message-feed']").element as HTMLElement).scrollTop).toBe(1500);
+    });
+});
+
+// Nothing arrives overnight in a quiet room, so only the clock says that its day is over.
+describe("a page left open past midnight", () => {
+    test("names yesterday's messages Yesterday, and dates the last reply under one of them", async () => {
+        const root = message(1, anna, at(14, 50), { reply_count: 1, last_reply_at: at(14, 55), repliers: [] });
+        const wrapper = draw({ timeline: timeline([root]), isChannel: true });
+        expect(wrapper.get("[data-testid='day-pill']").text()).toBe("Today");
+        expect(plain(wrapper.get("[data-testid='thread-summary']").attributes("aria-label")!)).toContain("2:55 PM");
+
+        jest.advanceTimersByTime(8 * 3_600_000);
+        await nextTick();
+        expect(wrapper.get("[data-testid='day-pill']").text()).toBe("Today");
+
+        jest.advanceTimersByTime(3_600_000);
+        await nextTick();
+        expect(wrapper.get("[data-testid='day-pill']").text()).toBe("Yesterday");
+        expect(plain(wrapper.get("[data-testid='thread-summary']").attributes("aria-label")!)).toContain("yesterday");
+
+        jest.advanceTimersByTime(24 * 3_600_000);
+        await nextTick();
+        expect(wrapper.get("[data-testid='day-pill']").text()).toBe("Monday");
+    });
+
+    // a computer asleep runs no timer, so its midnight is still to come as the page is looked at
+    test("is right as the page is looked at again after the computer slept through midnight", async () => {
+        const wrapper = draw({ timeline: timeline([message(1, anna, at(14, 50))]) });
+        jest.setSystemTime(new Date(2026, 9, 13, 8, 0));
+
+        document.dispatchEvent(new Event("visibilitychange"));
+        await nextTick();
+
+        expect(wrapper.get("[data-testid='day-pill']").text()).toBe("Yesterday");
+    });
+});
+
+// A room left open holds hundreds of messages, and each arrival is drawn while the person types.
+describe("what one arrival draws again", () => {
+    test.each([40, 200])("with %s messages drawn, only the rows beside it", async count => {
+        const drawn: number[] = [];
+        const state = timeline(Array.from({ length: count }, (_, index) => message(index + 1, index % 3 ? anna : ben, new Date(now.getTime() - (count - index) * 60_000).toISOString())));
+        const options = inSession({ props: { pending: [], personAliasGuid: me, timeline: state, isChannel: true } }) as unknown as { global: Record<string, unknown> };
+        options.global.mixins = [{
+            updated(this: { $options: { __name?: string }, message?: TimelineMessage }) {
+                if (this.$options.__name?.startsWith("messageRow.") && this.message) {
+                    drawn.push(this.message.id);
+                }
+            }
+        }];
+        mount(MessageFeed, options as never);
+        await nextTick();
+        await nextTick();
+        drawn.length = 0;
+
+        state.messages.push(message(count + 1, anna, now.toISOString()));
+        await nextTick();
+        await nextTick();
+
+        expect(drawn.filter(id => id < count)).toEqual([]);
+    });
+});
+
 // The composer under the feed grows with its text, its strip of files and its failure strip, and
 // takes that height from the feed. A reader at the newest message keeps it in view as the feed
 // shrinks; a reader scrolled up is left where they are.
@@ -3544,7 +3758,8 @@ describe("the history skeleton", () => {
         await nextTick();
 
         expect(wrapper.find("[data-testid='history-skeleton']").exists()).toBe(false);
-        expect(jest.getTimerCount()).toBe(0);
+        // the wait left nothing behind: only the clock for the day runs on
+        expect(jest.getTimerCount()).toBe(1);
     });
 
     test("never shows for a room whose first page is already there, whose rows are drawn on the first render", () => {

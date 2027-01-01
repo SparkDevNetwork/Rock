@@ -1509,6 +1509,9 @@ export type PendingMessage = {
     /** Set until its first try begins: it only waited so far, so it cannot have been posted. */
     isUntried?: boolean;
 
+    /** Set on one that failed in the person's other tab and is shown here too: nobody sent it on this page. */
+    isFromOtherTab?: boolean;
+
     /** Set once it is tried again after a failure: until it goes, the list still says it was not sent. */
     isRetry?: boolean;
 

@@ -136,6 +136,24 @@ describe("the Chat Bots page", () => {
         expect(opened.findAllComponents(Icon).some(icon => icon.props("name") === "robot")).toBe(true);
     });
 
+    test("a post that arrives never says, in between, that it may not have", async () => {
+        const chip = bot("b1", "Chip");
+        answer({ OpenBot: () => ok(detail(chip)), GetChannels: () => ok([prayer]), PostNow: () => ok(post(9, "Prayer meeting tonight")) });
+        const wrapper = await draw({ bots: [chip] });
+        await pickPrayer(wrapper);
+        const box = wrapper.getComponent(BotBox);
+        const said: unknown[] = [];
+        box.vm.$watch(() => box.props("refusal"), (reason: unknown) => said.push(reason), { flush: "sync" });
+
+        box.vm.$emit("update:text", "Prayer meeting tonight");
+        box.vm.$emit("post", prayer.id, "Prayer meeting tonight");
+        await flushPromises();
+
+        expect(actions()).toContain("PostNow");
+        expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Prayer meeting tonight");
+        expect(said).toEqual([]);
+    });
+
     test("opens the first bot: its feed, its header and its side panel, its first request the bot itself", async () => {
         const chip = bot("b1", "Chip");
         answer({ OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])), GetChannels: () => ok([prayer]) });
@@ -1565,6 +1583,18 @@ describe("the Chat Bots page on a phone", () => {
         post.element.focus();
         await post.trigger("keydown", { key: "Enter" });
         expect(document.querySelector("[data-testid='sheet']") !== null).toBe(canPost);
+    });
+
+    // The list of no bots says nothing, so a phone shows the pane that does, the one that says it beside the list.
+    test("with no bots shows the one word about that, and its New bot, in the list's place", async () => {
+        const wrapper = await draw({ bots: [] });
+        widths.forEach(told => told([{ contentRect: { width: 375 } }]));
+        await flushPromises();
+
+        expect(page(wrapper).attributes("data-phone")).toBe("true");
+        expect(page(wrapper).attributes("data-pane")).not.toBe("list");
+        expect(wrapper.findAll("[data-testid='bots-empty']")).toHaveLength(1);
+        expect(wrapper.get(".chat-bots-main").find("[data-testid='bots-empty'] button").exists()).toBe(true);
     });
 
     test("shows the list first, a bot's feed and box once one is picked, and the header's Back returns to the list", async () => {

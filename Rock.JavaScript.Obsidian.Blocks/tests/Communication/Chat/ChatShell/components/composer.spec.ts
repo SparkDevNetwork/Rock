@@ -658,6 +658,8 @@ describe("the composer's quote strip", () => {
         const strip = wrapper.get("[data-testid='composer-quote']");
         expect(strip.text()).toContain("Quoting Anna Reyes");
         expect(strip.get("[data-testid='composer-quote-preview']").text()).toBe("Morning all");
+        // Words quoted in Hebrew or Arabic read from their own side.
+        expect(strip.get("[data-testid='composer-quote-preview']").attributes("dir")).toBe("auto");
     });
 
     // Reply in direct message quotes a channel message in its author's direct message; the strip
@@ -1543,6 +1545,24 @@ describe("the composer's files", () => {
 
         expect(tray.files.map(f => f.name)).toEqual(["a.pdf", "image.png"]);
         expect(pasted.defaultPrevented).toBe(true);
+    });
+
+    test.each(["dropped", "pasted"])("a file %s while a time is chosen is not taken, and the box says why", async how => {
+        const { wrapper, tray } = trayed();
+        await wrapper.setProps({ later: { label: "Send later", lead: "Sends", at: "2026-12-16T09:00", now: () => "2026-12-15T16:40" } });
+
+        if (how === "dropped") {
+            const dropped = new Event("drop", { bubbles: true, cancelable: true }) as Event & { dataTransfer: unknown };
+            dropped.dataTransfer = { files: [picked("a.pdf", "application/pdf")], types: ["Files"] };
+            wrapper.element.dispatchEvent(dropped);
+        }
+        else {
+            wrapper.get("[data-testid='composer-input']").element.dispatchEvent(pasteOf([picked("image.png", "image/png")], {}));
+        }
+        await settle();
+
+        expect(tray.files).toEqual([]);
+        expect(wrapper.text()).toContain("Clear the time to add a file.");
     });
 
     test("a paste from Word or Excel, its rich text beside a picture of it, is left to the editor", async () => {

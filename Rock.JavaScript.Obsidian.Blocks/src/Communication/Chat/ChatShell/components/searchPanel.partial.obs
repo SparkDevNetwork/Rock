@@ -479,7 +479,7 @@
     import SearchField from "./searchField.partial.obs";
     import { peopleSearchFailed, placeSentence } from "../errors.partial";
     import { isHeldByConnection } from "../connection.partial";
-    import { timeLabel } from "../feedLayout.partial";
+    import { timeLabel, useToday } from "../feedLayout.partial";
     import { isGone, messageDisplay, spokenText } from "../heldMessage.partial";
     import { ChatError, ChatPerson, DisplayPiece, FileItem, FileRow, MessageBlock, PersonRow, RoomKind } from "../types.partial";
     import { FilesState, FileType, SearchDate, SearchState, SearchSubject, searchQueryMin } from "../composables/useSearch.partial";
@@ -741,8 +741,10 @@
     /** Each state's words: the list shown's. */
     const empty = computed((): { title: string, text: string, action: string } => isFiles.value ? filesEmpty() : messagesEmpty());
 
+    const today = useToday();
+
     const drawnRows = computed((): DrawnResult[] => {
-        const now = new Date();
+        const now = today.value;
         return results.value.map(row => {
             const message = row.message;
             const display = messageDisplay(message);
@@ -774,10 +776,7 @@
         });
     });
 
-    const drawnFiles = computed((): DrawnFile[] => {
-        const now = new Date();
-        return files.value.rows.map(row => drawFile(row, now));
-    });
+    const drawnFiles = computed((): DrawnFile[] => files.value.rows.map(row => drawFile(row, today.value)));
 
     /** What a screen reader hears as a search lands. */
     const loadedSentence = computed((): string => {

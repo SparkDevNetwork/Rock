@@ -625,7 +625,7 @@ describe("formatted lines", () => {
         const { join } = await import("path");
         const source = readFileSync(join(__dirname, "../../../../../../RockWeb/Styles/Blocks/Communication/Chat/chat.css"), "utf8");
 
-        expect(/\.chat-body-quote\s*\{[^}]*border-left:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
+        expect(/\.chat-body-quote\s*\{[^}]*border-inline-start:\s*3px solid var\(--chat-quote-bar\);/.exec(source)).not.toBeNull();
     });
 
     test("a run of bulleted lines is one list, whichever marker was typed", () => {
@@ -1093,6 +1093,22 @@ describe("a labelled link's host", () => {
         expect(block).toContain("unicode-bidi: isolate");
     });
 
+    // The host stands after the words as they are read: to their right whatever side the line starts
+    // from, save for words wholly in Hebrew or Arabic, which are read on from the line's own side.
+    test.each([
+        ["English words", "Sign in", "ltr"],
+        ["an address", "https://paypal.com@evil.org/אב", "ltr"],
+        ["words behind an invisible mark", "‏Sign in", "ltr"],
+        ["words that only start in Hebrew", "א Sign in", "ltr"],
+        ["no letter at all", "123", "ltr"],
+        ["Hebrew words", "היכנסו 24", undefined],
+        ["Arabic words", "سجّل الدخول", undefined]
+    ])("is laid out with %s in the words' own direction", (_, text, dir) => {
+        const body = draw({ text: "raw", pieces: [{ type: "link", text, url: "https://evil.org" }] });
+
+        expect(body.get(".chat-lnk-pair").attributes("dir")).toBe(dir);
+    });
+
     // The pair holds only while the words carry no direction control of their own: an isolate
     // closer in them ends the link's isolate early, and the link's own closer then ends the pair's,
     // so the host is laid out before the words. The server refuses these in every link; stored
@@ -1323,4 +1339,25 @@ test("copying a selection through a pill keeps the original spaces and signs", (
     body.unmount();
     expect(setData).toHaveBeenCalledWith("text/plain", "@Ted   ++!");
     expect(event.defaultPrevented).toBe(true);
+});
+
+// A church with a Hebrew or Arabic speaking group writes both ways in one room. The direction is
+// each row's own, so a list or a quote in the other direction keeps its marker at its own start.
+test("each row of words takes its direction from its first letters, and code keeps its own", () => {
+    const body = draw({
+        text: "שלום\n> مرحبا\n- one\n```x```",
+        pieces: [
+            { type: "text", text: "שלום\n" },
+            { type: "line", text: "> ", line: "quote" },
+            { type: "text", text: "مرحبا\n" },
+            { type: "line", text: "- ", line: "bullet" },
+            { type: "text", text: "one\n" },
+            { type: "code_block", text: "x = 1" }
+        ]
+    });
+
+    expect(body.get(".chat-body-text").attributes("dir")).toBe("auto");
+    expect(body.get("blockquote").attributes("dir")).toBe("auto");
+    expect(body.get("ul").attributes("dir")).toBe("auto");
+    expect(body.get("pre").attributes("dir")).toBeUndefined();
 });

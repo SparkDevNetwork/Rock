@@ -609,3 +609,21 @@ export function combine(held: TimelineMessage, incoming: TimelineMessage): Timel
     return result;
 }
 
+/**
+ * The name of each person seen sending among the messages held, so a mention in a message not yet
+ * stored can show who it names without asking the platform. Only such a row is given it: it is
+ * made anew with every message held, and would draw again every row it was handed to.
+ *
+ * @param messages The messages held.
+ *
+ * @returns The names, by alias guid in lower case.
+ */
+export function senderNamesOf(messages: readonly TimelineMessage[]): ReadonlyMap<string, string> {
+    const names = new Map<string, string>();
+    for (const message of messages) {
+        if (message.person_alias_guid && message.sender_nick_name) {
+            names.set(message.person_alias_guid.toLowerCase(), [message.sender_nick_name, message.sender_last_name].filter(part => !!part).join(" "));
+        }
+    }
+    return names;
+}

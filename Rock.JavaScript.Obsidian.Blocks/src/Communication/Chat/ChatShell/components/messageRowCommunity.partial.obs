@@ -467,7 +467,7 @@
     import FailedMarker from "./failedMarker.partial.obs";
     import { useNameBadges } from "../composables/useNameBadges.partial";
     import { MessageRowHandlers, MessageRowView } from "../composables/useMessageRowView.partial";
-    import { dayLabel, gutterTimeLabel, timeLabel } from "../feedLayout.partial";
+    import { dayLabel, gutterTimeLabel, timeLabel, useToday } from "../feedLayout.partial";
     import { useChatSession } from "../chatSession.partial";
     import Tip from "../ui/tip.partial.obs";
     import { useTooltip } from "../ui/tooltip.partial";
@@ -529,8 +529,10 @@
         || props.view.isEdited
         || (!props.view.isHead && isPinShown.value));
 
+    const today = useToday();
+
     /** The head time's tooltip, such as "Today at 9:02 AM". */
-    const longTime = computed((): string => `${dayLabel(props.view.at, new Date())} at ${timeLabel(props.view.at)}`);
+    const longTime = computed((): string => `${dayLabel(props.view.at, today.value)} at ${timeLabel(props.view.at)}`);
 
     // The head time's tip is the chat's own, timed and drawn as every other; the row's label already
     // speaks the time, so the tip is for the pointer only.

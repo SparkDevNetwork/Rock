@@ -262,11 +262,11 @@
     const canPostOnceIn = computed((): boolean => !!props.facts && (props.facts.can_post || (!props.facts.is_read_only && props.facts.can_post_code === joinRequiredCode)));
 
     /**
-     * Why the person cannot post, in the server's words, then how they hear of what is posted.
-     * Not for a person who need only join, which the join bar in the composer's place says.
+     * Why a member cannot post, in the server's words, then how they hear of what is posted. Not in
+     * a preview: what joining gives is the join bar's to say, in the composer's place.
      */
     const note = computed((): string | null => {
-        if (canPostOnceIn.value) {
+        if (canPostOnceIn.value || !props.facts?.is_member) {
             return null;
         }
 

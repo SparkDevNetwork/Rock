@@ -125,7 +125,7 @@
     import { useChatSession, useUnsentWords } from "../chatSession.partial";
     import { isAndroid, isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
-    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, linkDirection, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { clean, pastedText, tokenPattern } from "../messageCopy.partial";
     import { MentionChip } from "./mentionChip.partial";
     import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, listPasted, markerPairs, OpenRun, ownMarker, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
@@ -333,6 +333,10 @@
     // #region Drawing
 
     const hide = Decoration.replace({});
+    /** The editor's name for a line read from the left. */
+    const leftToRight = 0;
+    /** A line of words: its direction is its first letters', as in the message it becomes. Code has none. */
+    const wordsLine = Decoration.line({ attributes: { dir: "auto" } });
     const selectedChip = Decoration.mark({ class: "is-selected" });
     const markTags: Readonly<Record<string, Decoration>> = {
         bold: Decoration.mark({ tagName: "strong" }),
@@ -346,7 +350,8 @@
         try {
             const address = new URL(url);
             const name = words === url ? bareHost(words, address) : labelHost(words, address);
-            return Decoration.mark({ class: "chat-lnk-pair chat-lnk", attributes: name ? { "data-host": name } : undefined });
+            const dir = linkDirection(words);
+            return Decoration.mark({ class: "chat-lnk-pair chat-lnk", attributes: { ...(name ? { "data-host": name } : {}), ...(dir ? { dir } : {}) } });
         }
         catch {
             // As in a stored message, an unreadable address has no link treatment.
@@ -382,6 +387,9 @@
                     put(line.from - 1, line.to);
                 }
                 return;
+            }
+            if (line.kind !== "code") {
+                marks.push(wordsLine.range(line.from));
             }
             if (line.from >= limit) {
                 return;
@@ -765,10 +773,14 @@
         return true;
     }
 
-    /** A step to the next place a caret can be seen, past whatever is hidden. */
-    function arrow(isForward: boolean, isExtending: boolean): () => boolean {
+    /**
+     * A step to the next place a caret can be seen, past whatever is hidden: on through the words
+     * to the right in a line read from the left, and back through them in one read from the right.
+     */
+    function arrow(isRight: boolean, isExtending: boolean): () => boolean {
         return () => {
             const { main } = view!.state.selection;
+            const isForward = isRight === (view!.textDirectionAt(main.head) === leftToRight);
             if (!main.empty && !isExtending) {
                 const at = isForward ? main.to : main.from;
                 return moveTo(at, at);
@@ -1182,6 +1194,8 @@
                     // An open format is no part of the words, so the history is told of it.
                     invertedEffects.of(tr => tr.docChanged ? [setRun.of(tr.startState.field(drawing).run)] : []),
                     EditorView.lineWrapping,
+                    // The arrows and the caret follow each line's own direction.
+                    EditorView.perLineTextDirection.of(true),
                     // The caret's own line stops clear of the fade at either edge.
                     EditorView.scrollMargins.of(() => ({ top: 12, bottom: 12 })),
                     EditorView.contentAttributes.of(attributesOf),

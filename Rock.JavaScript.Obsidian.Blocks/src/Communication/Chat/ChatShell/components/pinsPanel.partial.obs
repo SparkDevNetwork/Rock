@@ -110,7 +110,7 @@
     import ListRow from "../ui/listRow.partial.obs";
     import { newGuid } from "@Obsidian/Utility/guid";
     import MessageBody from "./messageBody.partial.obs";
-    import { datedTime, shortDay, timeLabel } from "../feedLayout.partial";
+    import { datedTime, shortDay, timeLabel, useToday } from "../feedLayout.partial";
     import { messageDisplay } from "../heldMessage.partial";
     import { useListKeys } from "../composables/useListKeys.partial";
     import { ChatError, DisplayPiece, MessageBlock, PinRow, RoomKind, TimelineMessage } from "../types.partial";
@@ -235,10 +235,9 @@
         ? "Pin a message from its menu to keep it here for everyone."
         : "Leaders pin messages worth finding again, like the week's plan or the rules.");
 
-    const drawnRows = computed((): DrawnPin[] => {
-        const now = new Date();
-        return props.rows.map(row => drawRow(row, now));
-    });
+    const today = useToday();
+
+    const drawnRows = computed((): DrawnPin[] => props.rows.map(row => drawRow(row, today.value)));
 
     /** What a screen reader hears as the list lands. */
     const loadedSentence = computed((): string => {

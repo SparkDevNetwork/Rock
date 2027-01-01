@@ -634,7 +634,7 @@
     import IconButton from "../ui/iconButton.partial.obs";
     import Skeleton from "../ui/skeleton.partial.obs";
     import SideRow from "../ui/sideRow.partial.obs";
-    import { dayLabel, FeedLayout, timeLabel } from "../feedLayout.partial";
+    import { dayLabel, FeedLayout, timeLabel, useToday } from "../feedLayout.partial";
     import { isHeldByConnection, waitingSentence } from "../connection.partial";
     import { peopleSearchFailed } from "../errors.partial";
     import { useLatestSearch } from "../composables/useLatestSearch.partial";
@@ -866,6 +866,8 @@
 
     // Whether the block is drawn one pane at a time, as on a phone.
     const { isPhone, connection, campusNames } = useChatSession();
+
+    const today = useToday();
 
     const announcer = useAnnouncer();
 
@@ -1367,7 +1369,7 @@
         }
 
         const at = new Date(row.last_message_at);
-        const day = dayLabel(at, new Date());
+        const day = dayLabel(at, today.value);
         return day === "Today" ? timeLabel(at) : day;
     }
 

@@ -332,3 +332,10 @@ describe("on a phone", () => {
         expect(w.get("[data-testid='channel-intro']").classes()).toContain("is-phone");
     });
 });
+
+// What joining gives is the join bar's to say, in the composer's place, and nobody is told of a room they only preview.
+test("a preview of a channel where only leaders post says neither how to post nor that the person is notified", () => {
+    const w = mountIntro({ facts: facts({ is_member: false, is_read_only: true, can_post: false, can_post_code: "authz.join_required", can_post_reason: "Join this channel to post." }) });
+
+    expect(w.find("[data-testid='intro-note']").exists()).toBe(false);
+});

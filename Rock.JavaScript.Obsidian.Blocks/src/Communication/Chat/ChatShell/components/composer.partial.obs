@@ -113,7 +113,7 @@
                 <span class="chat-composer-quote-mark"><Icon name="reply" size="sm" /></span>
                 <span class="chat-composer-quote-main">
                     <b>{{ quoteTitle }}</b>
-                    <span data-testid="composer-quote-preview">{{ quotePreview }}</span>
+                    <span dir="auto" data-testid="composer-quote-preview">{{ quotePreview }}</span>
                 </span>
                 <IconButton icon="x" icon-size="sm" label="Cancel quote" @click="onCancelQuote" />
             </div>
@@ -174,7 +174,7 @@
                                 :class="{ 'chat-composer-attach-off': !tray }"
                                 icon="paperclip"
                                 :label="tray ? 'Attach files' : `Attach files. ${attachUnavailable}`"
-                                :tooltip="!tray ? attachUnavailable ?? undefined : later?.at ? 'Clear the time to add a file.' : 'Attach'"
+                                :tooltip="!tray ? attachUnavailable ?? undefined : later?.at ? timedFilesNotice : 'Attach'"
                                 :disabled="!!tray && (isDisabled || !!later?.at)"
                                 :aria-disabled="tray ? undefined : 'true'"
                                 data-testid="composer-attach"
@@ -642,7 +642,7 @@
     import LaterMenu from "./laterMenu.partial.obs";
     import StandInWords from "./standInWords.partial.obs";
     import MentionPicker, { MentionPickerSource } from "./mentionPicker.partial.obs";
-    import { AttachmentTray, isTrayReady, quoteLine } from "../composables/useAttachments.partial";
+    import { AttachmentTray, isTrayReady, quoteLine, takeFiles, timedFilesNotice } from "../composables/useAttachments.partial";
     import { quotingTitle } from "../heldMessage.partial";
     import { draftWords } from "../messageCopy.partial";
     import { copyWords } from "../composables/useQueuedEdit.partial";
@@ -1126,7 +1126,7 @@
         }
         if (props.tray) {
             items.push({ key: "file", label: "Photo or file", icon: "paperclip", isDisabled: !!props.tray.gif || !!props.later?.at,
-                description: props.later?.at ? "Clear the time to add a file." : undefined });
+                description: props.later?.at ? timedFilesNotice : undefined });
         }
         if (isLaterInAdd.value) {
             items.push({ key: "later", label: "Send later", icon: "clock", isDisabled: !!props.later?.unavailable, description: props.later?.unavailable ?? undefined });
@@ -1316,8 +1316,8 @@
         // The box's own lock and time are those of the place it is in now; a tray left behind keeps its own lock.
         const isElsewhere = !!choosing && choosing.place !== props.conversationKey;
         const tray = isElsewhere ? choosing?.tray : props.tray;
-        if (tray && (isElsewhere || !isClosed.value && !props.later?.at) && input.files?.length) {
-            tray.add(Array.from(input.files));
+        if (tray && (isElsewhere || !isClosed.value) && input.files?.length) {
+            takeFiles(tray, Array.from(input.files), !isElsewhere && !!props.later?.at);
         }
         choosing = null;
         input.value = "";
@@ -1338,9 +1338,7 @@
         }
 
         event.preventDefault();
-        if (!props.later?.at) {
-            props.tray.add(Array.from(files));
-        }
+        takeFiles(props.tray, Array.from(files), !!props.later?.at);
     }
 
     /**
@@ -1359,9 +1357,7 @@
 
         event.preventDefault();
         event.stopPropagation();
-        if (!props.later?.at) {
-            props.tray.add(Array.from(files));
-        }
+        takeFiles(props.tray, Array.from(files), !!props.later?.at);
     }
 
     /** The emoji button opens the picker, or closes it when it is already open. */
@@ -1551,6 +1547,8 @@
         addMenu.value?.close();
         laterMenu.value?.close();
     });
+
+    watch(() => props.later?.at, () => props.tray?.endNotice());
 
     // GIFs refused as off go at once, the picker and a GIF waiting to go with them, so nothing
     // more is searched and no send is made that can only be refused.

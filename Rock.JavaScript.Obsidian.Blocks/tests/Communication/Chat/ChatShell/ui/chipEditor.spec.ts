@@ -1085,6 +1085,12 @@ describe("drawing the wire text", () => {
         expect(textOf(w)).toBe("*one* _two_ ~three~ `four` [site](https://example.org/x) https://x.org");
     });
 
+    test("lays a link's host out after its words in a line read from the right, as a message does", () => {
+        const w = draw("אנא [sign in](https://evil.org) [היכנסו](https://evil.org)", null);
+
+        expect([...editor(w).querySelectorAll(".chat-lnk")].map(link => link.getAttribute("dir"))).toEqual(["ltr", null]);
+    });
+
     test("draws line kinds and typed numbers, a fence as no line of its own, and a mid-line block", () => {
         const w = draw("> q\n- a\n* b\n1. c\n007. d\n```js\n*literal*\n```\nrun ```cmd``` now", null);
         const root = editor(w);
@@ -1093,6 +1099,11 @@ describe("drawing the wire text", () => {
         ]);
         expect([...root.querySelectorAll("[data-number]")].map(el => el.getAttribute("data-number"))).toEqual(["1", "7"]);
         expect([...root.querySelectorAll(".chat-ed-block")].map(el => el.textContent)).toEqual(["cmd"]);
+    });
+
+    test("each line of words takes its direction from its first letters as it is typed, and code keeps its own", () => {
+        const w = draw("שלום\nhello\n- مرحبا\n```\ncode\n```", null);
+        expect([...editor(w).children].map(line => line.getAttribute("dir"))).toEqual(["auto", "auto", "auto", null]);
     });
 
     test("a chip keeps its own style and weight inside emphasis", () => {

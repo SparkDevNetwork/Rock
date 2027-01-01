@@ -65,6 +65,9 @@ export const attachmentPreviewWords = {
 const gifAloneNotice = "A GIF is sent on its own. Send it or remove it to add files.";
 const filesAloneNotice = "A GIF is sent on its own. Send the files or remove them to add a GIF.";
 
+/** Why no file goes in beside a chosen time: a scheduled message carries words alone. */
+export const timedFilesNotice = "Clear the time to add a file.";
+
 /** The bucket every chat file lives in. */
 const bucket = "chat-attachments";
 
@@ -472,8 +475,8 @@ export type AttachmentTray = {
 
     /**
      * What the tray said about the box's last act, such as files past the most a message carries
-     * or a GIF taken out. It ends at the box's next act: a send, a change of its text, or the box
-     * leaving its place.
+     * or a GIF taken out. It ends at the box's next act: a send, a change of its text or its time,
+     * or the box leaving its place.
      */
     notice: string | null;
 
@@ -498,6 +501,23 @@ export type AttachmentTray = {
     /** Takes the GIF out. */
     removeGif: (notice?: string) => void;
 };
+
+/**
+ * Takes files picked, dropped or pasted at a box: into its tray, or where a time is chosen for its
+ * message, which then carries none, the tray says why.
+ *
+ * @param tray The box's tray.
+ * @param files The files.
+ * @param isTimed Whether a time is chosen for the box's message.
+ */
+export function takeFiles(tray: AttachmentTray, files: File[], isTimed: boolean): void {
+    if (isTimed) {
+        tray.notice = timedFilesNotice;
+    }
+    else {
+        tray.add(files);
+    }
+}
 
 /**
  * Whether files can be offered: the platform answered its limits for them. A platform that has

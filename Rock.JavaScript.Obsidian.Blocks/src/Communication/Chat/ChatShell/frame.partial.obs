@@ -1282,7 +1282,7 @@
     import SearchField from "./components/searchField.partial.obs";
     import SearchPanel from "./components/searchPanel.partial.obs";
     import { busyMorning } from "./ui/face.partial";
-    import { longestTimerMs, nextMidnight } from "./feedLayout.partial";
+    import { longestTimerMs, nextMidnight, useToday } from "./feedLayout.partial";
     import { busyEndOf, busyUntil, NotifyKey, NotifyMode, NotifySettings, SidebarKey, SidebarSettings, StatusChoice } from "./composables/usePrefs.partial";
     import AddPeople from "./components/addPeople.partial.obs";
     import RemoveMember from "./components/removeMember.partial.obs";
@@ -1350,21 +1350,24 @@
 
     // #region Values
 
-    const personAliasGuid = ref(config.session?.personAliasGuid ?? "");
+    /** The session Rock opened, replaced whole when a birthdate answer lets a new one in: all the frame shows of the person is read from it. */
+    const openedSession = shallowRef<Partial<ChatShellSessionBag>>(config.session ?? {});
+
+    const personAliasGuid = computed(() => openedSession.value.personAliasGuid ?? "");
 
     // A birthdate prompt precedes the chat session. Keep the Rock page's owner from this first draw.
     const birthdateCaller = config.session?.personAliasGuid ?? useStore().state.currentPerson?.primaryAliasGuid;
 
     /** The reader's own name and photo, for their messages the platform has sent no name with yet. */
-    const personName = ref(fullName(config.session));
-    const personNickName = ref(config.session?.personNickName ?? "");
-    const personPhotoUrl = ref(config.session?.personPhotoUrl ?? null);
+    const personName = computed(() => [openedSession.value.personNickName, openedSession.value.personLastName].filter(part => !!part).join(" "));
+    const personNickName = computed(() => openedSession.value.personNickName ?? "");
+    const personPhotoUrl = computed(() => openedSession.value.personPhotoUrl ?? null);
 
     /** The links the church adds to the reader's own menu. */
-    const menuLinks = ref(config.session?.menuLinks ?? []);
+    const menuLinks = computed(() => openedSession.value.menuLinks ?? []);
 
     /** The picture the church shows beside each point. */
-    const pointIconUrl = ref(config.session?.pointIconUrl ?? null);
+    const pointIconUrl = computed(() => openedSession.value.pointIconUrl ?? null);
 
     const organizationName = config.organizationName ?? "";
 
@@ -1372,7 +1375,7 @@
     const campuses: ChatCampusBag[] = config.campuses && config.campuses.length > 1 ? config.campuses : [];
 
     /** The person's own campus, which the church's campus note in Browse channels names. */
-    const personCampusGuid = ref(config.session?.personCampusGuid ?? null);
+    const personCampusGuid = computed(() => openedSession.value.personCampusGuid ?? null);
 
     /**
      * The section of Settings a link to this page named, which the window opens at once chat is
@@ -1397,7 +1400,7 @@
     const unkeptBoxes = ref(0);
 
     /** Whether the church has a profile card template, whose lines a card reserves while Rock renders it. */
-    const isProfileLavaConfigured = ref(config.session?.isProfileLavaConfigured === true);
+    const isProfileLavaConfigured = computed(() => openedSession.value.isProfileLavaConfigured === true);
 
     /** The chat's one voice, once provided below; the shell's rooms and settings speak in it. */
     let announcer: Announcer | null = null;
@@ -1418,7 +1421,7 @@
 
     // Replaced, not reloaded, when a birthdate lets the person in: the save answers with the
     // session a fresh page load would have had.
-    const shell = shallowRef(buildShell(config.session ?? {}));
+    const shell = shallowRef(buildShell(openedSession.value));
 
     watch(() => shell.value.state.phase !== "ready" || unsentBoxes.value > 0 || shell.value.hasUnsent, isHeld => isUnsent.value = isHeld, { immediate: true });
 
@@ -1478,7 +1481,6 @@
     /** Activity's head over its lists, whose height the place each list keeps for it takes. */
     const activityHead = ref<HTMLElement>();
     const activityHeadHeight = ref(0);
-    let activityHeadObserver: ResizeObserver | null = null;
 
     /**
      * Whether the open conversation replaced another, so its feed rises into view. The first one
@@ -2008,6 +2010,9 @@
         }
     });
 
+    // the day every part below names its days by
+    useToday();
+
     provideChatSession({
         terms: computed(() => shell.value.terms),
         pointsEnabled: computed(() => shell.value.channels.pointsEnabled),
@@ -2042,7 +2047,9 @@
         unsentBoxes,
         unkeptBoxes,
         // the platform's address, which a link card's stored picture is read from
-        projectUrl: (config.session?.projectUrl ?? "").replace(/\/+$/, "") || undefined
+        get projectUrl() {
+            return (openedSession.value.projectUrl ?? "").replace(/\/+$/, "") || undefined;
+        }
     });
 
     /**
@@ -2303,14 +2310,7 @@
         }
 
         await shell.value.stop();
-        personAliasGuid.value = outcome.session.personAliasGuid ?? "";
-        personName.value = fullName(outcome.session);
-        personNickName.value = outcome.session.personNickName ?? "";
-        personPhotoUrl.value = outcome.session.personPhotoUrl ?? null;
-        menuLinks.value = outcome.session.menuLinks ?? [];
-        pointIconUrl.value = outcome.session.pointIconUrl ?? null;
-        personCampusGuid.value = outcome.session.personCampusGuid ?? null;
-        isProfileLavaConfigured.value = outcome.session.isProfileLavaConfigured === true;
+        openedSession.value = outcome.session;
         shell.value = buildShell(outcome.session);
         shellBuild.value++;
         void shell.value.start();
@@ -2328,11 +2328,6 @@
     /** Whether an element is inside a full view in the conversation's place, the room's details or the question their Leave asks. */
     function isInViewOrDetails(element: Element): boolean {
         return !!mainViewElement.value?.contains(element) || [element.closest("[role='dialog']"), panelElement.value?.contains(element) ? panelElement.value : null].some(place => !!place?.querySelector("[data-focus-stop='details-identity'], [data-focus-stop='leave-question']"));
-    }
-
-    /** The person's name as the chat shows it, from the session Rock opened. */
-    function fullName(session: ChatShellSessionBag | null | undefined): string {
-        return [session?.personNickName, session?.personLastName].filter(part => !!part).join(" ");
     }
 
     // #endregion Functions
@@ -2468,6 +2463,17 @@
         }
     });
 
+    // A new session draws the frame again, its Activity head with it, so the head drawn is the one measured.
+    watch(activityHead, (head, _was, onCleanup) => {
+        if (head && typeof ResizeObserver !== "undefined") {
+            const observer = new ResizeObserver(() => {
+                activityHeadHeight.value = head.offsetHeight;
+            });
+            observer.observe(head);
+            onCleanup(() => observer.disconnect());
+        }
+    }, { flush: "post" });
+
     // #endregion Watchers
 
     // #region Lifecycle Hooks
@@ -2480,12 +2486,6 @@
             if (typeof ResizeObserver !== "undefined") {
                 resizeObserver = new ResizeObserver(onResize);
                 resizeObserver.observe(rootElement.value);
-                activityHeadObserver = new ResizeObserver(() => {
-                    activityHeadHeight.value = activityHead.value?.offsetHeight ?? 0;
-                });
-                if (activityHead.value) {
-                    activityHeadObserver.observe(activityHead.value);
-                }
             }
         }
 
@@ -2495,7 +2495,6 @@
 
     onBeforeUnmount(() => {
         resizeObserver?.disconnect();
-        activityHeadObserver?.disconnect();
         pushPage.detach();
         void shell.value.stop();
     });
