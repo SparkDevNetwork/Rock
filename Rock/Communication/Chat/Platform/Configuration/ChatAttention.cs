@@ -61,6 +61,12 @@ namespace Rock.Communication.Chat.Platform.Configuration
         private static readonly TimeSpan JobEngineIsOffAfter = TimeSpan.FromMinutes( 10 );
 
         /// <summary>
+        /// How long the events job, which runs every minute, may fail before it is said. One failed run
+        /// is made good by the next.
+        /// </summary>
+        private static readonly TimeSpan EventsJobIsFailingAfter = TimeSpan.FromMinutes( 10 );
+
+        /// <summary>
         /// Reads everything that needs attention.
         /// </summary>
         /// <param name="configuration">The organization's chat settings.</param>
@@ -87,14 +93,13 @@ namespace Rock.Communication.Chat.Platform.Configuration
                 EndsOnText = untilEnd > TimeSpan.Zero && untilEnd < EndIsNearWithin ? ToDayText( ToRockTime( configuration.ServiceEndsAt.Value ), now ) : null,
                 RenewUrl = UrlOf( SystemGuid.Page.SPARK_CONNECTED_SERVICES, person ),
 
-                IsSyncLate = configuration.SyncFailure != null
-                    || configuration.SyncRequiredSince < DateTimeOffset.UtcNow - RequiredSyncIsLateAfter
-                    || lastSyncedAt < DateTimeOffset.UtcNow - SyncIsLateAfter,
+                IsSyncLate = configuration.SyncFailure != null || IsAppliedCopyLate( configuration ),
                 LastSyncedText = lastSyncedAt.HasValue ? ToTimeText( ToRockTime( lastSyncedAt.Value ), now ) : null,
                 IsSyncJobOff = syncJob?.IsActive != true,
                 SyncJobUrl = UrlOf( syncJob, person ),
 
                 IsEventsJobOff = eventsJob?.IsActive != true,
+                IsEventsJobFailing = IsFailing( eventsJob, now ),
                 EventsJobUrl = UrlOf( eventsJob, person ),
                 MissedEmailProblem = configuration.IsMissedEmailEnabled
                     ? ChatPlatformEventHelper.MissedEmailTemplateProblem( new SystemCommunicationService( rockContext ).Get( templateGuid ) )
@@ -123,11 +128,47 @@ namespace Rock.Communication.Chat.Platform.Configuration
         {
             var administrators = SystemGuid.Group.GROUP_CHAT_ADMINISTRATORS.AsGuid();
 
-            return attention.IsSyncLate || attention.IsSyncJobOff || attention.IsEventsJobOff || attention.IsJobEngineOff
+            return attention.IsSyncLate || attention.IsSyncJobOff || attention.IsEventsJobOff || attention.IsEventsJobFailing || attention.IsJobEngineOff
                 || attention.IsDatabaseTooOld || attention.IsPublicAddressMissing || attention.MissedEmailProblem != null
                 || attention.PeopleKeptOutByPageCount != null
                 || ChatAddress.Read( configuration, rockContext ).IsNullOrWhiteSpace()
                 || !new GroupMemberService( rockContext ).Queryable().Any( m => m.Group.Guid == administrators && m.GroupMemberStatus == GroupMemberStatus.Active );
+        }
+
+        /// <summary>
+        /// Whether the newest full copy the platform applied is older than it should be, or a change has
+        /// waited for one too long.
+        /// </summary>
+        /// <param name="configuration">The organization's chat settings.</param>
+        /// <returns>True where chat shows an old picture of the organization.</returns>
+        internal static bool IsAppliedCopyLate( ChatPlatformConfiguration configuration )
+        {
+            return configuration.SyncRequiredSince < DateTimeOffset.UtcNow - RequiredSyncIsLateAfter
+                || configuration.AppliedSyncCopy?.BeganAt < DateTimeOffset.UtcNow - SyncIsLateAfter;
+        }
+
+        /// <summary>
+        /// Says that the events job fails, or null where it does not.
+        /// </summary>
+        /// <param name="rockContext">The context read in.</param>
+        /// <returns>One sentence, or null.</returns>
+        internal static string EventsJobFailure( RockContext rockContext )
+        {
+            return IsFailing( new ServiceJobService( rockContext ).Get( SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() ), RockDateTime.Now )
+                ? "The Chat Platform Events job keeps failing, so emails about reports and missed messages may not go out. Its page says why."
+                : null;
+        }
+
+        /// <summary>
+        /// Whether the events job runs and has not succeeded for a while. Its last status does not say,
+        /// since that reads "Running" during every run.
+        /// </summary>
+        private static bool IsFailing( ServiceJob eventsJob, DateTime now )
+        {
+            return eventsJob?.IsActive == true
+                && eventsJob.LastRunDateTime.HasValue
+                && ( eventsJob.LastSuccessfulRunDateTime == null
+                    || ( eventsJob.LastSuccessfulRunDateTime < eventsJob.LastRunDateTime && eventsJob.LastSuccessfulRunDateTime < now - EventsJobIsFailingAfter ) );
         }
 
         /// <summary>

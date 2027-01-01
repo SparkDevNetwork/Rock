@@ -35,6 +35,9 @@ export type ChatConfigurationAttentionBag = {
     /** Gets or sets whether the database's compatibility level is below the one the sync needs. */
     isDatabaseTooOld: boolean;
 
+    /** Gets or sets whether the Chat Platform Events job runs and has not succeeded for a while. */
+    isEventsJobFailing: boolean;
+
     /** Gets or sets whether the Chat Platform Events job is missing or inactive. */
     isEventsJobOff: boolean;
 

@@ -183,6 +183,10 @@ export function toAttentionItems(
         addLinked("eventsJobOff", "The Chat Platform Events job is turned off or missing. Nobody is emailed about reports or missed messages.", "View Job", attention.eventsJobUrl);
     }
 
+    if (attention?.isEventsJobFailing) {
+        addLinked("eventsJobFailing", "The Chat Platform Events job keeps failing. Emails about reports and missed messages may not go out.", "View Job", attention.eventsJobUrl);
+    }
+
     if (attention?.missedEmailProblem) {
         addLinked("missedEmailProblem", `Missed message emails are not going out. ${attention.missedEmailProblem}`, "View Job", attention.eventsJobUrl);
     }

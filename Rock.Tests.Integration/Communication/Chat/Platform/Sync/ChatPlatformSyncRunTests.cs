@@ -729,6 +729,116 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// The platform takes every copy and applies none, as it does while its own worker stands still.
+        /// </summary>
+        [TestMethod]
+        [DataRow( false )]
+        [DataRow( true )]
+        public void CopiesTakenForHoursAndNeverAppliedFailTheRun( bool isManualRun )
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                Assert.IsFalse( Run( scene.Platform ).IsFailure );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().AppliedReadAt );
+
+                scene.Platform.StatusAnswer = new JObject { ["status"] = "accepted" };
+                for ( var i = 0; i < 2; i++ )
+                {
+                    var waiting = Run( scene.Platform );
+                    Assert.IsFalse( waiting.IsFailure, "one applied lately is no reason to worry: " + waiting.Message );
+                }
+
+                MakeCopiesOlder( TimeSpan.FromHours( 4 ) );
+                if ( isManualRun )
+                {
+                    Require();
+                    Run( scene.Platform );
+                }
+
+                // By hand it finds the copy before it waiting and sends none, which says no more.
+                var stuck = Run( scene.Platform, isManualRun );
+                Assert.IsTrue( stuck.IsFailure, stuck.Message );
+                StringAssert.Contains( stuck.Message, "has applied none since" );
+                Assert.IsNotNull( ChatPlatformSyncHelper.ReadProgress().Failure );
+
+                scene.Platform.StatusAnswer = null;
+                Assert.IsFalse( Run( scene.Platform ).IsFailure );
+                Assert.IsNull( ChatPlatformSyncHelper.ReadProgress().Failure );
+            }
+        }
+
+        /// <summary>
+        /// After a night with the job off the last applied copy is old, and the next one may still take a
+        /// while: nothing is wrong until one waits behind another.
+        /// </summary>
+        [TestMethod]
+        public void TheFirstSlowCopyAfterALongStopIsNoFailure()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            {
+                scene.Start( false );
+                Run( scene.Platform );
+                MakeCopiesOlder( TimeSpan.FromHours( 10 ) );
+
+                scene.Platform.IsPreviousApplied = true;
+                scene.Platform.StatusAnswer = new JObject { ["status"] = "accepted" };
+                var first = Run( scene.Platform );
+
+                Assert.IsFalse( first.IsFailure, first.Message );
+            }
+        }
+
+        /// <summary>
+        /// Rock emails about the hourly sync job, so that one has to say what the other job cannot.
+        /// </summary>
+        [TestMethod]
+        public void TheSyncJobSaysThatTheEventsJobFails()
+        {
+            using ( var scene = new RequiredSyncScene() )
+            using ( var rockContext = new RockContext() )
+            {
+                scene.Start( false );
+                ChatPlatformConfigurationService.Change( rockContext, stored => stored.PrivateKey = "made-up" );
+
+                var events = new ServiceJobService( rockContext ).Get( Rock.SystemGuid.ServiceJob.CHAT_PLATFORM_EVENTS_JOB.AsGuid() );
+                var before = (events.IsActive, events.LastRunDateTime, events.LastSuccessfulRunDateTime);
+
+                try
+                {
+                    events.IsActive = true;
+                    events.LastRunDateTime = RockDateTime.Now;
+                    events.LastSuccessfulRunDateTime = RockDateTime.Now.AddHours( -1 );
+                    rockContext.SaveChanges();
+
+                    // It cannot sign, so nothing is sent and both reasons are told.
+                    var job = new ChatPlatformSync();
+                    Assert.ThrowsExactly<RockJobWarningException>( () => job.Execute() );
+                    StringAssert.Contains( job.Result, "could not sign" );
+                    StringAssert.Contains( job.Result, "The Chat Platform Events job keeps failing" );
+                    StringAssert.DoesNotMatch( ChatPlatformConfigurationService.Read().SyncFailure, new System.Text.RegularExpressions.Regex( "Events job" ), "that is no failure of the sync" );
+                }
+                finally
+                {
+                    (events.IsActive, events.LastRunDateTime, events.LastSuccessfulRunDateTime) = before;
+                    rockContext.SaveChanges();
+                }
+            }
+        }
+
+        private static void MakeCopiesOlder( TimeSpan age )
+        {
+            using ( var rockContext = new RockContext() )
+            {
+                ChatPlatformConfigurationService.Change( rockContext, stored =>
+                {
+                    stored.AppliedSyncCopy.BeganAt -= age;
+                    stored.LastSyncCopy.BeganAt -= age;
+                } );
+            }
+        }
+
         [TestMethod]
         public void SignInsThatAreRefusedAgainAndAgainAreTriedLessAndLessOften()
         {

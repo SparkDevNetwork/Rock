@@ -131,8 +131,8 @@ describe("what needs attention", () => {
         const wrapper = await draw(all.config);
 
         expect(keys(wrapper)).toEqual(Object.keys(causes).filter(cause => cause !== "ended"));
-        expect(wrapper.get(".chat-configuration-attention").text()).toContain("11 things need attention");
-        expect(wrapper.findAll(".chat-configuration-attention ul > li")).toHaveLength(11);
+        expect(wrapper.get(".chat-configuration-attention").text()).toContain("12 things need attention");
+        expect(wrapper.findAll(".chat-configuration-attention ul > li")).toHaveLength(12);
         expect(wrapper.find(".chat-configuration-attention button, .chat-configuration-attention [style]").exists()).toBe(false);
     });
 
@@ -143,6 +143,7 @@ describe("what needs attention", () => {
         ["syncLate", "View Job", "/admin/jobs/1"],
         ["syncJobOff", "View Job", "/admin/jobs/1"],
         ["eventsJobOff", "View Job", "/admin/jobs/2"],
+        ["eventsJobFailing", "View Job", "/admin/jobs/2"],
         ["missedEmailProblem", "View Job", "/admin/jobs/2"],
         ["publicAddressMissing", "Set Address", "/admin/global-attributes"]
     ])("leads from %s to where it is put right", async (cause, words, url) => {

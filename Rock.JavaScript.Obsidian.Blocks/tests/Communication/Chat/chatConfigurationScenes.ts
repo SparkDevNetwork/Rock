@@ -55,6 +55,7 @@ export function attention(more: Partial<ChatConfigurationAttentionBag> = {}): Ch
         endsOnText: null,
         eventsJobUrl: "/admin/jobs/2",
         isDatabaseTooOld: false,
+        isEventsJobFailing: false,
         isEventsJobOff: false,
         isJobEngineOff: false,
         isPublicAddressMissing: false,
@@ -147,6 +148,7 @@ export const causes: Record<string, Partial<ChatConfigurationInitializationBox>>
     jobEngineOff: { configuration: settings({ attention: attention({ isJobEngineOff: true }) }) },
     syncJobOff: { configuration: settings({ attention: attention({ isSyncJobOff: true }) }) },
     eventsJobOff: { configuration: settings({ attention: attention({ isEventsJobOff: true }) }) },
+    eventsJobFailing: { configuration: settings({ attention: attention({ isEventsJobFailing: true }) }) },
     missedEmailProblem: { configuration: settings({ attention: attention({ missedEmailProblem: "Rock could not reach the chat platform at 9:41 AM." }) }) },
     noAddress: { configuration: settings({ chatAddress: null }) },
     publicAddressMissing: { configuration: settings({ attention: attention({ isPublicAddressMissing: true }) }) }
@@ -183,6 +185,7 @@ export const scenes: Scene<ChatConfigurationInitializationBox>[] = [
                 isDatabaseTooOld: true,
                 isJobEngineOff: true,
                 isSyncJobOff: true,
+                isEventsJobFailing: true,
                 isEventsJobOff: true,
                 missedEmailProblem: "Rock could not reach the chat platform at 9:41 AM.",
                 peopleKeptOutByPageCount: 291,

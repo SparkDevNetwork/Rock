@@ -43,6 +43,11 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatConfiguration
         public bool IsDatabaseTooOld { get; set; }
 
         /// <summary>
+        /// Gets or sets whether the Chat Platform Events job runs and has not succeeded for a while.
+        /// </summary>
+        public bool IsEventsJobFailing { get; set; }
+
+        /// <summary>
         /// Gets or sets whether the Chat Platform Events job is missing or inactive.
         /// </summary>
         public bool IsEventsJobOff { get; set; }
