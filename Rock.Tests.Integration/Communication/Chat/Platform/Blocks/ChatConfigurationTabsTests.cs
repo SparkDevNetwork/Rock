@@ -553,17 +553,9 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                 var administrator = ChatConfigurationSaveTests.CreateBlock( rockContext ).RequestContext.CurrentPerson;
                 var now = DateTimeOffset.UtcNow;
 
-                // Two, since a report about the only one would reach nobody.
-                int AddAdministrator( string name )
-                {
-                    var personId = scene.AddChatPerson( name );
-                    scene.MakeChatAdministrator( personId );
-                    SetEmail( rockContext, personId, name + "@example.org" );
-                    return personId;
-                }
-
-                AddAdministrator( "LooksAfterIt" );
-                var second = AddAdministrator( "LooksAfterItToo" );
+                // Without one the list is never empty, and one is enough.
+                var only = scene.AddChatPerson( "Looks after it" );
+                scene.MakeChatAdministrator( only );
                 Authorization.Clear();
 
                 // What is broken, how, and how it is mended.
@@ -581,7 +573,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
                     (nameof( ChatConfigurationAttentionBag.IsEventsJobFailing ), () => SetEventsJobRuns( rockContext, 0, null, -11 ), () => SetEventsJobRuns( rockContext, null, null, null )),
                     (nameof( ChatConfigurationAttentionBag.IsJobEngineOff ), () => SetPulse( rockContext, -20 ), () => SetPulse( rockContext, 0 )),
                     (nameof( ChatConfigurationAttentionBag.MissedEmailProblem ), () => SetTemplate( rockContext, false ), () => SetTemplate( rockContext, true )),
-                    (nameof( ChatConfigurationAttentionBag.ReportEmailProblem ), () => SetEmail( rockContext, second, null ), () => SetEmail( rockContext, second, "second@example.org" )),
+                    (nameof( ChatConfigurationAttentionBag.ReportEmailProblem ), () => SetEmail( rockContext, only, null ), () => SetEmail( rockContext, only, "only@example.org" )),
                     (nameof( ChatConfigurationAttentionBag.IsPublicAddressMissing ), () => SetPublicAddress( string.Empty ), () => SetPublicAddress( "https://rock.example.org/" )),
                     (nameof( ChatConfigurationAttentionBag.IsDatabaseTooOld ), () => SetLevel( rockContext, 120 ), () => SetLevel( rockContext, level ))
                 };

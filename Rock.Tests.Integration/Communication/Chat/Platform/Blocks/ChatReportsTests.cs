@@ -450,7 +450,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Blocks
 
                 var none = Said( null );
                 Assert.AreEqual( isRefusedByThePage ? ChatPlatformEventHelper.NobodyToAlert : null, none.Sync );
-                Assert.AreEqual( isRefusedByThePage ? ChatPlatformEventHelper.NobodyToAlert : ChatPlatformEventHelper.OneToAlert, none.Page );
+                Assert.AreEqual( none.Sync, none.Page, "one is an ordinary setup and no warning" );
                 Assert.IsFalse( none.IsFailure );
 
                 Assert.AreEqual( none, Said( only ), "a report about them shows" );

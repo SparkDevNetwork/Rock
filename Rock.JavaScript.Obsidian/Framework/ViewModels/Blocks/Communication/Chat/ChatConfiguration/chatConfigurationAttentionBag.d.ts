@@ -75,8 +75,7 @@ export type ChatConfigurationAttentionBag = {
     renewUrl?: string | null;
 
     /**
-     * Gets or sets why a report may reach nobody by email, or null when at least two people can be
-     * emailed. It says nothing of whether there is a report.
+     * Gets or sets why nobody can be emailed about reports, or null when somebody can. It says nothing of whether there is a report.
      */
     reportEmailProblem?: string | null;
 

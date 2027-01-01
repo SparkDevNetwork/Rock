@@ -84,15 +84,9 @@ namespace Rock.Communication.Chat.Platform.Events
 
         /// <summary>
         /// What is said where no Chat Administrator could be emailed about any report. It follows from who
-        /// they are and never from a report, as does <see cref="OneToAlert"/>: whoever reads it may be who
-        /// a report is about.
+        /// they are and never from a report: whoever reads it may be who a report is about.
         /// </summary>
         internal const string NobodyToAlert = "No Chat Administrator can be emailed about chat reports. Check that the Chat Administrators group has active people with an email address, and that they may view the Chat Report Detail page and its block.";
-
-        /// <summary>
-        /// What is said where only one could, whether or not there is a report.
-        /// </summary>
-        internal const string OneToAlert = "Only one Chat Administrator can be emailed about chat reports, and nobody is emailed about a report on that person. Add another one.";
 
         /// <summary>
         /// The type of the block that shows a case, Chat Report Detail.
@@ -1974,19 +1968,17 @@ namespace Rock.Communication.Chat.Platform.Events
         }
 
         /// <summary>
-        /// How many Chat Administrators could be emailed about a report on somebody else, which no report
+        /// Whether any Chat Administrator could be emailed about a report on somebody else, which no report
         /// has any part in.
         /// </summary>
         /// <param name="rockContext">The context read in.</param>
-        /// <returns>None, one, or two for any more.</returns>
-        internal static int CountWhoMayBeAlerted( RockContext rockContext )
+        /// <returns>True where at least one could.</returns>
+        internal static bool MayAnybodyBeAlerted( RockContext rockContext )
         {
             var ids = ChatAdministratorIds( rockContext );
 
             return rockContext.Set<Person>().Where( p => ids.Contains( p.Id ) ).ToList()
-                .Where( p => MayBeAlerted( rockContext, p, MayReadCasesOnTheirPage ) )
-                .Take( 2 )
-                .Count();
+                .Any( p => MayBeAlerted( rockContext, p, MayReadCasesOnTheirPage ) );
         }
 
         private static List<int> ChatAdministratorIds( RockContext rockContext )

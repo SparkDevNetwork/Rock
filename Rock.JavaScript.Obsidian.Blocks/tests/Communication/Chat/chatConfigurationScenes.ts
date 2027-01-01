@@ -143,7 +143,7 @@ export const causes: Record<string, Partial<ChatConfigurationInitializationBox>>
     ended: { state: "Ended" },
     ends: { configuration: settings({ attention: attention({ endsOnText: "January 14" }) }) },
     noAdministrator: { administrators: people([]) },
-    reportEmailProblem: { configuration: settings({ attention: attention({ reportEmailProblem: "Only one Chat Administrator can be emailed about chat reports, and nobody is emailed about a report on that person. Add another one." }) }) },
+    reportEmailProblem: { configuration: settings({ attention: attention({ reportEmailProblem: "No Chat Administrator can be emailed about chat reports." }) }) },
     keptOutByPage: { configuration: settings({ attention: attention({ peopleKeptOutByPageCount: 291 }) }) },
     syncLate: { configuration: settings({ attention: attention({ isSyncLate: true, lastSyncedText: "yesterday at 9:15 PM" }) }) },
     databaseTooOld: { configuration: settings({ attention: attention({ isDatabaseTooOld: true }) }) },
