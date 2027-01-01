@@ -19,9 +19,8 @@
 // status words and campus line, and one row of actions, Message and Details at equal widths and a
 // square More holding Block, or Unblock for someone blocked. The person's own card offers Chat
 // settings in Message's place and no More. Their contact and the church's template are
-// the profile panel's, which Details opens. Opened from a message's author, it stands 8 px under
-// the whole row with its left edge on the face, and above the row only where there is no room
-// below; opened from a person's chip in the words, it stands 8 px under the chip. The
+// the profile panel's, which Details opens. It stands 8 px under the name, face or chip that was
+// pressed, its left edge on it, and above it only where there is no room below. The
 // card is a dialog named for the person, takes focus as it opens, and Escape gives focus back to
 // what opened it.
 /* eslint-disable @typescript-eslint/naming-convention */
@@ -219,6 +218,22 @@ describe("the card", () => {
         expect(opener.hasAttribute("aria-expanded")).toBe(false);
     });
 
+    // As the face a message gives up to the one sent after it.
+    test("once what opened it has left the page, Escape gives focus to the place named for that", async () => {
+        const opener = document.createElement("button");
+        const message = document.createElement("button");
+        document.body.append(opener, message);
+        const w = mountCard(profile(), { anchor: opener, returnTo: () => message });
+        await settle();
+        opener.remove();
+
+        card(w).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await settle();
+
+        expect(document.activeElement).toBe(message);
+        message.remove();
+    });
+
     test("closes on a press outside it", async () => {
         const outside = document.createElement("div");
         document.body.appendChild(outside);
@@ -316,10 +331,8 @@ describe("the look", () => {
     });
 });
 
-// Each opener says where the card stands. Opened from a message's author, the card leaves the
-// message readable: under the whole row, its left edge on the face column, whether the face or the
-// name was pressed; above the row only without room. A chip in the words is pressed to see that
-// person, so the card stands at the chip.
+// The card stands at what was pressed, a message's name, its face or a chip in its words alike:
+// under it, its left edge on it, and above it only without room.
 describe("where it is placed", () => {
     type Box = { left: number, top: number, width: number, height: number };
 
@@ -329,16 +342,14 @@ describe("where it is placed", () => {
 
     /**
      * Opens the card from inside a message row, in a window 1000 by 800; the card is 300 by 180.
-     * The author's name opens it under the row; a chip in the words, 200 px in and 30 px down the
-     * row, at the chip.
+     * The face is 16 px in and 4 px down the row, the name 64 and 4, a chip in the words 200 and 30.
      */
-    async function openFrom(row: Box, layout: "bubble" | "community", opener: "author" | "chip" = "author"): Promise<HTMLElement> {
+    async function openFrom(row: Box, opener: "face" | "name" | "chip"): Promise<HTMLElement> {
         Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1000 });
         Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
         const message = document.createElement("div");
         message.dataset.messageId = "42";
         const face = document.createElement("span");
-        face.className = layout === "bubble" ? "chat-msg-face" : "chat-cm-gutter";
         const name = document.createElement("button");
         const chip = document.createElement("span");
         message.append(face, name, chip);
@@ -355,7 +366,7 @@ describe("where it is placed", () => {
             return this.classList.contains("chat-pc") ? 180 : 0;
         });
 
-        const w = mountCard(profile(), opener === "author" ? { anchor: name, place: "row" } : { anchor: chip, place: "opener" });
+        const w = mountCard(profile(), { anchor: { face, name, chip }[opener] });
         await settle();
         await new Promise(resolve => setTimeout(resolve, 0));
         await settle();
@@ -365,11 +376,15 @@ describe("where it is placed", () => {
         return card(w);
     }
 
-    test.each(["bubble", "community"] as const)("in the %s layout it stands 8 px under the whole row, its left edge on the face", async layout => {
-        const placed = await openFrom({ left: 300, top: 200, width: 600, height: 60 }, layout);
+    test.each([
+        ["face", 300 + 16, 200 + 4 + 36 + 8],
+        ["name", 300 + 64, 200 + 4 + 18 + 8],
+        ["chip", 300 + 200, 200 + 30 + 20 + 8]
+    ] as const)("from a message's %s it stands 8 px under it, its left edge on it", async (opener, left, top) => {
+        const placed = await openFrom({ left: 300, top: 200, width: 600, height: 60 }, opener);
 
-        expect(placed.style.left).toBe("316px");
-        expect(placed.style.top).toBe(`${200 + 60 + 8}px`);
+        expect(placed.style.left).toBe(`${left}px`);
+        expect(placed.style.top).toBe(`${top}px`);
     });
 
     // From a Members row the card stands beside the panel, its own face level with the row's: the
@@ -414,19 +429,61 @@ describe("where it is placed", () => {
         panel.remove();
     });
 
-    test("with no room below the row it stands 8 px above it, its left edge still on the face", async () => {
-        const placed = await openFrom({ left: 300, top: 560, width: 600, height: 60 }, "bubble");
+    test("with no room below the name it stands 8 px above it, its left edge still on it", async () => {
+        const placed = await openFrom({ left: 300, top: 640, width: 600, height: 60 }, "name");
 
-        expect(placed.style.left).toBe("316px");
-        expect(placed.style.top).toBe(`${560 - 8 - 180}px`);
+        expect(placed.style.left).toBe("364px");
+        expect(placed.style.top).toBe(`${640 + 4 - 8 - 180}px`);
     });
 
-    test.each(["bubble", "community"] as const)("from a chip in the words in the %s layout it stands 8 px under the chip, its left edge on the chip's", async layout => {
-        const placed = await openFrom({ left: 300, top: 200, width: 600, height: 60 }, layout, "chip");
+    // The person is read before the card is drawn, and what was pressed can go meanwhile.
+    test("under where its opener was, in the chat's root, where that left the page before the card was drawn", async () => {
+        Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1000 });
+        Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 800 });
+        const host = document.createElement("div");
+        document.body.append(host);
+        const pressed = { x: 316, y: 204, left: 316, top: 204, right: 350, bottom: 238, width: 34, height: 34, toJSON: () => ({}) } as DOMRect;
 
-        expect(placed.style.left).toBe("500px");
-        expect(placed.style.top).toBe(`${200 + 30 + 20 + 8}px`);
+        const w = mountCard(profile(), { anchor: document.createElement("button"), pressed, host });
+        await settle();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await settle();
+
+        const placed = host.querySelector<HTMLElement>(":scope > [data-testid='profile-card']");
+        expect(placed?.style.left).toBe("316px");
+        expect(placed?.style.top).toBe("246px");
+        w.unmount();
+        host.remove();
     });
+
+    test("near the window's right edge it is kept 8 px inside", async () => {
+        const placed = await openFrom({ left: 700, top: 200, width: 290, height: 60 }, "name");
+
+        expect(placed.style.left).toBe(`${1000 - 8 - 300}px`);
+    });
+});
+
+// The press moves focus to the opener before its click arrives, which alone would close the card
+// in time for the click to open it again.
+test("what opened it, pressed again, closes it and asks for no other card", async () => {
+    const opener = document.createElement("button");
+    const asked = jest.fn();
+    opener.addEventListener("click", asked);
+    document.body.append(opener);
+    const w = mountCard(profile(), { anchor: opener });
+    await settle();
+
+    opener.focus();
+    await settle();
+    expect(w.emitted("close")).toBeUndefined();
+    opener.click();
+    await settle();
+
+    expect(w.emitted("close")).toHaveLength(1);
+    expect(asked).not.toHaveBeenCalled();
+    opener.click();
+    expect(asked).toHaveBeenCalledTimes(1);
+    opener.remove();
 });
 
 // The switch for a person's own details is Chat settings' alone; their own card is a way there.

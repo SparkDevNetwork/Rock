@@ -336,7 +336,7 @@ describe("the Chat Bots page", () => {
         expect(actions().filter(action => action === "EditPost")).toHaveLength(1);
     });
 
-    test("asks before deleting a post, then deletes it with the bot's RemovePost, leaving chat's deleted mask", async () => {
+    test("asks before deleting a post, then deletes it with the bot's RemovePost, leaving nothing of it and the keyboard on About", async () => {
         const chip = bot("b1", "Chip");
         answer({
             OpenBot: () => ok(detail(chip, [post(1, "Serve Day is this Saturday!")])),
@@ -359,8 +359,10 @@ describe("the Chat Bots page", () => {
 
         expect(mockInvoke).toHaveBeenCalledWith("RemovePost", { callerPersonAliasGuid: "me", botIdKey: "b1", messageId: 1 });
         expect(wrapper.find("[data-testid='dialog']").exists()).toBe(false);
-        expect(wrapper.get("[data-testid='bot-feed'] [data-testid='message-row']").attributes("data-state")).toBe("deleted");
+        expect(wrapper.find("[data-testid='bot-feed'] [data-testid='message-row']").exists()).toBe(false);
+        expect(wrapper.get("[data-testid='bot-feed']").text()).toContain("Nothing posted yet");
         expect(wrapper.find("[aria-label='Delete post']").exists()).toBe(false);
+        expect(document.activeElement).toBe(wrapper.get("[data-focus-stop='about-button']").element);
     });
 
     test("says a refused delete in the page's red notice and leaves the post", async () => {
@@ -1003,7 +1005,7 @@ describe("the Chat Bots page", () => {
             await settle(ok(post(2, "Doors open at 7")));
             await confirmDelete(wrapper, 1);
             await settle(ok(null));
-            expect(rowStates(wrapper)).toEqual(["message", "deleted"]);
+            expect(rowStates(wrapper)).toEqual(["message"]);
             expect(wrapper.findAll("[data-testid='bot-row']")[0].text()).toContain("Serve Day is Saturday");
         });
 
@@ -1109,18 +1111,18 @@ describe("the Chat Bots page", () => {
 
         // A second tab can change the post while this one waits, and the feed read again since then knows better.
         test.each([
-            ["deleted, by a reader who left and came back", comeBack, gone(post(2, "Doors open at 6")), "deleted", "Serve Day is Saturday"],
-            ["edited again, by a reader who left and came back", comeBack, post(2, "Doors open at 8"), "message", "Doors open at 8"],
-            ["deleted, by a reader back on the tab", refresh, gone(post(2, "Doors open at 6")), "deleted", "Serve Day is Saturday"],
-            ["edited again, by a reader back on the tab", refresh, post(2, "Doors open at 8"), "message", "Doors open at 8"]
-        ])("an edit's late answer never replaces a post since seen %s", async (_name, readAgain, now, state, line) => {
+            ["deleted, by a reader who left and came back", comeBack, gone(post(2, "Doors open at 6")), ["message"], "Serve Day is Saturday"],
+            ["edited again, by a reader who left and came back", comeBack, post(2, "Doors open at 8"), ["message", "message"], "Doors open at 8"],
+            ["deleted, by a reader back on the tab", refresh, gone(post(2, "Doors open at 6")), ["message"], "Serve Day is Saturday"],
+            ["edited again, by a reader back on the tab", refresh, post(2, "Doors open at 8"), ["message", "message"], "Doors open at 8"]
+        ])("an edit's late answer never replaces a post since seen %s", async (_name, readAgain, now, states, line) => {
             const wrapper = await drawTwo();
             await saveEdit(wrapper, "Doors open at 7", 1);
             posts = [posts[0], now];
             await readAgain(wrapper);
             await settle(ok(post(2, "Doors open at 7")));
 
-            expect(rowStates(wrapper)).toEqual(["message", state]);
+            expect(rowStates(wrapper)).toEqual(states);
             expect(wrapper.get("[data-testid='bot-feed']").text()).not.toContain("Doors open at 7");
             expect(wrapper.findAll("[data-testid='bot-row']")[0].text()).toContain(line);
             expect(wrapper.find("[data-testid='edit-input']").exists()).toBe(false);
@@ -1149,7 +1151,7 @@ describe("the Chat Bots page", () => {
         });
 
         // The Delete button goes with the post's tools, so what opened the question can't take focus back.
-        test.each([["refused", refused(refusal), "message"], ["made", ok(null), "deleted"]])("focus rests on the post's row once its delete is confirmed, and after it is %s", async (_name, answered, state) => {
+        test.each([["refused stays there", refused(refusal), 1], ["made goes to the post after it", ok(null), 2]])("focus rests on the post's row once its delete is confirmed, and after it is %s", async (_name, answered, focusedId) => {
             const wrapper = await drawTwo();
             wrapper.findAll("[data-testid='bot-post']")[0].get<HTMLElement>("[aria-label='Delete post']").element.focus();
             await confirmDelete(wrapper);
@@ -1158,8 +1160,9 @@ describe("the Chat Bots page", () => {
             expect(document.activeElement).toBe(row.element);
 
             await settle(answered);
-            expect(wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']")[0].attributes("data-state")).toBe(state);
-            expect(document.activeElement).toBe(wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']")[0].element);
+            const first = wrapper.findAll("[data-testid='bot-feed'] [data-testid='message-row']")[0];
+            expect(first.attributes("data-message-id")).toBe(String(focusedId));
+            expect(document.activeElement).toBe(first.element);
         });
 
         test.each([

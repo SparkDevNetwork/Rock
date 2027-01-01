@@ -427,9 +427,9 @@ async function drawThread(w: Wired, root: TimelineMessage, replies: TimelineMess
 // Each real event, applied by the store that owns it while its row is on screen, plays its motion
 // once, through the same stores and views the quiet cells drive.
 describe("what happens while a row is on screen plays once", () => {
-    test.each([["an edit", "message.edited", { body: "Morning everyone", pieces: null, edited_at: "2026-10-12T14:09:00.000Z" }, true], ["a delete", "message.deleted", { deleted_at: "2026-10-12T14:09:00.000Z" }, false], ["a moderator's hide", "message.visibility", { state: "hidden", notice: "Hidden by a moderator" }, false]] as const)("%s heard live crossfades the row, sliding Edited in only for an edit", async (_kind, event, change, isEdit) => {
+    test.each([["an edit", "message.edited", { body: "Morning everyone", pieces: null, edited_at: "2026-10-12T14:09:00.000Z" }, true], ["a delete of a message with replies", "message.deleted", { deleted_at: "2026-10-12T14:09:00.000Z" }, false], ["a moderator's hide", "message.visibility", { state: "hidden", notice: "Hidden by a moderator" }, false]] as const)("%s heard live crossfades the row, sliding Edited in only for an edit", async (_kind, event, change, isEdit) => {
         const w = wire();
-        await open(w, [pageRow({ id: 1, sender: anna })]);
+        await open(w, [pageRow({ id: 1, sender: anna }, { reply_count: 1, participant_count: 1 })]);
         const feed = drawFeed(w);
         await settle();
 

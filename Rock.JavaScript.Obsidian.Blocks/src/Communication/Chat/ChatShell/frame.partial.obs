@@ -199,6 +199,7 @@
                                  :isEditSaving="isEditSavingIn(activeChannelId)"
                                  :landOnId="landingMessageId"
                                  :isLandingUnread="isLandingUnread"
+                                 :isLandingBeside="isLandingBeside"
                                  :isNewestFocused="isNewestFocused"
                                  :reactionHost="reactionHost"
                                  :typing="conversationTyping"
@@ -215,7 +216,8 @@
                                  @discard="onDiscardRow($event, 'main')"
                                  @leaveWindow="leaveWindow(activeChannelId, $event)"
                                  @jumpToUnread="landOnUnread(activeChannelId, $event)"
-                                 @reload="shell.reloadChannel(activeChannelId)" />
+                                 @reload="shell.reloadChannel(activeChannelId)"
+                                 @focusLost="onFeedFocusLost('main')" />
                     <!-- With the first sidebar failed there is nothing to choose; the sidebar says why. -->
                     <div v-else class="chat-shell-empty" data-testid="main-empty" :aria-busy="shell.state.isOpening ? 'true' : undefined">
                         {{ shell.state.isOpening || shell.channels.loadState === "failed" ? "" : shell.channels.listed.length > 0 ? "Choose a conversation." : "Your conversations will open here." }}
@@ -576,6 +578,7 @@
                                   :refreshError="drawnThread.refreshError"
                                   :loadOlder="shell.threads.loadOlderReplies"
                                   :landOnId="landingReplyId"
+                                  :isLandingBeside="isLandingBeside"
                                   :isPersonLeader="threadRow?.is_leader ?? false"
                                   :isPreviewing="isJoinBarShown"
                                   :isHidden="shell.state.hiddenPanes.thread"
@@ -593,6 +596,7 @@
                                   @jumped="shell.threads.jumped"
                                   @retry="onRetry"
                                   @discard="onDiscardRow($event, 'panel')"
+                                  @focusLost="onFeedFocusLost('panel')"
                                   @jump="onJump($event, true)"
                                   @messageAction="onMessageAction($event, drawnThread.rootId)">
                         <template #composer>
@@ -757,6 +761,9 @@
                          :badges="shell.channels.badges"
                          :campuses="campuses"
                          :anchor="cardAnchor"
+                         :pressed="cardPressed"
+                         :host="rootElement"
+                         :returnTo="cardReturnTarget"
                          :place="cardPlace"
                          :face="cardFace"
                          :botDescription="cardBotAnswer?.botDescription ?? null"
@@ -1572,7 +1579,7 @@
         onResize, onFocusIn, onFocusOut, onSelect, onListPanel, openScheduled, onActivityTab, onThreadsTab, openThreadFromList, onOpenThread, onThreadBack, onPersonBack, onMentionOpen,
         openThreadFromMentions, openPlace, onFrameClick, closeThreadDrawer, closePanel, closePersonPanel,
         mainView, openMainView, closeMainView, openFromMainView, previewId, onPreview, onPreviewJoin, openAddPeople,
-        landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, leaveWindow, isNewestFocused,
+        landingReplyId, landingMessageId, onJump, landInConversation, landOnUnread, isLandingUnread, isLandingBeside, leaveWindow, isNewestFocused,
         openSearch, openActivitySearch, onSearchOpen, onFileOpen, onActivityQuery, fromPeople,
         membersView, removeView, addView,
         threadList, drawerFollowError, listFollowError, onThreadsRefresh, loadMoreThreads, onFollowFromList, onFollowThread,
@@ -1806,7 +1813,7 @@
      * editor and confirms, with where a message's bar and menu send their actions.
      */
     const {
-        isDetailsOpen, isSettingsOpen, cardAnchor, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
+        isDetailsOpen, isSettingsOpen, cardAnchor, cardPressed, cardReturnTarget, cardPlace, cardFace, cardOpenCount, onCardMessage, onFoundPerson, onLeave, askLeave, leaveTitle, leaveBody, leaveReturnTarget, onCancelLeave, onConfirmLeave, onRename, onTypeName, openDetails, detailsReturnTarget, closeDetails, onRoomChoice,
         onCardDetails, onPanelBlock, onPanelUnblock, onPanelReport, onPanelSettings, onPanelOpenRoom, onCardBlock, onCardUnblock, onCardReport, onSettingsUnblock, onCardSettings, closeSettings, onMemberMessage, onMemberPerson, onDetailsMembers, personMenuItems, onPersonAsked, onPersonMenu,
         conversationQuoteKey, threadQuoteKey, conversationQuote, threadQuote, confirmingDelete, deleteTitle, deleteBody, deleteConfirmLabel, isOwnQuote,
         editingIdIn, editErrorIn, isEditSavingIn, onEditLast: editNewestOwn, onEditLastReply, onCancelQuote, onMessageAction, onCancelDelete, onConfirmDelete, deleteReturnTarget,
@@ -2095,6 +2102,11 @@
      */
     function onDiscardRow(localId: string, within: NonNullable<FocusStopOptions["within"]>): void {
         shell.value.sender.discard(localId);
+        onFeedFocusLost(within);
+    }
+
+    /** A column's last message went with the keyboard on it: focus goes to the column's box, as a discarded row's does. */
+    function onFeedFocusLost(within: NonNullable<FocusStopOptions["within"]>): void {
         void askFocus(["composer", "composer-locked", within === "panel" ? "panel-back" : "header"], { within });
     }
 

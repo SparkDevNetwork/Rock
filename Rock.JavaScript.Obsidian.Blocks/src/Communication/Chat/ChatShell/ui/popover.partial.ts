@@ -39,8 +39,11 @@ export type PopoverOptions = {
      */
     boundary?: () => Element | null | undefined;
 
-    /** A box to place beside instead of the anchor, as a card under the whole row a face opened. */
+    /** A box to place beside instead of the anchor, as a card level with a face in the panel it stands beside. */
     virtualAnchor?: () => DOMRect | null;
+
+    /** Where the anchor was as it was pressed, for a surface drawn some time after, when it may be gone. */
+    pressed?: DOMRect | null;
 
     /** Drawn as a phone's sheet now: not placed, and a press outside is the scrim's to answer. */
     isSheet?: () => boolean;
@@ -212,17 +215,28 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
     /** Counts each open, so an open that was closed before its surface was drawn does not land. */
     let opening = 0;
 
-    // A virtual anchor keeps the real one as its context, so it follows the anchor's own scroller.
+    /**
+     * Where the surface last stood beside. An anchor can leave the page under it, as the face a
+     * message gives up to the one sent after it; it then has no place, and the surface keeps this one.
+     */
+    let besideBox: DOMRect | null = options.pressed ?? null;
+
+    // The real anchor stays as the context, so the surface follows the anchor's own scroller.
     const reference = computed(() => {
         const element = anchor.value;
         if (isSheet.value || !element) {
             return undefined;
         }
 
-        const virtual = options.virtualAnchor;
-        return virtual
-            ? { getBoundingClientRect: (): DOMRect => virtual() ?? element.getBoundingClientRect(), contextElement: element }
-            : element;
+        return {
+            getBoundingClientRect: (): DOMRect => {
+                if (element.isConnected || !besideBox) {
+                    besideBox = options.virtualAnchor?.() ?? element.getBoundingClientRect();
+                }
+                return besideBox;
+            },
+            contextElement: element
+        };
     });
 
     const placement = options.placement;
@@ -311,7 +325,7 @@ export function usePopover(anchor: Readonly<Ref<HTMLElement | undefined>>, float
     // corner it does not touch; clamped, as an anchor can sit past the surface's end.
     const origin = computed((): Record<string, string> => {
         const isAbove = landed.value.startsWith("top");
-        const box = (options.virtualAnchor?.() ?? null) ?? anchor.value?.getBoundingClientRect();
+        const box = (reference.value ?? anchor.value)?.getBoundingClientRect();
         const width = floating.value?.offsetWidth ?? 0;
         const middle = box ? box.left + box.width / 2 - x.value : width / 2;
         return {

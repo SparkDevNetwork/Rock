@@ -34,6 +34,7 @@
 // in the other, and the bound on how many are kept is counted from what the device holds.
 import { reactive, ref, shallowReactive } from "vue";
 import { DisplayPiece, PendingMessage, PersonRow } from "../types.partial";
+import { mentionKey, tokenPattern } from "../messageCopy.partial";
 import { quoteKey } from "./useMessageActions.partial";
 
 // #region Types
@@ -284,17 +285,8 @@ export function peoplePlace(people: ReadonlyArray<Pick<PersonRow, "person_alias_
     return peoplePrefix + people.map(person => person.person_alias_guid.toLowerCase()).sort().join(",");
 }
 
-/** A mention token in any letter case, as the box writes it. */
-const tokenPattern = /<@([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|all)>/gi;
-
 export function joined(...parts: string[]): string {
     return parts.filter(part => part.trim() !== "").join("\n\n");
-}
-
-/** A locked box has no chip editor, so its display and clipboard share the draft's saved names. */
-export function draftWords(text: string, mentions: readonly DisplayPiece[]): string {
-    const names = new Map(mentions.map(piece => [mentionKey(piece), piece.text]));
-    return text.replace(tokenPattern, (token, id: string) => names.get(id.toLowerCase()) ?? token);
 }
 
 /**
@@ -1084,9 +1076,4 @@ export function createDrafts(dependencies: DraftsDependencies): Drafts {
             dependencies.window?.removeEventListener("storage", onStorage);
         }
     };
-}
-
-/** A mention piece's token inside its brackets, in lower case: the guid, or "all". */
-function mentionKey(piece: DisplayPiece): string {
-    return piece.all === true ? "all" : String(piece.person_alias_guid ?? "").toLowerCase();
 }

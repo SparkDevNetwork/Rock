@@ -45,7 +45,8 @@ import { createReports, Reports } from "./composables/useReports.partial";
 import { canMakeSendKey, createSender, isComposerOpen, isInConversation, JoinResult, lockedReason, mediaArgs, newLocalId, noKeySentence, OwnWords, peopleChangedCode, ReplyTarget, Sender, placedSentence, SendResult, wordsBack } from "./composables/useSend.partial";
 import { ChatSettings, readSettings, serviceBanner } from "./composables/useSession.partial";
 import { createThreads, Threads, ThreadsDependencies } from "./composables/useThreads.partial";
-import { createDrafts, DraftStorage, Drafts, DraftsDependencies, draftWords, peoplePlace } from "./composables/useDrafts.partial";
+import { createDrafts, DraftStorage, Drafts, DraftsDependencies, peoplePlace } from "./composables/useDrafts.partial";
+import { draftWords, writeCopy } from "./messageCopy.partial";
 import { ActionNotice, createMessageActions, MessageActions, quoteKey } from "./composables/useMessageActions.partial";
 import { createReactions, Reactions } from "./composables/useReactions.partial";
 import { createScheduled, Scheduled } from "./composables/useScheduled.partial";
@@ -1058,7 +1059,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         roomKind: roomKindOf,
         notify: notice => options.notify?.(notice),
         // the clipboard is only there on a secure page; without it copy says it isn't available
-        writeText: globalThis.navigator?.clipboard ? text => globalThis.navigator.clipboard.writeText(text) : undefined,
+        writeText: globalThis.navigator?.clipboard ? writeCopy : undefined,
         // a message's link is written on the page the person is on, the chat's own
         pageHref: globalThis.location ? () => globalThis.location.href : undefined,
         mask: message => blocks.mask(message),

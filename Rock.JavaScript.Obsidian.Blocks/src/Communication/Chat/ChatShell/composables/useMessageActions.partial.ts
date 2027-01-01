@@ -37,10 +37,11 @@ import { InjectionKey, reactive, toRaw } from "vue";
 import { failedWords, inRoomKind, isConnectionCause, isRefusedForGood, messageForError } from "../errors.partial";
 import { isOwnMessage } from "../feedLayout.partial";
 import { CallResult } from "../platformCall.partial";
-import { CardPlace, ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
+import { ChatError, DisplayPiece, MarkUnreadAnswer, MessageAction, MessageMetadata, MessagePinnedEvent, RoomKind, TimelineMessage } from "../types.partial";
 import { Timelines } from "./useHistory.partial";
 import { maskHeld, MessageMask } from "../heldMessage.partial";
 import { layNewer, layOnQuote } from "../revisions.partial";
+import { MessageCopy, messageCopy } from "../messageCopy.partial";
 import { messageLinkOf } from "../messageLink.partial";
 import { Threads, ThreadPlace, threadPlaceOf } from "./useThreads.partial";
 import type { NoticeAction, NoticeTone } from "../ui/notices.partial";
@@ -82,8 +83,8 @@ export type ActionNotice = {
  * What a message's bar, menu, sheet, editor, reactions or block button asks for, with the message
  * it was asked on. A block's button passes onSettled, so it stays busy until its action has
  * answered; a request for the picker passes the control asking, which it opens under; a request for
- * a person's card, made from the author's name or face or a chip, names no message and says where the
- * card stands: under the row for the author, at the chip for a chip.
+ * a person's card, made from the author's name or face or a chip, names no message, only
+ * what was pressed, where the card opens.
  */
 export type MessageActionRequest =
     | { kind: "quote" | "edit" | "delete" | "cancelEdit" | "block" | "report" | "remove" | "pin" | "unpin" | "markUnread" | "removePreview" | "link" | "forward" | "replyInDm", message: TimelineMessage }
@@ -92,7 +93,7 @@ export type MessageActionRequest =
     | { kind: "server", message: TimelineMessage, action: MessageAction, onSettled?: () => void }
     | { kind: "react", message: TimelineMessage, code: string }
     | { kind: "openPicker", message: TimelineMessage, opener: HTMLElement }
-    | { kind: "person", personAliasGuid: string, anchor: HTMLElement, place: CardPlace };
+    | { kind: "person", personAliasGuid: string, anchor: HTMLElement };
 
 /** What the actions reach outside themselves. */
 export type MessageActionsDependencies = {
@@ -132,8 +133,8 @@ export type MessageActionsDependencies = {
     /** The platform took an edit, whose words are the ones it was sent with. */
     onEditSaved?: (edit: KeptEdit) => void;
 
-    /** Writes to the clipboard; absent where there is none. */
-    writeText?: (text: string) => Promise<void>;
+    /** Writes words to the clipboard, or a message's copy with its formatting; absent where there is none. */
+    writeText?: (copy: string | MessageCopy) => Promise<void>;
 
     /** The chat page's address as the browser shows it, which a message's link is written on; absent where there is none. */
     pageHref?: () => string;
@@ -258,7 +259,7 @@ export type MessageActions = {
      */
     markUnread: (channelId: string, message: TimelineMessage) => Promise<boolean>;
 
-    /** Copies a message's text to the clipboard, or other words from it, as a link held in it. */
+    /** Copies a message to the clipboard, its links and formatting with it, or other words from it, as a link held in it. */
     copy: (message: TimelineMessage, text?: string) => Promise<void>;
 
     /** Copies words that are on no message; true once the clipboard holds them. */
@@ -723,7 +724,7 @@ export function messageRowRequests(place: MessageRowPlace): MessageRowRequests {
 
 /**
  * A message's words as the person reads them, so a mention is its name rather than its token:
- * what a copy writes, and the line a bot's post is listed by.
+ * the line a bot's post is listed by, and what a message being edited is said to say now.
  *
  * @param message The message.
  *
@@ -793,7 +794,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
      * Writes to the clipboard and says it was done, or that copy isn't available where there is
      * no clipboard, no text to write, or the browser refuses one.
      */
-    async function writeToClipboard(text: (() => string) | null, done: ActionNotice): Promise<boolean> {
+    async function writeToClipboard(text: (() => string | MessageCopy) | null, done: ActionNotice): Promise<boolean> {
         if (isStopped) {
             return false;
         }
@@ -1010,7 +1011,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
                 return false;
             }
 
-            // The dialog closes on the press; the tombstone comes with the answer. A delete is
+            // The dialog closes on the press; the message goes with the answer. A delete is
             // not overtaken by a switch: it took place, and the timeline it lands in is held.
             state.confirmingDelete = null;
             const isRemove = confirming.kind === "remove";
@@ -1159,7 +1160,7 @@ export function createMessageActions(dependencies: MessageActionsDependencies): 
             return true;
         },
 
-        copy: async (message: TimelineMessage, text: string = messageText(message)): Promise<void> => void await writeToClipboard(() => text, copiedNotice),
+        copy: async (message: TimelineMessage, text?: string): Promise<void> => void await writeToClipboard(() => text ?? messageCopy(message), copiedNotice),
 
         copyWords: words => writeToClipboard(() => words, copiedNotice),
 

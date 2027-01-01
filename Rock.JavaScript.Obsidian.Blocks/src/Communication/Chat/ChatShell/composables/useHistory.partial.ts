@@ -827,12 +827,46 @@ export function createTimelines(dependencies: TimelineDependencies): Timelines {
         }
     }
 
+    /** Whether a message a page brought is news, by the page's own word on whose it is, as the platform counts it. */
+    function isPageNews(message: TimelineMessage): boolean {
+        return isNews(message, "");
+    }
+
+    /**
+     * Takes a message deleted since the newest page was read out of what that page counted
+     * unread, so the New line's strip never counts one nobody can read. A hundred is the most the
+     * platform counts and stands for more, so it stays.
+     */
+    function uncount(channelId: string, id: number): void {
+        const timeline = states.get(channelId);
+        const first = timeline?.firstUnreadId ?? null;
+        if (!timeline || first === null || id < first || id > (timeline.unreadThrough ?? 0)) {
+            return;
+        }
+
+        if (timeline.unreadCount < 100) {
+            timeline.unreadCount = Math.max(0, timeline.unreadCount - 1);
+        }
+        if (timeline.unreadCount === 0) {
+            timeline.firstUnreadId = null;
+        }
+        else if (id === first) {
+            timeline.firstUnreadId = nextNewsIn(timeline.messages, id, "") ?? first;
+        }
+    }
+
     revisions.register(dependencies.mask, (channelId, id, update) => {
         if (!states.has(channelId) && !windows.has(channelId)) {
             return;
         }
-        for (const message of copies(channelId, id)) {
+        const held = copies(channelId, id);
+        const wasNews = held.length > 0 && isPageNews(held[0]);
+        for (const message of held) {
             update(message, true);
+        }
+        // one a moderator hides keeps its row and can come back, so only a deleted one is taken out
+        if (wasNews && held[0].deleted_at) {
+            uncount(channelId, id);
         }
     },
     (channelId, isRefused) => isRefused && forget(channelId),

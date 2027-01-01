@@ -181,6 +181,30 @@ describe("the header", () => {
 });
 
 describe("the rows", () => {
+    test("a mention whose message was deleted since is not drawn, nor its day", () => {
+        const gone = row(51, { created_at: at(9, 12, 3) });
+        Object.assign(gone.message, { body: null, pieces: null, deleted_at: at(10, 0) });
+        const w = draw({ rows: [row(50), gone] });
+
+        expect(rowsOf(w)).toHaveLength(1);
+        expect(w.text()).not.toContain("This message was deleted.");
+        wrapper?.unmount();
+
+        expect(rowsOf(draw({ rows: [gone] }))).toHaveLength(0);
+    });
+
+    test("every mention read so far deleted, with older ones waiting, offers those and never says there are none", async () => {
+        const gone = row(51);
+        Object.assign(gone.message, { body: null, pieces: null, deleted_at: at(10, 0) });
+        const w = draw({ rows: [gone], hasMore: true });
+
+        expect(w.find("[data-testid='mentions-empty']").exists()).toBe(false);
+        expect(w.find("[data-testid='mentions-more']").exists()).toBe(true);
+
+        await w.setProps({ hasMore: false });
+        expect(w.find("[data-testid='mentions-empty']").exists()).toBe(true);
+    });
+
     test("are grouped under Today and Yesterday, newest first", () => {
         const w = draw({ rows: [row(60, { created_at: at(9, 12) }), row(55, { created_at: at(8, 0) }), row(40, { created_at: at(16, 30, 1) })] });
 

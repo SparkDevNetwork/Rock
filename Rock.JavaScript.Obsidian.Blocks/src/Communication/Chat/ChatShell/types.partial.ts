@@ -1583,10 +1583,9 @@ export type ColumnKind = "conversation" | "thread";
 // #region The profile card
 
 /**
- * Where a profile card stands, which what opened it says: under the whole message row its
- * author's face or name was pressed in, beside the right-hand panel a member's row was pressed in,
- * or at the opener itself, as a person's chip in a message's words.
+ * Where a profile card stands: at the name, face or chip that was pressed, or beside the
+ * right-hand panel a member's row was pressed in, where below it would cover the list.
  */
-export type CardPlace = "row" | "panel" | "opener";
+export type CardPlace = "panel" | "opener";
 
 // #endregion The profile card

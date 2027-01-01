@@ -312,7 +312,25 @@
             default: null
         },
 
-        /** Where the card stands, which its opener says: under the message row, beside the panel, or at the opener. */
+        /** Where the opener was as it was pressed: the person is read before the card is drawn, and it can go meanwhile. */
+        pressed: {
+            type: Object as PropType<DOMRect | null>,
+            default: null
+        },
+
+        /** The chat's root, which the card is drawn in; the one its opener is in where not given. */
+        host: {
+            type: Object as PropType<HTMLElement | null>,
+            default: null
+        },
+
+        /** Finds what focus goes back to once the opener has left the page. */
+        returnTo: {
+            type: Function as PropType<() => HTMLElement | null>,
+            default: null
+        },
+
+        /** Where the card stands, at the opener, or beside the panel its opener is in. */
         place: {
             type: String as PropType<CardPlace>,
             default: "opener"
@@ -380,22 +398,11 @@
     const isMoreOpen = ref(false);
 
     /** The chat's root, which the card is drawn in; null where the card is drawn alone. */
-    const overlayHost = ref<HTMLElement | null>(overlayHostOf(props.anchor));
+    const overlayHost = ref<HTMLElement | null>(props.host ?? overlayHostOf(props.anchor));
 
     /** The way out's length where the sheet is not on the page, and how long past it a close still waits. */
     const fallbackOutMs = 120;
     const outGraceMs = 50;
-
-    /**
-     * Opened from a message's author, the card stands under the whole row, its left edge on the
-     * row's face column, so the person's message stays readable whether the face or the name was
-     * pressed; the shared popover's flip takes it above the row where there is no room below. A
-     * row's face column is the bubble layout's face or the community layout's gutter, drawn in
-     * every row of the group, so a reply's card lines up as the first message's does. A chip in
-     * the words names someone else, pressed to see them, so its card stands at the chip.
-     */
-    const row = props.place === "row" ? props.anchor?.closest<HTMLElement>("[data-message-id], [data-reply-id]") ?? null : null;
-    const faceColumn = row?.querySelector<HTMLElement>(".chat-msg-face, .chat-cm-gutter") ?? null;
 
     /**
      * Opened from the right-hand panel's list, the card stands 8 px beside the panel rather than
@@ -414,8 +421,9 @@
         placement: isBeside ? "left-start" : "bottom-start",
         offset: isBeside ? besideGap : 8,
         // A pointer press in Safari leaves focus on the composer even when a button opened the card.
-        returnTo: () => anchorElement.value ?? null,
-        virtualAnchor: row ? rowBox : isBeside ? besideBox : undefined
+        returnTo: () => props.anchor?.isConnected ? props.anchor : props.returnTo?.() ?? null,
+        pressed: props.pressed,
+        virtualAnchor: isBeside ? besideBox : undefined
     });
 
     // #endregion Values
@@ -457,13 +465,19 @@
      * Focus leaving for somewhere outside the card, by any way but the keys the popover answers,
      * closes the card, leaving focus there; the card is not modal, so it does not hold focus
      * inside. Focus leaving the window says nothing about the card, nor focus going into the
-     * card's own More menu.
+     * card's own More menu, nor to what opened it, whose press the card answers itself.
      */
     function onFocusOut(event: FocusEvent): void {
         const next = event.relatedTarget;
-        if (next instanceof Node && !isMoreOpen.value && !cardElement.value?.contains(next)) {
+        if (next instanceof Node && next !== props.anchor && !isMoreOpen.value && !cardElement.value?.contains(next)) {
             popover.close();
         }
+    }
+
+    /** What opened the card, pressed again while it is open, closes it, and never hears the press, which would open another. */
+    function onAnchorClick(event: MouseEvent): void {
+        event.stopImmediatePropagation();
+        popover.close();
     }
 
     function onMoreSelect(key: string): void {
@@ -481,13 +495,6 @@
     // #endregion Event Handlers
 
     // #region Functions
-
-    /** The message row from its face column's left edge to its end, which the card stands under. */
-    function rowBox(): DOMRect {
-        const box = (row as HTMLElement).getBoundingClientRect();
-        const left = (faceColumn ?? props.anchor as HTMLElement).getBoundingClientRect().left;
-        return { x: left, y: box.top, left, top: box.top, right: box.right, bottom: box.bottom, width: box.right - left, height: box.height, toJSON: () => ({}) } as DOMRect;
-    }
 
     /**
      * A point at the panel's left edge, at the height that puts the card's face middle on the row's
@@ -510,6 +517,12 @@
         return face ? face.offsetTop + face.offsetHeight / 2 : 0;
     }
 
+    /** What opened the card is a plain control again. */
+    function releaseAnchor(): void {
+        props.anchor?.removeAttribute("aria-expanded");
+        props.anchor?.removeEventListener("click", onAnchorClick, true);
+    }
+
     /**
      * Once the popover has closed it, plays the way out, then asks to be removed, since a removed
      * element cannot animate; where nothing animates the word goes at once, and a hidden tab that
@@ -521,7 +534,7 @@
         }
 
         isClosing.value = true;
-        props.anchor?.removeAttribute("aria-expanded");
+        releaseAnchor();
 
         await nextTick();
 
@@ -557,14 +570,13 @@
         // actions showing beside it as when the row is hovered. Opened before the card takes
         // focus, so the popover gives focus back to what had it.
         props.anchor?.setAttribute("aria-expanded", "true");
+        props.anchor?.addEventListener("click", onAnchorClick, true);
         if (await popover.open()) {
             cardElement.value?.focus({ preventScroll: true });
         }
     });
 
-    onBeforeUnmount(() => {
-        props.anchor?.removeAttribute("aria-expanded");
-    });
+    onBeforeUnmount(releaseAnchor);
 
     // #endregion Lifecycle Hooks
 </script>
