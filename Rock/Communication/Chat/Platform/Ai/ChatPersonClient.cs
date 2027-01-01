@@ -281,8 +281,13 @@ namespace Rock.Communication.Chat.Platform.Ai
                 }
                 catch ( Exception exception ) when ( exception is HttpRequestException || exception is OperationCanceledException || exception is IOException )
                 {
-                    // A call ended early is told as that, whatever broke at the same moment.
-                    cancellationToken.ThrowIfCancellationRequested();
+                    // A call ended early is told as that, whatever broke at the same moment, and logged
+                    // here, since only this knows which of a call's requests was still waiting.
+                    if ( cancellationToken.IsCancellationRequested )
+                    {
+                        LogFailure( name, "ended before it answered" );
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
 
                     // The kind of failure only: a message can carry the address and what was sent.
                     failure = exception.GetType().Name;

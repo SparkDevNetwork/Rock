@@ -26,6 +26,6 @@ describe("Edit Person's chat profile visibility", () => {
         const control = source.slice(source.indexOf("v-model=\"chatProfileVisibility\""));
         const help = /help="([^"]*)"/.exec(control)?.[1];
 
-        expect(help).toBe("Whether others in chat see this person's email, mobile phone, badges and profile card template.");
+        expect(help).toBe("Whether others in chat see this person's email, mobile phone and profile card template.");
     });
 });

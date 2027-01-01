@@ -172,7 +172,12 @@ namespace Rock.Communication.Chat.Platform.Doors
             // read stays in the web request, which the church's template may ask about.
             var isShownToViewer = await IsShownToViewerAsync( viewer, personAliasGuid );
 
-            if ( !isShownToViewer || !IsShowingProfileDetails( target.IsChatProfilePublic, configuration.AreChatProfilesVisible ) )
+            if ( !isShownToViewer.HasValue )
+            {
+                return new ChatProfileDetailsBag { IsCheckFailed = true, PersonProfileUrl = personProfileUrl };
+            }
+
+            if ( !isShownToViewer.Value || !IsShowingProfileDetails( target.IsChatProfilePublic, configuration.AreChatProfilesVisible ) )
             {
                 return new ChatProfileDetailsBag { PersonProfileUrl = personProfileUrl };
             }
@@ -196,13 +201,13 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// <summary>
         /// Whether the chat platform, asked as the person looking, says this person shows them their
         /// details. It says no alike for the setting and for somebody the person blocked, so nobody is
-        /// told of a block here either. No answer in time is a no: an email or a phone is never shown
-        /// on a guess.
+        /// told of a block here either. Without an answer nothing is shown, an email or a phone never on
+        /// a guess, and the card says that it could not tell; the client has logged why.
         /// </summary>
         /// <param name="viewer">The person looking, whom the platform is asked as.</param>
         /// <param name="personAliasGuid">The person on the card.</param>
-        /// <returns>True when the platform says the details show.</returns>
-        private static async Task<bool> IsShownToViewerAsync( Person viewer, Guid personAliasGuid )
+        /// <returns>Whether the platform says the details show, or null when it gave no answer in time.</returns>
+        private static async Task<bool?> IsShownToViewerAsync( Person viewer, Guid personAliasGuid )
         {
             using ( var timeout = new CancellationTokenSource( ChatPlatformSyncHelper.AwaitedPushBudget ) )
             {
@@ -213,11 +218,11 @@ namespace Rock.Communication.Chat.Platform.Doors
 
                     var isShown = answer.IsOk ? ( answer.Value as JObject )?["shows_details"] : null;
 
-                    return isShown?.Type == JTokenType.Boolean && ( bool ) isShown;
+                    return isShown?.Type == JTokenType.Boolean ? ( bool ) isShown : ( bool? ) null;
                 }
                 catch ( OperationCanceledException )
                 {
-                    return false;
+                    return null;
                 }
             }
         }

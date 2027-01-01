@@ -29,7 +29,7 @@ namespace Rock.Communication.Chat.Platform.Configuration
         #region Church half
 
         /// <summary>
-        /// Whether a person's public profile details, their email, mobile phone, badges and the
+        /// Whether a person's public profile details, their email, mobile phone and the
         /// profile card template, are visible to other people by default. A person's own setting
         /// wins where they have one.
         /// </summary>

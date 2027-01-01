@@ -752,6 +752,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsShowsDetailsFailing { get; set; }
 
         /// <summary>
+        /// Whether the platform leaves that question waiting until Rock gives up on it.
+        /// </summary>
+        public bool IsShowsDetailsSilent { get; set; }
+
+        /// <summary>
         /// Who asked whether whom shows them their profile details, in order.
         /// </summary>
         public ConcurrentQueue<(Guid Viewer, Guid Person)> ShowsDetailsCalls { get; } = new ConcurrentQueue<(Guid Viewer, Guid Person)>();
@@ -1001,6 +1006,10 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var person = ( Guid ) Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() )["p_person_alias_guid"];
                 var viewer = Guid.Parse( request.Headers.Authorization.Parameter );
                 ShowsDetailsCalls.Enqueue( (viewer, person) );
+                if ( IsShowsDetailsSilent )
+                {
+                    await Task.Delay( Timeout.Infinite, cancellationToken );
+                }
 
                 return IsShowsDetailsFailing
                     ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }

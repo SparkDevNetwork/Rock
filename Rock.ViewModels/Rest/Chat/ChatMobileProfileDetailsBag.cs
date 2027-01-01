@@ -38,6 +38,13 @@ namespace Rock.ViewModels.Rest.Chat
         public bool IsShown { get; set; }
 
         /// <summary>
+        /// Gets or sets whether the chat platform gave no answer to whether the person shows their
+        /// details to the person asking, so that nothing is shown and the app can say it could not tell.
+        /// Set alike whatever the person's setting and whoever they blocked.
+        /// </summary>
+        public bool IsCheckFailed { get; set; }
+
+        /// <summary>
         /// Gets or sets the email address, when active.
         /// </summary>
         public string Email { get; set; }

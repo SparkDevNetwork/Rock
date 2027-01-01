@@ -129,6 +129,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
                 Assert.AreEqual( off, blocked.ToJson() );
                 Assert.IsFalse( blocked.IsShown );
+                Assert.IsFalse( blocked.IsCheckFailed );
                 Assert.AreEqual( ProfileUrlOf( target ), blocked.PersonProfileUrl, "staff may open the person's record in Rock as before" );
                 Assert.AreEqual( (scene.Alias( viewer ), scene.Alias( target )), scene.Platform.ShowsDetailsCalls.Last(), "asked as the person looking" );
 
@@ -138,15 +139,27 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         [TestMethod]
-        public void NothingIsShownWhereThePlatformGivesNoAnswer()
+        [DataRow( false, DisplayName = "It answers that it is down" )]
+        [DataRow( true, DisplayName = "It does not answer in time" )]
+        public void WhereThePlatformGivesNoAnswerTheCardSaysSoAlikeForEverybody( bool isSilent )
         {
             using ( var scene = new ChatDoorScene() )
             {
                 var viewer = scene.AddChatPerson( "Viewer" );
                 var target = AddReachablePerson( scene, "Target" );
-                scene.Platform.IsShowsDetailsFailing = true;
+                Assert.IsFalse( Details( scene, viewer, scene.Alias( target ) ).IsCheckFailed );
 
-                AssertNothingShown( Details( scene, viewer, scene.Alias( target ) ) );
+                scene.Platform.IsShowsDetailsFailing = !isSilent;
+                scene.Platform.IsShowsDetailsSilent = isSilent;
+                var shown = Details( scene, viewer, scene.Alias( target ) );
+                AssertNothingShown( shown );
+                Assert.IsTrue( shown.IsCheckFailed );
+
+                scene.Platform.Blocks.Add( (scene.Alias( target ), scene.Alias( viewer )) );
+                Assert.AreEqual( shown.ToJson(), Details( scene, viewer, scene.Alias( target ) ).ToJson(), "a block" );
+
+                SetProfilePublic( target, false );
+                Assert.AreEqual( shown.ToJson(), Details( scene, viewer, scene.Alias( target ) ).ToJson(), "details off" );
             }
         }
 

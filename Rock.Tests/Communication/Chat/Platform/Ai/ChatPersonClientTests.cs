@@ -25,6 +25,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 using Newtonsoft.Json.Linq;
@@ -33,6 +35,7 @@ using Rock.Communication.Chat.Platform.Ai;
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
 using Rock.Data;
+using Rock.Logging;
 using Rock.Model;
 using Rock.Tests.Communication.Chat.Platform.Session;
 
@@ -242,6 +245,33 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             Assert.AreEqual( 2, _script.Requests.Count );
         }
 
+        /// <summary>
+        /// The caller's own limit ran out, which its screen can say but only the log explains.
+        /// </summary>
+        [TestMethod]
+        public async Task ACallEndedBeforeItsAnswer_IsLoggedByItsName()
+        {
+            var lines = new List<string>();
+            var rockLogger = RockLogger.LoggerFactory;
+            SetRockLogger( new RecordingLoggerFactory( lines ) );
+
+            try
+            {
+                using ( var limit = new CancellationTokenSource() )
+                {
+                    _script.Exchange( "t" ).EndBy( limit );
+
+                    await Assert.ThrowsExceptionAsync<OperationCanceledException>( () => _client.CallAsync( ChatSessionFixture.Adult(), "chat_shows_details", new JObject(), limit.Token, false ) );
+                }
+            }
+            finally
+            {
+                SetRockLogger( rockLogger );
+            }
+
+            StringAssert.Contains( lines.Single(), "chat_shows_details" );
+        }
+
         [TestMethod]
         public async Task ABusyExchange_IsAskedAgainWhenItSays()
         {
@@ -262,6 +292,52 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         private Task<ChatPersonAnswer> CallAsync( Person person = null )
         {
             return _client.CallAsync( person ?? ChatSessionFixture.Adult(), History, new JObject { ["p_limit"] = 5 }, CancellationToken.None );
+        }
+
+        private static void SetRockLogger( ILoggerFactory factory )
+        {
+            typeof( RockLogger ).GetProperty( nameof( RockLogger.LoggerFactory ) ).SetValue( null, factory );
+        }
+
+        /// <summary>
+        /// Keeps the chat client's own lines.
+        /// </summary>
+        private sealed class RecordingLoggerFactory : ILoggerFactory, ILogger
+        {
+            private readonly List<string> _lines;
+
+            public RecordingLoggerFactory( List<string> lines )
+            {
+                _lines = lines;
+            }
+
+            public ILogger CreateLogger( string categoryName )
+            {
+                return categoryName == typeof( ChatPersonClient ).FullName ? this : NullLogger.Instance;
+            }
+
+            public void AddProvider( ILoggerProvider provider )
+            {
+            }
+
+            public IDisposable BeginScope<TState>( TState state )
+            {
+                return null;
+            }
+
+            public bool IsEnabled( LogLevel logLevel )
+            {
+                return true;
+            }
+
+            public void Log<TState>( LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter )
+            {
+                _lines.Add( formatter( state, exception ) );
+            }
+
+            public void Dispose()
+            {
+            }
         }
 
         /// <summary>
@@ -298,6 +374,16 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
             public Script Throw()
             {
                 _answers.Enqueue( () => throw new HttpRequestException( "the stub refused to connect" ) );
+                return this;
+            }
+
+            public Script EndBy( CancellationTokenSource limit )
+            {
+                _answers.Enqueue( () =>
+                {
+                    limit.Cancel();
+                    throw new OperationCanceledException( limit.Token );
+                } );
                 return this;
             }
 

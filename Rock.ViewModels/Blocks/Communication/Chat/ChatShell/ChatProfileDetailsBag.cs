@@ -25,10 +25,18 @@ namespace Rock.ViewModels.Blocks.Communication.Chat.ChatShell
     {
         /// <summary>
         /// Gets or sets whether the person shows their details to the person asking. False when they
-        /// hide them, from everybody or from somebody they blocked, and then only the profile page's link may be set; false too wherever chat would
-        /// not show this person to the person asking, and then nothing is set at all.
+        /// hide them, from everybody or from somebody they blocked, and then only the profile page's
+        /// link may be set; false too wherever chat would not show this person to the person asking,
+        /// and then nothing is set at all.
         /// </summary>
         public bool IsShown { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether the chat platform gave no answer to whether the person shows their
+        /// details to the person asking, so that nothing is shown and the card says it could not tell.
+        /// Set alike whatever the person's setting and whoever they blocked.
+        /// </summary>
+        public bool IsCheckFailed { get; set; }
 
         /// <summary>
         /// Gets or sets the person's email address, or null when they have none Rock still sends to.

@@ -181,6 +181,7 @@ namespace Rock.Rest.v2
                     {
                         Code = ChatDoorHelper.OkCode,
                         IsShown = answer.IsShown,
+                        IsCheckFailed = answer.IsCheckFailed,
                         Email = answer.Email,
                         MobilePhone = answer.MobilePhone,
                         MobilePhoneUri = answer.MobilePhoneUri,

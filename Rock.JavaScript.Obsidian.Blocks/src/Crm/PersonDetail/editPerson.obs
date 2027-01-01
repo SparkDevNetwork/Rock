@@ -278,7 +278,7 @@
                                 <RadioButtonList v-if="isChatVisible"
                                                  v-model="chatProfileVisibility"
                                                  label="Chat Profile Visibility"
-                                                 help="Whether others in chat see this person's email, mobile phone, badges and profile card template."
+                                                 help="Whether others in chat see this person's email, mobile phone and profile card template."
                                                  :items="chatProfileVisibilityItems"
                                                  :showBlankItem="false" />
 

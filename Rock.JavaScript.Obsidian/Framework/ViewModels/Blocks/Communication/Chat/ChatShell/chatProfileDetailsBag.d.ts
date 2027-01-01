@@ -38,10 +38,18 @@ export type ChatProfileDetailsBag = {
 
     /**
      * Gets or sets whether the person shows their details to the person asking. False when they
-     * hide them, and then only the profile page's link may be set; false too wherever chat would
-     * not show this person to the person asking, and then nothing is set at all.
+     * hide them, from everybody or from somebody they blocked, and then only the profile page's
+     * link may be set; false too wherever chat would not show this person to the person asking,
+     * and then nothing is set at all.
      */
     isShown: boolean;
+
+    /**
+     * Gets or sets whether the chat platform gave no answer to whether the person shows their
+     * details to the person asking, so that nothing is shown and the card says it could not tell.
+     * Set alike whatever the person's setting and whoever they blocked.
+     */
+    isCheckFailed: boolean;
 
     /**
      * Gets or sets whether the card is a chat bot's, which shows its description and offers

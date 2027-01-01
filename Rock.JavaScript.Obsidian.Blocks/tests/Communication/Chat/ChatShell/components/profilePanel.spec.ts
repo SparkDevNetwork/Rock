@@ -341,6 +341,21 @@ describe("the private note", () => {
         expect(w.find("[data-testid='profile-details']").exists()).toBe(false);
     });
 
+    test.each<[string, ProfileRockState]>([
+        ["Rock could not learn whether they show", { kind: "answered", details: { isShown: false, isCheckFailed: true } as never }],
+        ["Rock did not answer", { kind: "failed" }]
+    ])("says the contact details could not be had where the person shows theirs and %s", (_, rock) => {
+        const w = mountPanel(profile(), { rock });
+        expect(w.text()).toContain("Couldn’t refresh profile details.");
+        expect(w.find("[data-testid='profile-contact']").exists()).toBe(false);
+    });
+
+    test("says private, not failed, of somebody who keeps their details so, whatever became of Rock's half", () => {
+        const w = mountPanel(profile({ details: null }), { rock: { kind: "answered", details: { isShown: false, isCheckFailed: true } as never } });
+        expect(w.text()).not.toContain("Couldn’t refresh");
+        expect(w.find("[data-testid='profile-note']").exists()).toBe(true);
+    });
+
     test("says a person who keeps their details private does, by their first name, with no details block", () => {
         const w = mountCard(profile({ details: null }), { rock: { kind: "answered", details: { isShown: false } } });
 
