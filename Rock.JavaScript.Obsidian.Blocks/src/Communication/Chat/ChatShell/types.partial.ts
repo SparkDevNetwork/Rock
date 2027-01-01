@@ -811,6 +811,9 @@ export type SendAnswer = {
     created_at: string;
     notice: string | null;
 
+    /** When the message was deleted, for a send repeated after it: nothing of it is left to show. */
+    deleted_at?: string;
+
     /** The pieces the stored row draws, so the sender's own message shows them at once. */
     pieces?: DisplayPiece[] | null;
     blocks?: MessageBlock[] | null;

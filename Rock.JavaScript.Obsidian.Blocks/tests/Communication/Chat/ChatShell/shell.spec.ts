@@ -4923,6 +4923,87 @@ describe("unsent messages on this device", () => {
         await fresh.shell.stop();
     });
 
+    // The first try was posted and its answer lost, and the person deleted the message on another
+    // device before they pressed Try again here. Its words are gone for everybody, this page too.
+    test.each([
+        ["deleted since", "2026-10-06T10:01:00Z", []],
+        ["standing", null, ["Red folder"]]
+    ])("Try again of a message that was posted after all, %s, settles its row and shows what is left of it", async (_how, deletedAt, shown) => {
+        const h = await started({ signInMark });
+        h.sendRefusals.value = [
+            { status: 503, body: { message: "upstream" } },
+            { status: 200, body: { id: 901, created_at: "2026-10-06T10:00:00Z", deleted_at: deletedAt, notice: null, pieces: null, blocks: null, attachments: null } }
+        ];
+        await h.shell.send("Red folder");
+        const [row] = h.shell.sender.pending(channelA);
+        expect(row).toMatchObject({ status: "failed", body: "Red folder" });
+        h.shell.channels.setSidebar([{ channel_id: channelA, name: channelA, room_kind: "channel", is_member: true, is_unread: false, mention_count: 0, all_mention_count: 0, read_cursor: 10, last_message_id: 10 } as SidebarRow]);
+
+        expect(await h.shell.sender.retryAll([row.localId])).toBe(true);
+        await settle();
+
+        expect(h.sent.map(one => one.args.p_client_key)).toEqual([row.localId, row.localId]);
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        expect(h.shell.timelines.state(channelA).messages.filter(m => m.id === 901).map(m => m.body)).toEqual(shown);
+        // nor does the room's row in the list take a message that is gone for its newest
+        expect(h.shell.channels.rowOf(channelA)?.last_message_id).toBe(deletedAt ? 10 : 901);
+        await h.shell.stop();
+    });
+
+    // A page read before the delete can still be on its way as the answer comes, or come first and
+    // settle the row by itself. The words it carries are gone either way.
+    test.each(["before", "after"])("a page read before the delete and landing %s the answer of Try again leaves none of its words", async when => {
+        const h = await started({ signInMark });
+        const live = topicOf(h, channelTopic(tenant, channelA));
+        live.status?.("SUBSCRIBED");
+        await settle();
+        for (let call = h.history[channelA]?.shift(); call; call = h.history[channelA].shift()) {
+            call.resolve(fakeResponse(200, { ...page(10), rev: 5 }));
+            await settle();
+        }
+        h.sendRefusals.value = [
+            { status: 503, body: { message: "upstream" } },
+            { status: 200, body: { id: 901, created_at: "2026-10-06T10:00:00Z", deleted_at: "2026-10-06T10:01:00Z", notice: null, pieces: null, blocks: null, attachments: null } }
+        ];
+        await h.shell.send("Red folder");
+        const [row] = h.shell.sender.pending(channelA);
+        live.status?.("CHANNEL_ERROR", new Error("channel error: connection lost"));
+        live.status?.("SUBSCRIBED");
+        await settle();
+        const held = h.history[channelA].splice(0);
+        expect(held).toHaveLength(1);
+        const release = async (): Promise<void> => {
+            const posted = { ...page(901).messages[0], id: 901, person_alias_guid: person, is_own: true, body: "Red folder", client_key: row.localId, created_at: "2026-10-06T10:00:00Z" };
+            held[0].resolve(fakeResponse(200, { ...page(901), messages: [posted], rev: 6 }));
+            await settle();
+            for (let call = h.history[channelA].shift(); call; call = h.history[channelA].shift()) {
+                call.resolve(fakeResponse(200, { ...page(901), messages: [posted], rev: 6 }));
+                await settle();
+            }
+        };
+
+        h.heldSends.value = [];
+        const trying = h.shell.sender.retryAll([row.localId]);
+        await settle();
+        if (when === "before") {
+            await release();
+            expect(h.shell.timelines.state(channelA).messages.filter(m => m.id === 901).map(m => m.body)).toEqual(["Red folder"]);
+        }
+        h.heldSends.value.forEach(answer => answer.resolve());
+        await trying;
+        if (when === "after") {
+            await release();
+        }
+        await settle();
+
+        expect(h.sent).toHaveLength(2);
+        expect(h.shell.sender.pending(channelA)).toEqual([]);
+        const shown = h.shell.timelines.state(channelA).messages.filter(m => m.id === 901);
+        expect(shown.length).toBeGreaterThan(0);
+        expect(shown.map(m => [m.body, !!m.deleted_at])).toEqual(shown.map(() => [null, true]));
+        await h.shell.stop();
+    });
+
     test("a throw applying the answer makes the row retryable under its original key", async () => {
         const h = await started({ signInMark });
         const problem = new Error("apply answer");
@@ -6311,6 +6392,107 @@ describe("the live sidebar", () => {
         await settle();
 
         expect(rowOf(h, channelB)).toEqual(expect.objectContaining({ last_message_id: 11, read_cursor: 11, is_unread: false }));
+    });
+
+    // A channel's row is told of no deletion, so the page the room is opened on is what says the post
+    // that left it bold is gone. Nothing is read or saved for it beyond what an open asks anyway.
+    describe("a channel left bold by a post deleted since", () => {
+        const ben = "a0000003-0000-4000-8000-000000000000";
+        const post = (id: number, more: Record<string, unknown> = {}): Record<string, unknown> =>
+            ({ ...page(id).messages[0], person_alias_guid: ben, ...more });
+
+        /** Channel B read to 31, then told of 32, which names the reader; answers what opening it on these messages does. */
+        async function opened(messages: Record<string, unknown>[], readTo = 31): Promise<{ h: ReturnType<typeof build>, leave: () => Promise<void> }> {
+            const h = await startedLive();
+            personal(h, "channel.read", { channel_id: channelB, read_cursor: readTo, last_message_id: 31 });
+            personal(h, "channel.unread", { channel_id: channelB, message_id: 32, id: "5e000021-0000-4000-8000-000000000000" });
+            personal(h, "channel.mention", { channel_id: channelB, message_id: 32, in_channel: true });
+            await settle();
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 32, is_unread: true, mention_count: 1 });
+
+            const opening = h.shell.selectChannel(channelB);
+            await settle();
+            h.history[channelB].shift()?.resolve(fakeResponse(200, { messages, read_cursor: readTo, unread_count: 0, has_more: false, rev: 9 }));
+            await opening;
+            await settle();
+            return {
+                h,
+                leave: async () => {
+                    void h.shell.selectChannel(channelA);
+                    await settle();
+                }
+            };
+        }
+
+        const deleted = { deleted_at: "2026-10-19T10:00:00Z", body: null };
+
+        test.each([
+            ["deleted by its author", deleted],
+            ["hidden by a moderator", { visibility: "hidden", visibility_notice: "Hidden.", body: null }]
+        ])("goes plain, its mention with it, once it is opened and the post was %s", async (_how, gone) => {
+            const { h, leave } = await opened([post(31), post(32, gone)]);
+            const saves = h.saves.length;
+            await leave();
+
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 31, is_unread: false, mention_count: 0, all_mention_count: 0 });
+            expect(h.saves.length).toBe(saves);
+            await h.shell.stop();
+        });
+
+        test("stays bold for the post before it that was not read, and counts only what still names the reader", async () => {
+            const { h, leave } = await opened([post(30), post(31), post(32, deleted)], 30);
+            await leave();
+
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 31, is_unread: true, mention_count: 0 });
+            await h.shell.stop();
+        });
+
+        test("stays bold for a post Rock made in the reader's name, which the page says is theirs", async () => {
+            const { h, leave } = await opened([post(30), post(31, { person_alias_guid: person, is_own: true }), post(32, deleted)], 30);
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 31, is_unread: true, mention_count: 0 });
+            await leave();
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 31, is_unread: true, mention_count: 0 });
+            await h.shell.stop();
+        });
+
+        test("goes plain for a message the reader sent from here", async () => {
+            const h = await startedLive();
+            const tell = (event: string, payload: Record<string, unknown>): void => topicOf(h, channelTopic(tenant, channelA)).listeners["broadcast"]?.({ event, payload });
+            await h.shell.send("On my way.");
+            await settle();
+            const own = h.shell.timelines.state(channelA).messages.at(-1)!;
+            tell("message.created", { ...post(own.id + 1), channel_id: channelA, rev: 8 });
+            await settle();
+            tell("message.deleted", { id: own.id + 1, channel_id: channelA, rev: 9, deleted_at: "2026-10-19T10:00:00Z" });
+            await settle();
+            expect(rowOf(h, channelA)).toMatchObject({ last_message_id: own.id, is_unread: false });
+            await h.shell.stop();
+        });
+
+        test("counts no mention of the deleted post that comes after the page did", async () => {
+            const { h, leave } = await opened([post(31), post(32, deleted)]);
+            personal(h, "channel.mention", { channel_id: channelB, message_id: 32, in_channel: true });
+            personal(h, "channel.mention", { channel_id: channelB, message_id: 32, in_channel: true, all: true });
+            await leave();
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 31, is_unread: false, mention_count: 0, all_mention_count: 0 });
+            await h.shell.stop();
+        });
+
+        test("stays bold for a post that stands", async () => {
+            const { h, leave } = await opened([post(31), post(32)]);
+            await leave();
+
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 32, is_unread: true, mention_count: 1 });
+            await h.shell.stop();
+        });
+
+        test("stays bold when the page was read before the post it was told of", async () => {
+            const { h, leave } = await opened([post(31)]);
+            await leave();
+
+            expect(rowOf(h, channelB)).toMatchObject({ last_message_id: 32, is_unread: true, mention_count: 1 });
+            await h.shell.stop();
+        });
     });
 
     describe("withdrawn words", () => {

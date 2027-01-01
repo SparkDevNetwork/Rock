@@ -237,8 +237,8 @@ export type ChannelStore = {
     applyPosting: (channelId: string, posting: Pick<SidebarRow, "can_post" | "can_post_code" | "can_post_reason">) => void;
 };
 
-/** Only the facts the sidebar needs from a channel message. */
-export type ChannelLast = { id: number, at: string, isOwn: boolean };
+/** Only the facts the sidebar needs from a channel message; byRock, as a row says it, where Rock may have posted it in the reader's name. */
+export type ChannelLast = { id: number, at: string, isOwn: boolean, byRock?: boolean };
 
 /** A signal names the message but only gives us a receipt time, estimated on the server clock. */
 type ChannelSignal = { id: number, receivedAt?: string, isOwn: boolean, isNews: boolean, byRock?: boolean };
@@ -445,15 +445,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         return store.rows.find(row => row.channel_id === channelId);
     }
 
-    /** Drops the live-counted mentions a read position has passed, taking each from its count. */
-    function dropMentionsRead(row: SidebarRow): void {
+    /** Drops the live-counted mentions a read position has passed or whose message is gone, taking each from its count. */
+    function dropMentionsDone(row: SidebarRow): void {
         const counted = liveMentions.get(row.channel_id);
-        if (!counted || row.read_cursor === null) {
+        if (!counted) {
             return;
         }
 
-        const cursor = row.read_cursor;
-        for (const mention of counted.filter(m => m.id <= cursor)) {
+        const cursor = row.read_cursor ?? 0;
+        const isDone = (mention: { id: number }): boolean => mention.id <= cursor || dependencies.isWithdrawn?.(mention.id) === true;
+        for (const mention of counted.filter(isDone)) {
             if (mention.isAll) {
                 row.all_mention_count = Math.max(0, row.all_mention_count - 1);
             }
@@ -461,7 +462,14 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
                 row.mention_count = Math.max(0, row.mention_count - 1);
             }
         }
-        liveMentions.set(row.channel_id, counted.filter(m => m.id > cursor));
+        liveMentions.set(row.channel_id, counted.filter(m => !isDone(m)));
+    }
+
+    /** A row with nothing unread counts only these: a mention can precede the bell that advances the newest id. */
+    function countOnly(row: SidebarRow, later: Array<{ id: number, isAll: boolean, at: number }>): void {
+        liveMentions.set(row.channel_id, later);
+        row.all_mention_count = later.filter(m => m.isAll).length;
+        row.mention_count = later.length - row.all_mention_count;
     }
 
     /**
@@ -523,9 +531,16 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
         }
         else {
             needsTime.delete(row);
-            row.last_message_posted_by_rock = false;
+            row.last_message_posted_by_rock = last?.byRock === true;
             row.last_message_at = last?.at ?? null;
             row.is_unread = row.is_member && !isReadByOwnLast(row) && isUnreadAfterSave(row);
+        }
+        if (withdrawnId !== undefined) {
+            // what named the person in it goes with it, counted here or by the list's own read
+            dropMentionsDone(row);
+            if (!isUnreadAfterSave(row)) {
+                countOnly(row, (liveMentions.get(row.channel_id) ?? []).filter(m => m.id > withdrawnId));
+            }
         }
         movedAt.set(row.channel_id, ++moves);
         sortRows();
@@ -662,7 +677,7 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             return;
         }
 
-        if (typeof signal.message_id === "number" && isInAnswer(row.channel_id, signal.message_id)) {
+        if (typeof signal.message_id === "number" && (isInAnswer(row.channel_id, signal.message_id) || dependencies.isWithdrawn?.(signal.message_id))) {
             return;
         }
 
@@ -898,13 +913,9 @@ export function createChannelStore(dependencies: ChannelStoreDependencies): Chan
             }
         }
         else {
-            dropMentionsRead(row);
+            dropMentionsDone(row);
             if (!isUnreadAfterSave(saved)) {
-                // A mention can precede the bell that advances the newest id.
-                const later = (liveMentions.get(channelId) ?? []).filter(m => sentAt === undefined || m.at > sentAt);
-                liveMentions.set(channelId, later);
-                row.all_mention_count = later.filter(m => m.isAll).length;
-                row.mention_count = later.length - row.all_mention_count;
+                countOnly(row, (liveMentions.get(channelId) ?? []).filter(m => sentAt === undefined || m.at > sentAt));
             }
         }
 

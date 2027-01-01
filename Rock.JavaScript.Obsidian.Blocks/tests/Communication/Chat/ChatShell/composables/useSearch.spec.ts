@@ -88,8 +88,8 @@ function answer(rows: Array<Record<string, unknown>>, hasMore = false, cursor: s
     return { ok: true, data: { results: rows, rooms, has_more: hasMore, cursor } };
 }
 
-function refusal(code: string, status = 400): CallResult {
-    return { ok: false, status, error: { code, severity: "failed" }, retryAfterSeconds: null };
+function refusal(code: string, status = 400, text?: string): CallResult {
+    return { ok: false, status, error: { code, severity: "failed", ...(text ? { text } : {}) }, retryAfterSeconds: null };
 }
 
 /** A mask over a set of blocked aliases: a blocked sender's row is withheld, and a quote of them blanked. */
@@ -231,58 +231,47 @@ describe("running a search", () => {
         expect(s.search.state.rows.map(r => r.message.id)).toEqual([8]);
     });
 
-    test("a query of left-out words only is refused by the platform, and the field asks for a word", async () => {
+    // What a query may hold is counted by the platform's own parser, which takes a date or an address
+    // in ways no count made here would match, so the platform alone refuses, in its own sentence.
+    test.each([
+        ["left-out words only", "-hike", "Add a word to look for."],
+        ["more words than it searches for", "one two three four five six seven eight nine", "Use 8 words or fewer."]
+    ])("a query of %s is refused by the platform, and the field says what it said", async (_what, query, sentence) => {
         const s = setup();
         s.search.begin({ scope: "all", channelId: null });
-        s.search.setQuery("-hike");
-        s.answers.push(refusal("rpc.bad_request"));
+        s.search.setQuery(query);
+        s.answers.push(refusal("rpc.bad_request", 400, sentence));
 
         await s.search.run();
 
-        expect(s.search.state.fieldNote).toBe("Add a word to look for.");
+        expect(s.calls).toHaveLength(1);
+        expect(s.search.state.fieldNote).toBe(sentence);
         expect(s.search.state.error).toBeNull();
         expect(s.search.state.rows).toEqual([]);
     });
 
-    // The platform refuses a query of more than eight words with the same refusal as one of
-    // excluded words only, so the field says which it is before asking, as it does for too few
-    // letters, rather than telling a person with nine words to add one.
-    test("more than eight words says so under the field and asks nothing", async () => {
+    test("the sidebar's carried query the platform refuses says so too", async () => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null });
-        s.search.setQuery("hike plans for the ridge on saturday morning early");
-
-        await s.search.run();
-
-        expect(s.calls).toEqual([]);
-        expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
-        expect(s.search.state.ranQuery).toBeNull();
-    });
-
-    test("the sidebar's carried query of more than eight words says so too, and asks nothing", async () => {
-        const s = setup();
+        s.answers.push(refusal("rpc.bad_request", 400, "Use 8 words or fewer."));
 
         await s.search.begin({ scope: "all", channelId: null, query: "one two three four five six seven eight nine" });
 
-        expect(s.calls).toEqual([]);
         expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
     });
 
-    test("words are counted as the platform counts them: an excluded word counts, or does not, a hyphenated word counts whole and by its parts", async () => {
+    test.each([
+        "2026-12-31 2027-01-01 schedule",
+        "first.last@example.com second.last@example.com helpers",
+        "hike or bike or swim or run walk climb ski -skate"
+    ])("%p is asked as it was typed, and nothing is counted here", async query => {
         const s = setup();
-        s.search.begin({ scope: "all", channelId: null });
+        s.answers.push(answer([row(5)]));
 
-        // eight words joined by or, one of them excluded: eight
-        s.search.setQuery("hike or bike or swim or run walk climb ski -skate");
-        await s.search.run();
-        expect(s.calls).toHaveLength(1);
+        await s.search.begin({ scope: "all", channelId: null, query });
+
+        expect(s.calls).toMatchObject([{ p_query: query }]);
         expect(s.search.state.fieldNote).toBeNull();
-
-        // "e-mail" is three to the platform (the whole and each part), so six words and it are nine
-        s.search.setQuery("send the e-mail to the ridge team");
-        await s.search.run();
-        expect(s.calls).toHaveLength(1);
-        expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
+        expect(s.search.state.rows.map(r => r.message.id)).toEqual([5]);
     });
 
     test("any other failure is the list's error, kept apart from the field", async () => {
@@ -458,9 +447,10 @@ describe("filters", () => {
         s.answers.push(answer([row(3)]), slow);
         await s.search.begin({ scope: "conversation", channelId: channel, query: "hike" });
         const refresh = s.search.refresh();
+        s.answers.push(refusal("rpc.bad_request", 400, "Use 8 words or fewer."));
         s.search.setQuery("one two three four five six seven eight nine");
         await s.search.channelShown(otherChannel);
-        expect(s.search.state.fieldNote).toBeTruthy();
+        expect(s.search.state.fieldNote).toBe("Use 8 words or fewer.");
         expect(s.search.state.rows).toEqual([]);
         slow.resolve(answer([row(4)]));
         await refresh;

@@ -1371,13 +1371,20 @@ export function createChatShell(options: ShellOptions): ChatShell {
             return { ok: false, error: result.error };
         }
         const sent = (result.data ?? {}) as Partial<SendAnswer>;
-        if (typeof sent.id === "number" && sent.created_at && isInChannel && roomKindOf(channelId) === "channel") {
+        const isDeleted = !!sent.deleted_at;
+        if (isDeleted) {
+            // Whoever holds the message, or reads it from a page taken before the delete, hears of
+            // it here, where it may be told by nothing else.
+            timelines.revisions.apply(channelId, "message.deleted", { id: sent.id, deleted_at: sent.deleted_at }, false);
+        }
+        else if (typeof sent.id === "number" && sent.created_at && isInChannel && roomKindOf(channelId) === "channel") {
             live.notePost(channelId, { id: sent.id, at: sent.created_at, isOwn: true });
         }
         return {
             ok: true,
             id: sent.id as number,
             createdAt: sent.created_at ?? new Date().toISOString(),
+            isDeleted,
             notice: sent.notice ?? null,
             pieces: sent.pieces ?? null,
             blocks: sent.blocks ?? null,

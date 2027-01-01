@@ -148,6 +148,21 @@ describe("createSender", () => {
         expect(confirmed.person_alias_guid).toBe(me);
     });
 
+    test.each([
+        ["in the conversation", undefined],
+        ["in a thread", { parentId: 7, isShownInChannel: false }],
+        ["in a thread and the conversation", { parentId: 7, isShownInChannel: true }]
+    ])("a send %s answered as deleted since settles its row and puts nothing on the page", async (_where, reply) => {
+        const onReplyConfirmed = jest.fn();
+        const { sender, timelines } = await setup([{ ok: true, id: 41, createdAt: "2026-09-23T10:00:00Z", isDeleted: true }], { onReplyConfirmed });
+
+        expect(await sender.send(channel, "hello", undefined, reply)).toBe(true);
+
+        expect(sender.pending(channel)).toEqual([]);
+        expect(timelines.state(channel).messages).toEqual([]);
+        expect(onReplyConfirmed).not.toHaveBeenCalled();
+    });
+
     test("a failed send that reached nothing keeps its text on a failed row, with no reason of its own, since the whole chat's state says why", async () => {
         const { sender, timelines } = await setup([{ ok: false, error: { code: "rpc.transport", severity: "failed" } }]);
 
