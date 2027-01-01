@@ -827,6 +827,32 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Sync
             }
         }
 
+        /// <summary>
+        /// Somebody who presses Sync Now is told how the sync went, and a copy a change asked for that was
+        /// taken has not failed.
+        /// </summary>
+        [TestMethod]
+        [DataRow( true, false, false )]
+        [DataRow( true, true, true )]
+        [DataRow( false, false, true )]
+        public void OnlyTheScheduledSyncFailsForTheEventsJob( bool isManualRun, bool isSyncFailure, bool isFailure )
+        {
+            var job = new ChatPlatformSync();
+            var hasFailed = false;
+
+            try
+            {
+                job.Finish( new ChatPlatformSync.RunResult { Message = "The sync's own words.", IsFailure = isSyncFailure }, null, "The events job's trouble.", isManualRun );
+            }
+            catch ( RockJobWarningException )
+            {
+                hasFailed = true;
+            }
+
+            Assert.AreEqual( isFailure, hasFailed );
+            Assert.AreEqual( "The sync's own words. The events job's trouble.", job.Result );
+        }
+
         private static void MakeCopiesOlder( TimeSpan age )
         {
             using ( var rockContext = new RockContext() )

@@ -147,10 +147,22 @@ namespace Rock.Jobs
                 }
             }
 
+            Finish( outcome, scheduleWarning, eventsJobFailure, isManualRun );
+        }
+
+        /// <summary>
+        /// Says what the run did, and fails where it failed. The events job would email every minute, so the
+        /// scheduled sync fails for it. Any other run answers for its own work and only mentions it.
+        /// </summary>
+        /// <param name="outcome">What the run has to say for itself.</param>
+        /// <param name="scheduleWarning">What is worth saying about the schedule, or null.</param>
+        /// <param name="eventsJobFailure">What is wrong with the events job, or null.</param>
+        /// <param name="isManualRun">Whether a person or a change started this run rather than the schedule.</param>
+        internal void Finish( RunResult outcome, string scheduleWarning, string eventsJobFailure, bool isManualRun )
+        {
             Result = Join( Join( outcome.Message, scheduleWarning ), eventsJobFailure );
 
-            // The events job fails every minute and Rock would email each time, so this hourly one tells of it.
-            if ( outcome.IsFailure || eventsJobFailure != null )
+            if ( outcome.IsFailure || ( eventsJobFailure != null && !isManualRun ) )
             {
                 // Thrown because the scheduler records a failure only from an exception.
                 throw new RockJobWarningException( Result );
