@@ -1870,7 +1870,8 @@ button.chat-mn.is-reached:hover {
 /*
     A link and its host are one isolated pair: two isolates side by side are each a neutral to the
     text around them, so right-to-left text or a direction mark either side would swap them and
-    let typed words sit right after the label.
+    let typed words sit right after the label. The pair's own direction is set where it is drawn,
+    from its words, so a line read from the right never puts the host before them.
 */
 .chat-shell .chat-lnk-pair {
     unicode-bidi: isolate;
@@ -1900,8 +1901,14 @@ button.chat-mn.is-reached:hover {
     unicode-bidi: isolate;
 }
 
-/* Inline code: mono on the code fill, its corners the inline radius; Rock's theme colours code its own way. */
+/*
+    Inline code: mono on the code fill, its corners the inline radius; Rock's theme colours code its
+    own way. Always read from the left, apart from the line it stands in, so a Hebrew or Arabic line
+    never carries a mark at its start or end to the other side.
+*/
 .chat-shell .chat-code {
+    direction: ltr;
+    unicode-bidi: isolate;
     padding: 1px 4px;
     font-family: var(--chat-font-mono);
     font-size: var(--chat-fs-ui);
@@ -1951,6 +1958,7 @@ button.chat-mn.is-reached:hover {
 .chat-shell .chat-ed-block,
 .chat-shell .chat-code-block {
     display: block;
+    direction: ltr;
     max-width: 100%;
     padding: 8px 10px;
     margin: 2px 0;

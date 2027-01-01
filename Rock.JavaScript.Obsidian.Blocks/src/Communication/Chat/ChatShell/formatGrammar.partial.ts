@@ -1090,6 +1090,26 @@ export function bareHost(url: string, address: URL): string | undefined {
 }
 
 /**
+ * The direction a link and the host it opens are laid out in. Left to right, whatever side the line
+ * they stand in starts from: a line in Hebrew, or one that only an invisible mark turns, would put
+ * the host before the words, and what was typed after the link right behind them. Words wholly in
+ * Hebrew or Arabic are read on from the line's own side, so they keep it, and the host follows them
+ * there.
+ *
+ * @param words The link's words, or its address where it has none.
+ *
+ * @returns "ltr", or nothing where the line's own direction holds.
+ */
+export function linkDirection(words: string): "ltr" | undefined {
+    const letters = words.match(/\p{L}/gu) ?? [];
+
+    return letters.length > 0 && letters.every(letter => rightToLeftLetter.test(letter)) ? undefined : "ltr";
+}
+
+/** A letter of a script read from the right: Hebrew, Arabic and those encoded beside them. */
+const rightToLeftLetter = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
+
+/**
  * The embeddings, overrides and isolates a link's words may never hold: a link and its host
  * are isolated as one pair, and a closer typed in the words would end that isolate early and
  * lay the host out before the words.

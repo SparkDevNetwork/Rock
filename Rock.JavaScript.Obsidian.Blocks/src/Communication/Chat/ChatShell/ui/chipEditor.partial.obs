@@ -125,7 +125,7 @@
     import { useChatSession, useUnsentWords } from "../chatSession.partial";
     import { isAndroid, isApple, useIsEnterSending } from "../shortcuts.partial";
     import { DisplayPiece, MentionPerson } from "../types.partial";
-    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, parseFormat, pieceCap } from "../formatGrammar.partial";
+    import { bareHost, FormatDoc, formatPieces, labelledLink, labelHost, linkDirection, parseFormat, pieceCap } from "../formatGrammar.partial";
     import { clean, pastedText, tokenPattern } from "../messageCopy.partial";
     import { MentionChip } from "./mentionChip.partial";
     import { addressLabels, Change, deleted, editAtCaret, fenced, FormatEdit, lineTools, listPasted, markerPairs, OpenRun, ownMarker, parseHeld, prefixed, resolved, TextEdit, wrapped } from "./textEdits.partial";
@@ -350,7 +350,8 @@
         try {
             const address = new URL(url);
             const name = words === url ? bareHost(words, address) : labelHost(words, address);
-            return Decoration.mark({ class: "chat-lnk-pair chat-lnk", attributes: name ? { "data-host": name } : undefined });
+            const dir = linkDirection(words);
+            return Decoration.mark({ class: "chat-lnk-pair chat-lnk", attributes: { ...(name ? { "data-host": name } : {}), ...(dir ? { dir } : {}) } });
         }
         catch {
             // As in a stored message, an unreadable address has no link treatment.

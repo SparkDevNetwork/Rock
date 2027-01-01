@@ -1093,6 +1093,22 @@ describe("a labelled link's host", () => {
         expect(block).toContain("unicode-bidi: isolate");
     });
 
+    // The host stands after the words as they are read: to their right whatever side the line starts
+    // from, save for words wholly in Hebrew or Arabic, which are read on from the line's own side.
+    test.each([
+        ["English words", "Sign in", "ltr"],
+        ["an address", "https://paypal.com@evil.org/אב", "ltr"],
+        ["words behind an invisible mark", "‏Sign in", "ltr"],
+        ["words that only start in Hebrew", "א Sign in", "ltr"],
+        ["no letter at all", "123", "ltr"],
+        ["Hebrew words", "היכנסו 24", undefined],
+        ["Arabic words", "سجّل الدخول", undefined]
+    ])("is laid out with %s in the words' own direction", (_, text, dir) => {
+        const body = draw({ text: "raw", pieces: [{ type: "link", text, url: "https://evil.org" }] });
+
+        expect(body.get(".chat-lnk-pair").attributes("dir")).toBe(dir);
+    });
+
     // The pair holds only while the words carry no direction control of their own: an isolate
     // closer in them ends the link's isolate early, and the link's own closer then ends the pair's,
     // so the host is laid out before the words. The server refuses these in every link; stored
