@@ -261,7 +261,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 using ( var rockContext = new RockContext() )
                 {
                     var person = new PersonService( rockContext ).Get( viewer );
-                    var card = ChatDoorHelper.GetProfileDetails( person, scene.Doors.Alias( bot.PersonId ), scene.Doors.Configuration, () => new Dictionary<string, object>(), rockContext );
+                    var card = ChatDoorHelper.GetProfileDetailsAsync( person, scene.Doors.Alias( bot.PersonId ), scene.Doors.Configuration, () => new Dictionary<string, object>(), rockContext ).GetAwaiter().GetResult();
 
                     Assert.IsTrue( card.IsBot );
                     Assert.AreEqual( "{{ 'Lava' | Upcase }} news", card.BotDescription );
@@ -918,7 +918,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 using ( var rockContext = new RockContext() )
                 {
                     var viewer = new PersonService( rockContext ).Get( viewerId );
-                    return ChatDoorHelper.GetProfileDetails( viewer, Doors.Alias( bot.PersonId ), Doors.Configuration, () => new Dictionary<string, object>(), rockContext );
+                    return ChatDoorHelper.GetProfileDetailsAsync( viewer, Doors.Alias( bot.PersonId ), Doors.Configuration, () => new Dictionary<string, object>(), rockContext ).GetAwaiter().GetResult();
                 }
             }
 

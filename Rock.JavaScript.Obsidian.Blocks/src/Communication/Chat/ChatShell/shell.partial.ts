@@ -1230,8 +1230,7 @@ export function createChatShell(options: ShellOptions): ChatShell {
         announce: (text, politeness) => options.announce?.(text, politeness)
     });
     const profile = createProfile({ getPerson, getProfileDetails: options.getProfileDetails, notify: notice => options.notify?.(notice) });
-    const nameBadges = createNameBadges(tenantId, () => state.activeChannelId, () => channels.badges, call, profile.invalidateDetails,
-        alias => alias === personAliasGuid.toLowerCase() && prefs.state.isMeRead && !prefs.state.me.show_profile_details);
+    const nameBadges = createNameBadges(tenantId, () => state.activeChannelId, () => channels.badges, call, profile.invalidateDetails);
     const members = createMembers({
         call,
         refreshFacts: rooms.roomChanged,

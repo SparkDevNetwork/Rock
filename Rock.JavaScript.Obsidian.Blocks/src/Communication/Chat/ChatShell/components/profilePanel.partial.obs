@@ -96,6 +96,7 @@
                         <i class="chat-skeleton chat-pp-sk-ic"></i><i class="chat-skeleton chat-pp-sk-bar" :style="{ width }"></i>
                     </div>
                 </section>
+                <p v-else-if="isRockMissing" class="chat-pp-note">Couldn’t refresh profile details.</p>
                 <section v-else-if="rockDetails && (rockDetails.email || rockDetails.mobilePhone)" class="chat-pp-sec" data-testid="profile-contact">
                     <h3 class="chat-pp-h">Contact</h3>
                     <a v-if="rockDetails.email"
@@ -601,6 +602,12 @@
     const isDetailsShown = computed((): boolean => props.person.details !== null);
 
     const isRockLoading = computed((): boolean => props.rock.kind === "loading");
+
+    /**
+     * Whether Rock's half could not be had, or not told whether it shows, of a person the platform
+     * says shows their details: said, or they would look to have no email or phone.
+     */
+    const isRockMissing = computed((): boolean => props.rock.kind === "failed" || (props.rock.kind === "answered" && props.rock.details.isCheckFailed));
 
     /** What Rock answered for a person it shows, or null where it has nothing to show. */
     const rockDetails = computed((): ChatProfileDetailsBag | null => props.rock.kind === "answered" && props.rock.details.isShown ? props.rock.details : null);

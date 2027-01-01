@@ -150,6 +150,11 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 var unknown = app.Post( ada, "profile-details", new { body.CallerPersonAliasGuid, PersonAliasGuid = Guid.NewGuid() } );
                 Assert.IsTrue( JToken.DeepEquals( hidden, unknown ) );
 
+                Assert.AreEqual( false, ( bool? ) hidden["isCheckFailed"] );
+                scene.Platform.IsShowsDetailsFailing = true;
+                Assert.AreEqual( true, ( bool? ) app.Post( ada, "profile-details", body )["isCheckFailed"], "the app can say that it could not tell" );
+                scene.Platform.IsShowsDetailsFailing = false;
+
                 scene.Configuration.ViewProfileAddress = "https://example.org/p/{PersonId}";
                 scene.Fixture.StoreConfiguration( scene.Configuration );
                 var elsewhere = app.Post( ada, "profile-details", body );
@@ -830,7 +835,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Session
                 };
 
                 bool MayManage( Guid? owner ) => ( ( ChatMemberRightsBag ) block.GetMemberRights( room, owner ).Content ).CanManageMembers;
-                bool IsShown( Guid? owner ) => ( ( ChatProfileDetailsBag ) block.GetProfileDetails( target, owner ).Content ).IsShown;
+                bool IsShown( Guid? owner ) => ( ( ChatProfileDetailsBag ) block.GetProfileDetails( target, owner ).GetAwaiter().GetResult().Content ).IsShown;
 
                 foreach ( var owner in new Guid?[] { scene.Alias( ann ), Guid.Empty, null } )
                 {

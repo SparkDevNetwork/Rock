@@ -33,6 +33,7 @@ using Newtonsoft.Json.Linq;
 
 using Rock.Communication.Chat.Platform.Configuration;
 using Rock.Communication.Chat.Platform.Session;
+using Rock.Communication.Chat.Platform.Sync;
 using Rock.Configuration;
 using Rock.Logging;
 using Rock.Model;
@@ -84,6 +85,9 @@ namespace Rock.Communication.Chat.Platform.Ai
         private readonly HttpClient _httpClient;
 
         private readonly ConcurrentDictionary<string, PersonToken> _tokens = new ConcurrentDictionary<string, PersonToken>();
+
+        // When each reason a function failed was last logged. Functions and reasons are few.
+        private readonly ConcurrentDictionary<string, DateTime> _failuresLoggedAt = new ConcurrentDictionary<string, DateTime>();
 
         #endregion Fields
 
@@ -140,13 +144,41 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <param name="arguments">Its arguments by name.</param>
         /// <param name="cancellationToken">Ends the call early.</param>
         /// <param name="isRepeatable">Whether the same call may be sent again when no answer arrives.</param>
+        /// <param name="isAnswerExpected">
+        /// Whether the caller can use nothing but an answer, and its token is only a time limit. A
+        /// refusal and an early end are then failures, and logged. Otherwise a refusal is an answer to
+        /// pass on, an early end may be the person's own doing, and only no answer is logged.
+        /// </param>
         /// <returns>The answer, or the code and sentence of the refusal. Never null.</returns>
-        internal async Task<ChatPersonAnswer> CallAsync( Person person, string functionName, JObject arguments, CancellationToken cancellationToken, bool isRepeatable = true )
+        internal async Task<ChatPersonAnswer> CallAsync( Person person, string functionName, JObject arguments, CancellationToken cancellationToken, bool isRepeatable = true, bool isAnswerExpected = false )
+        {
+            try
+            {
+                var answer = await AskAsync( person, functionName, arguments, cancellationToken, isRepeatable ).ConfigureAwait( false );
+                if ( answer.Code == UnavailableCode || ( isAnswerExpected && !answer.IsOk ) )
+                {
+                    LogFailure( functionName, answer.Failure );
+                }
+
+                return answer;
+            }
+            catch ( OperationCanceledException ) when ( isAnswerExpected )
+            {
+                LogFailure( functionName, "the time for it ran out" );
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Signs the person in where needed and asks. What went wrong is in the answer, for
+        /// <see cref="CallAsync"/> to log once for the whole call.
+        /// </summary>
+        private async Task<ChatPersonAnswer> AskAsync( Person person, string functionName, JObject arguments, CancellationToken cancellationToken, bool isRepeatable )
         {
             var configuration = ReadConfiguration();
             if ( person?.PrimaryAliasGuid == null || configuration?.IsOpenToPeople != true )
             {
-                return Refuse( SessionRefusedCode );
+                return Refuse( SessionRefusedCode, "chat is not open to them" );
             }
 
             var token = TokenFor( person, configuration );
@@ -164,7 +196,7 @@ namespace Rock.Communication.Chat.Platform.Ai
                 }
 
                 var accessToken = token.Value;
-                var answer = await SendAsync( () => BuildRequest( configuration, "/rest/v1/rpc/" + functionName, accessToken, body ), isRepeatable, functionName, cancellationToken ).ConfigureAwait( false );
+                var answer = await SendAsync( () => BuildRequest( configuration, "/rest/v1/rpc/" + functionName, accessToken, body ), isRepeatable, cancellationToken ).ConfigureAwait( false );
 
                 if ( answer.StatusCode != ( int ) HttpStatusCode.Unauthorized || refusedToken != null )
                 {
@@ -195,16 +227,16 @@ namespace Rock.Communication.Chat.Platform.Ai
                 var minted = SignToken( person, configuration );
                 if ( minted?.ChurchToken.IsNullOrWhiteSpace() != false )
                 {
-                    return Refuse( SessionRefusedCode );
+                    return Refuse( SessionRefusedCode, "chat is not open to them" );
                 }
 
                 // No body: one would ask for or report who is online.
-                var answer = await SendAsync( () => BuildRequest( configuration, "/functions/v1/token-exchange", minted.ChurchToken, null ), true, "token-exchange", cancellationToken ).ConfigureAwait( false );
+                var answer = await SendAsync( () => BuildRequest( configuration, "/functions/v1/token-exchange", minted.ChurchToken, null ), true, cancellationToken ).ConfigureAwait( false );
 
                 var accessToken = ( string ) ( answer.Value as JObject )?["access_token"];
                 if ( !answer.IsOk || accessToken.IsNullOrWhiteSpace() )
                 {
-                    return Refuse( UnavailableCode );
+                    return Refuse( UnavailableCode, "signing in, " + ( answer.Failure ?? "no token came" ) );
                 }
 
                 token.ExpiresAtUtc = Clock().AddSeconds( ( int? ) answer.Value["expires_in"] ?? 0 );
@@ -244,13 +276,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// <summary>
         /// Sends a request, once more when no answer arrived and it may be repeated.
         /// </summary>
-        private async Task<ChatPersonAnswer> SendAsync( Func<HttpRequestMessage> buildRequest, bool isRepeatable, string name, CancellationToken cancellationToken )
+        private async Task<ChatPersonAnswer> SendAsync( Func<HttpRequestMessage> buildRequest, bool isRepeatable, CancellationToken cancellationToken )
         {
             for ( var attempt = 1; ; attempt++ )
             {
                 var isLast = attempt == 2 || !isRepeatable;
                 var delay = RetryDelay;
-                string failure;
 
                 try
                 {
@@ -264,17 +295,10 @@ namespace Rock.Communication.Chat.Platform.Ai
                         }
 
                         delay = RetryAfter( response ) ?? delay;
-                        failure = "HTTP " + answer.StatusCode;
 
-                        // Neither is cured by asking the same again.
-                        if ( answer.StatusCode < 500 )
+                        // One below 500 is not cured by asking the same again.
+                        if ( isLast || answer.StatusCode < 500 )
                         {
-                            isLast = true;
-                        }
-
-                        if ( isLast )
-                        {
-                            LogFailure( name, failure );
                             return answer;
                         }
                     }
@@ -284,12 +308,10 @@ namespace Rock.Communication.Chat.Platform.Ai
                     // A call ended early is told as that, whatever broke at the same moment.
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    // The kind of failure only: a message can carry the address and what was sent.
-                    failure = exception.GetType().Name;
                     if ( isLast )
                     {
-                        LogFailure( name, failure );
-                        return Refuse( UnavailableCode );
+                        // The kind of failure only: a message can carry the address and what was sent.
+                        return Refuse( UnavailableCode, exception.GetType().Name );
                     }
                 }
 
@@ -310,7 +332,7 @@ namespace Rock.Communication.Chat.Platform.Ai
             {
                 return value != null || content.IsNullOrWhiteSpace()
                     ? new ChatPersonAnswer { Code = ChatPersonAnswer.OkCode, StatusCode = statusCode, Value = value }
-                    : Refuse( UnavailableCode, statusCode );
+                    : Refuse( UnavailableCode, "HTTP " + statusCode, statusCode );
             }
 
             // The data API sends the code as the message and the sentence as the hint; a function
@@ -321,12 +343,13 @@ namespace Rock.Communication.Chat.Platform.Ai
             // The platform's own "try again" is an answer that never came, as a proxy's 503 is.
             if ( code == null || !PlatformCode.IsMatch( code ) || statusCode >= 500 )
             {
-                return Refuse( UnavailableCode, statusCode );
+                return Refuse( UnavailableCode, "HTTP " + statusCode, statusCode );
             }
 
             return new ChatPersonAnswer
             {
                 Code = code,
+                Failure = "HTTP " + statusCode + " " + code,
                 Message = Text( error["hint"] ),
                 StatusCode = statusCode,
                 WaitSeconds = int.TryParse( Text( error["details"] ), NumberStyles.None, CultureInfo.InvariantCulture, out var seconds ) ? seconds : ( int? ) null
@@ -388,16 +411,33 @@ namespace Rock.Communication.Chat.Platform.Ai
             }
         }
 
-        private static void LogFailure( string name, string failure )
+        /// <summary>
+        /// Logs why a call came to nothing, each reason at most once a minute, since everybody's call
+        /// fails the same way while the platform is down.
+        /// </summary>
+        /// <param name="functionName">The platform function.</param>
+        /// <param name="failure">The kind of failure: never a token, a person or what was sent.</param>
+        private void LogFailure( string functionName, string failure )
         {
-            RockLogger.LoggerFactory.CreateLogger<ChatPersonClient>().LogWarning( "The chat platform gave no answer to {Function}, asked as a person: {Failure}.", name, failure );
+            var now = Clock();
+            var key = functionName + "|" + failure;
+
+            var isDue = _failuresLoggedAt.TryGetValue( key, out var last )
+                ? now - last >= ChatPlatformSyncHelper.FailureLogInterval && _failuresLoggedAt.TryUpdate( key, now, last )
+                : _failuresLoggedAt.TryAdd( key, now );
+
+            if ( isDue )
+            {
+                RockLogger.LoggerFactory.CreateLogger<ChatPersonClient>().LogWarning( "The chat platform did not answer {Function}, asked as a person: {Failure}.", functionName, failure );
+            }
         }
 
-        private static ChatPersonAnswer Refuse( string code, int statusCode = 0 )
+        private static ChatPersonAnswer Refuse( string code, string failure, int statusCode = 0 )
         {
             return new ChatPersonAnswer
             {
                 Code = code,
+                Failure = failure,
                 StatusCode = statusCode,
                 Message = code == SessionRefusedCode ? "Chat is not available to you right now." : "Chat could not be reached. Try again in a minute."
             };
@@ -441,6 +481,12 @@ namespace Rock.Communication.Chat.Platform.Ai
         /// Gets or sets the refusal's sentence.
         /// </summary>
         public string Message { get; set; }
+
+        /// <summary>
+        /// Gets or sets the kind of failure for Rock's log, or null where the platform did what was
+        /// asked.
+        /// </summary>
+        public string Failure { get; set; }
 
         /// <summary>
         /// Gets or sets the answer, or null where it was refused.

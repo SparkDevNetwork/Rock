@@ -41,7 +41,7 @@
                         <SettingGroup class="chat-welcome-box">
                             <SettingSwitch name="profile_details"
                                            :title="meTitles.profile_details"
-                                           description="Your email, mobile phone and badges on your card"
+                                           description="Your email and mobile phone on your card"
                                            :isOn="switches.show_profile_details"
                                            :note="notes.profile_details ?? null"
                                            @toggle="emit('toggle', 'profile_details', $event)" />

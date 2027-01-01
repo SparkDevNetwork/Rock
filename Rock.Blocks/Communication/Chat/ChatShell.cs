@@ -412,14 +412,14 @@ namespace Rock.Blocks.Communication.Chat
 
         /// <summary>
         /// Reads what Rock adds to a person's profile card as it opens: their email, mobile phone
-        /// and the church's template, when they show their public profile details, and the link
+        /// and the church's template, when they show this viewer their public profile details, and the link
         /// View Profile opens where the viewer may open it.
         /// </summary>
         /// <param name="personAliasGuid">The person on the card, by any of their aliases.</param>
         /// <param name="callerPersonAliasGuid">The person this chat page opened for.</param>
         /// <returns>The details, or an empty answer where chat would not show them or someone else has signed in since.</returns>
         [BlockAction]
-        public BlockActionResult GetProfileDetails( Guid personAliasGuid, Guid? callerPersonAliasGuid = null )
+        public async Task<BlockActionResult> GetProfileDetails( Guid personAliasGuid, Guid? callerPersonAliasGuid = null )
         {
             var person = GetChatPerson();
             if ( ChatDoorHelper.IsSomeoneElse( person, callerPersonAliasGuid, RockContext ) )
@@ -429,7 +429,7 @@ namespace Rock.Blocks.Communication.Chat
 
             // The template sees the page's own merge fields for the person looking, made only
             // when a template will run.
-            return ActionOk( ChatDoorHelper.GetProfileDetails( person, personAliasGuid, ChatPlatformConfigurationService.Read(), () => RequestContext.GetCommonMergeFields( person ), RockContext ) );
+            return ActionOk( await ChatDoorHelper.GetProfileDetailsAsync( person, personAliasGuid, ChatPlatformConfigurationService.Read(), () => RequestContext.GetCommonMergeFields( person ), RockContext ) );
         }
 
         /// <summary>

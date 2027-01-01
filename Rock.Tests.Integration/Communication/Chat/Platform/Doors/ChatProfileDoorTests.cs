@@ -70,7 +70,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 using ( ChatSyncProjectionFixture.InsideRequest() )
                 using ( var rockContext = new RockContext() )
                 {
-                    AssertNothingShown( ChatDoorHelper.GetProfileDetails( null, scene.Alias( target ), scene.Configuration, null, rockContext ) );
+                    AssertNothingShown( ChatDoorHelper.GetProfileDetailsAsync( null, scene.Alias( target ), scene.Configuration, null, rockContext ).GetAwaiter().GetResult() );
                 }
             }
         }
@@ -102,6 +102,64 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 SetProfilePublic( target, false );
 
                 AssertNothingShown( Details( scene, viewer, scene.Alias( target ) ) );
+            }
+        }
+
+        [TestMethod]
+        public void SomebodyThePersonBlockedGetsTheCardOfDetailsTurnedOff()
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var viewer = scene.AddChatPerson( "Viewer" );
+                var other = scene.AddChatPerson( "Other" );
+                var target = AddReachablePerson( scene, "Target" );
+                GiveContactDetails( viewer );
+                MakeRockAdministrator( scene, viewer );
+                scene.Configuration.ProfileCardLavaTemplate = "<p>{{ Person.Email }}</p>";
+
+                SetProfilePublic( target, false );
+                var off = Details( scene, viewer, scene.Alias( target ) ).ToJson();
+                Assert.AreEqual( 1, scene.Platform.ShowsDetailsCalls.Count, "asked with the setting off too, so neither answer comes sooner" );
+
+                SetProfilePublic( target, true );
+                StringAssert.Contains( Details( scene, viewer, scene.Alias( target ) ).LavaHtml, "target@example.org" );
+
+                scene.Platform.Blocks.Add( (scene.Alias( target ), scene.Alias( viewer )) );
+                var blocked = Details( scene, viewer, scene.Alias( target ) );
+
+                Assert.AreEqual( off, blocked.ToJson() );
+                Assert.IsFalse( blocked.IsShown );
+                Assert.IsFalse( blocked.IsCheckFailed );
+                Assert.AreEqual( ProfileUrlOf( target ), blocked.PersonProfileUrl, "staff may open the person's record in Rock as before" );
+                Assert.AreEqual( (scene.Alias( viewer ), scene.Alias( target )), scene.Platform.ShowsDetailsCalls.Last(), "asked as the person looking" );
+
+                Assert.IsTrue( Details( scene, other, scene.Alias( target ) ).IsShown, "anybody else" );
+                Assert.IsTrue( Details( scene, target, scene.Alias( viewer ) ).IsShown, "the one who blocked still sees the other's" );
+            }
+        }
+
+        [TestMethod]
+        [DataRow( false, DisplayName = "It answers that it is down" )]
+        [DataRow( true, DisplayName = "It does not answer in time" )]
+        public void WhereThePlatformGivesNoAnswerTheCardSaysSoAlikeForEverybody( bool isSilent )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var viewer = scene.AddChatPerson( "Viewer" );
+                var target = AddReachablePerson( scene, "Target" );
+                Assert.IsFalse( Details( scene, viewer, scene.Alias( target ) ).IsCheckFailed );
+
+                scene.Platform.IsShowsDetailsFailing = !isSilent;
+                scene.Platform.IsShowsDetailsSilent = isSilent;
+                var shown = Details( scene, viewer, scene.Alias( target ) );
+                AssertNothingShown( shown );
+                Assert.IsTrue( shown.IsCheckFailed );
+
+                scene.Platform.Blocks.Add( (scene.Alias( target ), scene.Alias( viewer )) );
+                Assert.AreEqual( shown.ToJson(), Details( scene, viewer, scene.Alias( target ) ).ToJson(), "a block" );
+
+                SetProfilePublic( target, false );
+                Assert.AreEqual( shown.ToJson(), Details( scene, viewer, scene.Alias( target ) ).ToJson(), "details off" );
             }
         }
 
@@ -686,7 +744,7 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                 var viewer = new PersonService( rockContext ).Get( viewerId );
                 scene.Configuration.ViewProfileAddress = viewProfileAddress;
 
-                return ChatDoorHelper.GetProfileDetails( viewer, personAliasGuid, scene.Configuration, mergeFields ?? ( () => LavaHelper.GetCommonMergeFields( null, viewer ) ), rockContext );
+                return ChatDoorHelper.GetProfileDetailsAsync( viewer, personAliasGuid, scene.Configuration, mergeFields ?? ( () => LavaHelper.GetCommonMergeFields( null, viewer ) ), rockContext ).GetAwaiter().GetResult();
             }
         }
 

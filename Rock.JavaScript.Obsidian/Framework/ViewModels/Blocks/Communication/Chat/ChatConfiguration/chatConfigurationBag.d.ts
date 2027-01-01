@@ -28,7 +28,7 @@ import { ListItemBag } from "@Obsidian/ViewModels/Utility/listItemBag";
 /** The organization's chat settings as the configuration screen sees them. */
 export type ChatConfigurationBag = {
     /**
-     * Gets or sets whether public profile details, email, mobile phone, badges and the
+     * Gets or sets whether public profile details, email, mobile phone and the
      * profile card template, are visible by default.
      */
     areChatProfilesVisible: boolean;

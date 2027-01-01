@@ -60,6 +60,8 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
 
         internal const string RoomPath = "/rest/v1/rpc/chat_get_channel";
 
+        internal const string ShowsDetailsPath = "/rest/v1/rpc/chat_shows_details";
+
         internal const string BotCallPrefix = "/rest/v1/rpc/chat_bot_";
 
         internal const string ErasePersonPath = "/rest/v1/rpc/chat_erase_person";
@@ -739,6 +741,27 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         public bool IsRoomFailing { get; set; }
 
         /// <summary>
+        /// Who blocked whom, by the aliases Rock asks with; the platform shows the second nothing of
+        /// the first's profile details.
+        /// </summary>
+        public HashSet<(Guid Blocker, Guid Blocked)> Blocks { get; } = new HashSet<(Guid Blocker, Guid Blocked)>();
+
+        /// <summary>
+        /// Whether the platform gives no answer to whether somebody shows their profile details.
+        /// </summary>
+        public bool IsShowsDetailsFailing { get; set; }
+
+        /// <summary>
+        /// Whether the platform leaves that question waiting until Rock gives up on it.
+        /// </summary>
+        public bool IsShowsDetailsSilent { get; set; }
+
+        /// <summary>
+        /// Who asked whether whom shows them their profile details, in order.
+        /// </summary>
+        public ConcurrentQueue<(Guid Viewer, Guid Person)> ShowsDetailsCalls { get; } = new ConcurrentQueue<(Guid Viewer, Guid Person)>();
+
+        /// <summary>
         /// Each whole list of people kept out of chat that Rock has sent, in order.
         /// </summary>
         public ConcurrentQueue<List<Guid>> KeptOut { get; } = new ConcurrentQueue<List<Guid>>();
@@ -976,6 +999,21 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
                         ["can_post_reason"] = PostingRefusal?.Sentence,
                         ["people"] = new Newtonsoft.Json.Linq.JArray( HeldIn( room ).Where( g => g != reader ).Select( g => new Newtonsoft.Json.Linq.JObject { ["person_alias_guid"] = g } ) )
                     }.ToString( Newtonsoft.Json.Formatting.None ) );
+            }
+
+            if ( path == ChatDoorScene.ShowsDetailsPath )
+            {
+                var person = ( Guid ) Newtonsoft.Json.Linq.JObject.Parse( await request.Content.ReadAsStringAsync() )["p_person_alias_guid"];
+                var viewer = Guid.Parse( request.Headers.Authorization.Parameter );
+                ShowsDetailsCalls.Enqueue( (viewer, person) );
+                if ( IsShowsDetailsSilent )
+                {
+                    await Task.Delay( Timeout.Infinite, cancellationToken );
+                }
+
+                return IsShowsDetailsFailing
+                    ? new HttpResponseMessage( HttpStatusCode.ServiceUnavailable ) { Content = new StringContent( string.Empty ) }
+                    : Answer( new Newtonsoft.Json.Linq.JObject { ["shows_details"] = !Blocks.Contains( (person, viewer) ) }.ToString( Newtonsoft.Json.Formatting.None ) );
             }
 
             if ( path == ChatDoorScene.ErasedPeoplePath )

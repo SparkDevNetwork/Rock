@@ -297,16 +297,18 @@ describe("the campus line", () => {
 });
 
 describe("the look", () => {
-    test("shows every known badge in church order, only for people showing their details", async () => {
+    test("shows every known badge in church order, whether or not the person shows their details", async () => {
         const badges = Array.from({ length: 6 }, (_, i) => ({
             badge_key: String(i), name: "Badge " + i, sort_order: i, icon_css: null, bg_color: null, fg_color: null
         }));
         const details = { badge_keys: badges.map(b => b.badge_key).reverse().concat("retired") };
         const w = mountCard(profile({ details }), { badges });
         expect(w.findAll("[data-testid='profile-badge']").map(b => b.text())).toEqual(badges.map(b => b.name));
-        await w.setProps({ person: profile({ details: null }) });
+        await w.setProps({ person: profile({ ...details, details: null }) });
+        expect(w.findAll("[data-testid='profile-badge']").map(b => b.text())).toEqual(badges.map(b => b.name));
+        await w.setProps({ person: profile({ badge_keys: [], details: null }) });
         expect(w.find("[data-testid='profile-badges']").exists()).toBe(false);
-        await w.setProps({ person: profile({ details, is_bot: true }) });
+        await w.setProps({ person: profile({ ...details, details, is_bot: true }) });
         expect(w.find("[data-testid='profile-badges']").exists()).toBe(false);
     });
 
