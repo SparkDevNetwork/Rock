@@ -2012,7 +2012,7 @@ describe("a message that failed in the person's other tab", () => {
     afterEach(() => setTab("visible"));
 
     /** The feed over a real sender and real timelines, whose sends wait for the test's answer. */
-    async function opened(): Promise<{ wrapper: VueWrapper, sender: ReturnType<typeof createSender>, arrive: (id: number) => void, fail: () => void, scroller: () => HTMLElement, lineBefore: () => string | undefined }> {
+    async function opened(): Promise<{ wrapper: VueWrapper, sender: ReturnType<typeof createSender>, arrive: (id: number) => void, fail: (code?: string) => void, scroller: () => HTMLElement, lineBefore: () => string | undefined }> {
         const motion = createMessageMotion();
         const timelines = createTimelines({
             motion,
@@ -2021,9 +2021,9 @@ describe("a message that failed in the person's other tab", () => {
             fetchPage: async () => ({ messages: [1, 2, 3].map(id => message(id, anna, at(11, id))), read_cursor: 3, unread_count: 0, first_unread_id: null, has_more: false })
         });
         await timelines.loadNewest("c1");
-        let fail: () => void = () => undefined;
+        let fail: (code: string) => void = () => undefined;
         const sender = createSender({
-            send: () => new Promise<SendResult>(resolve => fail = () => resolve({ ok: false, error: { code: "rpc.transport", severity: "failed" } })),
+            send: () => new Promise<SendResult>(resolve => fail = code => resolve({ ok: false, error: { code, severity: "failed" } })),
             timelines,
             personAliasGuid: me,
             newLocalId: () => "sent-here",
@@ -2038,7 +2038,7 @@ describe("a message that failed in the person's other tab", () => {
             wrapper,
             sender,
             arrive: id => timelines.applyEvent("c1", "message.created", message(id, anna, at(12, id))),
-            fail: () => fail(),
+            fail: (code = "rpc.transport") => fail(code),
             scroller: () => wrapper.get("[data-testid='message-feed']").element as HTMLElement,
             lineBefore: () => {
                 const line = wrapper.find("[data-testid='unread-divider']");
@@ -2090,6 +2090,55 @@ describe("a message that failed in the person's other tab", () => {
         await flushPromises();
         expect(room.wrapper.get("[data-testid='pending-row']").attributes("data-status")).toBe("failed");
         expect(room.scroller().scrollTop).toBe(200);
+    });
+
+    // The box says nothing of a message refused for good, and on a phone no list is on screen.
+    test("one sent here and refused for good is told where Jump to latest stands to a reader who scrolled up, until they reach it", async () => {
+        const room = await opened();
+        placeScroll(room.wrapper, 200);
+        void room.sender.send("c1", "Sent here");
+        await flushPromises();
+        placeScroll(room.wrapper, 200);
+        const jump = (): DOMWrapper<Element> => room.wrapper.get("[data-testid='jump-latest']");
+        expect(jump().text()).toBe("Jump to latest");
+
+        room.fail("rpc.bad_body");
+        await flushPromises();
+        expect(room.scroller().scrollTop).toBe(200);
+        expect(jump().classes()).toContain("is-on");
+        expect(jump().text()).toBe("Your message wasn't sent");
+
+        // news that lands meanwhile does not hide it
+        room.arrive(4);
+        await flushPromises();
+        expect(jump().text()).toBe("Your message wasn't sent");
+
+        placeScroll(room.wrapper, 1500);
+        await flushPromises();
+        placeScroll(room.wrapper, 200);
+        await flushPromises();
+        expect(jump().text()).toBe("Jump to latest");
+    });
+
+    test.each([
+        ["one that can still go, which the box speaks for", async (room: Awaited<ReturnType<typeof opened>>) => {
+            void room.sender.send("c1", "Sent here");
+            await flushPromises();
+            placeScroll(room.wrapper, 200);
+            room.fail();
+        }],
+        ["one refused in the other tab", async (room: Awaited<ReturnType<typeof opened>>) => {
+            room.sender.follow("c1", [{ ...saved, refusal: { code: "rpc.bad_body", severity: "failed" } }]);
+        }]
+    ])("Jump to latest keeps its words for %s", async (_, happen) => {
+        const room = await opened();
+        placeScroll(room.wrapper, 200);
+
+        await happen(room);
+        await flushPromises();
+
+        expect(room.wrapper.get("[data-testid='pending-row']").attributes("data-status")).toBe("failed");
+        expect(room.wrapper.get("[data-testid='jump-latest']").text()).toBe("Jump to latest");
     });
 
     test("a message sent as the last one lands takes the reader to it, though as many wait as before", async () => {

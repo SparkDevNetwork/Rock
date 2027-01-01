@@ -481,6 +481,7 @@ describe("the words", () => {
         expect(jumpLabel(1)).toBe("1 new message");
         expect(jumpLabel(3)).toBe("3 new messages");
         expect(jumpLabel(150)).toBe("99+ new messages");
+        expect(jumpLabel(3, true)).toBe("Your message wasn't sent");
     });
 });
 

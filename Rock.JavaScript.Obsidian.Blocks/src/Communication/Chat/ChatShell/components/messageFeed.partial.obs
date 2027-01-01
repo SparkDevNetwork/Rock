@@ -217,12 +217,12 @@
         <!-- Always drawn, so it fades out the way it came in; out of reach while it is off. -->
         <button type="button"
                 class="chat-jump"
-                :class="{ 'is-on': isJumpShown, 'has-count': jumpCount > 0 }"
+                :class="{ 'is-on': isJumpShown, 'has-count': jump.count > 0 || jump.isRefused }"
                 data-testid="jump-latest"
                 :aria-hidden="isJumpShown ? undefined : 'true'"
                 :inert="!isJumpShown || undefined"
                 @click="onJump">
-            <Icon name="arrow-down" size="sm" />{{ jumpLabel(jumpCount) }}
+            <Icon name="arrow-down" size="sm" />{{ jumpLabel(jump.count, jump.isRefused) }}
         </button>
     </div>
 </template>
@@ -685,7 +685,7 @@
     import { ThreadPlace } from "../composables/useThreads.partial";
     import { ReactionHost } from "../composables/useReactions.partial";
     import { senderNamesOf } from "../heldMessage.partial";
-    import { isInConversation, useOwnSends, useSentHold, useSlowSend } from "../composables/useSend.partial";
+    import { isInConversation, isSaidOnRow, useOwnSends, useSentHold, useSlowSend } from "../composables/useSend.partial";
     import { FeedLayout, FeedLayoutResult, FeedSection, isOwnMessage, jumpLabel, layoutFeed, newMessagesText, newsPast, timeLabel, unreadStripText, useLayoutAgain, useToday } from "../feedLayout.partial";
     import { isReadByOwnLast } from "../stores/channelStore.partial";
     import { rowPeople } from "../ui/face.partial";
@@ -1148,6 +1148,12 @@
     /** The look the conversation's kind picks: a channel's flat rows, a direct message's bubbles. */
     const layout = computed((): FeedLayout => props.isChannel ? "community" : "conversational");
 
+    /** The person's sends from this page whose own row alone says why they were refused, which the box does not repeat. */
+    const ownRefused = computed((): string[] => channelPending.value.filter(row => row.status === "failed" && !row.isFromOtherTab && isSaidOnRow(row)).map(row => row.localId));
+
+    /** Those refused while the reader was scrolled up, out of their sight until they reach the newest end. */
+    const refusedBelow = ref<string[]>([]);
+
     /** How many messages arrived while the reader was scrolled up, for Jump to latest; one deleted since is not among them. */
     const newCount = computed((): number => newSinceId.value === null ? 0 : newsAfter(newSinceId.value).length);
 
@@ -1358,7 +1364,10 @@
         text: unreadSince.value ? unreadStripText(unread.value.unreadCount, unreadSince.value) : unreadCountText.value,
         isAbove: isDividerAbove.value
     }));
-    const jumpCount = whileShown(() => isJumpShown.value, () => newCount.value);
+    const jump = whileShown(() => isJumpShown.value, () => ({
+        count: newCount.value,
+        isRefused: ownRefused.value.some(localId => refusedBelow.value.includes(localId))
+    }));
 
     // #endregion Computed Values
 
@@ -1371,6 +1380,7 @@
         reader.read();
         if (isAtNewest.value && !props.feedWindow) {
             newSinceId.value = null;
+            refusedBelow.value = [];
         }
     }
 
@@ -1433,6 +1443,7 @@
 
         reader.glideToNewest();
         newSinceId.value = null;
+        refusedBelow.value = [];
         if (isFocused) {
             focusNewest();
         }
@@ -1880,12 +1891,19 @@
     // composer, which takes its height from the feed, and one refused for good draws its sentence on
     // the line under it. Either would leave the failed message under the feed's bottom fade, so a
     // reader at the newest message is kept there, at once, with no glide. One scrolled up stays
-    // where they are: the list and the box say that a message was not sent.
+    // where they are: the box says that a message was not sent, and for one refused for good, of
+    // which it says nothing, Jump to latest does.
     watch(() => channelPending.value.filter(row => row.status === "failed").length, async (failed, previous) => {
         if (failed > previous) {
             reader.read();
             await nextTick();
             reader.follow();
+        }
+    });
+    watch(ownRefused, (refused, previous) => {
+        reader.read();
+        if (!isAtNewest.value || props.feedWindow) {
+            refusedBelow.value.push(...refused.filter(localId => !previous.includes(localId)));
         }
     });
 

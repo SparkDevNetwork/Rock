@@ -544,13 +544,19 @@ export function unreadStripText(count: number, since: Date, locale?: string): st
 }
 
 /**
- * Jump to latest's words: the count of what arrived while the reader was scrolled up, if any.
+ * Jump to latest's words: what stands below a reader who is scrolled up. Their own message refused
+ * for good comes first, since nothing else on a phone says so; then the count of what arrived.
  *
  * @param newCount How many messages arrived meanwhile.
+ * @param isRefused Whether a message of theirs was refused for good meanwhile.
  *
- * @returns "Jump to latest" or "3 new messages".
+ * @returns "Jump to latest", "3 new messages" or "Your message wasn't sent".
  */
-export function jumpLabel(newCount: number): string {
+export function jumpLabel(newCount: number, isRefused = false): string {
+    if (isRefused) {
+        return "Your message wasn't sent";
+    }
+
     return newCount > 0 ? newMessagesText(newCount) : "Jump to latest";
 }
 
