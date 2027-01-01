@@ -205,7 +205,7 @@
                                     data-testid="sign-out-apps">
                             <Button size="sm"
                                     :busy="appSignOut === 'busy'"
-                                    aria-label="Sign out of every desktop app and browser"
+                                    aria-label="Sign out of Rock everywhere"
                                     data-testid="sign-out-ask"
                                     @click="askSignOut">Sign out</Button>
                         </SettingRow>
@@ -1006,8 +1006,8 @@
     /** Signed out, this app leaves chat for its own sign-in page. */
     function askSignOut(): void {
         ask({
-            title: "Sign out your desktop apps?",
-            body: "You'll be signed out of Rock everywhere: every desktop app, every browser, and this computer too.",
+            title: "Sign out of Rock everywhere?",
+            body: "You'll be signed out on every computer and phone, in your apps and your browsers, this computer too.",
             confirmLabel: "Sign out",
             onYes: () => emit("signOutApps")
         });

@@ -495,8 +495,8 @@ export function finalWords(sentence: string): FailureWords {
     return { alone: sentence, besideRetry: sentence, canRetry: false };
 }
 
-/** A sign-out of every desktop app that Rock did not confirm, as Settings and the chat under it both say it. */
-export const appSignOutFailed = "Couldn't sign out your desktop apps.";
+/** A sign-out of Rock everywhere that Rock did not confirm, as Settings and the chat under it both say it. */
+export const appSignOutFailed = "Couldn't sign you out of Rock everywhere.";
 
 /**
  * What a place says for its failure: its own words, as "Couldn't load files.", for a failure that
