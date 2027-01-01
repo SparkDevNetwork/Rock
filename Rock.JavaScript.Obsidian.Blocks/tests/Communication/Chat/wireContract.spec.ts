@@ -19,7 +19,7 @@ import { readFileSync } from "fs";
 import { resolve } from "path";
 import { aiSendArgs, aiSendCall } from "../../../src/Communication/Chat/ChatShell/aiCalls.partial";
 import { defaultLimits } from "../../../src/Communication/Chat/ChatShell/composables/useSession.partial";
-import { searchPageSize, searchQueryMin, searchWordsMax } from "../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
+import { searchPageSize, searchQueryMin } from "../../../src/Communication/Chat/ChatShell/composables/useSearch.partial";
 import { reportReasonWords } from "../../../src/Communication/Chat/ChatShell/composables/useReports.partial";
 
 /*
@@ -107,18 +107,18 @@ describe("chat wire contract", () => {
     });
 
     // Search's limits are checked in the field before asking, so the field's numbers are the
-    // platform's, read from the contract rather than trusted to stay in step by hand.
-    it("holds search's page size, fewest letters and most words at the contract's values", () => {
+    // platform's, read from the contract rather than trusted to stay in step by hand. How many words
+    // it takes is not among them: only the platform counts words, and its refusal says the number.
+    it("holds search's page size and fewest letters at the contract's values", () => {
         const contract = readContract();
 
         // a limit missing from both sides would otherwise compare equal
-        for (const key of ["search_page_size", "search_query_min", "search_words_max"]) {
+        for (const key of ["search_page_size", "search_query_min"]) {
             expect(contract.limits[key]).toEqual(expect.any(Number));
         }
-        expect({ searchPageSize, searchQueryMin, searchWordsMax }).toEqual({
+        expect({ searchPageSize, searchQueryMin }).toEqual({
             searchPageSize: contract.limits.search_page_size,
-            searchQueryMin: contract.limits.search_query_min,
-            searchWordsMax: contract.limits.search_words_max
+            searchQueryMin: contract.limits.search_query_min
         });
     });
 

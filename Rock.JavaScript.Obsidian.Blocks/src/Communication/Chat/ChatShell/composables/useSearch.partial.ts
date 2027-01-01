@@ -39,7 +39,7 @@
 // A new file joins the top. Message results keep their order as their words change, and
 // when the message is withdrawn its files leave the list too.
 import { reactive } from "vue";
-import { isConnectionCause } from "../errors.partial";
+import { isConnectionCause, messageForError } from "../errors.partial";
 import { MessageRevisions } from "../revisions.partial";
 import { MessageMask, maskHeld } from "../heldMessage.partial";
 import { CallResult } from "../platformCall.partial";
@@ -233,35 +233,6 @@ const fileNameMax = 200;
 
 /** The fewest characters the platform searches for (search_query_min). */
 export const searchQueryMin = 2;
-
-/** The most words the platform searches for at once (search_words_max). */
-export const searchWordsMax = 8;
-
-/** A run of letters and digits, with any further runs it is hyphenated to. */
-const wordPattern = /[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu;
-
-/**
- * How many words the platform counts in a query, so the field can say a query is too long before
- * asking. Its parser takes each run of letters and digits as a word, an excluded one included, a
- * hyphenated word as the whole and each part, and a standalone "or" as the operator between words.
- *
- * @param query The words typed.
- *
- * @returns The count.
- */
-export function searchWordCount(query: string): number {
-    let count = 0;
-    for (const [word] of query.matchAll(wordPattern)) {
-        if (word.toLowerCase() === "or") {
-            continue;
-        }
-
-        const parts = word.split("-").length;
-        count += parts > 1 ? parts + 1 : 1;
-    }
-
-    return count;
-}
 
 const dayMs = 86_400_000;
 
@@ -470,13 +441,6 @@ export function createSearch(dependencies: SearchDependencies): Search {
             return;
         }
 
-        // The platform refuses too many words with the refusal it gives excluded words alone, so
-        // the field says which before asking; the rows on screen stay with the ask that made them.
-        if (searchWordCount(query) > searchWordsMax) {
-            state.fieldNote = `Use ${searchWordsMax} words or fewer.`;
-            return;
-        }
-
         const thisAsk = ++generation;
         state.ranQuery = query;
         state.fieldNote = null;
@@ -495,11 +459,11 @@ export function createSearch(dependencies: SearchDependencies): Search {
 
         state.isLoading = false;
         if (!result.ok) {
-            // Past the word count above, excluded words alone are the only refusal a person can
-            // cause, and it is about the words, so the field says it; anything else is the list's,
-            // and the rows on screen stay with the ask that made them.
+            // The words are the one thing a person can get wrong, and only the platform's parser
+            // knows how many it takes a query for, so the field says the sentence it refused with;
+            // anything else is the list's, and the rows on screen stay with the ask that made them.
             if (result.error.code === "rpc.bad_request") {
-                state.fieldNote = "Add a word to look for.";
+                state.fieldNote = messageForError(result.error);
                 state.rows = [];
                 state.hasMore = false;
                 state.cursor = null;
