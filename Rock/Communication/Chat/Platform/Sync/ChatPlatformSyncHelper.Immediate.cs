@@ -816,22 +816,41 @@ namespace Rock.Communication.Chat.Platform.Sync
         private static bool IsArrival( IEntitySaveEntry entry, bool isMoved )
         {
             var member = ( GroupMember ) entry.Entity;
-            var isIn = entry.State != EntityContextState.Deleted
-                && member.GroupMemberStatus == GroupMemberStatus.Active && !member.IsArchived && !member.IsChatBanned;
+            var mayRead = entry.State != EntityContextState.Deleted
+                && MayReadNowOrOnceABanEnds( member.GroupMemberStatus == GroupMemberStatus.Active && !member.IsArchived, member.IsChatBanned, member.ChatBannedUntil.HasValue );
 
             // A group saved with its members has no id yet.
-            if ( !isIn || member.GroupId == 0 || !IsDirectMessage( member ) )
+            if ( !mayRead || member.GroupId == 0 || !IsDirectMessage( member ) )
             {
                 return false;
             }
 
-            var original = entry.OriginalValues;
+            if ( entry.State == EntityContextState.Added || isMoved )
+            {
+                return true;
+            }
 
-            return entry.State == EntityContextState.Added
-                || isMoved
-                || ( original.TryGetValue( nameof( GroupMember.GroupMemberStatus ), out var status ) && ( status as GroupMemberStatus? ) != GroupMemberStatus.Active )
-                || !IsUnchanged( original, nameof( GroupMember.IsArchived ), false )
-                || !IsUnchanged( original, nameof( GroupMember.IsChatBanned ), false );
+            // A value the entry does not carry is as it was.
+            var original = entry.OriginalValues;
+            var wasActive = !original.TryGetValue( nameof( GroupMember.GroupMemberStatus ), out var status ) || ( status as GroupMemberStatus? ) == GroupMemberStatus.Active;
+            var wasArchived = original.TryGetValue( nameof( GroupMember.IsArchived ), out var archived ) && ( archived as bool? ) == true;
+            var wasBanned = original.TryGetValue( nameof( GroupMember.IsChatBanned ), out var banned ) ? ( banned as bool? ) == true : member.IsChatBanned;
+            var hadBanEnd = original.TryGetValue( nameof( GroupMember.ChatBannedUntil ), out var until ) ? until != null : member.ChatBannedUntil.HasValue;
+
+            return !MayReadNowOrOnceABanEnds( wasActive && !wasArchived, wasBanned, hadBanEnd );
+        }
+
+        /// <summary>
+        /// Whether somebody may read a conversation now, or will once a ban ends. The clock lifts a ban
+        /// with an end and nothing is saved then, so whoever is under one counts as in from the start.
+        /// </summary>
+        /// <param name="isMember">Whether they are a live member of it.</param>
+        /// <param name="isBanned">Whether they are banned from it.</param>
+        /// <param name="hasBanEnd">Whether that ban has an end, passed or not.</param>
+        /// <returns>True where they may, or will with nothing more done.</returns>
+        private static bool MayReadNowOrOnceABanEnds( bool isMember, bool isBanned, bool hasBanEnd )
+        {
+            return isMember && ( !isBanned || hasBanEnd );
         }
 
         /// <summary>

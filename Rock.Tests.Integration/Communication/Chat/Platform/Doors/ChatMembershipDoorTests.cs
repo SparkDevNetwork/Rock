@@ -2160,6 +2160,76 @@ namespace Rock.Tests.Integration.Communication.Chat.Platform.Doors
         }
 
         /// <summary>
+        /// A room ban with an end lets its person in by the clock, where no save says so. So whoever
+        /// comes into a conversation under one is announced then, and whoever a ban is lifted from after
+        /// its end had been in all along. A ban without an end lets nobody in until it is changed.
+        /// </summary>
+        [TestMethod]
+        [DataRow( "added under a ban that ends", true )]
+        [DataRow( "added under a ban without an end", false )]
+        [DataRow( "a ban without an end given one", true )]
+        [DataRow( "a ban that has ended lifted", false )]
+        [DataRow( "a ban that is yet to end lifted", false )]
+        public void ABanThatEndsIsNoReasonToSayNothing( string how, bool isAnnounced )
+        {
+            using ( var scene = new ChatDoorScene() )
+            {
+                var (ada, cy, group) = ConversationOfThree( scene );
+                var person = how.StartsWith( "added" ) ? scene.AddChatPerson( "Dee" ) : cy;
+                var ends = RockDateTime.Now.AddHours( 1 );
+
+                void Change( Action<GroupMember> change )
+                {
+                    using ( var rockContext = new RockContext() )
+                    {
+                        change( new GroupMemberService( rockContext ).Queryable().Single( m => m.Group.Guid == group && m.PersonId == person ) );
+                        rockContext.SaveChanges();
+                    }
+
+                    scene.WaitForPushes();
+                }
+
+                if ( !how.StartsWith( "added" ) )
+                {
+                    Change( m =>
+                    {
+                        m.IsChatBanned = true;
+                        m.ChatBannedUntil = how == "a ban that has ended lifted" ? RockDateTime.Now.AddMinutes( -1 ) : how == "a ban that is yet to end lifted" ? ends : ( DateTime? ) null;
+                    } );
+                    Assert.AreEqual( 0, scene.Platform.Lines.Count, "the scene: a ban announces nobody" );
+                }
+
+                switch ( how )
+                {
+                    case "added under a ban that ends":
+                    case "added under a ban without an end":
+                        scene.Fixture.AddMember( group, person, m =>
+                        {
+                            m.IsChatBanned = true;
+                            m.ChatBannedUntil = how == "added under a ban that ends" ? ends : ( DateTime? ) null;
+                        } );
+                        break;
+
+                    case "a ban without an end given one":
+                        Change( m => m.ChatBannedUntil = ends );
+                        break;
+
+                    default:
+                        Change( m =>
+                        {
+                            m.IsChatBanned = false;
+                            m.ChatBannedUntil = null;
+                        } );
+                        break;
+                }
+
+                scene.WaitForPushes();
+                SpinWait.SpinUntil( () => scene.Platform.Lines.Any(), isAnnounced ? ChatDoorScene.PushWait : TimeSpan.FromSeconds( 1 ) );
+                CollectionAssert.AreEqual( isAnnounced ? new[] { scene.Name( person ) + " was added." } : new string[0], scene.Platform.Lines.Select( l => l.Body ).ToArray() );
+            }
+        }
+
+        /// <summary>
         /// Chat's own additions name who added whom, and that line stays the only one.
         /// </summary>
         [TestMethod]

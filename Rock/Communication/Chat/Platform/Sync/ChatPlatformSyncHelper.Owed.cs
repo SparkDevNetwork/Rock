@@ -955,7 +955,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         /// <summary>
         /// Notes whether the platform has let somebody in, which it has where a push it took states their
-        /// membership without a ban, and reads their name.
+        /// membership without a ban, or with one that ends, and reads their name.
         /// </summary>
         /// <param name="arrival">Who came in.</param>
         /// <param name="taken">The pushes the platform took.</param>
@@ -973,7 +973,7 @@ namespace Rock.Communication.Chat.Platform.Sync
                 arrival.IsIn = arrival.IsIn || taken.Any( push => SectionRows( push.Body, contract, "members", "chat_channel_members", out var column )
                     .Any( row => GuidAt( row, column["channel_id"] ) == arrival.ChannelGuid
                         && GuidAt( row, column["person_alias_guid"] ) == aliasGuid
-                        && !FlagAt( row, column["is_banned"] ) ) );
+                        && MayReadNowOrOnceABanEnds( true, FlagAt( row, column["is_banned"] ), ( ( string ) row[column["ban_expires_at"]] ).IsNotNullOrWhiteSpace() ) ) );
 
                 return new PersonAliasService( rockContext ).Queryable().Where( a => a.Guid == aliasGuid ).Select( a => a.Person ).FirstOrDefault()?.FullName;
             }
