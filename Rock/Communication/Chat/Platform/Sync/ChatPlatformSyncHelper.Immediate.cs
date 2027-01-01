@@ -71,7 +71,7 @@ namespace Rock.Communication.Chat.Platform.Sync
 
         // So a platform that is down for an hour leaves a handful of rows in the exception log
         // rather than one for every save in that hour. An estimate.
-        private static readonly TimeSpan FailureLogInterval = TimeSpan.FromMinutes( 1 );
+        internal static readonly TimeSpan FailureLogInterval = TimeSpan.FromMinutes( 1 );
 
         // Chat People is added by a startup fix, so a save made before it ran must not hide it for
         // good. An estimate: often enough that the group is found soon after the fix, rarely enough

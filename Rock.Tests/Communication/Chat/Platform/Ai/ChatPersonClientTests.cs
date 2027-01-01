@@ -246,30 +246,161 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         }
 
         /// <summary>
-        /// The caller's own limit ran out, which its screen can say but only the log explains.
+        /// Whatever keeps a card from its answer, its screen can only say that there is none, so the
+        /// log explains it: once, and with nothing of the person in it.
         /// </summary>
         [TestMethod]
-        public async Task ACallEndedBeforeItsAnswer_IsLoggedByItsName()
+        [DataRow( "the question is never answered", "time" )]
+        [DataRow( "the question answers 503", "HTTP 503" )]
+        [DataRow( "the question is refused by a code", "authz.not_live_person" )]
+        [DataRow( "the question breaks off", "HttpRequestException" )]
+        [DataRow( "the sign-in is never answered", "time" )]
+        [DataRow( "the sign-in asks for a longer wait than there is", "time" )]
+        [DataRow( "the sign-in is busy twice", "signing in, HTTP 503" )]
+        [DataRow( "the sign-in is refused", "signing in, HTTP 401" )]
+        [DataRow( "the sign-in brings no token", "signing in, no token came" )]
+        [DataRow( "a second token is refused too", "HTTP 401" )]
+        [DataRow( "chat is closed to the person", "not open" )]
+        public async Task AnAnswerThatNeverCame_IsLoggedOnce( string cause, string reason )
         {
-            var lines = new List<string>();
-            var rockLogger = RockLogger.LoggerFactory;
-            SetRockLogger( new RecordingLoggerFactory( lines ) );
+            const string Busy = "{\"error\":{\"code\":\"rpc.unavailable\"}}";
 
-            try
+            using ( var limit = new CancellationTokenSource() )
             {
-                using ( var limit = new CancellationTokenSource() )
+                switch ( cause )
                 {
-                    _script.Exchange( "t" ).EndBy( limit );
+                    case "the question is never answered":
+                        _script.Exchange( "person-token" ).EndBy( limit );
+                        break;
+                    case "the question answers 503":
+                        _script.Exchange( "person-token" ).Refuse( HttpStatusCode.ServiceUnavailable, "{}" );
+                        break;
+                    case "the question is refused by a code":
+                        _script.Exchange( "person-token" ).Refuse( HttpStatusCode.Forbidden, "{\"code\":\"42501\",\"message\":\"authz.not_live_person\",\"hint\":\"private words\"}" );
+                        break;
+                    case "the question breaks off":
+                        _script.Exchange( "person-token" ).Throw();
+                        break;
+                    case "the sign-in is never answered":
+                        _script.EndBy( limit );
+                        break;
+                    case "the sign-in asks for a longer wait than there is":
+                        _script.Refuse( HttpStatusCode.ServiceUnavailable, Busy, TimeSpan.FromSeconds( 3 ) );
+                        _client.Wait = ( duration, token ) =>
+                        {
+                            limit.Cancel();
+                            return Task.FromCanceled( token );
+                        };
+                        break;
+                    case "the sign-in is busy twice":
+                        _script.Refuse( HttpStatusCode.ServiceUnavailable, Busy ).Refuse( HttpStatusCode.ServiceUnavailable, Busy );
+                        break;
+                    case "the sign-in is refused":
+                        _script.Refuse( HttpStatusCode.Unauthorized, "{\"error\":{\"code\":\"auth.invalid_token\",\"message\":\"private words\"}}" );
+                        break;
+                    case "the sign-in brings no token":
+                        _script.Answer( "{}" );
+                        break;
+                    case "a second token is refused too":
+                        _script.Exchange( "person-token" ).Refuse( HttpStatusCode.Unauthorized, "{}" ).Exchange( "person-token" ).Refuse( HttpStatusCode.Unauthorized, "{}" );
+                        break;
+                    default:
+                        ChatSessionFixture.AddBanListMember( _rockContext, ChatSessionFixture.PersonId );
+                        break;
+                }
 
-                    await Assert.ThrowsExactlyAsync<OperationCanceledException>( () => _client.CallAsync( ChatSessionFixture.Adult(), "chat_shows_details", new JObject(), limit.Token, false ) );
+                var line = ( await LinesOfAsync( () => AskForCardAsync( limit.Token ) ) ).Single();
+
+                StringAssert.Contains( line, "chat_shows_details" );
+                StringAssert.Contains( line, reason );
+                foreach ( var hidden in new[] { "person-token", "private words", ChatSessionFixture.Adult().PrimaryAliasGuid.ToString(), "eyJ" } )
+                {
+                    Assert.IsFalse( line.Contains( hidden ), line );
                 }
             }
-            finally
+        }
+
+        /// <summary>
+        /// A card whose time ends while another call of the same person is still signing in.
+        /// </summary>
+        [TestMethod]
+        public async Task ACardThatWaitsForAnothersSignIn_IsLoggedOnce()
+        {
+            var signingIn = new TaskCompletionSource<bool>();
+            _client.Wait = ( duration, token ) => signingIn.Task;
+            _script.Refuse( HttpStatusCode.ServiceUnavailable, "{}" ).Exchange( "t" ).Answer( "{}" );
+
+            using ( var limit = new CancellationTokenSource() )
             {
-                SetRockLogger( rockLogger );
+                var lines = await LinesOfAsync( async () =>
+                {
+                    var other = CallAsync();
+                    var card = AskForCardAsync( limit.Token );
+                    limit.Cancel();
+                    await card;
+                    signingIn.SetResult( true );
+                    Assert.IsTrue( ( await other ).IsOk );
+                } );
+
+                StringAssert.Contains( lines.Single(), "chat_shows_details" );
+            }
+        }
+
+        /// <summary>
+        /// A platform that is down fails everybody's card the same way.
+        /// </summary>
+        [TestMethod]
+        public async Task ThePlatformDownForEverybody_IsLoggedOnceAMinute()
+        {
+            _script.Exchange( "t" );
+            for ( var i = 0; i < 6; i++ )
+            {
+                _script.Refuse( HttpStatusCode.ServiceUnavailable, "{}" );
             }
 
-            StringAssert.Contains( lines.Single(), "chat_shows_details" );
+            var lines = await LinesOfAsync( async () =>
+            {
+                for ( var i = 0; i < 5; i++ )
+                {
+                    await AskForCardAsync( CancellationToken.None );
+                }
+
+                _now = _now.AddMinutes( 1 );
+                await AskForCardAsync( CancellationToken.None );
+            } );
+
+            Assert.AreEqual( 2, lines.Count );
+        }
+
+        /// <summary>
+        /// A person may stop their AI, and an AI is told a refusal: neither is a fault of the church's.
+        /// </summary>
+        [TestMethod]
+        public async Task ACallEndedByThePersonOrRefusedInWords_IsNotLogged()
+        {
+            using ( var stopped = new CancellationTokenSource() )
+            {
+                _script.Exchange( "t" ).Refuse( ( HttpStatusCode ) 429, "{\"message\":\"rpc.ai_too_many_calls\"}" ).EndBy( stopped );
+
+                var lines = await LinesOfAsync( async () =>
+                {
+                    await CallAsync();
+                    await Assert.ThrowsExactlyAsync<OperationCanceledException>( () => _client.CallAsync( ChatSessionFixture.Adult(), History, new JObject(), stopped.Token ) );
+                } );
+
+                Assert.AreEqual( 0, lines.Count, string.Join( " ", lines ) );
+            }
+        }
+
+        /// <summary>
+        /// A call that was answered in the end did not fail.
+        /// </summary>
+        [TestMethod]
+        public async Task ATokenReplacedOnTheWay_IsNotLogged()
+        {
+            _script.Exchange( "dead" ).Refuse( HttpStatusCode.Unauthorized, "{}" ).Exchange( "fresh" ).Answer( "{}" );
+
+            Assert.AreEqual( 0, ( await LinesOfAsync( () => AskForCardAsync( CancellationToken.None ) ) ).Count );
         }
 
         [TestMethod]
@@ -292,6 +423,42 @@ namespace Rock.Tests.Communication.Chat.Platform.Ai
         private Task<ChatPersonAnswer> CallAsync( Person person = null )
         {
             return _client.CallAsync( person ?? ChatSessionFixture.Adult(), History, new JObject { ["p_limit"] = 5 }, CancellationToken.None );
+        }
+
+        /// <summary>
+        /// Asks as the profile card does: once, within a limit, with no use for a refusal.
+        /// </summary>
+        private async Task AskForCardAsync( CancellationToken limit )
+        {
+            try
+            {
+                await _client.CallAsync( ChatSessionFixture.Adult(), "chat_shows_details", new JObject(), limit, false, true );
+            }
+            catch ( OperationCanceledException )
+            {
+                // The card says that there was no answer.
+            }
+        }
+
+        /// <summary>
+        /// The client's own lines in Rock's log while something runs.
+        /// </summary>
+        private static async Task<List<string>> LinesOfAsync( Func<Task> act )
+        {
+            var lines = new List<string>();
+            var rockLogger = RockLogger.LoggerFactory;
+            SetRockLogger( new RecordingLoggerFactory( lines ) );
+
+            try
+            {
+                await act();
+            }
+            finally
+            {
+                SetRockLogger( rockLogger );
+            }
+
+            return lines;
         }
 
         private static void SetRockLogger( ILoggerFactory factory )

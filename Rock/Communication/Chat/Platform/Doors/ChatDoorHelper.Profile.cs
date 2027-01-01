@@ -202,7 +202,8 @@ namespace Rock.Communication.Chat.Platform.Doors
         /// Whether the chat platform, asked as the person looking, says this person shows them their
         /// details. It says no alike for the setting and for somebody the person blocked, so nobody is
         /// told of a block here either. Without an answer nothing is shown, an email or a phone never on
-        /// a guess, and the card says that it could not tell; the client has logged why.
+        /// a guess, and the card says that it could not tell. The client logs why, whether it was the
+        /// question or the sign-in before it that failed.
         /// </summary>
         /// <param name="viewer">The person looking, whom the platform is asked as.</param>
         /// <param name="personAliasGuid">The person on the card.</param>
@@ -214,7 +215,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 try
                 {
                     var question = new JObject { ["p_person_alias_guid"] = personAliasGuid.ToString( "D" ) };
-                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( viewer, "chat_shows_details", question, timeout.Token, false ).ConfigureAwait( false );
+                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( viewer, "chat_shows_details", question, timeout.Token, false, true ).ConfigureAwait( false );
 
                     var isShown = answer.IsOk ? ( answer.Value as JObject )?["shows_details"] : null;
 

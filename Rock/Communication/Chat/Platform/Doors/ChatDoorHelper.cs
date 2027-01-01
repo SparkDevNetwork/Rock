@@ -1486,7 +1486,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 try
                 {
                     var question = new JObject { ["p_person_alias_guids"] = new JArray( otherAliasGuids.Select( g => g.ToString( "D" ) ) ) };
-                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( writer, "chat_find_dm", question, timeout.Token, false ).ConfigureAwait( false );
+                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( writer, "chat_find_dm", question, timeout.Token, false, true ).ConfigureAwait( false );
                     var named = answer.IsOk ? ( answer.Value as JObject )?["channel_id"] : null;
                     if ( named?.Type == JTokenType.Null )
                     {
@@ -1530,7 +1530,7 @@ namespace Rock.Communication.Chat.Platform.Doors
                 try
                 {
                     var question = new JObject { ["p_channel_id"] = conversation.Guid.ToString( "D" ) };
-                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( writer, "chat_get_channel", question, timeout.Token, false ).ConfigureAwait( false );
+                    var answer = await ChatPlatformSyncHelper.PersonClient().CallAsync( writer, "chat_get_channel", question, timeout.Token, false, true ).ConfigureAwait( false );
                     if ( !answer.IsOk || !( answer.Value is JObject room ) )
                     {
                         return Refuse( UnavailableCode, null );
